@@ -1022,12 +1022,13 @@ class _Snapshot(NamedTuple):
 
 
 def witness_catalog_source(scenarios, showdown, showdown_root):
-    """The literal source over the authored sets of every committed scenario plus the run's own, exactly as the
-    effect-probe device mode fixes it (effect_probe.Device.for_scenarios, effect_probe_device.literal_source)."""
+    """The literal belief source over the authored sets of the run's witness scenarios (effect_probe_device.
+    literal_source, the effect-probe device mode's construction). The universe is the run's registered witness set,
+    so a belief field depends on that fixed set only. (The effect-probe device mode's universe of every committed
+    scenario exceeds the 64-variant source axis for some species at this tree.)"""
     from pokezero.dex import load_showdown_dex_cached
-    from . import effect_probe as EP, effect_probe_device as dev
-    committed = [EP.load_scenario(p) for p in sorted((ROOT / 'gpu_engine/effect_probes').glob('*.json'))]
-    teams = {json.dumps(s['teams'], sort_keys=True): s['teams'] for s in committed + list(scenarios)}
+    from . import effect_probe_device as dev
+    teams = {json.dumps(s['teams'], sort_keys=True): s['teams'] for s in scenarios}
     sets = [showdown.ask(cmd='prepare', teams=t)['sets'] for _, t in sorted(teams.items())]
     return dev.literal_source(sets, load_showdown_dex_cached(showdown_root))
 
