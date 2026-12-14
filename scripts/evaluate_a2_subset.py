@@ -827,6 +827,12 @@ REGISTERED_GUARD_SHA256 = None
 # anything else refuses REFUSE_NODE_IDENTITY.
 NODE_VERSION = 'v22.22.2'
 REGISTERED_NODE_SHA256 = {'x86-64': None, 'arm64': None}
+# The dex root the Python reader consumed (the lead, 18:28Z): run.json dex_root = {path, head, compiled_tree_sha256,
+# node_path, node_sha256} must equal the registered December checkout record {path, head (24c80eef...),
+# compiled_tree_sha256} and the run's own registered Node, else REFUSE_DEX_ROOT (hard on qualifying runs, a TRIAL
+# deviation otherwise). w_constructed and p_constructed each carry vocabulary_verified: true, else refuse.
+REGISTERED_DEX_ROOT = None
+DEX_ROOT_HEAD_PREFIX = '24c80eef'
 REGISTERED_GUARD_BRANCHES_SHA256 = None
 GUARD_DIR = 'a2_witnesses/guard'
 GUARD_STATUS = ('absent', 'supported')
@@ -1075,6 +1081,31 @@ def check_node_identity(runs, v):
         v.count(f'node.{arch}')
 
 
+def check_dex_root(runs, v):
+    for run in runs:
+        m = run.meta;qualifying = m.get('qualifying') is True
+        for reader in ('w_constructed', 'p_constructed'):
+            c = m.get(reader)
+            if not isinstance(c, dict) or c.get('vocabulary_verified') is not True:
+                raise Refuse(f'{run.name}: {reader}.vocabulary_verified must be true against the lineage\'s registered digest')
+        def problem(detail, unregistered=False):
+            if qualifying and not unregistered:raise Refuse(f'REFUSE_DEX_ROOT {run.name}: {detail}')
+            v.fail(run.name, 'frozen_inputs' if qualifying else 'trial_deviation', f'REFUSE_DEX_ROOT: {detail}')
+        d = m.get('dex_root')
+        keys = ('path', 'head', 'compiled_tree_sha256', 'node_path', 'node_sha256')
+        if not isinstance(d, dict) or any(not isinstance(d.get(k), str) or not d[k] for k in keys) \
+                or not d['path'].startswith('/') or not d['head'].startswith(DEX_ROOT_HEAD_PREFIX) \
+                or not _hex64(d['compiled_tree_sha256']) or not _hex64(d['node_sha256']):
+            problem(f'dex_root needs {list(keys)} (absolute path, head {DEX_ROOT_HEAD_PREFIX}..., 64-hex digests)');continue
+        if (d['node_path'], d['node_sha256']) != (m.get('node_path'), m.get('node_sha256')):
+            problem('the dex root\'s Node is not the run\'s registered Node')
+        if REGISTERED_DEX_ROOT is None:problem('the December checkout record is not registered yet', unregistered=True)
+        else:
+            off = [k for k in ('path', 'head', 'compiled_tree_sha256') if d[k] != REGISTERED_DEX_ROOT[k]]
+            if off:problem(f'dex_root {off} differ from the registered December checkout')
+        v.count('dex_root.checked')
+
+
 def check_execution(runs, v):
     """d_execution and lowering_id on every run; eager CPU only on the named cross-check, against a compiled GPU run on
     identical inputs."""
@@ -1320,6 +1351,7 @@ def evaluate(args):
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     check_execution(runs, v)
     check_node_identity(runs, v)
+    check_dex_root(runs, v)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if args.guard or args.guard_branches or args.guard_scenarios:
         if not (args.guard and args.guard_branches and args.guard_scenarios):
