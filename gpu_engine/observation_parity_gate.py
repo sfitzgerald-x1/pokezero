@@ -964,6 +964,25 @@ class PairObserver:
                      execution='eager' if _ENGINE.get('eager') else 'compiled'))
         return _Advance(out.state, out.invalid_actions)
 
+    # ---- the Python owner view (P) ----------------------------------------------------------------------------------
+    def _p_step(self, seat, index, public, request, requested):
+        """Feed P the same projected owner lines W receives (requests enter through view), and take its view when the
+        seat is requested: (arrays, None), (None, refusal) once refused (sticky), or None without a P owner or view."""
+        owner = self.p_owners[seat]
+        if owner is None:
+            return None
+        if self.p_refusal[seat] is not None:
+            return (None, self.p_refusal[seat])
+        from .a2_python_view import PRefused
+        try:
+            owner.feed(list(public), step=index)
+            if not requested:
+                return None
+            return (owner.view(request, step=index), None)
+        except PRefused as refused:
+            self.p_refusal[seat] = dict(refused.reason)
+            return (None, self.p_refusal[seat])
+
     # ---- belief access for a fault's pre-tick hook ---------------------------------------------------------------
     def _w_slot(self, state, side, physical):
         """The W fold's encounter slot of the holder at stable physical index `physical` of `side` (by species)."""
@@ -1029,9 +1048,11 @@ class PairObserver:
         sim = [wire.sim_seat_facts(request[s]) for s in (0, 1)]
         w_views = [None, None]
         lines = (list(self.delta[0]), list(self.delta[1]))
+        p_views = [None, None]
         for seat in (0, 1):
-            fed = project_channel(self.delta[seat], self.removed_kinds) + (
-                [] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
+            public = project_channel(self.delta[seat], self.removed_kinds)
+            fed = public + ([] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
+            p_views[seat] = self._p_step(seat, index, public, request[seat], sim[seat]['requested'])
             refusal = self.streams[seat].feed(fed)
             if refusal is not None and self.w_first_step[seat] is None:
                 self.w_first_step[seat] = index
@@ -1070,7 +1091,7 @@ class PairObserver:
                     tensor_sha256=_tensor_digest(pending['observations'][seat]),
                     rows_sha256=_tensor_digest({str(k): r for k, r in enumerate(lane_rows)}))
             self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat],
-                                  lines=lines[seat], w=w_views[seat], pending=pending))
+                                  lines=lines[seat], w=w_views[seat], p=p_views[seat], pending=pending))
         if pending is not None:
             self._boundary(index, request, battle, lines, pending, w_views, sim)
         self.boundaries += 1
@@ -1104,13 +1125,29 @@ class PairObserver:
                                             item_held_written=law_on, refusal=refusal,
                                             legal=() if arrays is None else lane_identities(arrays, request[o], w_name(o)),
                                             request=request[o], base_moves=self.base_moves[o]))
+        facts_p = None
+        if self.p_owners[0] is not None:
+            from .a2_python_view import facts_P
+            facts_p = []
+            for o in (0, 1):
+                row_p = next((x.get('p') for x in self.rows if x['index'] == index and x['seat'] == o), None)
+                arrays, refusal = (row_p if row_p is not None else (None, self.p_refusal[o]))
+                try:
+                    facts_p.append(facts_P(self.p_owners[o], arrays, self.physical_species, rd.catalog,
+                                           item_held_written=law_on, refusal=refusal, request=request[o],
+                                           base_moves=self.base_moves[o]))
+                except Exception as error:      # P facts must never stop D/W; the refusal is the fact
+                    facts_p.append(R.PublicFacts('P', o, (None,) * 6, (None,) * 6, (None,) * 4,
+                                                 dict(reason=f'facts_P: {type(error).__name__}: {error}'[:500])))
+            facts_p = tuple(facts_p)
         frames = pending['lane'].frames
         rows = [x for x in self.rows if x['index'] == index]
         boundary = R.Boundary(self.source, self.case, int(index), battle, tuple(request),
             tuple(tuple(x) for x in lines), self.physical_species,
             tuple(bool(frames['requested'][s]) for s in (0, 1)),
             tuple(R.DEV_KINDS.index(r['dev']['kind']) if r['dev']['kind'] in R.DEV_KINDS else -1 for r in rows),
-            tuple(tuple(r['dev']['legal']) for r in rows), {'D': facts_d, 'W': tuple(facts_w)}, None)
+            tuple(tuple(r['dev']['legal']) for r in rows),
+            dict({'D': facts_d, 'W': tuple(facts_w)}, **({} if facts_p is None else {'P': facts_p})), None)
         self.boundary_list.append(boundary)
         self.a1_rows.extend(a1_source_rows(self.case, index, pending['state'], battle))
 
@@ -1326,7 +1363,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
             diffs.append('d_view_differs_from_collector')
         eligible = index < first_ineligible
         cls = classify(identity_ok=identity_ok, eligible=eligible, stage1_diffs=diffs, sim_requested=sim['requested'],
-                       dev=dev, w=w, p_refused=False)
+                       dev=dev, w=w, p_refused=item.get('p') is not None and item['p'][0] is None)
         row = dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=index, seat=seat,
                    turn=None if item['pending'] is None else item['pending']['turn'], fault=fault, source_tree=source_tree,
                    **{'class': cls},
@@ -1344,9 +1381,19 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         if w is not None and w[1] is not None:
             row['w_refusal'] = dict(kind=w[1].get('kind'), reason=refusal_reason(w[1].get('reason')),
                                     first_step=observer.w_first_step[seat], detail=w[1])
+        p = item.get('p')
+        p_view = None if (p is None or p[0] is None) else p[0]
+        if p is not None and p[1] is not None:
+            row['p_refusal'] = dict(p[1])
+        if p_view is not None and w is not None and w[0] is not None:
+            # P against W on tokens 0-22: recorded beside the D/W gate (its own family; the PW gate and its
+            # set-source skips are registered separately).
+            from .a2_python_view import compare_PW
+            pw = compare_PW(p_view, w[0])
+            row['pw'] = dict(n_diffs=len(pw), first_diffs=pw[:64])
         for reader, view in (('D', None if (dev is None or item['pending'] is None)
                               else item['pending']['observations'][seat]),
-                             ('W', None if (w is None or w[0] is None) else w[0])):
+                             ('W', None if (w is None or w[0] is None) else w[0]), ('P', p_view)):
             if view is not None:
                 note_activation(reader, view, observer.case, index, seat)
         if _MANIFEST['m'] is not None:
@@ -1361,10 +1408,14 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                 found['W'] = _MANIFEST['m'].violations('W', np.asarray(w[0]['numeric_features']).tolist(),
                                                        np.asarray(w[0]['categorical_ids']).tolist(),
                                                        run_source_hash=observer.readers.catalog.source.source_hash)
+            if p_view is not None:
+                found['P'] = _MANIFEST['m'].violations('P', np.asarray(p_view['numeric_features']).tolist(),
+                                                       np.asarray(p_view['categorical_ids']).tolist(),
+                                                       run_source_hash=observer.readers.catalog.source.source_hash)
             row['unregistered_writers'] = {k: [list(x) for x in v] for k, v in found.items()}
             cited = cited_cells(_MANIFEST['m'], observer.case, item['index'], dict(
                 D=None if (dev is None or item['pending'] is None) else item['pending']['observations'][seat],
-                W=None if (w is None or w[0] is None) else w[0]), seat=seat)
+                W=None if (w is None or w[0] is None) else w[0], P=p_view), seat=seat)
             if cited:
                 row['cited_cells'] = cited
         if cls == 'COMPARED' and dev is not None and w is not None and w[0] is not None:
@@ -1861,6 +1912,7 @@ def main(argv=None):
     p.add_argument('--actor-archive', default=None, help='QUALIFYING W: the December actor archive load_factory is '
                    'called with (its weights never reach an observation)')
     p.add_argument('--actor-archive-sha256', default=None)
+    p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
     p.add_argument('--run-name', default=None, help="the roster entry's name")
     p.add_argument('--applicability', default=None, help='the frozen applicability file (its sha256 is recorded)')
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
@@ -1879,6 +1931,9 @@ def main(argv=None):
     _ENGINE['eager'] = a.execution == 'eager'
     fault_record = None
     pre_tick_hook = None
+    p_factory = None
+    if not a.no_p:
+        from .a2_python_view import PythonOwner as p_factory
     if a.fault:
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
@@ -1993,7 +2048,8 @@ def main(argv=None):
                 from . import source_provenance
                 constructor = (source_provenance.load_constructor_pool(a.pool), readers.source, readers.catalog.source)
                 worker = BridgeWorker(readers, pool, a.pool, a.showdown_root, a.node, folder=folder, fault=a.fault,
-                                      source_tree=source_tree, constructor_source=constructor, step_limit=a.max_steps)
+                                      source_tree=source_tree, constructor_source=constructor, step_limit=a.max_steps,
+                                      python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
                 try:
                     for pair in _bridge_pairs(a.pairs):
@@ -2037,7 +2093,8 @@ def main(argv=None):
                     header['witness_law_prior_sha256'] = readers.law_prior_sha256
                     header['harness_disclosures'].append('witness tail under a uniform literal prior; the true K1 '
                                                          'tail is carried by the 40-pair real-source slice')
-                worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree)
+                worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree,
+                                       python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
