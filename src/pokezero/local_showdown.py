@@ -2165,6 +2165,10 @@ def scenario_public_protocol_lines(
         f"|player|p2|{_DEFAULT_PLAYER_NAMES['p2']}|",
     ]
     active_rows: dict[PlayerId, Mapping[str, Any]] = {}
+    # Each member's ability line is emitted only after every member's move reveals. A Sleep-Talk-called reveal
+    # charges the callee nothing, but where Pressure's extra PP falls on the PP-bearing caller, a reveal into a foe
+    # whose Pressure is already public would charge Sleep Talk a phantom use. No foe ability is public during the reveals.
+    ability_lines: list[str] = []
     for player in PLAYER_IDS:
         side = sides.get(player)
         if not isinstance(side, Mapping):
@@ -2192,7 +2196,7 @@ def scenario_public_protocol_lines(
             lines.append(f"|switch|{ident}|{details}|{condition}")
             ability = _scenario_protocol_optional_field(row.get("ability"), "ability")
             if ability:
-                lines.append(f"|-ability|{ident}|{ability}")
+                ability_lines += [f"|switch|{ident}|{details}|{condition}", f"|-ability|{ident}|{ability}"]
             item = _scenario_protocol_optional_field(row.get("item"), "item")
             if item:
                 lines.append(f"|-item|{ident}|{item}")
@@ -2218,6 +2222,7 @@ def scenario_public_protocol_lines(
         if not isinstance(active_row, Mapping):
             raise LocalShowdownError(f"Scenario materialization state has no active {player} row.")
         active_rows[player] = active_row
+    lines += ability_lines
     for player in PLAYER_IDS:
         active_row = active_rows[player]
         species = _scenario_protocol_field(active_row.get("species"), "species")

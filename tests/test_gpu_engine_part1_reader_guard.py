@@ -34,6 +34,8 @@ READERS = {
     'gpu_engine/phase_d_live_worlds.py': {PRESSURE: 0, ENCORE: 0},
     'gpu_engine/v5_hypothetical_state.py': {PRESSURE: 0, ENCORE: 0},
     'gpu_engine/engine_encore_callbacks.py': {PRESSURE: 0, ENCORE: 1},
+    'gpu_engine/engine_sleep_talk_callbacks.py': {PRESSURE: 1, ENCORE: 0},
+    'src/pokezero/local_showdown.py': {PRESSURE: 0, ENCORE: 0},
 }
 # belief.py's own knocked-off read moved with its table (the transitional view for three item readers reads it too).
 KNOCKED_READS = {'src/pokezero/belief.py': 2}
@@ -86,6 +88,7 @@ class Part1ReaderGuard(unittest.TestCase):
             'gpu_engine/public_moves.py': 'require_ledger_rules(',
             'gpu_engine/engine_device_public_hooks.py': 'engine_rules(',
             'gpu_engine/engine_encore_callbacks.py': 'engine_rules(',
+            'gpu_engine/engine_sleep_talk_callbacks.py': 'engine_rules(',
         }
         for path, accessor in expected.items():
             tree = _code(path)
