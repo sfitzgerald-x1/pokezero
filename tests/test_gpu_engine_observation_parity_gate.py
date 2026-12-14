@@ -530,5 +530,29 @@ class ProcessIsolationTests(unittest.TestCase):
             G._PROCESS.clear(); G._PROCESS.update(saved)
 
 
+class TrainerBridgeArgsTests(unittest.TestCase):
+    """The three-way bridge's readout fails if any collector argument differs from the registered launch command."""
+
+    def record(self, argv, **init):
+        import hashlib, json
+        return dict(argv_sha256=hashlib.sha256(json.dumps(argv, separators=(',', ':')).encode()).hexdigest(),
+                    init_kwargs=dict(dict(lanes=2048, calc_gate=4, skip_dead_actors=True), **init),
+                    emit_frames=False, donate=True)
+
+    def test_matching_record_passes_and_any_difference_fails(self):
+        from gpu_engine import a2_trainer_bridge as B
+        argv = ['--lanes', '2048', '--v5-calc-live-gate', '4', '--collector-skip-dead-actors']
+        self.assertTrue(B.check_args(self.record(argv), argv))
+        with self.assertRaises(ValueError):
+            B.check_args(self.record(argv, lanes=1024), argv)
+        with self.assertRaises(ValueError):
+            B.check_args(self.record(argv, calc_gate=2), argv)
+        with self.assertRaises(ValueError):
+            B.check_args(self.record(argv), argv + ['--loop-telemetry'])
+        bad = self.record(argv); bad['emit_frames'] = True
+        with self.assertRaises(ValueError):
+            B.check_args(bad, argv)
+
+
 if __name__ == '__main__':
     unittest.main()
