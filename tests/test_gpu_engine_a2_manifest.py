@@ -235,6 +235,35 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(m.ManifestError):
             m.check_observed_coverage(document, [dict(activations[0], token=40)])
 
+    def test_zero_on_source_registered_cell(self):
+        document = self._covered()
+        cell = f'opponent|numeric|{SHARED + 1}'
+        for entry in document['recipes'].values():
+            entry['registered_writers'][cell].update(D=True, W=True, zero_on_source=SOURCE)
+        for row in document['inventory']:
+            if row['role'] == 'opponent' and row['kind'] == 'numeric' and row['columns'] == [SHARED + 1] * 2 and row['reader'] in 'DW':
+                row.pop('evidence', None)
+                row['planned_witness'] = [dict(case='effect_probes/literal/base', step=2, seat=0)]
+        with self.assertRaises(m.ManifestError):          # the boundary-kind argument must sit on the planned row
+            m.check_freeze_ready(document)
+        for row in document['inventory']:
+            if row.get('planned_witness') == [dict(case='effect_probes/literal/base', step=2, seat=0)]:
+                row['zero_on_source'] = dict(source_hash=SOURCE, ref='boundary kind: unreachable on the bound source')
+        self.assertTrue(m.check_freeze_ready(document))
+        manifest = m.Manifest(document)
+        numeric = [[0.0] * 132 for _ in range(29)]; numeric[8][SHARED + 1] = 1.0
+        categorical = [[0] * 41 for _ in range(29)]
+        self.assertEqual(manifest.violations('D', numeric, categorical, run_source_hash=SOURCE), [(8, 'numeric', SHARED + 1)])
+        self.assertEqual(manifest.violations('D', numeric, categorical, run_source_hash='0123456789abcdef'), [])
+        broken = copy.deepcopy(document)
+        broken['recipes']['law']['registered_writers'][cell]['source_hash'] = SOURCE
+        with self.assertRaises(m.ManifestError):
+            m.Manifest(broken)
+        broken = copy.deepcopy(document)
+        broken['recipes']['law']['registered_writers'][cell].update(D=False, W=False, P=False)
+        with self.assertRaises(m.ManifestError):
+            m.Manifest(broken)
+
     def test_helper_imports_only_the_standard_library(self):
         source = (ROOT / 'gpu_engine' / 'a2_manifest.py').read_text()
         imports = [line.split()[1] for line in source.splitlines() if line.startswith(('import ', 'from '))]

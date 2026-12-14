@@ -68,12 +68,20 @@ def _validate(document):
             missing, extra = sorted(expected - set(writers))[:3], sorted(set(writers) - expected)[:3]
             raise ManifestError(f'recipe {name!r} must register every cell exactly once (missing {missing}, extra {extra})')
         for key, entry in writers.items():
-            if type(entry) is not dict or not set(READERS) <= set(entry) or set(entry) - set(READERS) - {'source_hash'}:
-                raise ManifestError(f'recipe {name!r} cell {key} must name D, W and P (and optionally source_hash)')
-            bound = entry.get('source_hash')
-            if bound is not None and (type(bound) is not str or len(bound) != 16
-                                      or any(ch not in '0123456789abcdef' for ch in bound)):
-                raise ManifestError(f'recipe {name!r} cell {key}: source_hash must be a 16-hex set-source hash')
+            if (type(entry) is not dict or not set(READERS) <= set(entry)
+                    or set(entry) - set(READERS) - {'source_hash', 'zero_on_source'}):
+                raise ManifestError(f'recipe {name!r} cell {key} must name D, W and P (and optionally source_hash or '
+                                    'zero_on_source)')
+            for field in ('source_hash', 'zero_on_source'):
+                bound = entry.get(field)
+                if bound is not None and (type(bound) is not str or len(bound) != 16
+                                          or any(ch not in '0123456789abcdef' for ch in bound)):
+                    raise ManifestError(f'recipe {name!r} cell {key}: {field} must be a 16-hex set-source hash')
+            if 'source_hash' in entry and 'zero_on_source' in entry:
+                raise ManifestError(f'recipe {name!r} cell {key}: source_hash (unregistered, zero on that source) and '
+                                    'zero_on_source (registered, zero on that source) exclude each other')
+            if 'zero_on_source' in entry and not any(entry[r] for r in READERS):
+                raise ManifestError(f'recipe {name!r} cell {key}: zero_on_source marks a registered writer')
             role = key.split('|')[0]
             for reader in ('D', 'W'):
                 if type(entry[reader]) is not bool:
@@ -137,6 +145,11 @@ def _rows(row):
             raise ManifestError("planned_witness lists '<case path>/<step>' references (or {case, step[, seat]} objects)")
     if row.get('outstanding') is not None and (type(row['outstanding']) is not str or not row['outstanding']):
         raise ManifestError('an outstanding row states what is missing')
+    zos = row.get('zero_on_source')
+    if zos is not None and (type(zos) is not dict or type(zos.get('ref')) is not str or not zos['ref']
+                            or type(zos.get('source_hash')) is not str or len(zos['source_hash']) != 16
+                            or not (row.get('planned_witness') or row.get('outstanding'))):
+        raise ManifestError('zero_on_source on a row is {source_hash, ref} beside a planned (or outstanding) witness')
     bound = row.get('source_hash')
     if bound is not None and (type(bound) is not str or len(bound) != 16 or any(ch not in '0123456789abcdef' for ch in bound)):
         raise ManifestError('a row source_hash is a 16-hex set-source hash')
@@ -205,11 +218,17 @@ class Manifest:
         """The set-source hash a cell's zero argument rests on, or None for a structural zero (binding everywhere)."""
         return self._entry(role, kind, column, recipe).get('source_hash')
 
+    def zero_on_source(self, role, kind, column, *, recipe=None):
+        """The set-source hash on which a REGISTERED cell must stay zero (its writer is reachable only on other
+        sources, e.g. a literal-universe witness), or None."""
+        return self._entry(role, kind, column, recipe).get('zero_on_source')
+
     def violations(self, reader, numeric, categorical, *, run_source_hash, recipe=None):
         """Non-zero cells of one view that ``reader`` is not registered to write, as (token, kind, column) triples.
         ``numeric`` and ``categorical`` are nested sequences shaped [tokens][132] and [tokens][41]. A cell whose zero
         rests on a bound set source (``source_hash``) binds only when ``run_source_hash`` is that source; on any other
-        source (a literal-universe witness, say) it is not checked. Structural zeros bind on every source."""
+        source (a literal-universe witness, say) it is not checked. Structural zeros bind on every source. A
+        registered cell marked ``zero_on_source`` is a violation when written on that source."""
         if type(run_source_hash) is not str or not run_source_hash:
             raise ManifestError("the run's set-source hash is required")
         found = []
@@ -224,10 +243,14 @@ class Manifest:
                     raise ManifestError(f'{kind} rows must have {KINDS[kind]} columns')
                 role = self._role(token)
                 for column, value in enumerate(values):
-                    if value != 0 and not self.writes(role, kind, column, reader, recipe=recipe):
+                    if value == 0:
+                        continue
+                    if not self.writes(role, kind, column, reader, recipe=recipe):
                         bound = self.source_bound(role, kind, column, recipe=recipe)
                         if bound is None or bound == run_source_hash:
                             found.append((token, kind, column))
+                    elif self.zero_on_source(role, kind, column, recipe=recipe) == run_source_hash:
+                        found.append((token, kind, column))
         return found
 
 
@@ -254,6 +277,15 @@ def _coverage_map(document, recipe):
     return found
 
 
+def row_zero_on_source(document, recipe, role, kind, column, reader):
+    """The zero_on_source argument ({source_hash, ref}) of the planned-witness row covering a registered cell."""
+    for row in document.get('inventory', ()):
+        if row.get('recipe') == recipe and row.get('planned_witness') and row.get('zero_on_source'):
+            if any(r == role and k == kind and c == column and rd == reader for _, r, k, c, rd in _rows(row)):
+                return row['zero_on_source']
+    return None
+
+
 def check_freeze_ready(manifest, recipe=None):
     """Pre-run freeze gate. Every (cell, reader) pair of the recipe (each recipe when None) carries exactly ONE of: a
     planned witness (the reader is registered), a structural zero or unreachable argument, or a source-bound zero whose
@@ -276,6 +308,9 @@ def check_freeze_ready(manifest, recipe=None):
                     problems.append((name, key, reader, 'a registered writer needs a planned witness'))
                 elif not entry[reader] and got == {'planned_witness'}:
                     problems.append((name, key, reader, 'an unregistered writer needs a zero argument'))
+                elif entry[reader] and entry.get('zero_on_source') and not row_zero_on_source(document, name, role, kind,
+                                                                                               column, reader):
+                    problems.append((name, key, reader, 'zero_on_source needs its boundary-kind argument on the row'))
                 elif got == {'source_bound_zero'} and entry.get('source_hash') is None:
                     problems.append((name, key, reader, 'a source-bound zero needs the cell source_hash'))
     if problems:
