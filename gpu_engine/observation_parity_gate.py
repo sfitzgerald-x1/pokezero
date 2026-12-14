@@ -220,6 +220,37 @@ def control_record(a, source_tree, recipe):
     return out
 
 
+OBS_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask',
+              'switch_targets')
+
+
+def obs_digest(view):
+    """A reader's view as the canonical digest: every token's numeric and categorical cells (the tail included),
+    attention, the legal mask and the target lanes; None when the reader refused or has no view."""
+    if view is None:
+        return None
+    return _tensor_digest({name: np.asarray(view[name]) for name in OBS_FIELDS if name in view})
+
+
+def d_row_digest(item, seat):
+    """The D row as the canonical digest: D tensors, the five masks and this seat's compacted rows (a no-row
+    boundary digests the Stage 1 device facts it has)."""
+    pending = item['pending']
+    if pending is None:
+        return _tensor_digest({'dev': np.asarray(json.dumps(item.get('dev'), sort_keys=True, default=str))})
+    view = pending['observations'][seat]
+    frames = pending['lane'].frames
+    rows = [r for r in pending['lane'].rows if int(r['owners']) == seat]
+    return _tensor_digest(dict(d={k: np.asarray(view[k]) for k in D_FIELDS},
+                               masks={k: np.asarray(frames[k][seat]) for k in MASK_FIELDS if k in frames},
+                               rows={str(i): r for i, r in enumerate(rows)}))
+
+
+def transcript_status(observer):
+    return 'pass' if getattr(observer, 'transcript_checked', False) and not observer.channel_mismatch else (
+        'fail' if observer.channel_mismatch else 'not_applicable')
+
+
 def note_unit(units, key, unit_row, rows):
     """Count one replayed unit and check its row accounting: 2 rows per decided request step + 2 terminal rows."""
     units['done'] += 1
@@ -228,6 +259,8 @@ def note_unit(units, key, unit_row, rows):
         units['row_count_mismatches'].append(dict(unit=key, rows=len(rows), expected=2 * steps + 2))
     if unit_row.get('status') == 'STEP_LIMIT':
         units['step_limited'].append(key)
+    if unit_row.get('channel_mismatch'):
+        units.setdefault('transcript_failures', []).append(key)
 
 
 def completeness_verdict(units, budget_stop=None, refusal=None):
@@ -242,6 +275,8 @@ def completeness_verdict(units, budget_stop=None, refusal=None):
         reasons.append('ROW_COUNT_MISMATCH')
     if units['step_limited']:
         reasons.append('STEP_LIMITED')
+    if units.get('transcript_failures'):
+        reasons.append('TRANSCRIPT_CHECK_FAILED')
     if budget_stop:
         reasons.append('BUDGET_STOP')
     if refusal:
@@ -1015,6 +1050,8 @@ class PairObserver:
         self.last_request = [None, None]          # per seat: the last request seen (own facts at the terminal)
         self.channel_mismatch = []
         self.display_violations = []
+        self.log_seen = 0
+        self.transcript_checked = bool(getattr(env, 'owner_transcripts', None) is not None)
         self.removed_kinds = Counter()
         self.w_first_step = [None, None]
         self.streams = [self.readers.factory.backend_game(owner_side=s, stream_id=self._stream_id(),
@@ -1090,6 +1127,19 @@ class PairObserver:
                     self.channel_mismatch.append(dict(seat=seat, boundary=self.boundaries,
                         derived_sha256=_sha(derived[seat]), captured_sha256=_sha(captured),
                         derived_count=len(derived[seat]), captured_count=len(captured)))
+
+    def check_transcript(self, full_log, channels):
+        """The mandatory transcript check where the simulator's own per-seat channels are captured: the owner-channel
+        rule over the raw battle log since the previous boundary must equal the captured channels, seat by seat."""
+        seen = getattr(self, 'log_seen', 0)
+        derived = wire.owner_channels(list(full_log[seen:]))
+        self.log_seen = len(full_log)
+        self.transcript_checked = True
+        for seat in (0, 1):
+            captured = [x for x in channels[seat] if not x.startswith('|request|')]
+            if captured != derived[seat] and len(self.channel_mismatch) < 8:
+                self.channel_mismatch.append(dict(seat=seat, boundary=self.boundaries, derived_sha256=_sha(derived[seat]),
+                                                  captured_sha256=_sha(captured), source='simulator channels'))
 
     def push_channels(self, channels):
         """Each seat's own channel lines since the previous boundary (the simulator's channel rule)."""
@@ -1583,6 +1633,9 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                        dev=dev, w=w, p_refused=item.get('p') is not None and item['p'][0] is None)
         row = dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=index, seat=seat,
                    engine_state_sha256=None if item['pending'] is None else item['pending'].get('engine_state_sha256'),
+                   d_row_sha256=d_row_digest(item, seat), transcript_check=transcript_status(observer),
+                   w_obs_sha256=obs_digest(None if (item['w'] is None or item['w'][0] is None) else item['w'][0]),
+                   p_obs_sha256=obs_digest(None if (item.get('p') is None or item['p'][0] is None) else item['p'][0]),
                    turn=None if item['pending'] is None else item['pending']['turn'], fault=fault, source_tree=source_tree,
                    **{'class': cls},
                    stage1=dict(status='diff' if diffs else 'ok', diffs=diffs,
@@ -1666,6 +1719,8 @@ def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree, p
         sim = wire.sim_seat_facts(requests.get(('p1', 'p2')[seat]))
         diffs = [] if bool(requested[seat]) == sim['requested'] else ['requested']
         out.append(dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=int(request_steps),
+                        d_row_sha256=_tensor_digest({'terminal_requested': np.asarray(bool(requested[seat]))}),
+                        transcript_check=transcript_status(observer), w_obs_sha256=None, p_obs_sha256=None,
             seat=seat, turn=int(np.asarray(carry.state.turn)[0]), fault=fault, source_tree=source_tree,
             **{'class': 'GAME_IDENTITY_REFUSED' if not identity_ok else 'POST_DIVERGENCE' if post_divergence
                else 'TERMINAL_BOUNDARY'},
@@ -2017,6 +2072,7 @@ class WitnessWorker:
         obs.original = None
         obs.vocab = vocab
         obs.push_channels(started['channels'][0])
+        obs.check_transcript(started['battles'][0].get('log') or [], started['channels'][0])
         obs.physical_species = tuple(tuple(wire.toid(m['species']) for m in team) for team in prepared['sets'])
         requests = started['requests'][0]
         battle = started['battles'][0]
@@ -2062,6 +2118,7 @@ class WitnessWorker:
             steps = step + 1
             state = self.lane.carry.state
             obs.push_channels(reply['channels'])
+            obs.check_transcript(reply['battle'].get('log') or [], reply['channels'])
             requests = reply['requests']
             battle = reply['battle']
             snapshot = reply['snapshot']
@@ -2090,6 +2147,7 @@ class WitnessWorker:
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
                         game_identity='ok' if not obs.display_violations else 'refused',
                         display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds),
+                        channel_mismatch=obs.channel_mismatch, transcript_check=transcript_status(obs),
                         request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), pre_tick=obs.pre_tick_log,
             first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
@@ -2485,6 +2543,7 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
+            w_p_source='online',
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
