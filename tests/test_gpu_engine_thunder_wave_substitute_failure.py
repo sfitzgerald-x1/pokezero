@@ -19,6 +19,7 @@ from gpu_engine import engine_substitute_callbacks as sub
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixtures
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from gpu_engine_pin_move_deltas import apply_declared_source  # declared pin-move deltas over the historical anchor
 BASE='6103ebdf195da8f61b4bcb0329386417b78a6207'
 
 class ThunderWaveSubstituteTests(unittest.TestCase):
@@ -107,7 +108,11 @@ class ThunderWaveStaticTests(unittest.TestCase):
   # V2 self_moves: the compile site passes the contract's declared masks (ActorContract.encoder_masks), a documented delta.
   normalized=ast.parse(ast.unparse(current).replace("name in ('recoil', 'thunder_wave')","name == 'recoil'")
       .replace('feature_masks=contract.encoder_masks()','feature_masks=dict(contract.feature_masks)'))
-  self.assertEqual(ast.dump(normalized.body[0],include_attributes=False),ast.dump(old,include_attributes=False))
+  # The pin move's declared delta (the worker names the engine's mechanics revision for the encoder catalog) is
+  # applied to the anchor's function; nothing else may differ.
+  declared=ast.parse(apply_declared_source('src/pokezero/v5_worker.py::_prepare_runtime',ast.unparse(old)))
+  self.assertEqual(ast.dump(normalized.body[0],include_attributes=False),ast.dump(declared.body[0],include_attributes=False))
+  self.assertNotEqual(ast.dump(normalized.body[0],include_attributes=False),ast.dump(old,include_attributes=False))
   loop=next(n for n in ast.walk(current)if isinstance(n,ast.For)and isinstance(n.target,ast.Tuple)and [x.id for x in n.target.elts]==['name','move','module','function'])
   assignment=loop.body[0];code=compile(ast.fix_missing_locations(ast.Module(body=[assignment],type_ignores=[])),'<original-worker-compiler-call>','exec')
   rules=object();catalog=object();metadata={'vocabulary':{'moves':['doubleedge','thunderwave','calmmind']}};calls=[]
