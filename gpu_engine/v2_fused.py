@@ -535,6 +535,9 @@ def argument_parser():
         help='use the named scratch initializer as the fixed reduction anchor from update one')
     parser.add_argument('--fallback-random', action='store_true',
         help='opt in to compiler native random/dropout (compiled modes); must match on resume')
+    parser.add_argument('--rank-state-digests', action='store_true',
+        help='record per-rank state digests at every commit, require cross-rank agreement of parameters and optimizer '
+             'state, and check the restored state against the record before the first resumed update')
     parser.add_argument('--learner-precision', choices=('float32', 'bfloat16'), default=None,
         help='explicit learner precision override; recorded in the effective plan and must match on resume')
     parser.add_argument('--lr-start', choices=SCALING_RULES,
@@ -970,6 +973,78 @@ def check_cooldown_parent_token_backward(parent):
         raise ValueError('a fixed token backward checkpoint requires a native resume')
 
 
+def _refuse(receipt, gate, distribution, evidence, message):
+    """Raise a gate refusal on this rank, first writing this rank's durable receipt when a receipt context is given.
+
+    ``receipt`` is ``dict(out=, attempt=, committed_rounds=, checkpoint_sha256=)`` from main(); None writes nothing.
+    The gate has decided: a failure to publish the receipt never changes that. It is chained into the refusal, and the
+    rank still exits with the reserved code.
+    """
+    from pokezero.v2_gate_refusal import GateRefusal, write_receipt
+    if receipt is not None:
+        try:
+            write_receipt(receipt['out'], attempt=receipt['attempt'], gate=gate,
+                          rank=0 if distribution is None else distribution.rank,
+                          world_size=1 if distribution is None else distribution.world_size,
+                          committed_rounds=receipt['committed_rounds'], checkpoint_sha256=receipt['checkpoint_sha256'],
+                          evidence=evidence)
+        except Exception as failure:   # noqa: BLE001 - publication never turns a refusal into another outcome
+            raise GateRefusal(f'{message} (the refusal receipt could not be published: '
+                              f'{type(failure).__name__}: {failure})') from failure
+    raise GateRefusal(message)
+
+
+def committed_rank_state(runtime, distribution, receipt=None):
+    """Every rank's digests at the committing synchronisation; parameters and optimizer state must agree."""
+    from pokezero import v2_rank_state
+    try:
+        shared = (v2_rank_state.rank_state(runtime), None)
+    except Exception as error:   # noqa: BLE001 - every rank learns of any rank's failure before anyone proceeds
+        shared = (None, f'{type(error).__name__}: {error}')
+    gathered = [shared] if distribution is None else distribution.gather(shared)
+    world_size = 1 if distribution is None else distribution.world_size
+    evidence = [dict(rank=rank, current=state, recorded=None, error=failure)
+                for rank, (state, failure) in enumerate(gathered)]
+    for rank, (_, failure) in enumerate(gathered):
+        if failure is not None:
+            _refuse(receipt, 'commit_agreement', distribution, evidence,
+                    f'rank state digest failed on rank {rank}: {failure}')
+    try:
+        return v2_rank_state.check_agreement([state for state, _ in gathered], world_size)
+    except ValueError as error:
+        _refuse(receipt, 'commit_agreement', distribution, evidence, str(error))
+
+
+def check_restored_rank_state(runtime, reports, own_checkpoint, distribution, receipt=None):
+    """Before the first resumed update, on every rank: the restored state equals this rank's committed record."""
+    from pokezero import v2_rank_state
+    world_size = 1 if distribution is None else distribution.world_size
+    rank = 0 if distribution is None else distribution.rank
+    current = recorded = error = None
+    try:
+        if not own_checkpoint or not reports:
+            raise ValueError('rank state digests check only a native resume of a committed round')
+        recorded = v2_rank_state.checked_records(reports[-1].get('rank_state'), world_size)[rank]
+        current = v2_rank_state.rank_state(runtime)
+    except Exception as failure:   # noqa: BLE001 - shared with every rank, as the other resume checks are
+        # The record could not be established: the error text is the evidence. A record mismatch is not caught here:
+        # the two records themselves are its evidence.
+        error = f'{failure}' if isinstance(failure, ValueError) else f'{type(failure).__name__}: {failure}'
+        current = None
+    shared = dict(rank=rank, current=current, recorded=recorded, error=error)
+    gathered = [shared] if distribution is None else distribution.gather(shared)
+    for entry in gathered:
+        message = entry['error']
+        if message is None:
+            try:
+                v2_rank_state.check_restored(entry['current'], entry['recorded'])
+            except ValueError as mismatch:
+                message = str(mismatch)
+        if message is not None:
+            _refuse(receipt, 'restore', distribution, gathered, f"resume inputs failed on rank {entry['rank']}: {message}")
+    return current
+
+
 def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, checkpoint_sha256, fixed_request=None):
     """Load verified original weights and bind the same scratch lineage on every learner rank."""
     from gpu_engine import v2_bench_trainer as bench
@@ -1023,6 +1098,11 @@ def main(argv=None, *, distribution=None):
     out = Path(args.out)
     parent_root = Path(args.cooldown_child).resolve() if args.cooldown_child else None
     v2_fused_state.validate_output(out, parent_root)
+    if args.rank_state_digests:
+        # Before any learner is created or restored: refuse while any gate refusal evidence is recorded here, from any
+        # attempt, until a person clears it (pokezero.v2_gate_refusal).
+        from pokezero.v2_gate_refusal import refuse_uncleared
+        refuse_uncleared(out)
     ancestor_root = Path(args.fork_ancestor).resolve() if args.fork_ancestor else None
     if ancestor_root is not None:
         v2_fused_state.validate_output(out, ancestor_root)
@@ -1075,6 +1155,14 @@ def main(argv=None, *, distribution=None):
         context['declared'] = dict(context['declared'], frozen_opponent='cooldown_parent_learner_seat_only')
     if args.learner_dropout is not None:
         context['declared'] = dict(context['declared'], learner_dropout=args.learner_dropout)
+    refusal_attempt = None
+    if args.rank_state_digests:
+        # A gate refusal receipt is bound to the launcher's run name: refuse to start without a valid one.
+        from pokezero.v2_gate_refusal import checked_attempt
+        refusal_attempt = checked_attempt(os.environ.get('V2_RUN_NAME'))
+        # In the contract, so a resume of a run that records them must keep recording and checking them.
+        from pokezero import v2_rank_state
+        context['declared'] = dict(context['declared'], rank_state_digests=v2_rank_state.SCHEMA)
     if args.loss_override:
         context['declared'] = dict(context['declared'], loss_override=dict(args.loss_override))
     if args.row_permutation_seed is not None:
@@ -1374,6 +1462,10 @@ def main(argv=None, *, distribution=None):
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=branch is not None and not own_checkpoint,
             set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
             **placement)
+        if args.rank_state_digests:
+            check_restored_rank_state(runtime, reports, own_checkpoint, distribution, receipt=dict(
+                out=out, attempt=refusal_attempt, committed_rounds=len(reports),
+                checkpoint_sha256=snapshots[-1].checkpoint_sha256))
         if lr_start is not None:
             _validated_on_all_ranks(distribution, lambda: _validate_lr_start_reports(
                 runtime, reports, plan, lr_start_policy, origin=origin,
@@ -1669,6 +1761,9 @@ def main(argv=None, *, distribution=None):
             report = distribution.reduce_report(report)
         elif args.loop_telemetry:
             report['loops'] = v2c.combine_loops([report['loops']])
+        if args.rank_state_digests:
+            report['rank_state'] = committed_rank_state(runtime, distribution, receipt=dict(
+                out=out, attempt=refusal_attempt, committed_rounds=iteration, checkpoint_sha256=checkpoint_sha))
         if args.loop_telemetry:
             report['loops'] = v2c.derive_loops(report['loops'])
         reports.append({key: value for key, value in report.items() if key != 'ranks'} if compact else report)
