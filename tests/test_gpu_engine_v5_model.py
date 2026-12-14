@@ -104,6 +104,21 @@ def emit_fixture(directory, arm, replicate):
 
 
 DECLARED_SET_SOURCE = 'sets-24c80eef'
+DECLARED_SET_POSTERIOR_LAW = 3      # the December lineage's run law, as production states it
+
+
+def _declared_expectations(function):
+    """What a declared artifact's export or load is told to expect, for the parameters it takes: the set source and the
+    engine's mechanics revision, and the run's set-posterior law where the law must be stated."""
+    import inspect
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    parameters = inspect.signature(function).parameters
+    expected = {}
+    if 'expected_set_source' in parameters:
+        expected.update(expected_set_source=DECLARED_SET_SOURCE, expected_mechanics_revision=ENGINE_MECHANICS_REVISION)
+    if 'expected_set_posterior_law' in parameters:
+        expected['expected_set_posterior_law'] = DECLARED_SET_POSTERIOR_LAW
+    return expected
 
 
 def emit_declared_fixture(directory, arm, replicate):
@@ -130,6 +145,8 @@ def emit_declared_fixture(directory, arm, replicate):
         source_contract=contract.contract_descriptor(), source_contract_sha256=actor._sha(contract.contract_descriptor()),
         category_vocabulary_sha256=config.category_vocabulary_sha256,
         label_vocabulary_sha256=config.label_vocabulary.sha256)
+    from pokezero.posterior_law_flag import run_declaration, write_declaration as write_law
+    write_law(metadata, *run_declaration(DECLARED_SET_POSTERIOR_LAW, DECLARED_SET_SOURCE))
     set_source.write_declaration(metadata, DECLARED_SET_SOURCE)
     mechanics_revision.write_declaration(metadata, ENGINE_MECHANICS_REVISION)
     payload = dict(metadata=metadata, metadata_sha256=actor._sha(metadata), state_dict=model.state_dict())
@@ -137,10 +154,7 @@ def emit_declared_fixture(directory, arm, replicate):
     torch.save(payload, checkpoint); digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
     proof = off_from_receipt(_writer_receipt(checkpoint, checkpoint_sha256=digest,
         metadata_sha256=payload['metadata_sha256'], self_moves=False))
-    # An export that checks declarations takes the expected ones; an export that only copies them takes none.
-    import inspect
-    expected = (dict(expected_set_source=DECLARED_SET_SOURCE, expected_mechanics_revision=ENGINE_MECHANICS_REVISION)
-                if 'expected_set_source' in inspect.signature(actor.export).parameters else {})
+    expected = _declared_expectations(actor.export)
     receipt = actor.export(checkpoint, directory / 'actor.npz', expected_checkpoint_sha256=digest, enable_v5=True,
         off_provenance=proof, **expected)
     (directory / 'export-receipt.json').write_text(json.dumps(receipt))
@@ -406,8 +420,8 @@ class V5JaxActorTests(unittest.TestCase):
             expected_archive_sha256=receipt['weights_archive_sha256'], expected_checkpoint_sha256=receipt['checkpoint_sha256'],
             expected_category_vocabulary_sha256=metadata['model']['category_vocabulary_sha256'],
             expected_label_vocabulary_sha256=metadata['model']['label_vocabulary_sha256'],
-            expected_set_source=DECLARED_SET_SOURCE, expected_mechanics_revision=ENGINE_MECHANICS_REVISION)
-        plan = SimpleNamespace(model=config, self_moves=False,
+            **_declared_expectations(actor.load))
+        plan = SimpleNamespace(model=config, self_moves=False, set_posterior_law=DECLARED_SET_POSTERIOR_LAW,
             set_source=DECLARED_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
         backend = object.__new__(v5_device_backend.RuntimeBackend)
         backend.actors = {}; backend.model_sha256 = actor._sha(config.metadata())
@@ -428,7 +442,8 @@ class V5JaxActorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'cached actor checkpoint provenance'):
                 backend._actor(dict(snapshot, checkpoint_sha256='e'*64), store)
             changed_plan = SimpleNamespace(model=replace(config, dropout=.3), self_moves=False,
-                set_source=DECLARED_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
+                set_posterior_law=DECLARED_SET_POSTERIOR_LAW, set_source=DECLARED_SET_SOURCE,
+                mechanics_revision=ENGINE_MECHANICS_REVISION)
             with self.assertRaisesRegex(ValueError, 'configuration differs'):
                 v2_fused.load_actor(changed_plan, SimpleNamespace(**snapshot), path.parent)
             other = object.__new__(v5_device_backend.RuntimeBackend)
