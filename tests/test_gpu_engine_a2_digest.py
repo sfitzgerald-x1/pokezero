@@ -115,9 +115,16 @@ class CanonicalDigestTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, r'w/o'):
             D.digest('w', dict(o=np.array([object()], dtype=object)))
         with self.assertRaises(TypeError):
-            D.digest('w', {(1, 2): 3})
+            D.digest('w', {1.5: 3})
+        with self.assertRaises(TypeError):
+            D.digest('w', {('a', 1.5): 3})
         with self.assertRaises(ValueError):
             D.digest('a/b', 1)
+
+    def test_tuple_keys(self):
+        a = {('move', 'surf'): 1, ('ability', 'levitate'): 2}
+        self.assertEqual(D.digest('k', a), D.digest('k', dict(reversed(list(a.items())))))
+        self.assertNotEqual(D.digest('k', a), D.digest('k', {('move', 'surf'): 2, ('ability', 'levitate'): 1}))
 
     def test_schema_lists_every_named_leaf(self):
         s = D.schema('w', self.sample())
@@ -154,6 +161,52 @@ class CanonicalDigestTests(unittest.TestCase):
         self.assertEqual(D.json_digest({'b': 1, 'a': [1, 2]}), hashlib.sha256(b'{"a":[1,2],"b":1}').hexdigest())
         with self.assertRaises(ValueError):
             D.json_digest(float('nan'))
+
+
+class _Sealed:
+    __slots__ = ('_rules',)
+
+    def __init__(self, rules):
+        self._rules = rules
+
+
+class _Plain:
+    def __init__(self, a, b):
+        self.a, self.b = a, b
+
+
+class LowerTests(unittest.TestCase):
+    def test_objects_lower_by_type_and_attributes(self):
+        import enum
+
+        class Color(enum.Enum):
+            RED = 1
+        lowered = D.lower(dict(s=_Sealed(('x', 1)), p=_Plain(np.ones(2, np.int8), None), c=Color.RED, f=len,
+                               t=_Tables(prior=frozenset({'a', 'b'}), rows=[_Plain(1, 2)])))
+        self.assertEqual(lowered['s'], {'__type__': '_Sealed', '_rules': ['x', 1]})
+        self.assertEqual(lowered['p']['__type__'], '_Plain')
+        self.assertIsNone(lowered['p']['b'])
+        self.assertEqual(lowered['c'], {'__type__': 'Color', 'name': 'RED', 'value': 1})
+        self.assertEqual(lowered['f'], {'__callable__': 'builtins.len'})
+        self.assertEqual(lowered['t']['prior'], frozenset({'a', 'b'}))
+        D.digest('x', lowered)
+        self.assertEqual(D.digest('x', D.lower(_Plain(1, [2]))), D.digest('x', D.lower(_Plain(1, [2]))))
+        self.assertNotEqual(D.digest('x', D.lower(_Plain(1, [2]))), D.digest('x', D.lower(_Plain(1, [3]))))
+        self.assertNotEqual(D.digest('x', D.lower(_Plain(1, 2))), D.digest('x', D.lower(_Sealed(1))))
+
+    def test_shared_and_cyclic_references(self):
+        shared = [1, 2]
+        a = _Plain(shared, shared)
+        self.assertEqual(D.lower(a)['a'], D.lower(a)['b'])
+        loop = _Plain(1, None)
+        loop.b = loop
+        self.assertEqual(D.lower(loop)['b'], {'__cycle__': 0})
+        D.digest('loop', D.lower(loop))
+
+    def test_sets_of_records(self):
+        a = D.lower({_Vocab(('a',), 1, ()), _Vocab(('b',), 1, ())})
+        b = D.lower({_Vocab(('b',), 1, ()), _Vocab(('a',), 1, ())})
+        self.assertEqual(D.digest('s', a), D.digest('s', b))
 
 
 class VocabularyIdentityTests(unittest.TestCase):
