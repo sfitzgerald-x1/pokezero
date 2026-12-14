@@ -33,10 +33,10 @@ DOMAIN_PINS = {
     'damage_moves.py': 'c2427b88dc7f7b643625659f12498e1c06412c6875c60d548fa573f6e7a45e72',
     'effects.py': '3ae6c3804e2250507bb102cbe46c8704df2eab8e26aeff3b1c8b44919ddb07ae',
     'encore.py': '3d5364dc1536a7a87ada62b9607ec184a61e6f97675df767fdd714f46af71af5',
-    'entry.py': '56146ec133123de844e1f87c4838d12eb6c267255276f3efe740a465cb84113c',
+    'entry.py': 'df96ca52c4ceb21f48be6e647499828a9ae79020380ea1202ca6d3af6d3bd60f',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
-    'infatuation.py': '6d25d2cfe1f45e0cee4334e89b66ae2ff3ca92de141b2825d9345aec04bc3ffa',
+    'infatuation.py': 'bef1bdf2adc7e2bdc3f1280871d31d25d8d6092e140ab708db11b1492437d5cd',
     'items.py': '4a936d5d4e92036155bce8a1ae19005ca7555996cb23a6359cdd4c128fa93490',
     'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
     'mechanics.py': 'fa63643594e8e01cae573c324fbd442fd82ddf63e4514bc23c2e3a4c337e3444',
@@ -48,10 +48,10 @@ DOMAIN_PINS = {
     'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '2076b97c8186cb76405de5153b688848ec33d284a669e5a9ee54a6ff7c738ac3',
+    'state.py': 'f99b8b335b604aaeeb63936b05061cf8f26abe5ff5f9478b810bb0a491d606ec',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '0a2bf281e1921c22600e336b6247e80445890c393438e5a9507f3e4249b2d191',
+    'transition.py': '148dde7b176d7131b3f7d94d56d418d2bc33ce0db49cd3eb4c8cae8dfc6976eb',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
@@ -62,7 +62,7 @@ MAPPING_PINS = {
     'conditioned_future.py': 'bee60d69d535f4d9982c027f75ea6c49906787fc6c1754a9ac4d1a4548c2b8d6',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
     'finite_law.py': '6adba87e46cc027d0b45fe4e4d5602dd36ac3bb00e66156774e0705fcabb8231',
-    'future_state.py': '36d8e553eeba5c85196dd2c7a356285fe716936d3dde6e082c542ab3a37ddb51',
+    'future_state.py': '9d4b6a8aa3360b541eb24c178646cbf3a193f2e3835d2c784afe6f0a3ed614c6',
 }
 NATIVE_BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
     for s in range(2) for i,bound in enumerate(DRAW_BOUNDS)]

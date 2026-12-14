@@ -59,19 +59,28 @@ def strip_m2_volatiles(depart,*,required=False):
  return depart
 
 
-INFATUATION_DEPART=ast.parse("""from . import infatuation
-state=infatuation.source_departed(state,side,eligible=eligible)""").body
+# PR 3's approved entry change: the departing mon's own infatuation source resets with its volatiles, and a SOURCE's
+# departure no longer ends the opposing holder's relation (the attract condition's onUpdate does, at the next Update
+# that actually runs: infatuation.update). Removed only when it is exactly this block, once.
+INFATUATION_DEPART=ast.parse("""if hasattr(state,'attract_source'):
+    state=state._replace(attract_source=state.attract_source.at[rows,side,active].set(
+        jnp.where(eligible,-1,state.attract_source[rows,side,active])))""").body[0]
 
 
 def strip_infatuation_departure(depart,*,required=False):
- """Erase only the exact, once-only source-departure prefix, before all old entry physics."""
- prefix=1 if isinstance(depart.body[0],ast.Expr)and isinstance(depart.body[0].value,ast.Constant)and isinstance(depart.body[0].value.value,str)else 0
- imports=[n for n in ast.walk(depart)if isinstance(n,ast.ImportFrom)and any(a.name=='infatuation'for a in n.names)]
- calls=[n for n in ast.walk(depart)if isinstance(n,ast.Call)and isinstance(n.func,ast.Attribute)and n.func.attr=='source_departed']
- if required or imports or calls:
-  assert len(imports)==len(calls)==1,'entry.depart: infatuation prefix missing or repeated'
-  assert [ast.dump(n)for n in depart.body[prefix:prefix+2]]==[ast.dump(n)for n in INFATUATION_DEPART], 'entry.depart: infatuation prefix changed or moved'
-  del depart.body[prefix:prefix+2]
+ """entry.depart without PR 3's holder-source reset. A source-departure cleanup call (the removed
+ infatuation.source_departed, or any infatuation call) is refused outright: the substantive change itself."""
+ calls=[n for n in ast.walk(depart)if isinstance(n,ast.Call)and isinstance(n.func,ast.Attribute)
+  and isinstance(n.func.value,ast.Name)and n.func.value.id=='infatuation']
+ assert not calls,'entry.depart: a source departure must not end the opposing infatuation'
+ assert not [n for n in ast.walk(depart)if isinstance(n,ast.ImportFrom)and any(a.name=='infatuation'for a in n.names)],\
+  'entry.depart: no infatuation import'
+ test=ast.dump(INFATUATION_DEPART.test)
+ found=[n for n in depart.body if isinstance(n,ast.If)and ast.dump(n.test)==test]
+ assert len(found)<=1 and (found or not required),'entry.depart: the holder-source reset is missing or repeated'
+ for n in found:
+  assert ast.dump(n)==ast.dump(INFATUATION_DEPART),'entry.depart: the holder-source reset differs from the approved code'
+  depart.body.remove(n)
  return depart
 
 
@@ -265,18 +274,23 @@ class OrdinaryIntimidateEntryTests(unittest.TestCase):
   for name in('_constructor','record_device'):
    self.assertEqual(ast.dump(next(n for n in original.body if isinstance(n,ast.FunctionDef)and n.name==name)),ast.dump(next(n for n in current.body if isinstance(n,ast.FunctionDef)and n.name==name)))
   initial_fixture.InitialIntimidateOwningTests.test_default_entry_ast_unchanged_and_original_gen3_callback_pair(self)
- def test_infatuation_departure_normalization_rejects_missing_changed_and_moved_prefix(self):
+ def test_infatuation_departure_normalization_rejects_missing_changed_and_source_cleanup(self):
   source=Path('gpu_engine/entry.py').read_text()
-  prefix='    from . import infatuation\n    state=infatuation.source_departed(state,side,eligible=eligible)\n'
-  self.assertEqual(source.count(prefix),1)
-  row='    rows=jnp.arange(state.hp.shape[0]);active=state.active[rows,side]\n'
-  self.assertIn(prefix+row,source)
-  mutants=[source.replace(prefix,''),source.replace(prefix,prefix+prefix),
-   source.replace(prefix,prefix.replace('eligible=eligible','eligible=~eligible')),
-   source.replace(prefix,prefix.replace('state,side,','state,1-side,')),
-   source.replace(prefix+row,row+prefix)]
+  block=("    if hasattr(state,'attract_source'):\n"
+   "        state=state._replace(attract_source=state.attract_source.at[rows,side,active].set(\n"
+   "            jnp.where(eligible,-1,state.attract_source[rows,side,active])))\n")
+  self.assertEqual(source.count(block),1)
+  self.assertNotIn('source_departed',source)
+  default_entry_program(source,require_infatuation=True)
+  restored=source.replace(block,block+"    from . import infatuation\n    state=infatuation.source_departed(state,1-side,eligible=eligible)\n")
+  mutants=[source.replace(block,''),source.replace(block,block+block),
+   source.replace(block,block.replace('jnp.where(eligible,-1','jnp.where(~eligible,-1')),
+   source.replace(block,block.replace('jnp.where(eligible,-1','jnp.where(eligible,0')),
+   source.replace(block,block.replace('at[rows,side,active].set','at[rows,1-side,active].set')),
+   restored]
   for index,changed in enumerate(mutants):
    with self.subTest(mutation=index):
+    self.assertNotEqual(changed,source)
     with self.assertRaises(AssertionError):default_entry_program(changed,require_infatuation=True)
  def test_all_four_global_namespaces_require_exact_uint32_eight_before_context(self):
   names=('engine_binding','source_binding','move_binding','producer_binding')

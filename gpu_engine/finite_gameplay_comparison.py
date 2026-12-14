@@ -43,9 +43,12 @@ PRE_CURE_FIELDS = PRE_TRANSFORM_FIELDS | frozenset((
 # + the saved Shed Skin cure bank: the complete layout before PR 2's Gen 3 Spikes-KO switch-queue suspension leaves
 PRE_SUSPENSION_FIELDS = PRE_CURE_FIELDS | frozenset(('shed_skin_draws',))
 PRE_SWITCH_QUEUE_FIELDS = PRE_SUSPENSION_FIELDS   # backward-compatible alias
-# + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2): the current layout
+# + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2) and infatuation's recorded source (PR 3): the current layout.
+# PR 2's layout without the source was never released or retained, so it is not an accepted schema: current storage
+# always carries attract_source, and only the stamped historical layouts below decode with it neutral (-1).
 SUSPENSION_QUEUE_FIELDS = ('queued_switch_target', 'queued_run_switch')
-STATE_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)
+ATTRACT_SOURCE_FIELDS = ('attract_source',)
+STATE_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS) | frozenset(ATTRACT_SOURCE_FIELDS)
 STATE_SCHEMAS = (STATE_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
 
@@ -129,10 +132,11 @@ def _state_values(packet, layout):
     layout_fields = set(layout)
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
-    for extra, kind in (('shed_skin_draws', 'int32'), ('queued_switch_target', 'int32'), ('queued_run_switch', 'bool')):
+    for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
+                                     ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6))):
         if extra not in fields and extra in layout:
             spec = layout[extra]
-            if tuple(spec['shape']) != (2,) or np.dtype(spec['dtype']) != np.dtype(kind):
+            if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
                 raise ValueError('actual state shape/type changed: ' + extra)
     values = {}
     for name in BattleState._fields:
@@ -153,11 +157,32 @@ def _state_values(packet, layout):
     return values, fields != STATE_FIELDS
 
 
+def historical_attract_source(values):
+    """[B,2,6] int32 infatuation sources for a stamped historical layout (no attract_source leaf). Every relation's source
+    was then the opposing active, so it is bound once, here, to the then-opposing LIVING active. A relation off the
+    holder's active slot, or facing a fainted opposing active (a replacement wait: the source may already have left),
+    is ambiguous and refused; the step never rebinds a source."""
+    volatile = np.asarray(values['volatile']); active = np.asarray(values['active']); hp = np.asarray(values['hp'])
+    held = (volatile.astype(np.int64) & 128) != 0
+    source = np.full(held.shape, -1, np.int32)
+    def suspended(b):
+        flags = [np.asarray(values[name])[b] for name in ('pending_residual', 'forced_switch', 'entry_pending', 'baton_pass')
+                 if name in values]
+        return any(bool(np.any(x)) for x in flags)
+    for b, side, slot in zip(*np.nonzero(held)):
+        foe = int(active[b, 1 - side])
+        if slot != active[b, side] or not 0 <= foe < 6 or hp[b, 1 - side, foe] <= 0 or suspended(b):
+            raise ValueError('ambiguous historical infatuation source: refused')
+        source[b, side, slot] = foe
+    return source
+
+
 def _no_suspension_queue(values):
     """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
-    chance operand, so closed and suspended turns both decode."""
+    chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
+    (or refused) by historical_attract_source."""
     return {**values, 'queued_switch_target': np.full((1, 2), -1, np.int32),
-            'queued_run_switch': np.zeros((1, 2), np.bool_)}
+            'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values)}
 
 
 def restore_state(values):

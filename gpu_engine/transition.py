@@ -153,7 +153,7 @@ def _set_active(value, state, side, update):
     return value.at[rows, side, state.active[rows, side]].set(update)
 
 
-def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True):
+def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True,_source_update=None):
     if _device_public is not None:_device_before=state
     if _status_trace is not None:
         from . import engine_status_callbacks as status_callbacks
@@ -163,7 +163,7 @@ def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_i
         _status_trace=status_callbacks.unknown(_status_trace,jnp.asarray(eligible)
             & jnp.any((state.volatile&jnp.uint32(ATTRACT))!=0,axis=(1,2)))
     if table.infatuation is not None and _infatuation_update:
-        state=infatuation.update(state,table.infatuation,eligible=eligible,_device_public=_device_public)
+        state=infatuation.update(state,table.infatuation,eligible=eligible,source_update=_source_update,_device_public=_device_public)
     if table.items is None:
         if _status_trace is not None:return state,_status_trace
         return state
@@ -214,36 +214,6 @@ def _white_herb(state,table,side,eligible,*,_device_public=None):
     state=state._replace(item=_set_active(state.item,state,side,item),boosts=_set_active(state.boosts,state,side,boosts))
     if _device_public is not None:device_public.white_herb(_device_public,before,state,side,used)
     return state,used
-
-
-def _attract_held(state,side):
-    """[B] bool: `side`'s active is infatuated (ATTRACT); `side` may be a traced [B] or scalar side index."""
-    rows=jnp.arange(state.hp.shape[0]);side=jnp.broadcast_to(jnp.asarray(side),rows.shape)
-    return (state.volatile[rows,side,state.active[rows,side]] & jnp.uint32(ATTRACT))!=0
-
-
-def _attract_keep_mark(kept,state,side,keep):
-    """Remember `side`'s active (its party index) as an infatuation to restore when the switch phase ends.
-
-    Showdown 24c80eef: attract ends only in its onUpdate, once its source is no longer active (data/moves.ts attract
-    condition). The engine drops it when the source departs (entry.depart -> infatuation.source_departed); that equals
-    December whenever an Update runs before the next observation. It does not when the entrant faints to the entry
-    hazard inside switchIn (sim/battle-actions.ts:195-208,226): runAction's resolveFaints ends the battle, or the Gen 3
-    replacement request returns first (sim/battle.ts:2895-2939), and no Update runs (:2988-2992). The infatuation then
-    survives to that boundary; the replacement's own departure clears it again."""
-    rows=jnp.arange(state.hp.shape[0]);side=jnp.broadcast_to(jnp.asarray(side),rows.shape)
-    return kept.at[rows,side].set(jnp.where(keep,state.active[rows,side],kept[rows,side]))
-
-
-def _attract_keep_apply(state,kept):
-    """Restore each remembered infatuation whose holder is still that side's living active (after the phase's Update
-    calls, which December does not run at this boundary)."""
-    for side in range(2):
-        own=state.active[:,side]
-        restore=(kept[:,side]>=0) & (own==kept[:,side]) & (_active(state.hp,state,side)>0)
-        state=state._replace(volatile=_set_active(state.volatile,state,side,jnp.where(restore,
-            _active(state.volatile,state,side) | jnp.uint32(ATTRACT),_active(state.volatile,state,side))))
-    return state
 
 
 def _white_herb_pair(state,table,first,eligible,*,_device_public=None):
@@ -762,8 +732,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     else:
         work = initialize(state,table,eligible=live,tie_coin=chance_inputs.initial_tie,_device_public=_device_public)._replace(
             keys=jnp.where(resuming[:,None],state.keys,splits[:,0]),active_turns=age)
-    if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live,_public_trace,_device_public=_device_public)
-    else:work = _lum_update(work,table,live,_device_public=_device_public)
+    # Infatuation sources (state.attract_source): which simulator Updates actually run decides when a departed source's
+    # relation ends (infatuation.update): an ordinary turn's beforeTurn action ends with an Update; a replacement step
+    # has none before its runSwitch. The step never rebinds a source; a saved or reconstructed root binds or refuses first.
+    _turn_start_update = live & ~replacement
+    if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live,_public_trace,_device_public=_device_public,
+        _source_update=_turn_start_update)
+    else:work = _lum_update(work,table,live,_device_public=_device_public,_source_update=_turn_start_update)
     # All action speeds are frozen before ordinary switches. In Gen 3 a
     # switch-in weather change does not reorder the remaining move queue.
     speed = _speeds(work,table)
@@ -916,7 +891,6 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     switch_faint = jnp.zeros_like(state.done)
     next_queued_switch_target = jnp.full_like(state.queued_switch_target,-1)
     run_switch_ready = state.queued_run_switch & (live & replacement)[:,None]
-    attract_kept = jnp.full_like(state.active,-1)
     for order in range(2):
         side = jnp.where(order == 0,active_first,1-active_first)
         old_active = work.active[rows,side]
@@ -966,7 +940,6 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _device_baton=work.baton_pass[rows,side]
             device_public.switch_decision(_device_public,work,side,do_switch & ~replacement,baton=_device_baton)
         _forecast_before=work
-        _attract_source_foe=_attract_held(work,1-side)
         work=arrival.depart(work,side,table.entry,eligible=do_switch)
         if _device_public is not None:device_public.depart(_device_public,_device_depart_before,work,side,table.entry,do_switch)
         if _lifecycle_trace:
@@ -1012,7 +985,6 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:device_public.entry_spikes(_device_public,_device_entry_before,work,side,do_switch)
             work=_clear_fainted_boosts(work,_faint_before_hp,eligible=do_switch)
             survived = do_switch & ~knocked_out
-            attract_kept = _attract_keep_mark(attract_kept,work,1-side,knocked_out & _attract_source_foe)
             if _device_public is not None:_device_weather_before=work
             if _lifecycle_trace:
                 work,_public_trace = arrival.after_entry_hazard(work,side,table.entry,
@@ -1056,9 +1028,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     else:
         next_queued_run_switch = jnp.zeros_like(state.queued_run_switch)
     post_switches_continues = jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
-    if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & post_switches_continues,_public_trace,_device_public=_device_public)
-    else:work = _lum_update(work,table,live & post_switches_continues,_device_public=_device_public)
-    work = _attract_keep_apply(work,attract_kept)
+    # The switch phase's Update runs after a runSwitch action. An entrant that faints to Spikes inside switchIn schedules
+    # none, and the replacement request (or the battle's end) returns before any Update (sim/battle-actions.ts:195-214;
+    # sim/battle.ts:2909-2911,2981-2990): a departed source's infatuation then survives to that boundary.
+    _switch_update = live & post_switches_continues & ~switch_faint
+    if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & post_switches_continues,_public_trace,
+        _device_public=_device_public,_source_update=_switch_update)
+    else:work = _lum_update(work,table,live & post_switches_continues,_device_public=_device_public,_source_update=_switch_update)
     priority = table.priority[moves]
     first = jnp.where(priority[:, 0] != priority[:, 1], priority[:, 1] > priority[:, 0],
         jnp.where(speed[:, 0] != speed[:, 1], speed[:, 1] > speed[:, 0], draws[:, 0, 0] == 1)).astype(jnp.int32)
@@ -1101,6 +1077,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         move_context = ~replacement | (state.pending_residual & (saved_actor == side))
         eligible = (live & move_context & ~paused & ~moves_cancelled & ~switches[rows, side]
             & ~pursuit_used[rows,side] & ~displaced[rows,side] & (_active(work.hp, work, side) > 0))
+        # This actor's move action runs (a recharge or immobilised turn included) and ends with an Update; a cancelled,
+        # paused or displaced action runs none (the infatuation source test below).
+        _move_action_ran = eligible
         # Destiny Bond ends at the holder's next move attempt: its onBeforeMove (priority -1), or
         # MoveAborted when sleep, freeze, flinch, paralysis, a confusion self-hit or Truant stops the
         # move (data/moves.ts destinybond condition). A Destiny Bond executed below sets it again
@@ -2460,7 +2439,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if table.infatuation is not None:
             # Gen3 tryMoveHit Update follows recoil. A recoil KO cannot use
             # Mental Herb, unlike a Lum consumed immediately by a status event.
-            work=infatuation.update(work,table.infatuation,eligible=live & move_context,_device_public=_device_public)
+            work=infatuation.update(work,table.infatuation,eligible=live & move_context,source_update=_move_action_ran,
+                _device_public=_device_public)
         # Fidelity WH: the move's runMove reached AfterMove (it passed BeforeMove and PP: caller_acts, a miss, a failure or a
         # charge turn included), so every active White Herb holder's onAnyAfterMove runs (sim/battle-actions.ts:311-312),
         # after all of the move's effects (recoil included) and before runMove's faintMessages: a holder at 0 HP cannot
@@ -2564,8 +2544,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_herb)
             displaced=displaced.at[rows,foe].set(displaced[rows,foe] | changed)
             moves_cancelled |= hazard_ko
-            if _lifecycle_trace:work,_public_trace=_lum_update(work,table,changed,_public_trace,_device_public=_device_public)
-            else:work=_lum_update(work,table,changed,_device_public=_device_public)
+            # dragIn -> switchIn (sim/battle-actions.ts:226): a dragged-in entrant's Spikes KO returns before runSwitch,
+            # and the move action's closing Update does not run before the replacement request.
+            _drag_update = changed & ~hazard_ko
+            if _lifecycle_trace:work,_public_trace=_lum_update(work,table,changed,_public_trace,_device_public=_device_public,
+                _source_update=_drag_update)
+            else:work=_lum_update(work,table,changed,_device_public=_device_public,_source_update=_drag_update)
         if table.baton is not None:
             bench_alive = jnp.any(
                 (work.hp[rows,side] > 0) & (jnp.arange(6)[None,:] != work.active[rows,side,None]),axis=1)

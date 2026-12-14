@@ -758,9 +758,10 @@ CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v2'
 _PRESCRIBED_ADDED_LEAVES = (
     ('state.queued_switch_target', (2,), 'int32', -1),
     ('state.queued_run_switch', (2,), 'bool', False),
+    ('state.attract_source', (2, 6), 'int32', -1),
 )
 _PRESCRIBED_SNAPSHOT_SCHEMAS = (
-    (LEGACY_SNAPSHOT_SCHEMA, ('state.queued_run_switch', 'state.queued_switch_target')),
+    (LEGACY_SNAPSHOT_SCHEMA, ('state.attract_source', 'state.queued_run_switch', 'state.queued_switch_target')),
     (CURRENT_SNAPSHOT_SCHEMA, ()),
 )
 _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
@@ -1343,11 +1344,14 @@ def resolve_snapshot_schema(identity, *, expected_schema=None):
 ADDED_LEAVES = validate_added_leaves(MappingProxyType({
     'state.queued_switch_target': make_added_leaf('state.queued_switch_target', (2,), 'int32', -1),
     'state.queued_run_switch': make_added_leaf('state.queued_run_switch', (2,), 'bool', False),
+    # PR 3: infatuation's recorded source (-1 none). The pinned historical corpus has five ATTRACT cells (game row 27,
+    # steps 80, 98, 118, 140 and 165), all terminal with no seat requested; none of its 657 decisions is affected.
+    'state.attract_source': make_added_leaf('state.attract_source', (2, 6), 'int32', -1),
 }))
 
 SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
     LEGACY_SNAPSHOT_SCHEMA: make_snapshot_schema(
-        LEGACY_SNAPSHOT_SCHEMA, ('state.queued_run_switch', 'state.queued_switch_target')),
+        LEGACY_SNAPSHOT_SCHEMA, ('state.attract_source', 'state.queued_run_switch', 'state.queued_switch_target')),
     CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
 }), ADDED_LEAVES)
 
