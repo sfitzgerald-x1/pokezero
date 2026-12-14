@@ -6,7 +6,7 @@
   ],
   [
    "a2_witnesses/a2_belief_h5.json",
-   "7885bf60684f44db3141afad40b8e44cdbdc1561f5be0ab25b72348f59e2009b"
+   "8eeadcedbd56f526746d6d0be7f910a7dc4de6abfdd739f9a5e9072ba90c70ee"
   ],
   [
    "a2_witnesses/a2_belief_hard_only.json",
@@ -18,7 +18,7 @@
   ],
   [
    "a2_witnesses/a2_belief_salac.json",
-   "e1604e51447474ffd7609260f4d676ded461ac7f28f83f831a3b0ca824647647"
+   "940a649f192ff70220b15ff0a40e28276800a126732575d9d11bbf60554ce76c"
   ],
   [
    "a2_witnesses/a2_belief_strike.json",
@@ -2341,20 +2341,9 @@
    "aa115ca179aca9b3b311bcc73caa25f9db5d0dc5b63317f65cc6268d6560036a"
   ]
  ],
- "authored_from_sha256": "82c3034b0de152d0e5c5f7303fafede6bc97b017c90947234e4476c2a0046b11",
- "event_count": 71,
+ "authored_from_sha256": "412fce4b9e0d480bd24e8056c9a059a230d166dbeb867f0627337bf70e1574af",
+ "event_count": 70,
  "events": [
-  {
-   "admitted_positive": null,
-   "case": "a2_witnesses/a2_belief_salac/base",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "a2_witnesses/a2_belief_salac.json",
-   "species": [
-    "electrode"
-   ]
-  },
   {
    "admitted_positive": "effect_probes/twin_counter/foe_crit=15,foe_roll=0",
    "case": "effect_probes/counter/foe_crit=15,foe_roll=0",
@@ -3126,15 +3115,7 @@
    ]
   }
  ],
- "missing_positive": [
-  {
-   "owner": 1,
-   "scenario": "a2_witnesses/a2_belief_salac",
-   "species": [
-    "electrode"
-   ]
-  }
- ],
+ "missing_positive": [],
  "name_collisions": [],
  "reason": "ambiguous own species",
  "rule": "- a case's owner side `s` is an exception when its authored team repeats a species (identity: the species name\n    normalised to lowercase alphanumerics, as the simulator's request `details` spells it);\n  - the owning wire parses the whole own team from every own request (`side.pokemon`, all six members whether or not\n    they have arrived), and refuses when two request rows share a species\n    (gpu_engine/public_sleep.py parse_own_status: 'own species must identify one request row without ambiguity');\n  - in Gen 3 singles both seats receive a request at the battle's start (Custom Game has no team preview), so the\n    first refusal boundary is the initial boundary, step 0 (step convention: initial = 0); the refusal is sticky, so\n    every later step of that owner is refused for the same first reason;\n  - every case of a scenario (its axes' Cartesian product, case id 'base' without axes) and both owners are\n    enumerated separately, so an earlier refusal of another kind cannot hide an expected one;\n  - a case key is '<dir>/<scenario>/<case_id>', dir being the witness directory's basename.\nThe equivalent positive (`admitted_positive`, a case key) is the case of the scenario `<name>_distinct` or\n`twin_<name>` in the same directory (the same script with the repeated member replaced by a distinct species), with the\nsame case id (else its first case), when exactly one such scenario exists and it repeats no species; otherwise it is null and the scenario is listed in\n`missing_positive`. A positive's admission (compared at every step, no refusal) is checked by the run.",
