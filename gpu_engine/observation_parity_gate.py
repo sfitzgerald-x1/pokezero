@@ -1913,6 +1913,7 @@ def main(argv=None):
                    'called with (its weights never reach an observation)')
     p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
+    p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
     p.add_argument('--run-name', default=None, help="the roster entry's name")
     p.add_argument('--applicability', default=None, help='the frozen applicability file (its sha256 is recorded)')
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
@@ -2133,7 +2134,7 @@ def main(argv=None):
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
-            real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256,
+            real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
