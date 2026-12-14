@@ -6,6 +6,23 @@ import jax.numpy as j
 import numpy as np
 from gpu_engine import engine_outcome_diagnostics as diag,v5_hypothetical_batch as batch
 
+# (original bytes, replacement bytes) over the reviewed engine_status_residual_callbacks.py; each occurs exactly once.
+STATUS_RESIDUAL_DECLARED_DELTAS=(
+    # Showdown pin move: Battle.prototype.faintMessages was renamed resolveFaints upstream.
+    (b'faintMessages:Battle.prototype.faintMessages',b'resolveFaints:Battle.prototype.resolveFaints'),
+    # Showdown pin move: reviewed callback-source hashes recomputed against the target simulator.
+    (b"fieldEvent='5ada727300458c9350861313d56328944a13360b80efba54eca9bcdee979a879'",
+     b"fieldEvent='831eda2173d74fdcd1fce4e5a17febf9436ce265fe224b7b91ad084289f390ba'"),
+    (b"runAction='6c36c083886cd9f924699a934ba43e3aee101c4c435fdb00a811b476bc9f23df'",
+     b"runAction='faeea4f18454d5f11a179d6e561955aa99851cff2b13357dfb1f293b7b701b3a'"),
+    (b"spreadDamage='aeefec5d8ad3851ec46a5d1bf73bfffcd74924aa36eda154873de9129a29a7bb'",
+     b"spreadDamage='09a8b470f2e4ddee59f59391f1f2370b7a61b3fc151c80bf1c8fa9d724e54062'"),
+    (b"faintMessages='62f5ba2782de2f0716c5071a3555ac238a430105b1e2e04e8b96b9cb6c9e5c4b'",
+     b"resolveFaints='0b91de41a53324b21267f40a9f31d29dfea1e6410cbccb704ce62b9cbad18255'"),
+    # The reader refuses an origin whose revision is not the engine's, by name, before running anything.
+    (b'origin=source._rules_origin(source_rules)\n',b'origin=source.require_engine_origin(source._rules_origin(source_rules))\n'),
+)
+
 class PrimarySleepCompositionTests(unittest.TestCase):
     def test_reviewed_ordinary_components_and_distinct_private_origins_unchanged(self):
         from gpu_engine import transition
@@ -27,6 +44,15 @@ class PrimarySleepCompositionTests(unittest.TestCase):
                             (b'np.array([16,16,4,2])',b'np.array(transition.EFFECT_BOUNDS)',1)):
                         self.assertEqual(expected.count(before),count)
                         expected=expected.replace(before,after)
+                if name=='engine_status_residual_callbacks.py':
+                    # Declared deltas, each exactly once; every other byte stays bound to the original:
+                    # the Showdown pin move (April f76228a1 -> 24c80eef) renames Battle.prototype.faintMessages
+                    # to resolveFaints and changes four reviewed callback-source hashes; and the reader refuses
+                    # an origin whose revision is not the engine's, by name, before running its checkout.
+                    for before,after in STATUS_RESIDUAL_DECLARED_DELTAS:
+                        self.assertEqual(expected.count(before),1,before)
+                        expected=expected.replace(before,after)
+                    self.assertNotEqual(Path(path).read_bytes().replace(b'resolveFaints:',b'faintMessages:',1),expected)
                 self.assertEqual(Path(path).read_bytes(),expected)
 
     def test_two_literal_outcome_slots_stack_and_take_as_rows_at_b8(self):
