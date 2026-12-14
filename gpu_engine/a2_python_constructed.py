@@ -103,28 +103,48 @@ def dex_consumption(owner):
         return [dict(r) for r in _RECORDS.get(id(owner), ())]
 
 
+def _git_dirs(root):
+    """(the checkout's git directory, its common directory): a plain checkout's .git directory, or a worktree's
+    `gitdir:` pointer file and the `commondir` it names."""
+    dot = Path(root) / '.git'
+    if dot.is_dir():
+        return dot, dot
+    if not dot.is_file():
+        return None, None
+    text = dot.read_text().strip()
+    if not text.startswith('gitdir: '):
+        return None, None
+    gitdir = Path(text[8:])
+    if not gitdir.is_absolute():
+        gitdir = (Path(root) / gitdir).resolve()
+    common = gitdir
+    pointer = gitdir / 'commondir'
+    if pointer.is_file():
+        common = Path(pointer.read_text().strip())
+        if not common.is_absolute():
+            common = (gitdir / common).resolve()
+    return gitdir, common
+
+
 def _git_head(root):
-    root = Path(root)
-    try:
-        from pokezero.local_showdown import checkout_simulator_revision
-        return checkout_simulator_revision(root)
-    except Exception:
-        pass
-    head = root / '.git' / 'HEAD'
-    if not head.is_file():
+    """The checkout's HEAD commit, read from git metadata (no git process): a detached HEAD, or the ref it names, in the
+    git directory, the common directory or their packed refs."""
+    gitdir, common = _git_dirs(root)
+    if gitdir is None or not (gitdir / 'HEAD').is_file():
         return None
-    text = head.read_text().strip()
+    text = (gitdir / 'HEAD').read_text().strip()
     if not text.startswith('ref: '):
         return text
     ref = text[5:]
-    path = root / '.git' / ref
-    if path.is_file():
-        return path.read_text().strip()
-    packed = root / '.git' / 'packed-refs'
-    if packed.is_file():
-        for line in packed.read_text().splitlines():
-            if line.endswith(' ' + ref):
-                return line.split()[0]
+    for base in (gitdir, common):
+        if (base / ref).is_file():
+            return (base / ref).read_text().strip()
+    for base in (gitdir, common):
+        packed = base / 'packed-refs'
+        if packed.is_file():
+            for line in packed.read_text().splitlines():
+                if line.endswith(' ' + ref):
+                    return line.split()[0]
     return None
 
 
@@ -270,7 +290,15 @@ def p_constructed(owner, *, registered_root=None, registered_head=None):
             put('cb_whitelist', lambda: D.digest('cb_whitelist', dict(key=tuple(cb_key), source=cb_source)))
         except Exception as error:
             errors['cb_whitelist_key'] = '%s: %s' % (type(error).__name__, str(error)[:300])
+    # The set-posterior law's prior: the Python reader consumes one only where its env hands the encoder law rows
+    # (an env attribute naming them); null when it consumes none.
+    law_prior = None
+    prior = getattr(env, '_set_posterior_law_prior', None)
+    if prior is not None:
+        from pokezero.set_posterior_law import prior_sha256
+        law_prior = prior_sha256(prior)
     return dict(schema=SCHEMA, digests=digests, total=D.digest('p_constructed', digests), errors=errors,
+                law_prior_sha256=law_prior, binding=binding['binding_sha256'],
                 lineage=None if lineage is None else lineage.lineage,
                 source_hash=getattr(getattr(source, 'metadata', None), 'source_hash', None),
                 vocabulary_sha256=D.vocabulary_sha256(vocabulary),

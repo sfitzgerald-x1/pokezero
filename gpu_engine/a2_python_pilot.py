@@ -368,12 +368,22 @@ def run_scenario(path, sim, r, ledger):
             pending[i] = bool(res['snapshot'].get('residual_pending'))
             if res['snapshot']['ended']:
                 o['live'] = False
+    global _P_CONSTRUCTED_SAMPLES
     for o in owners:
         for p in o['P']:
+            if p is not None and _P_CONSTRUCTED_SAMPLES > 0 and p.refusal is None and p.views:
+                # The run record's p_constructed for the first owners that produced a view.
+                from gpu_engine.a2_python_constructed import p_constructed
+                o['rec'].setdefault('p_constructed', []).append(dict(
+                    owner=p.owner, **p_constructed(p, registered_root=os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT'))))
+                _P_CONSTRUCTED_SAMPLES -= 1
             if p is not None:
                 p.close()
         out.append(o['rec'])
     return out
+
+
+_P_CONSTRUCTED_SAMPLES = int(os.environ.get('A2_P_CONSTRUCTED_SAMPLES', '0'))
 
 
 def main(argv=None):
