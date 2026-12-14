@@ -364,8 +364,13 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from . import engine_device_observation as encoder
     from .device_protocol_reference import Factory
     from pokezero.recorded_encoder_runner import JaxRecordedAdapter
-    contract = replace(ActorContract.champion(), self_moves=recipe['self_moves'],
-                       set_posterior_law=recipe['set_posterior_law'])
+    if hasattr(ActorContract, 'for_set_source') and recipe.get('mechanics_revision'):
+        # Heads with declared mechanics revisions: the contract declares the run's mechanics revision through the
+        # production constructor (a replaced showdown_revision is refused there).
+        base_contract = ActorContract.for_set_source(None, recipe['mechanics_revision'])
+    else:
+        base_contract = ActorContract.champion()
+    contract = replace(base_contract, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
     doc = json.loads(Path(recipe['category_vocabulary']['path']).read_text())
     vocabulary = CategoryVocabulary(tuple(doc['tokens']), doc['oov_buckets'], doc['aliases'])
     dex = load_showdown_dex_cached(showdown_root)
@@ -461,7 +466,10 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         # Integrated heads: the fold's move ledger is bound to the simulator revision of the world it replays, the
         # run's own simulator (the pool metadata's source commit); the contract carries the same revision.
         extra['simulator_revision'] = metadata['source_commit_label']
-        if hasattr(contract, 'showdown_revision'):
+        if hasattr(contract, 'showdown_revision') and contract.showdown_revision != metadata['source_commit_label']:
+            if getattr(contract, 'mechanics_revision', None) is not None:
+                raise ValueError(f"the contract declares mechanics revision {contract.showdown_revision}, but the pool's "
+                                 f"simulator is {metadata['source_commit_label']}")
             contract = replace(contract, showdown_revision=metadata['source_commit_label'])
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(), **extra)
