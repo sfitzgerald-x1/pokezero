@@ -464,7 +464,16 @@ def _token0_record(case, step, seat, battle, w_view, p_view):
                 out.append(dict(species=_toid(p['set']['species']), ability=ability, types=types,
                                 active=bool(p.get('isActive') or p.get('position') == 0 and p.get('isStarted'))))
         return out
-    return dict(case=case, step=step, seat=seat, columns=cols,
+    from .a2_facts import law_posterior
+    posterior = []
+    for token in range(7, 13):
+        # W's set-posterior tail for each opponent token (support lanes and their weights; None where unwritten)
+        lp = law_posterior({k: np.asarray(v) for k, v in w_view.items() if k != 'admitted'}, token)
+        posterior.append(None if lp is None else dict(
+            token=token, species_category=int(np.asarray(w_view['categorical_ids'])[token, 0]),
+            support=list(lp['support']), weights=[lp['weights'][i] for i in lp['support']],
+            support_count=lp['support_count'], reason=lp['reason'], conflict=lp['conflict']))
+    return dict(case=case, step=step, seat=seat, columns=cols, w_law_posterior=posterior,
                 w={k: float(np.asarray(w_view['numeric_features'])[0, c]) for k, c in cols.items()},
                 p={k: float(np.asarray(p_view['numeric_features'])[0, c]) for k, c in cols.items()},
                 self_air=air(seat), opp_air=air(1 - seat),
