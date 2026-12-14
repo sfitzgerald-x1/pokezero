@@ -56,9 +56,14 @@ class V5SelfplayTests(unittest.TestCase):
                 count=inputs['history_mask'].shape[0]
                 logits=self.j.full((count,9),-100,self.j.float32).at[:,4 if historical else 0].set(100)
                 return self.fixture.model.Output(logits,self.j.full(count,.2,self.j.float32),None,inputs['history_mask'][:,0])
+            from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+            from pokezero import mechanics_revision,set_source
+            hist_meta={'weights_archive_sha256':'d'*64}
+            set_source.write_declaration(hist_meta,'sets-24c80eef')
+            mechanics_revision.write_declaration(hist_meta,ENGINE_MECHANICS_REVISION)
             stack.enter_context(patch.object(self.base.v5_model,'forward',side_effect=forward))
             stack.enter_context(patch.object(self.base.v5_model,'load',return_value=({'historical':self.j.ones(())},learner.config,
-                {'weights_archive_sha256':'d'*64})))
+                hist_meta)))
             historical=self.base.load_actor(session.prepared,'/synthetic-history',expected_archive_sha256='d'*64,
                 expected_checkpoint_sha256='e'*64,expected_category_vocabulary_sha256=learner.config.category_vocabulary_sha256,
                 expected_label_vocabulary_sha256=learner.config.label_vocabulary.sha256,enable_v5=True)

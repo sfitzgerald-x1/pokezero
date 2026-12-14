@@ -99,7 +99,8 @@ class PublicWorldTests(unittest.TestCase):
         variants={name:Gen3RandbatSpeciesUniverse(name,80,tuple(Gen3RandbatVariant(name+'-'+ability,'literal',name,
             'literal',80,names,ability,'Leftovers') for ability in ('Pressure','Synchronize')))
             for name in metadata['vocabulary']['species'][1:]}
-        original_source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'v5-literal-world'),variants)
+        source_hash=hashlib.sha256(b'v5-literal-world').hexdigest()[:16]
+        original_source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,source_hash),variants)
         labels=set(base.catalog.vocabulary.tokens)
         for name in names:labels|={'move:'+name,'belief:possible_move:'+name}
         labels|={'ability:synchronize','belief:possible_ability:synchronize'}
@@ -125,11 +126,30 @@ class PublicWorldTests(unittest.TestCase):
         cls.source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,rows.source_hash),
             {name:Gen3RandbatSpeciesUniverse(name,80,rows.variants[index]) for index,name in enumerate(rows.species_names) if index})
         masks=dict(cls.catalog.masks.__dict__);masks['opponent_tendency_stats_block']=masks.pop('stats_block')
+        from types import MappingProxyType
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import set_source
+        from pokezero.v5_phasec import category_binding
         cls.config=LocalShowdownConfig(showdown_root='/literal-source-only',set_belief_source=True,
             category_vocab=cls.catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             feature_masks=ObservationFeatureMasks(**masks))
-        cls.contract=replace(ActorContract.champion(),category_vocab_sha256=_vocab_sha(cls.config.category_vocab),
-            categorical_vocab_size=cls.config.category_vocab.size,belief_set_source_hash=rows.source_hash)
+        cls._synthetic_record=set_source.LINEAGES['sets-24c80eef']._replace(
+            source_hash=rows.source_hash,
+            category_vocabulary_sha256=_vocab_sha(cls.config.category_vocab),
+            category_vocabulary_binding=category_binding(cls.config.category_vocab),
+            category_vocab_size=cls.config.category_vocab.size,
+        )
+        with patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':cls._synthetic_record})):
+            cls.contract=ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
+
+    @classmethod
+    def lineage_patch(cls):
+        from types import MappingProxyType
+        from pokezero import set_source
+        return patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':cls._synthetic_record}))
+
+    def setUp(self):
+        self.enterContext(self.lineage_patch())
 
     def fixture(self,*,spent=False,foe_damage100=False,slow_own=False,foe_lead=0,own_level=80,all_own_levels=False):
         metadata=self.f.metadata;names=metadata['vocabulary']['species'][1:]
