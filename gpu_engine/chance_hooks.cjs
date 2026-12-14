@@ -270,14 +270,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     const c=control();
     if(!c){
       if(initializing()&&caller().includes('Battle.endTurn')&&n===1&&d===5
-        &&!this.sides.some(x=>x.active.some(p=>p?.item==='quickclaw'))){
+        &&!this.sides.some(x=>x.pokemon.some(p=>p?.item==='quickclaw'))){
         audit({kind:'INERT_QUICK_CLAW_ROLL',phase:'initial'});return false;
       }
       return oldChance.call(this,n,d);
     }
     const from=caller(),s=seat(this),effect=this.effect?.id;
     if(from.includes('Battle.endTurn')&&n===1&&d===5){
-      if(this.sides.some(x=>x.active.some(p=>p?.item==='quickclaw')))return unknown('QUICK_CLAW',from);
+      if(this.sides.some(x=>x.pokemon.some(p=>p?.item==='quickclaw')))return unknown('QUICK_CLAW',from);
       audit({kind:'INERT_QUICK_CLAW_ROLL',nonce:c.nonce});return false;
     }
     if(effect==='shedskin'&&n===33&&d===100&&from.includes('onResidual')){
