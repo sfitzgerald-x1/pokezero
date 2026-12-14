@@ -24,11 +24,11 @@ code, and the test files whose assertions are evidence. Each failing record is:
 - ``SUSPECT`` (never approvable) when a frame's position is incomplete in a file the mutation changed: its provenance is
   ambiguous.
 - ``DETECTED`` when every exception in the graph is an assertion failure that is the named test's own evidence: raised
-  by the test's own assertions or a designated assertion helper, with no production frame between the named test and
+  by the named test's own frame or a designated assertion helper, with no production frame between the named test and
   the asserting frame (frames of unittest, the standard library and installed packages are passed over, so an
   assertion library a test calls counts as the test). An assertion failure raised anywhere else (the mutated module, a
-  helper it calls, or a test callback, fixture or fake reached through production code) is not the test's evidence;
-  it is treated as any other exception.
+  helper it calls, a function or lambda nested in the test, a fixture, a fake, an undesignated helper) is not the
+  test's evidence; it is treated as any other exception.
 - otherwise it holds exceptions not raised by the tests' assertions. It is ``DETECTED`` only through an approval bound to
   its exact commitment (``commitment``): a digest over the site (the original guard or consumer and its rewrite, the
   consumer's source, the harness's mutation text), the named test's source, the subtest, and for each such exception
@@ -313,9 +313,11 @@ class Mutant:
         """Whether an assertion failure is the named test's own evidence: raised by the test's own assertions or a
         designated assertion helper (``helpers``), with no production frame between the named test and the asserting
         frame. From the named test's frame (its qualified name, in a test file) inward, every frame inside the
-        repository must be in a test file and be the test itself, code nested in it, or a designated helper; frames
-        outside the repository (unittest, the standard library, an assertion library) are passed over. An assertion in
-        a test callback reached through production code, a fixture or an undesignated helper does not count."""
+        repository must be in a test file and be the named test's own frame or a designated helper; frames outside the
+        repository (unittest, the standard library, an assertion library) are passed over. Nothing else is trusted: an
+        assertion in a function or lambda nested in the test (a callback, possibly called later through a lazy value
+        production returned), a fixture, a fake or an undesignated helper does not count; one that genuinely
+        establishes required behaviour is designated or reviewed individually."""
         if not link['assertion']:
             return False
         named = '.'.join(test.split('.')[-2:])
@@ -329,7 +331,7 @@ class Mutant:
                 continue
             function = frame['function']
             if file_key(frame['file']) not in self.test_files or not (
-                    function == named or function.startswith(named + '.<locals>.') or function in self.helpers):
+                    function == named or function in self.helpers):
                 return False
         return True
 

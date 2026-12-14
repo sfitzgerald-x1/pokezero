@@ -55,6 +55,11 @@ TOY = textwrap.dedent('''
         return 1
 
 
+    def lazily(log):
+        lazy_count = 1
+        return map(log, [lazy_count])
+
+
     def admit_strictly(x):
         if type(x) is not int:
             raise ValueError('strictly, an exact int is required')
@@ -119,6 +124,21 @@ TOY_TESTS = textwrap.dedent('''
         def test_checked(self):
             check_two(toy.admit(1))
 
+        def assertInt(self, n):
+            self.assertIs(type(n), int)
+
+        def test_logged_by_a_designated_helper(self):
+            self.assertEqual(toy.logged(self.assertInt), 1)
+
+        def test_lazy_nested(self):
+            def log(n):
+                assert type(n) is int
+                return n
+            self.assertEqual(list(toy.lazily(log)), [1])
+
+        def test_lazy_lambda(self):
+            self.assertEqual(list(toy.lazily(lambda n: self.assertIs(type(n), int) or n)), [1])
+
         @unittest.skip('a real skip')
         def test_skipped(self):
             pass
@@ -133,7 +153,8 @@ with open(sys.argv[1], 'w') as handle:
 '''
 
 NAMES = ('test_refusal_by_assertion', 'test_refusal_reached_downstream', 'test_three_subtests', 'test_double',
-         'test_scaled', 'test_label', 'test_strict_refusal', 'test_logged', 'test_checked')
+         'test_scaled', 'test_label', 'test_strict_refusal', 'test_logged', 'test_checked',
+         'test_logged_by_a_designated_helper', 'test_lazy_nested', 'test_lazy_lambda')
 TESTS = [f'test_toy.Refusals.{name}' for name in NAMES]
 GUARD = 'if type(x) is not int or x < LIMIT:'
 RAISE = "raise ValueError('an exact int is required')"
@@ -155,7 +176,7 @@ def run(edits, tests=TESTS, approvals=evidence.EMPTY, tests_text=TOY_TESTS):
                        capture_output=True, text=True, timeout=120)
         report = json.loads(out.read_text())
         toy = root / 'toy.py'
-        mutant = evidence.Mutant(root=root, test_files=[root / 'test_toy.py'], helpers=['Refusals.assertRefuses'],
+        mutant = evidence.Mutant(root=root, test_files=[root / 'test_toy.py'], helpers=['Refusals.assertRefuses', 'Refusals.assertInt'],
                                  sources={toy: text},
                                  written={toy: evidence.written_spans(TOY, text)})
         site = evidence.Site('toy:' + json.dumps(edits), 'toy.py', ' / '.join(new for _, new in edits),
@@ -319,6 +340,30 @@ class AdversaryTests(unittest.TestCase):
         self.assertEqual(cls, 'SUSPECT')
         self.assertIn('builtins.AssertionError from `type(n) is int` in test_toy.py:Refusals.test_logged.<locals>.log',
                       findings[0]['summary'])
+
+    def test_a_designated_helper_reached_through_production_is_not_the_tests(self):
+        """The production-frame defence on its own: the callback is a DESIGNATED helper (assertInt), but production code
+        (logged) stands between it and the test."""
+        cls, findings, report = mutate('debug_count = 1', 'debug_count = 1.0',
+                                       tests=['test_toy.Refusals.test_logged_by_a_designated_helper'])
+        functions = [frame['function'] for frame in report['records'][0]['chain'][0]['frames']
+                     if frame['file'].endswith(('toy.py', 'test_toy.py'))]
+        self.assertEqual(functions, ['Refusals.test_logged_by_a_designated_helper', 'logged', 'Refusals.assertInt'])
+        self.assertEqual(cls, 'SUSPECT')
+
+    def test_a_deferred_callback_nested_in_the_test_is_not_the_tests(self):
+        """Production returns a lazy map over a function or lambda nested in the test; the test consumes it after
+        production has returned, so the traceback holds only the test and its nested callback. The callback's unrelated
+        assertion is not the test's own evidence: only the named test's frame and designated helpers are trusted."""
+        cls, findings, report = mutate('lazy_count = 1', 'lazy_count = 1.0',
+                                       tests=['test_toy.Refusals.test_lazy_nested', 'test_toy.Refusals.test_lazy_lambda'])
+        for record in report['records']:
+            functions = [frame['function'] for frame in record['chain'][0]['frames']
+                         if frame['file'].endswith(('toy.py', 'test_toy.py'))]
+            self.assertNotIn('lazily', functions)
+            self.assertEqual(len(functions), 2)
+        self.assertEqual([f['verdict'] for f in findings], ['SUSPECT', 'SUSPECT'])
+        self.assertEqual(cls, 'SUSPECT')
 
     def test_only_the_tests_own_and_designated_assertions_count(self):
         """The mutant returns x + 2. The named test's own assertEqual fails, and the designated helper assertRefuses
