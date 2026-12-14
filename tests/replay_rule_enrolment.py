@@ -514,19 +514,19 @@ HAND = {
     ('request', 'gpu_engine/effect_probe.py'): ('reads the registry or the law', 'requested_seats reads the request law', 'tests.test_gpu_engine_request_law.EquivalenceTests.test_migrated_readers_return_the_law'),
     ('request', 'gpu_engine/encoder_regression_trace.py'): ('off-model audit', 'records the forced-switch leaf in an encoder regression trace; off the model path'),
     ('request', 'gpu_engine/encoder_regression_witness.py'): ('off-model audit', 'regression witness that checks a recorded boundary had no forced switch; off the model path'),
-    ('request', 'gpu_engine/engine_baton_pass_callbacks.py'): ('engine implementation', 'carries the forced-switch leaf as engine state (copy, serialisation or field list); derives no request'),
+    ('request', 'gpu_engine/engine_baton_pass_callbacks.py'): ('wire fold, no rule of its own', 'carries the forced-switch leaf as engine state (copy, serialisation or field list); derives no request'),
     ('request', 'gpu_engine/engine_device_observation.py'): ('pending migration', 'part 2', 'derives its own forced and replacement seats; part 2 moves it onto the request law with the suspension body and bridges its program'),
     ('request', 'gpu_engine/engine_device_public_hooks.py'): ('pending migration', 'part 2', 'detects the end of a turn from no pending forced switch; a suspended replacement must not end the turn'),
-    ('request', 'gpu_engine/engine_focus_punch_callbacks.py'): ('engine implementation', 'refuses a state with any pending forced switch before its own work; reads the leaf as a precondition, derives no request'),
+    ('request', 'gpu_engine/engine_focus_punch_callbacks.py'): ('off-model audit', 'refuses a state with any pending forced switch before its own work; reads the leaf as a precondition, derives no request'),
     ('request', 'gpu_engine/engine_lifecycle_callbacks.py'): ('pending migration', 'part 2', 'derives its own forced and replacement seats; part 2 moves it onto the request law with the suspension body and bridges its program'),
     ('request', 'gpu_engine/engine_request_source.py'): ('pending migration', 'part 2', 'derives its own forced and replacement seats; part 2 moves it onto the request law with the suspension body and bridges its program'),
-    ('request', 'gpu_engine/engine_whirlwind_callbacks.py'): ('engine implementation', 'refuses a state with any pending forced switch before its own work; reads the leaf as a precondition, derives no request'),
+    ('request', 'gpu_engine/engine_whirlwind_callbacks.py'): ('off-model audit', 'refuses a state with any pending forced switch before its own work; reads the leaf as a precondition, derives no request'),
     ('request', 'gpu_engine/fidelity.py'): ('reads the registry or the law', 'requested_seats reads the request law', 'tests.test_gpu_engine_request_law.EquivalenceTests.test_migrated_readers_return_the_law'),
     ('request', 'gpu_engine/fp_reply_data.py'): ('wire fold, no rule of its own', "names the simulator's own forceSwitch request (a label or class from the wire request), not the engine leaf"),
     ('request', 'gpu_engine/fp_reply_train.py'): ('wire fold, no rule of its own', "names the simulator's own forceSwitch request (a label or class from the wire request), not the engine leaf"),
     ('request', 'gpu_engine/fresh200_native_field.py'): ('off-model audit', 'projects the native simulator field onto the forced-switch leaf for a comparator; off the model path'),
     ('request', 'gpu_engine/fresh200_replay.py'): ('reads the registry or the law', "takes its requested seats from benchmark_device_selfplay.request_seats, the request law's re-export", 'tests.test_gpu_engine_request_law.EquivalenceTests.test_device_form_equals_the_host_form'),
-    ('request', 'gpu_engine/future_state.py'): ('engine implementation', 'carries the forced-switch leaf as engine state (copy, serialisation or field list); derives no request'),
+    ('request', 'gpu_engine/future_state.py'): ('wire fold, no rule of its own', 'carries the forced-switch leaf as engine state (copy, serialisation or field list); derives no request'),
     ('request', 'gpu_engine/human_reply_train.py'): ('wire fold, no rule of its own', "names the simulator's own forceSwitch request (a label or class from the wire request), not the engine leaf"),
     ('request', 'gpu_engine/ordinary_law.py'): ('pending migration', 'part 2', 'refuses a search state with any raw forced switch; part 2 decides whether a suspended seat counts here'),
     ('request', 'gpu_engine/phase_d_chance.py'): ('pending migration', 'part 2', 'derives forced and replacement seats from the forced-switch leaf itself; moves onto the request law with the suspended-replacement change'),
@@ -535,7 +535,7 @@ HAND = {
     ('request', 'gpu_engine/phase_d_protocol_world.py'): ('reads the registry or the law', "takes its requested seats from benchmark_device_selfplay.request_seats, the request law's re-export", 'tests.test_gpu_engine_request_law.EquivalenceTests.test_device_form_equals_the_host_form'),
     ('request', 'gpu_engine/phase_d_search.py'): ('reads the registry or the law', "takes its requested seats from benchmark_device_selfplay.request_seats, the request law's re-export", 'tests.test_gpu_engine_request_law.EquivalenceTests.test_device_form_equals_the_host_form'),
     ('request', 'gpu_engine/phase_d_tail.py'): ('pending migration', 'part 2', 'builds a replacement root by writing the forced-switch leaf from fainted actives; must leave a queued replacement suspended'),
-    ('request', 'gpu_engine/source_provenance.py'): ('engine implementation', 'refuses a state with any pending forced switch before its own work; reads the leaf as a precondition, derives no request'),
+    ('request', 'gpu_engine/source_provenance.py'): ('off-model audit', 'refuses a state with any pending forced switch before its own work; reads the leaf as a precondition, derives no request'),
     ('request', 'gpu_engine/species_diagnostic.py'): ('pending migration', 'part 2', 'derives its own forced and replacement seats; part 2 moves it onto the request law with the suspension body and bridges its program'),
     ('request', 'gpu_engine/state.py'): ('pending migration', 'part 2', 'legal_actions derives its own forced flag; it moves onto the request law with the suspended-replacement change, bridged there'),
     ('request', 'gpu_engine/table_gate.py'): ('reads the registry or the law', "takes its requested seats from benchmark_device_selfplay.request_seats, the request law's re-export", 'tests.test_gpu_engine_request_law.EquivalenceTests.test_device_form_equals_the_host_form'),
@@ -911,6 +911,9 @@ HAND = {
     ('revision', 'gpu_engine/phase_d_protocol_world.py'): ('identity', "Encore's count refuses a missing revision and hands it to belief.replay_rules_of; the own PP carry passes it on; no branch on it"),
     ('revision', 'src/pokezero/own_moves.py'): ('identity', 'the own PP history validates its revision, refuses a missing one through replay_rules_of, and branches only on the registry record'),
 }
+
+# The stack parts that have landed on this tree, in order; each part adds itself when it lands.
+LANDED_PARTS = ()
 
 REQUIRED_PRESENT = {
     ('encore_without_queued_move', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'reads the registry or the law'},
