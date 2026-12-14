@@ -18,7 +18,7 @@ v6 is the v5 observation, unchanged, plus an ordered list of declared blocks.
 | `V6Declaration` | An ordered tuple of descriptors, held by value. One version per block name. May be empty. |
 | `V6Observation` | Exactly one public `V5Observation`, the declaration it was written under, and the data of each present block. |
 
-None of them is a subclass of anything a v5 consumer accepts, and every public name they expose starts with `v6_`.
+None of them is a subclass of a v5 type, and every public name of `V6Observation` starts with `v6_`. `V6BlockDescriptor` and `V6Declaration` are immutable tuples (see "Exact values"), so beyond their `v6_` names they expose tuple's own `count` and `index`, and generic v5 helpers that walk any tuple (for example the freezing and JSON helpers in `v5_data` and `gpu_engine/v5_collection*`) would iterate one like any other tuple. Those helpers are converters, not admission points; every v5 admission point refuses both records (the consumer refusal and generated guard tests).
 
 **Exact values.** Every string in a descriptor or declaration is an exact `str` of printable ASCII (0x20 to 0x7e), which also rules out surrogate pairs and look-alike Unicode forms; every number is an exact `int` or `float` (a `bool` is not an `int`; no NumPy scalars, arrays or fractions); every sequence is a `tuple`. Descriptors and declarations are immutable value records (exact `tuple` subclasses with no instance dictionary), so there is no attribute to assign, nothing for `vars()`, `object.__setattr__` or a re-run initialiser to change, and `_replace`, pickling and copying all go through the validating constructor. Anything not exact or not serialisable is refused at construction.
 

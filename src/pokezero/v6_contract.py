@@ -3,9 +3,10 @@ the v6 observation type. It declares; it admits nothing.
 
 v6 is the v5 observation, unchanged, plus an ordered list of declared blocks. Each block has a name and a version,
 starts at zero weight and is either absent (no key, no tensor) or present. Nothing here encodes, trains, collects,
-searches or plays: no existing module imports this one, and the v5 admission points refuse its types (they are not
-subclasses of anything a v5 consumer accepts, and every public name they expose starts with ``v6_``). See
-docs/v6_contract.md for the exact scope of that refusal.
+searches or plays: no existing module imports this one, and the v5 admission points refuse its types (none is a
+subclass of a v5 type; the observation's public names all start with ``v6_``; the descriptor and the declaration are
+immutable tuples, whose only other public names are tuple's own ``count`` and ``index``). See docs/v6_contract.md for
+the exact scope of that refusal.
 
 Descriptors and declarations are immutable value records (tuples) of exact built-in types: every string is a
 printable-ASCII ``str``, every number an exact ``int`` or ``float``, every sequence a ``tuple``. Construction validates

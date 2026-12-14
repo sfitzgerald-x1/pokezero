@@ -268,6 +268,9 @@ def v6_observation(base=None, declaration=None, data=None):
     return v6.V6Observation(v5_observation() if base is None else base, declaration, data)
 
 
+TUPLE_NAMES = ['count', 'index']   # tuple's own public methods, spelled out here
+
+
 def descriptor(**change):
     return v6.v0_catalogue_block('state.hail.v1')._replace(**change)
 
@@ -893,9 +896,14 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
     def test_not_a_subclass_and_only_v6_names(self):
         for value in (v6_observation(), catalogue(), v6.v0_catalogue_block('slot.v1')):
             self.assertNotIsInstance(value, (c.V5Observation, V5ModelConfig, c.LabelVocabulary, c.V5Labels))
-            self.assertEqual([n for n in dir(value) if not n.startswith('_') and not n.startswith('v6_')], [])
-        for cls in (v6.V6Observation, v6.V6Declaration, v6.V6BlockDescriptor):
-            self.assertEqual(cls.__mro__, (cls, object))
+        self.assertEqual([n for n in dir(v6_observation()) if not n.startswith('_') and not n.startswith('v6_')], [])
+        self.assertEqual(v6.V6Observation.__mro__, (v6.V6Observation, object))
+        # The two records are immutable tuples: beyond v6_ names they expose exactly tuple's own two methods, and their
+        # only bases are their private field record, tuple and object.
+        for value in (catalogue(), v6.v0_catalogue_block('slot.v1')):
+            self.assertEqual([n for n in dir(value) if not n.startswith('_') and not n.startswith('v6_')], TUPLE_NAMES)
+        self.assertEqual(v6.V6Declaration.__mro__, (v6.V6Declaration, v6._DeclarationFields, tuple, object))
+        self.assertEqual(v6.V6BlockDescriptor.__mro__, (v6.V6BlockDescriptor, v6._DescriptorFields, tuple, object))
 
     def test_projection_identity(self):
         base = v5_observation()
@@ -963,9 +971,11 @@ class SourceScanTests(unittest.TestCase):
                     yield path
 
     def exposed(self):
+        """Every public name the v6 values expose, except tuple's own ``count`` and ``index`` (the two records are
+        tuples; those names are scanned for nowhere, since every tuple has them)."""
         names = set()
         for value in (v6_observation(), catalogue(), v6.v0_catalogue_block('slot.v1')):
-            names.update(n for n in dir(value) if not n.startswith('_'))
+            names.update(n for n in dir(value) if not n.startswith('_') and n not in TUPLE_NAMES)
         return sorted(names)
 
     def test_no_existing_source_imports_the_module_or_reads_an_exposed_name(self):
@@ -989,8 +999,8 @@ class SourceScanTests(unittest.TestCase):
                 imported.update(a.name for a in node.names)
             elif isinstance(node, ast.ImportFrom):
                 imported.update((node.module or '') + ':' + a.name for a in node.names)
-        self.assertEqual(imported, {'__future__:annotations', 'dataclasses:dataclass', 'dataclasses:fields', 'hashlib',
-                                    'json', 'math', 're', 'struct', 'typing:Mapping', ':v5_contract'})
+        self.assertEqual(imported, {'__future__:annotations', 'dataclasses:dataclass', 'hashlib', 'json', 'math', 're',
+                                    'struct', 'typing:Mapping', 'typing:NamedTuple', ':v5_contract'})
 
 
 # ---- Consumer coverage, made mechanical (rule 2) --------------------------------------------------------------------
