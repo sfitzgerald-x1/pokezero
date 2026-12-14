@@ -474,5 +474,9 @@
    "obligation": "a native Truant holder enters after the upkeep (residual knock-out replacement) and loafs on its first turn",
    "firing_step": 7
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T203801Z (tree 602d4cf28475), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T203801Z (tree 602d4cf28475), EXACT 1/1 at 24c80eef"
+ }
 }
