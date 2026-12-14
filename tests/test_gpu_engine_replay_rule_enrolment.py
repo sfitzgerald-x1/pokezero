@@ -132,11 +132,15 @@ class EnrolmentTests(unittest.TestCase):
     def test_the_four_request_copies_read_the_law(self):
         table = _table()
         self.assertTrue(_part_two_landed())
+        pairs = current_pairs()
         for path in PART2_REQUEST_COPIES:
-            disposition = table.get((REQUEST_KEY, path))
-            self.assertIsNotNone(disposition, path)
-            self.assertEqual(disposition[0], READS, path)
-            self.assertIn('request_law', (ROOT / path).read_text(), path)
+            # A copy that no longer names the forced-switch leaf drops out of the search; one that still does is
+            # classified as reading the law.
+            if (REQUEST_KEY, path) in pairs:
+                self.assertEqual(table[(REQUEST_KEY, path)][0], READS, path)
+            else:
+                self.assertNotIn((REQUEST_KEY, path), table, path)
+            self.assertIn('request_law.seat_requests', (ROOT / path).read_text(), path)
 
     def test_a_part_carries_no_pending_migration_of_its_own(self):
         """Once a part's change is in the tree, none of that part's pending migrations may remain.

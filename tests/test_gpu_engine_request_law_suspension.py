@@ -47,7 +47,7 @@ class _Engine(unittest.TestCase):
         import jax.numpy as j
         from gpu_engine import baton, combat, effects, entry, items, pursuit, transition
         from gpu_engine.state import empty_state
-        cls.jax, cls.j, cls.tr, cls.empty = jax, j, transition, empty_state
+        cls.jax, cls.j, cls.tr, cls.empty = jax, j, transition, staticmethod(empty_state)
         types = ['_none', 'normal', 'fighting', 'flying', 'poison', 'ground', 'rock', 'bug', 'ghost', 'steel', 'fire',
                  'water', 'grass', 'electric', 'psychic', 'ice', 'dragon', 'dark']
         meta = {'vocabulary': {'moves': cls.NAMES, 'types': types, 'abilities': ['_none'],
