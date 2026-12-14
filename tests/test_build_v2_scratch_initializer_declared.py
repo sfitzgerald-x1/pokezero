@@ -182,8 +182,13 @@ class DeclaredInitializerTests(unittest.TestCase):
 
     # -- (b) the fused learner's round-0 actor load -----------------------------------------------------------------
     def test_the_round_zero_actor_load_accepts_the_declared_initializer(self):
-        """The exact call the fused fresh start makes: v2_fused.load_actor on the iteration -1 snapshot, with the
-        reference run's provenance (v2_fused.run_provenance) under the 'first' role when the plan commits a calculator."""
+        """The fused fresh start's admission of the builder's archive: v2_fused.load_actor on the iteration -1 snapshot,
+        with the reference run's provenance (v2_fused.run_provenance) under the 'first' role when the plan commits a
+        calculator. This fixture's commitment is a stand-in digest with no tables, so no v5_calc is passed and the
+        production zero padding (v2_fused.load_actor's pre-layer branch, padded from the run's admitted committed
+        tables) is NOT exercised here; it is exercised by #2110's
+        tests.test_declared_binding.FusedPreLayerProvenanceTests.test_the_initializer_is_admitted_and_padded_from_the_committed_tables
+        (load_actor with v5_calc=(tables, layer), asserting the v5_calc parameters appear)."""
         from gpu_engine import v2_fused
         for name in ('declared', 'calculator'):
             self.result(name); out = self.root / f'build-{name}'
@@ -280,6 +285,31 @@ class DeclaredInitializerTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             self.build(out, 'sets_only', 'sets_only')
         self.assertIn(f"scratch initializer: set source '{DEC}' is declared without a mechanics revision", str(caught.exception))
+        self.assertFalse(out.exists())
+
+    def test_a_runtime_whose_mechanics_differ_from_the_plans_is_refused_by_the_builder(self):
+        """The declared plan (set source and revision) on the sets-only runtime (no revision): the worker's
+        runtime/plan equality, before any weights or output."""
+        out = self.root / 'runtime-mechanics-mismatch'
+        with self.assertRaises(ValueError) as caught:
+            self.build(out, 'declared', 'sets_only')
+        self.assertIn('scratch initializer runtime: built on mechanics revision', str(caught.exception))
+        self.assertIn(REV, str(caught.exception))
+        self.assertFalse(out.exists())
+
+    def test_a_runtime_whose_set_source_differs_from_the_plans_is_refused_by_the_builder(self):
+        """The sets-only runtime with its set-source declaration removed, under the sets-only plan: the source
+        equality refuses on its own (the mechanics on both sides are absent and equal)."""
+        runtime = json.loads(Path(self.runtimes['sets_only']['path']).read_bytes())
+        runtime.pop('set_source')
+        record = worker_tests.record(self.root / 'runtime-no-source.json', runtime)
+        out = self.root / 'runtime-source-mismatch'
+        arguments = dict(self.arguments(out, 'sets_only', 'sets_only'), runtime=record['path'],
+                         runtime_sha256=record['sha256'])
+        with self.patched(), self.assertRaises(ValueError) as caught:
+            self.tool.build(**arguments)
+        self.assertIn('scratch initializer runtime: built on set source', str(caught.exception))
+        self.assertIn(DEC, str(caught.exception))
         self.assertFalse(out.exists())
 
     def test_a_revision_that_is_not_declarable_is_refused_by_the_builder(self):

@@ -199,6 +199,13 @@ def declared_plan(*, declaration, declaration_sha256, runtime, runtime_sha256, a
     profile, _, _, category = v5_worker._runtime_metadata(
         runtime_document, expected_pool_sha256=document['pool_sha256'], verify_pool_file=False)
     plan = v5_worker._declared_plan(document, profile, arm, category)
+    # The worker's equality between the runtime and the plan (v5_worker.load_inputs), before any weights or output:
+    # the runtime's set source and mechanics revision are exactly the plan's.
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
+    declared_source.require_equal(declared_source.runtime_declaration(runtime_document)[0], plan.set_source,
+                                  context='scratch initializer runtime')
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document, context='runtime'),
+                                     plan.mechanics_revision, context='scratch initializer runtime')
     return plan, document, runtime_document
 
 
