@@ -533,7 +533,8 @@ class EvaluatorTests(unittest.TestCase):
         return {'--p-setsource-cells': ('cells.json', self.CELLS), '--manifest-module': ('a2_manifest.py', self.MANIFEST_MOD),
                 '--manifest': ('m.json', json.dumps({'cells': list(manifest_cells)}))}
 
-    W_EQUIV = json.dumps({'schema': 'pokezero.a2.w_equivalence.v1', 'verdict': 'PASS', 'legs':
+    W_EQUIV = json.dumps({'schema': 'pokezero.a2.w_equivalence.v1', 'verdict': 'PASS', 'differing_coordinates': 0,
+                          'coverage': {'expected': 43, 'compared': 43, 'missing': [], 'extra': []}, 'source_binding': 'DECLARED', 'legs':
         [dict(case=c, boundaries_compared=6, verdict='PASS') for c in (WIT, PPW, SEAT)] +
         [dict(pair=p, boundaries_compared=6, verdict='PASS') for p in SLICE]})
 
@@ -579,6 +580,12 @@ class EvaluatorTests(unittest.TestCase):
         with mock.patch.object(ev, 'REGISTERED_W_EQUIVALENCE_SHA256', hashlib.sha256(short.encode()).hexdigest()):
             rc, v = self.run_extra(self.custom, dict(self.cells_files(), **{'--w-equivalence-receipt': ('weq.json', short)}))
             self.assertEqual(rc, 1);self.assertIn('legs do not cover', json.dumps(v['failures']))   # a slice pair missing
+        for key, value, want in (('differing_coordinates', 2, 'differing_coordinates'), ('source_binding', 'WITNESS_LITERAL', 'source_binding'),
+                                 ('coverage', {'missing': ['x'], 'extra': []}, 'coverage')):
+            bad = json.loads(self.W_EQUIV);bad[key] = value;bad = json.dumps(bad)
+            with self.subTest(key), mock.patch.object(ev, 'REGISTERED_W_EQUIVALENCE_SHA256', hashlib.sha256(bad.encode()).hexdigest()):
+                rc, v = self.run_extra(self.custom, dict(self.cells_files(), **{'--w-equivalence-receipt': ('weq.json', bad)}))
+                self.assertEqual(rc, 1);self.assertIn(want, json.dumps(v['failures']))
         rc, v = self.run_extra(self.custom, self.cells_files())            # no W equivalence receipt
         self.assertEqual(rc, 1);self.assertIn('W equivalence', json.dumps(v['failures']))
         def qualifying(fx):self.custom(fx);fx.runs['fault-sleep']['meta']['qualifying'] = True

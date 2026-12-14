@@ -1330,6 +1330,13 @@ def w_equivalence_scope(doc, runs, slice_pairs):
         done.add(key)
     need = legal_witness_cases(runs) | {f'pair:{p}' for p in slice_pairs}
     if need - done:problems.append(f'legs do not cover {sorted(need - done)[:5]} ({len(need - done)} missing)')
+    cov = doc.get('coverage') if isinstance(doc.get('coverage'), dict) else {}
+    if cov.get('missing') != [] or cov.get('extra') != []:problems.append(f'coverage missing/extra not empty ({canonical(cov)[:160]})')
+    if doc.get('differing_coordinates') != 0:problems.append(f'differing_coordinates {doc.get("differing_coordinates")!r}')
+    for leg in legs:
+        if leg.get('differing_coordinates', 0) != 0:problems.append(f'leg {leg.get("case") or leg.get("pair")}: differing coordinates')
+    sb = doc.get('source_binding')
+    if sb != 'DECLARED':problems.append(f'source_binding is not declared ({canonical(sb)[:80]})')
     return problems
 
 
