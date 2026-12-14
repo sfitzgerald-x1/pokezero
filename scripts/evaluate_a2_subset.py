@@ -34,6 +34,12 @@ Checks, applied to the PRE-START surface (the witness families, the controls and
                  knocked-off mark of a reader that keeps none, only) reported equal EXACTLY the set the frozen
                  applicability predicates enumerate over the boundaries and the capability manifest; counts and
                  denominators by reader, role and classification; either status on any other key fails
+  10 skipped P/W cells: on a custom-set witness run, run.json pw_skipped_cells == the expanded frozen
+                 a2_p_setsource_cells.json == a2_manifest.p_setsource_cells(manifest), exactly; on any run with slice or
+                 bridge rows, pw_skipped_cells is empty and no row has pw_skip_applied
+  11 W refusals  on witness runs, the W_REFUSED rows equal the frozen a2_expected_w_refusals.json exactly per case and
+                 kind: count = the number of W_REFUSED rows of that kind in the case, first_step = their first step.
+                 Bridge and slice rows stay at zero W_REFUSED; P_REFUSED is never exempt
   9 controls     a fault run: all three readers agree on its family and an anchor in its family fails on a declared
                  witness; the overlay run: S-PP fails independently in D, in W and in P on a PP witness, and its
                  companion passes; the seat control: an ownership diff on the suspended-seat case
@@ -61,6 +67,8 @@ READERS = ('D', 'W', 'P')
 CLASSES = ('COMPARED', 'OWNERSHIP_DIFF', 'W_REFUSED', 'P_REFUSED', 'D_ERROR',
            'POST_DIVERGENCE', 'GAME_IDENTITY_REFUSED', 'NOT_REQUESTED_BOTH', 'TERMINAL_BOUNDARY')
 REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED', 'D_ERROR', 'GAME_IDENTITY_REFUSED')
+CELL_ROLES = ('field', 'own', 'opponent', 'actions', 'stats')
+CELL_KINDS = ('numeric', 'categorical')
 KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion')
 FAMILIES = ('pp', 'item', 'sleep', 'seat')
 ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep'}
@@ -362,10 +370,11 @@ def check_identity_and_divergence(run, bridge, v):
             v.fail(run.name, 'divergence', f'{case} step {step}: a witness never diverges from its own simulator')
 
 
-def check_refusals_and_parity(run, v):
+def check_refusals_and_parity(run, v, expected_w=None):
     clean = run.meta['kind'] in ('clean', 'companion')
     for k, r in sorted(run.by_key.items()):
-        if r['class'] in REFUSAL_CLASSES:v.fail(run.name, 'refusals', f'{k}: {r["class"]}')
+        if r['class'] in REFUSAL_CLASSES and not (r['class'] == 'W_REFUSED' and k[0] == 'witness' and expected_w is not None):
+            v.fail(run.name, 'refusals', f'{k}: {r["class"]}')
         if clean and r['class'] == 'OWNERSHIP_DIFF':v.fail(run.name, 'ownership', f'{k}: {r.get("diffs")}')
         if r['class'] == 'COMPARED':
             parity = r['parity']
@@ -546,6 +555,52 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
             v.count('authored.facts')
 
 
+def expand_cells(doc):
+    """The frozen a2_p_setsource_cells.json as a set of '<role>:<kind>:<column>' keys (inclusive column ranges)."""
+    if not isinstance(doc, dict) or doc.get('schema') != 'pokezero.a2.p_setsource_cells.v1' or not isinstance(doc.get('cells'), list):
+        raise Refuse('p_setsource_cells: schema pokezero.a2.p_setsource_cells.v1 with a cells list required')
+    keys = set()
+    for c in doc['cells']:
+        cols = c.get('columns') if isinstance(c, dict) else None
+        if (not isinstance(c, dict) or c.get('role') not in CELL_ROLES or c.get('kind') not in CELL_KINDS
+                or not isinstance(cols, list) or len(cols) != 2 or not all(type(x) is int for x in cols) or cols[0] > cols[1]):
+            raise Refuse(f'p_setsource_cells: malformed cell {c!r}')
+        keys |= {f'{c["role"]}:{c["kind"]}:{i}' for i in range(cols[0], cols[1] + 1)}
+    return keys
+
+
+def check_skipped_cells(run, frozen, recomputed, v):
+    reported = run.meta.get('pw_skipped_cells')
+    bridge = any(k[0] == 'bridge' for k in run.by_key)
+    if bridge:
+        if reported:v.fail(run.name, 'skipped_cells', 'a run with slice or bridge rows skipped P/W cells')
+        if any(r.get('pw_skip_applied') for r in run.rows):v.fail(run.name, 'skipped_cells', 'pw_skip_applied on a slice or bridge run')
+        return
+    if reported is None:return   # not a custom-set witness run
+    if frozen is None:raise Refuse(f'{run.name}: pw_skipped_cells needs --p-setsource-cells and the manifest')
+    if not isinstance(reported, list) or reported != sorted(set(reported)):raise Refuse(f'{run.name}: pw_skipped_cells is not a sorted list')
+    if set(reported) != frozen:
+        v.fail(run.name, 'skipped_cells', f'skipped {sorted(set(reported) - frozen)[:5]} not frozen; frozen {sorted(frozen - set(reported))[:5]} not skipped')
+    v.counts[f'skipped_cells.{run.name}'] = len(reported)
+
+
+def check_w_refusals(run, expected, v):
+    """Witness W_REFUSED rows against the frozen expected refusals, exactly per case and kind."""
+    observed = {}
+    for (source, case, step, seat), r in sorted(run.by_key.items()):
+        if source != 'witness' or r['class'] != 'W_REFUSED':continue
+        info = r.get('w_refusal')
+        if not isinstance(info, dict) or 'kind' not in info:raise Refuse(f'{run.name}: {case} step {step}: W_REFUSED without w_refusal.kind')
+        o = observed.setdefault(case, {}).setdefault(info['kind'], {'count': 0, 'first_step': step})
+        o['count'] += 1;o['first_step'] = min(o['first_step'], step)
+    cases = {c for (s, c, _, _) in run.by_key if s == 'witness'}
+    want = {c: k for c, k in expected['cases'].items() if c in cases}
+    if observed != want:
+        for case in sorted(set(observed) | set(want)):
+            if observed.get(case) != want.get(case):
+                v.fail(run.name, 'w_refusals', f'{case}: observed {observed.get(case)}, expected {want.get(case)}')
+
+
 def check_no_conflicts(run, v):
     """A clean run shows no pin conflict in any reader on any witness: the disjoint-pin injection runs only in its own
     control run."""
@@ -557,8 +612,9 @@ def check_no_conflicts(run, v):
                         v.fail(run.name, 'conflicts', f'{case} step {step}: {reader} shows {mon["belief_conflicts"]} pin conflict(s)')
 
 
-def load_applicability(path):
-    """The frozen applicability predicates, loaded by path; refused unless they import only the stdlib and a2_records."""
+def load_applicability(path, entry='enumerate_cells'):
+    """A frozen helper module (the applicability predicates, the manifest helper), loaded by path; refused unless it
+    imports only the stdlib and a2_records, and exposes `entry`."""
     path = Path(path)
     if not path.is_file():raise Refuse(f'missing {path}')
     tree = ast.parse(path.read_text(), str(path))
@@ -569,9 +625,9 @@ def load_applicability(path):
         for n in names:
             if n not in allowed and n.split('.')[0] not in sys.stdlib_module_names:
                 raise Refuse(f'{path}: imports {n!r}; the predicates must not import a reader')
-    spec = importlib.util.spec_from_file_location('a2_applicability_frozen', path)
+    spec = importlib.util.spec_from_file_location(f'a2_frozen_{path.stem}', path)
     module = importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    if not callable(getattr(module, 'enumerate_cells', None)):raise Refuse(f'{path}: no enumerate_cells(boundary, capabilities)')
+    if not callable(getattr(module, entry, None)):raise Refuse(f'{path}: no {entry}()')
     return module, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -670,6 +726,23 @@ def evaluate(args):
             expects.append(e)
     if not expects:raise Refuse('no expect files')
     collector = read_json(args.collector) if args.collector else None
+    expected_w = None
+    if args.expected_w_refusals:
+        expected_w = read_json(args.expected_w_refusals, 'pokezero.a2.expected_refusals.v1')
+        if not isinstance(expected_w.get('cases'), dict):raise Refuse('expected refusals: no cases object')
+        for case, kinds in expected_w['cases'].items():
+            for kind, rec in (kinds.items() if isinstance(kinds, dict) else [(None, None)]):
+                if not isinstance(rec, dict) or type(rec.get('count')) is not int or type(rec.get('first_step')) is not int:
+                    raise Refuse(f'expected refusals: {case} {kind}: count and first_step integers required')
+    frozen_cells = None
+    if args.p_setsource_cells or args.manifest_module or args.manifest:
+        if not (args.p_setsource_cells and args.manifest_module and args.manifest):
+            raise Refuse('--p-setsource-cells, --manifest-module and --manifest go together')
+        frozen_cells = expand_cells(read_json(args.p_setsource_cells))
+        mod, _ = load_applicability(args.manifest_module, 'p_setsource_cells')
+        recomputed = mod.p_setsource_cells(read_json(args.manifest))
+        if set(recomputed) != frozen_cells:
+            raise Refuse('the frozen p_setsource_cells differs from a2_manifest.p_setsource_cells(manifest)')
     plan_sha256 = hashlib.sha256(Path(args.plan).read_bytes()).hexdigest() if args.plan else None
     universe = None
     if args.belief_universe:
@@ -685,7 +758,9 @@ def evaluate(args):
     for run in runs:
         check_accounting(run, slice_pairs, bridge, v)
         check_identity_and_divergence(run, bridge, v)
-        check_refusals_and_parity(run, v)
+        check_refusals_and_parity(run, v, expected_w)
+        if expected_w is not None:check_w_refusals(run, expected_w, v)
+        check_skipped_cells(run, frozen_cells, None, v)
         check_anchors(run, v)
         if run.meta['kind'] in ('clean', 'companion'):
             check_authored(run, expects, collector, capabilities, v, universe, plan_sha256)
@@ -717,6 +792,10 @@ def main(argv=None):
     ap.add_argument('--slice-pairs', required=True)
     ap.add_argument('--expect-dir', action='append', default=[], required=True)
     ap.add_argument('--collector')
+    ap.add_argument('--expected-w-refusals', help='a2_expected_w_refusals.json (witness runs only)')
+    ap.add_argument('--p-setsource-cells', help='a2_p_setsource_cells.json, the frozen P/W skipped cells')
+    ap.add_argument('--manifest-module', help='gpu_engine/a2_manifest.py, loaded by path')
+    ap.add_argument('--manifest', help='a2_manifest.json')
     ap.add_argument('--plan', help='the registered acceptance plan; its sha256 gates the authored law_posterior tolerance')
     ap.add_argument('--belief-universe', help='a2_belief_universe.json: the exact witness universe of the belief facts')
     ap.add_argument('--applicability')

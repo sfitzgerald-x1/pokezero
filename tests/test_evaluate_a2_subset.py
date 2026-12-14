@@ -371,6 +371,63 @@ class EvaluatorTests(unittest.TestCase):
         self.assertGreaterEqual(ev.posterior_ulps(wrong, want)[0], 2 ** 10)
         self.assertFalse(ev.same_posterior(wrong, want))
 
+    def run_extra(self, mutate, files):
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d);mutate(fx);args = fx.write()
+            for flag, (name, text) in files.items():
+                (Path(d) / name).write_text(text);args += [flag, str(Path(d) / name)]
+            out = Path(d) / 'v.json'
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = ev.main(args + ['--out', str(out)])
+            return rc, json.loads(out.read_text()) if out.exists() else None
+
+    CELLS = json.dumps({'schema': 'pokezero.a2.p_setsource_cells.v1', 'cells': [
+        {'role': 'opponent', 'kind': 'numeric', 'columns': [3, 4], 'reads': ['x:1']}]})
+    MANIFEST_MOD = "def p_setsource_cells(manifest):\n    return sorted(manifest['cells'])\n"
+
+    def cells_files(self, manifest_cells=('opponent:numeric:3', 'opponent:numeric:4')):
+        return {'--p-setsource-cells': ('cells.json', self.CELLS), '--manifest-module': ('a2_manifest.py', self.MANIFEST_MOD),
+                '--manifest': ('m.json', json.dumps({'cells': list(manifest_cells)}))}
+
+    def test_skipped_cells_equal_the_frozen_set(self):
+        ok = lambda fx: fx.runs['fault-sleep']['meta'].update(pw_skipped_cells=['opponent:numeric:3', 'opponent:numeric:4'])
+        rc, v = self.run_extra(ok, self.cells_files());self.assertEqual(rc, 0, v and v['failures'])
+        bad = lambda fx: fx.runs['fault-sleep']['meta'].update(pw_skipped_cells=['opponent:numeric:3'])
+        rc, v = self.run_extra(bad, self.cells_files());self.assertEqual(rc, 1)
+        self.assertIn('skipped_cells', {f['check'] for f in v['failures']})
+
+    def test_frozen_cells_must_equal_the_manifest_recomputation(self):
+        rc, _ = self.run_extra(lambda fx: None, self.cells_files(manifest_cells=['opponent:numeric:3']));self.assertEqual(rc, 2)
+
+    def test_slice_runs_skip_nothing(self):
+        def m(fx):fx.runs['clean']['rows'][-1]['pw_skip_applied'] = True
+        rc, v = self.run_extra(m, self.cells_files());self.assertEqual(rc, 1)
+        self.assertIn('skipped_cells', {f['check'] for f in v['failures']})
+
+    def expected(self, cases):
+        return {'--expected-w-refusals': ('w.json', json.dumps({'schema': 'pokezero.a2.expected_refusals.v1',
+                                                                'adaptation_sha256': 'x', 'cases': cases}))}
+
+    def test_witness_w_refusals_match_exactly(self):
+        def m(fx):
+            # Every run of the witness shows the same frozen refusal.
+            for run in fx.runs.values():
+                for r in run['rows']:
+                    if r['case'] == WIT and r['step'] == 1 and r['seat'] == 0:
+                        r.update({'class': 'W_REFUSED', 'w_refusal': {'kind': 'MALFORMED_LINE', 'reason': 'r', 'first_step': 1}})
+        rc, v = self.run_extra(m, self.expected({WIT: {'MALFORMED_LINE': {'count': 1, 'first_step': 1}}}))
+        self.assertNotIn('w_refusals', {f['check'] for f in v['failures']}, v['failures'])
+        self.assertNotIn('refusals', {f['check'] for f in v['failures']})
+        rc, v = self.run_extra(m, self.expected({WIT: {'MALFORMED_LINE': {'count': 2, 'first_step': 1}}}))
+        self.assertIn('w_refusals', {f['check'] for f in v['failures']})
+        rc, v = self.run_extra(lambda fx: None, self.expected({WIT: {'request': {'count': 1, 'first_step': 0}}}))
+        self.assertIn('w_refusals', {f['check'] for f in v['failures']})
+
+    def test_bridge_w_refusals_never_exempt(self):
+        def m(fx):fx.runs['clean']['rows'][-1].update({'class': 'W_REFUSED', 'w_refusal': {'kind': 'request'}})
+        rc, v = self.run_extra(m, self.expected({}))
+        self.assertIn('refusals', {f['check'] for f in v['failures']})
+
     def test_a_conflict_in_a_clean_run_fails(self):
         def m(fx):fx.runs['clean']['facts'][2]['facts']['W'][0]['own'][0]['belief_conflicts'] = 1
         self.assert_fails('conflicts', m)
