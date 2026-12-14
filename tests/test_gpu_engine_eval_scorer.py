@@ -90,7 +90,7 @@ class ScoreConventionTests(unittest.TestCase):
 
     def test_recorded_scores_convert_exactly_to_totals(self):
         self.assertEqual([S.quarters(v) for v in (0.0, .25, .5, .75, 1.0, 1, Fraction(3, 4))], [0, 1, 2, 3, 4, 4, 3])
-        for bad in (.3, 1.25, -0.25, True, '0.5', None, float('nan')):
+        for bad in (.3, 1.25, -0.25, True, '0.5', None, float('nan'), float('inf')):
             with self.subTest(bad=bad), self.assertRaises(ScorerError):
                 S.quarters(bad)
 

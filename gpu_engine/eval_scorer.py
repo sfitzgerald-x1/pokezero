@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
+import math
 import random
 from typing import Any, Iterable
 
@@ -192,6 +193,8 @@ def quarters(score: Any) -> int:
     .25, .5, .75 or 1, refused otherwise."""
     if type(score) not in (float, int, Fraction):
         raise ScorerError('scorer: a recorded cluster score is a float, int or Fraction')
+    if type(score) is float and not math.isfinite(score):
+        raise ScorerError('scorer: a recorded cluster score is a two-seat mean (0, .25, .5, .75 or 1)')
     total = Fraction(score) * CLUSTER_TOTAL_MAX
     if total.denominator != 1 or not 0 <= total <= CLUSTER_TOTAL_MAX:
         raise ScorerError('scorer: a recorded cluster score is a two-seat mean (0, .25, .5, .75 or 1)')

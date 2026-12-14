@@ -464,7 +464,7 @@ class BankTests(unittest.TestCase):
                                                         source_hash=set_source.lineage(DEC).source_hash,
                                                         dist_tree='0' * 64)),
                 'another seed domain': dict(seed_domain='other-domain'),
-                'another address range': dict(address_start=5002),
+                'another address range': dict(address_stop=5009),
                 'another seed base': dict(battle_seed_base=901),
                 'no root identity': dict(root_identity=None),
         }.items():
