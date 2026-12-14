@@ -4,6 +4,7 @@ recorded, how the worker reads it, and the fused launch check that makes a decla
 The four-rank refusals through ``v2_fused.main`` are in test_v2_fused_launch_refusals (cases 8 and 9); these are the
 plan, loader and check-function cases, on the worker test fixture's bound declaration and runtime."""
 from dataclasses import replace
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
@@ -28,6 +29,14 @@ def refuses(checks, action, pattern):
         checks.fail(f'expected a refusal matching {pattern!r}')
 
 
+def accepts(checks, action):
+    """action() must return; any exception fails the asking test (it does not error it)."""
+    try:
+        return action()
+    except Exception as error:   # noqa: BLE001
+        checks.fail(f'expected acceptance, got {type(error).__name__}: {error}')
+
+
 class PlanTests(unittest.TestCase):
     def setUp(self):
         self.authored = worker_tests.WorkerTests()
@@ -41,15 +50,25 @@ class PlanTests(unittest.TestCase):
                 constructor_seed_start=10_000, sampling_seed_start=10_000, gender_seed=60, gender_domain=7,
                 gender_root_start=10_000))
 
-    def declaration(self, name, plan, **changes):
-        return worker_tests.record(self.root / f'plan-{name}.json', dict(plan.manifest(), **changes))
+    def read(self, document):
+        """The worker's declaration reader (v5_worker._declared_plan) on a declaration document, with the fixture's
+        runtime metadata. A compact plan's gender ranges need a gender policy the fixture runtime does not carry, so the
+        reader is called directly rather than through load_inputs."""
+        from pokezero import v5_worker
+        with patch.object(ActorContract, 'champion', return_value=self.contract), patch.object(phase, 'GAMES_PER_ARM', 4):
+            profile, _, _, category = v5_worker._runtime_metadata(self.runtime, expected_pool_sha256=self.recipe.pool_sha256)
+            return v5_worker._declared_plan(document, profile, 'B0', category)
+
+    def declaration(self, plan, **changes):
+        return json.loads(run._json(dict(plan.manifest(), **changes)))
 
     def test_a_declared_compact_plan_records_the_mode_and_round_trips_through_the_worker(self):
         declared = replace(self.compact, learner_token_backward=FIXED_ROLE_FP32)
         manifest = declared.manifest()
-        self.assertEqual(manifest['learner_token_backward'], FIXED_ROLE_FP32)
+        self.assertEqual(manifest.get('learner_token_backward'), FIXED_ROLE_FP32)
         self.assertEqual({k: v for k, v in manifest.items() if k != 'learner_token_backward'}, self.compact.manifest())
-        loaded = self.authored.load(self.declaration('declared', declared), self.runtime_record, self.contract).plan
+        document = self.declaration(declared)
+        loaded = accepts(self, lambda: self.read(document))
         self.assertEqual(loaded, declared)
         self.assertEqual(loaded.learner_token_backward, FIXED_ROLE_FP32)
 
@@ -58,8 +77,11 @@ class PlanTests(unittest.TestCase):
             with self.subTest(compact=plan.compact):
                 self.assertNotIn('learner_token_backward', plan.manifest())
                 self.assertIsNone(plan.learner_token_backward)
-        loaded = self.authored.load(self.document, self.runtime_record, self.contract).plan
-        self.assertIsNone(loaded.learner_token_backward)
+        for plan in (self.recipe, self.compact):
+            with self.subTest(compact=plan.compact):
+                loaded = accepts(self, lambda: self.read(self.declaration(plan)))
+                self.assertEqual(loaded, plan)
+                self.assertIsNone(loaded.learner_token_backward)
 
     def test_only_the_exact_mode_is_accepted(self):
         for value in (1, True, '', 'fixed-role-fp32-v2', ' fixed-role-fp32-v1', b'fixed-role-fp32-v1'):
@@ -77,9 +99,8 @@ class PlanTests(unittest.TestCase):
                                      ('number', 1, "learner_token_backward is exactly"),
                                      ('other', 'fixed-role-fp32-v2', "learner_token_backward is exactly")):
             with self.subTest(value=value):
-                document = self.declaration(name, self.compact, learner_token_backward=value)
-                refuses(self, lambda: self.authored.load(document, self.runtime_record, self.contract),
-                        pattern)
+                document = self.declaration(self.compact, learner_token_backward=value)
+                refuses(self, lambda: self.read(document), pattern)
 
 
 class FusedCheckTests(unittest.TestCase):
@@ -90,7 +111,7 @@ class FusedCheckTests(unittest.TestCase):
         return v2_fused.check_declared_token_backward(plan, args)
 
     def test_a_declaring_plan_needs_the_mode_and_the_startup_flag_on_every_launch(self):
-        self.assertIsNone(self.check(FIXED_ROLE_FP32))
+        self.assertIsNone(accepts(self, lambda: self.check(FIXED_ROLE_FP32)))
         refuses(self, lambda: self.check(FIXED_ROLE_FP32, mode=None),
                 "the plan declares learner token backward 'fixed-role-fp32-v1'; every launch needs")
         refuses(self, lambda: self.check(FIXED_ROLE_FP32, startup=False),
@@ -104,8 +125,8 @@ class FusedCheckTests(unittest.TestCase):
         """No declaration: adoption (no startup flag), an off run and a fixed start are all left to the existing checks."""
         for mode, startup in ((FIXED_ROLE_FP32, False), (None, False), (FIXED_ROLE_FP32, True)):
             with self.subTest(mode=mode, startup=startup):
-                self.assertIsNone(self.check(None, mode=mode, startup=startup))
-        self.assertIsNone(self.check(None, compact=False, mode=None, startup=False))
+                self.assertIsNone(accepts(self, lambda: self.check(None, mode=mode, startup=startup)))
+        self.assertIsNone(accepts(self, lambda: self.check(None, compact=False, mode=None, startup=False)))
 
     def test_the_check_runs_right_after_prepare_in_main(self):
         """Structural: main() calls it on the prepared plan before anything else uses the plan."""
