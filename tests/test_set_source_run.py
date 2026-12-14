@@ -478,8 +478,11 @@ class PlanAndRuntimeTests(unittest.TestCase):
             w.prepare_runtime(on_engine)
         with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
             python.prepare(inputs)
+        declared_runtime = dict(self.runtime, set_source=dict(name=DEC, root='/unit/december'))
+        with self.assertRaisesRegex(EngineMechanicsMismatch, r'v5_worker\._prepare_runtime: .*undeclared mechanics revision'):
+            w._prepare_runtime(declared_runtime, {}, expected_pool_sha256='p' * 64)
         with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
-            w._prepare_runtime(dict(self.runtime, set_source=dict(name=DEC, root='/unit/december')), {}, expected_pool_sha256='p' * 64)
+            w._prepare_runtime(dict(declared_runtime, mechanics_revision=_engine_revision()), {}, expected_pool_sha256='p' * 64)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -929,9 +932,11 @@ def _registered(*revisions):
 
 class MechanicsRevisionModuleTests(unittest.TestCase):
     def test_nothing_is_declarable_until_the_engine_constant_lands(self):
+        """The engine's constant has landed: it is the one declarable revision; nothing else is."""
         from pokezero import mechanics_revision as m
-        self.assertEqual(m.DECLARABLE, ())
+        self.assertEqual(m.DECLARABLE, (_engine_revision(),))
         self.assertIsNone(m.check(None))
+        self.assertEqual(m.check(_engine_revision()), _engine_revision())
         for value in (REV, m.champion_revision()):
             with self.subTest(value=value), self.assertRaises(m.MechanicsRevisionError):
                 m.check(value)
@@ -1146,8 +1151,16 @@ class MechanicsPlanAndRuntimeTests(unittest.TestCase):
             with self.subTest(route='prepare'), \
                     self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
                 python.prepare(inputs)
-            with self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
+            with self.assertRaisesRegex(EngineMechanicsMismatch,
+                                        rf"v5_worker\._prepare_runtime: .*received mechanics revision '{REV}'"):
                 w._prepare_runtime(dict(self.runtime, mechanics_revision=REV), {}, expected_pool_sha256='p' * 64)
+        # On the engine's own (registered) revision, both device-table routes still refuse a declared plan or runtime.
+        on_engine = _Sealed(plan=NS(self_moves=False, set_posterior_law=None, set_source=None,
+                                    mechanics_revision=_engine_revision(), pool_sha256='p' * 64))
+        with self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
+            w.prepare_runtime(on_engine)
+        with self.assertRaisesRegex(ValueError, 'declaring a mechanics revision collects on the device route only'):
+            w._prepare_runtime(dict(self.runtime, mechanics_revision=_engine_revision()), {}, expected_pool_sha256='p' * 64)
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
