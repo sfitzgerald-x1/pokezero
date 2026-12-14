@@ -868,8 +868,40 @@ class CollectorLane:
             out.append(tree)
         return tuple(out)
 
+    def lower_only(self, policy_actions, chance=None):
+        """Development diagnosis (A2_LOWER_ONLY=1, with --execution eager so nothing else compiles): trace and LOWER
+        the collector program exactly as RefillCollector.compile does (bind_calc, the start, every level's kernel
+        under the trace memo), with NO .compile() and no execution, so a tracing or shape error surfaces with its
+        traceback within host limits. Prints LOWER_OK with the lowering seconds and exits."""
+        import jax
+        from . import trace_memo
+        params = self.params(policy_actions, chance)
+        c = self.collector
+        timings = {}
+        with jax.disable_jit(False), forced_actor():
+            c.bind_calc(params)
+            device = self.roster.device
+            began = time.monotonic()
+            lanes, book = jax.eval_shape(c.start(), device)
+            rows = jax.eval_shape(lambda: self.v2.allocate_rows(c.row_capacity()))
+            c.start().lower(device)
+            timings['start_lower'] = round(time.monotonic() - began, 1)
+            memo = trace_memo.Session()
+            for level in range(len(c.levels)):
+                began = time.monotonic()
+                with memo:
+                    text = c.kernel(level).lower(lanes, book, rows, device, params).as_text()
+                timings[f'kernel_lower_{c.levels[level].lanes}'] = round(time.monotonic() - began, 1)
+                timings[f'kernel_text_sha256_{c.levels[level].lanes}'] = hashlib.sha256(text.encode()).hexdigest()
+                del text
+            memo.close()
+        print(json.dumps(dict(LOWER_OK=True, timings=timings)), flush=True)
+        sys.exit(0)
+
     def step(self, policy_actions, chance=None):
         import jax
+        if os.environ.get('A2_LOWER_ONLY'):
+            self.lower_only(policy_actions, chance)
         before = int(self.count)
         if not _ENGINE.get('eager') and not self.compiled:
             # Compiled execution goes through the trainer's own entry (v2_collector.RefillCollector.compile, as the
