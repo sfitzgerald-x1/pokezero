@@ -121,7 +121,8 @@ class DigestCoverageTests(unittest.TestCase):
                 self.assertNotEqual(rs.digest(left), rs.digest(right))
         self.assertEqual(rs.digest((1, 2)), rs.digest([1, 2]))
         self.assertEqual(rs.digest(dict(b=1, a=2)), rs.digest(dict(a=2, b=1)))
-        for bad in (float('nan'), object(), {1: 0, '1': 1}, {1, 2}):
+        self.assertNotEqual(rs.digest({1: 0, '1': 1}), rs.digest({1: 1, '1': 0}))   # keys are type-tagged
+        for bad in (float('nan'), object(), {1, 2}, {object(): 1}):
             with self.subTest(bad=bad):
                 refuses(self, lambda: rs.digest(bad), 'rank state digests')
 

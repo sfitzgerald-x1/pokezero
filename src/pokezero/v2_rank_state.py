@@ -63,9 +63,7 @@ def _encode(value, sink):
             _encode(item, sink)
         sink(b']')
     elif type(value) is dict:
-        keys = sorted(value, key=lambda key: (type(key).__name__, str(key)))
-        if len({(type(key).__name__, str(key)) for key in keys}) != len(keys):
-            raise ValueError('rank state digests need distinct mapping keys')
+        keys = sorted(value, key=lambda key: (type(key).__name__, repr(key)))
         sink(b'D' + str(len(keys)).encode() + b'{')
         for key in keys:
             _encode(key, sink)
