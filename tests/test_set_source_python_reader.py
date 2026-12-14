@@ -25,6 +25,7 @@ DEC_HASH = 'c77b19b6990ed2e5'   # the December source's hash, spelled out here (
 # A stand-in registered mechanics revision (the real registry is empty until the engine constant lands): 40 hex
 # characters, spelled out here, never the champion's.
 REV = '0123456789abcdef0123456789abcdef01234567'
+DEC_COMMIT = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'   # the sets-24c80eef checkout's own Showdown commit
 ROOT = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
 DEC_ROOT = os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
 NEEDS_BOTH = ('needs built checkouts of the default pin (POKEZERO_SHOWDOWN_ROOT, the mechanics) and of sets-24c80eef '
@@ -45,6 +46,22 @@ def _reader_fields(contract, vocabulary):
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
     return dict(showdown_root=ROOT, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
                 feature_masks=ObservationFeatureMasks(**masks), category_vocab=vocabulary, set_belief_source=True)
+
+
+def _verified(root, contract):
+    """``root`` verified as the mechanics checkout of ``contract`` by #2110's verifier (git HEAD and status, the compiled
+    tree computed by the declared Node, the dex loaded fresh by it), with the runtime document recording what is there."""
+    import hashlib, json, shutil, subprocess
+    from pathlib import Path
+    from pokezero.declared_binding import verify_mechanics_checkout
+    node = str(Path(shutil.which('node')).resolve(strict=True))
+    script = Path(set_source.__file__).resolve().parents[2] / 'gpu_engine' / 'gender_policy.cjs'
+    code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
+    tree = json.loads(subprocess.check_output([node, '-e', code, str(script), str(Path(root) / 'dist')], text=True))
+    runtime = dict(showdown=dict(root=str(Path(root).resolve()), commit=contract.showdown_revision,
+                                 compiled_tree_sha256=tree['sha256'],
+                                 node=dict(path=node, sha256=hashlib.sha256(Path(node).read_bytes()).hexdigest())))
+    return verify_mechanics_checkout(runtime, contract, context='test')
 
 
 def _backend(contract, config):
@@ -161,18 +178,30 @@ class UndeclaredReaderTests(unittest.TestCase):
         contract = replace(ActorContract.champion(), category_vocab_sha256=_vocab_sha(vocabulary),
                            categorical_vocab_size=vocabulary.size)
         refuse = AssertionError('a declared check ran on the undeclared reader')
-        names = ('check_declared_reader_pair', '_check_declared_config', '_check_declared_carrier', '_owned_source')
+        names = ('check_declared_reader_pair', '_check_declared_config', '_check_declared_carrier', '_owned_source',
+                 '_checked_mechanics')
         with contextlib.ExitStack() as stack:
             for name in names:
                 stack.enter_context(mock.patch.object(local_showdown, name, side_effect=refuse))
-            for name in ('_check_declared_reader', '_check_installed_engine'):
+            for name in ('_check_declared_reader', '_check_installed_engine', '_checked_declared_dex', '_cb_whitelist_key'):
                 stack.enter_context(mock.patch.object(LocalShowdownEnv, name, side_effect=refuse))
+            # the dex and the Choice Band whitelist come from exactly today's calls: the path-keyed dex cache of the
+            # resolved root, and the whitelist cache keyed by the source hash
+            dex_cache = stack.enter_context(mock.patch.object(local_showdown, 'load_showdown_dex_cached',
+                                                              wraps=local_showdown.load_showdown_dex_cached))
+            whitelist = stack.enter_context(mock.patch.object(local_showdown, 'cb_whitelist_for_source',
+                                                              wraps=local_showdown.cb_whitelist_for_source))
             config = LocalShowdownConfig(**_reader_fields(contract, vocabulary))
             backend = _backend(contract, config)
             self.assertIs(backend.env._belief_set_source, load_gen3_randbat_source_cached(ROOT))
             self.assertIsNone(backend.env._declared_source)
             observation, _ = _play(backend)
             self.assertEqual(_opponent_belief(observation)['species'], 'Gengar')
+            root = config.resolved_showdown_root()
+            self.assertTrue(dex_cache.call_args_list)
+            self.assertTrue(all(call == mock.call(root) for call in dex_cache.call_args_list))
+            self.assertTrue(backend.env.tier2_residuals_active())
+            whitelist.assert_called_once_with(backend.env._belief_set_source, local_showdown.load_showdown_dex_cached(root))
             env = LocalShowdownEnv(config)
             foreign = SimpleNamespace(belief_engine=PublicBattleBeliefEngine(format_id='gen3randombattle'),
                                       format_id='gen3randombattle', observation_format_id='gen3randombattle')
@@ -189,9 +218,11 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         cls.source = cls.tables.world.source
         cls.vocabulary = cls.tables.category_vocabulary
         cls.contract = ActorContract.for_set_source(DEC)
+        cls.checkout = _verified(ROOT, cls.contract)
 
     def config(self, **overrides):
-        fields = dict(_reader_fields(self.contract, self.vocabulary), set_source=DEC, set_source_tables=self.tables)
+        fields = dict(_reader_fields(self.contract, self.vocabulary), set_source=DEC, set_source_tables=self.tables,
+                      mechanics_checkout=self.checkout)
         return DeclaredSourceConfig(**dict(fields, **overrides))
 
     def with_source(self, source):
@@ -208,15 +239,18 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         self.assertEqual(set_source.source_payload_sha256(env._belief_set_source), set_source.source_payload_sha256(self.source))
         self.assertIs(env._belief_engine.set_source, env._belief_set_source)
         self.assertIsNone(env._process)
-        with _registered(REV):
-            for label, contract in (("the champion's mechanics", ActorContract.for_set_source(DEC)),
-                                    ('a registered mechanics revision', ActorContract.for_set_source(DEC, mechanics_revision=REV))):
-                with self.subTest(mechanics=label):
-                    self.assertEqual(contract.belief_set_source_hash, DEC_HASH)
-                    backend = _backend(contract, config)
-                    self.assertEqual(backend.env._belief_set_source.metadata.source_hash, DEC_HASH)
-                    backend._check_namespace()
-                    backend.close()
+        contract = ActorContract.for_set_source(DEC)   # the champion's mechanics: the verified checkout's revision
+        self.assertEqual(contract.belief_set_source_hash, DEC_HASH)
+        backend = _backend(contract, config)
+        self.assertEqual(backend.env._belief_set_source.metadata.source_hash, DEC_HASH)
+        backend._check_namespace()
+        _play(backend)
+        backend.close()
+        # the same config under another mechanics revision is refused (DeclaredMechanicsTests reads a second real root)
+        with _registered(REV), self.assertRaisesRegex(SetSourceError, "verified mechanics checkout is at "
+                                                      "f76228a1354b5d0f307ca2d16101294ad3a2308b, the contract's Showdown "
+                                                      f"revision is {REV}"):
+            _backend(ActorContract.for_set_source(DEC, mechanics_revision=REV), config)
 
     # (b) ------------------------------------------------------------------------------------------------------------
     def test_an_april_source_under_the_december_declaration_is_refused(self):
@@ -313,7 +347,7 @@ class DeclaredSourceReaderTests(unittest.TestCase):
     def test_a_subclass_with_the_right_fields_is_refused_at_use(self):
         made = object.__new__(_Subclass)
         for name, value in dict(_reader_fields(self.contract, self.vocabulary), set_source=DEC,
-                                set_source_tables=self.tables).items():
+                                set_source_tables=self.tables, mechanics_checkout=self.checkout).items():
             object.__setattr__(made, name, value)
         with self.assertRaisesRegex(SetSourceError, 'exactly a DeclaredSourceConfig'):
             LocalShowdownEnv(made)
@@ -587,6 +621,146 @@ class DeclaredSourceReaderTests(unittest.TestCase):
                                                     "the reader's config must be exactly a DeclaredSourceConfig, not "
                                                     "LocalShowdownConfig"):
                             _backend(contract, config)
+
+
+@unittest.skipUnless(ROOT and DEC_ROOT, NEEDS_BOTH)
+class DeclaredMechanicsTests(unittest.TestCase):
+    """Finding 4: a declared reader's root and dex are its VERIFIED mechanics checkout's, consumed at every use, on two
+    real checkouts at different Showdown revisions (the default pin's, the champion's mechanics; and 24c80eef's,
+    registered here as a stand-in declarable mechanics revision)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pokezero.live_protocol_actor import ActorContract
+        cls.enterClassContext(_registered(DEC_COMMIT))
+        cls.tables = set_source.load(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT)
+        cls.vocabulary = cls.tables.category_vocabulary
+        cls.april = ActorContract.for_set_source(DEC)                                  # the champion's mechanics
+        cls.december = ActorContract.for_set_source(DEC, mechanics_revision=DEC_COMMIT)  # 24c80eef's mechanics
+        cls.pin = _verified(ROOT, cls.april)
+        cls.dec = _verified(DEC_ROOT, cls.december)
+
+    def config(self, checkout, **overrides):
+        fields = dict(_reader_fields(self.april, self.vocabulary), showdown_root=None, set_source=DEC,
+                      set_source_tables=self.tables, mechanics_checkout=checkout)
+        return DeclaredSourceConfig(**dict(fields, **overrides))
+
+    def test_a_declared_reader_consumes_its_own_verified_checkouts_dex_on_two_real_roots(self):
+        from pathlib import Path
+        from pokezero.declared_binding import dex_sha256
+        self.assertNotEqual(Path(self.pin.root), Path(self.dec.root))
+        self.assertNotEqual(self.pin.revision, self.dec.revision)
+        roots = {}
+        for label, checkout, contract in (('pin', self.pin, self.april), ('24c80eef', self.dec, self.december)):
+            with self.subTest(root=label), mock.patch('pokezero.local_showdown.load_showdown_dex_cached',
+                                                      side_effect=AssertionError('the path-keyed dex cache was read')):
+                backend = _backend(contract, self.config(checkout))
+                env = backend.env
+                self.assertEqual(env.config.resolved_showdown_root(), Path(checkout.root))
+                self.assertEqual(dex_sha256(env._declared_dex), checkout.identity()['dex_sha256'])
+                self.assertIs(env._mechanics_dex(env.config.resolved_showdown_root()), env._declared_dex)
+                observation, _ = _play(backend)
+                roots[label] = (env.config.resolved_showdown_root(), dex_sha256(env._declared_dex))
+                self.assertEqual(_opponent_belief(observation)['species'], 'Gengar')
+        self.assertNotEqual(roots['pin'][0], roots['24c80eef'][0])
+
+    def test_a_checkout_at_another_revision_than_the_contract_is_refused(self):
+        for label, checkout, contract in (('the pin under 24c80eef mechanics', self.pin, self.december),
+                                          ("24c80eef under the champion's mechanics", self.dec, self.april)):
+            with self.subTest(case=label), self.assertRaisesRegex(
+                    SetSourceError, f"verified mechanics checkout is at {checkout.revision}, the contract's Showdown "
+                                    f"revision is {contract.showdown_revision}"):
+                _backend(contract, self.config(checkout))
+        # changed after construction: another verified checkout swapped into the config is refused at use
+        backend = _backend(self.april, self.config(self.pin))
+        object.__setattr__(backend.env.config, 'mechanics_checkout', self.dec)
+        with self.assertRaisesRegex(SetSourceError, 'verified mechanics checkout is at'):
+            backend.ingest(_lines())
+        with self.assertRaisesRegex(SetSourceError, 'another mechanics checkout than the verified one this env was built with'):
+            backend.env.observe('p1')
+
+    def test_a_wrong_or_unverified_root_is_refused(self):
+        with self.assertRaisesRegex(SetSourceError, "showdown_root .* is not its verified mechanics checkout's root"):
+            self.config(self.pin, showdown_root=DEC_ROOT)
+        for label, checkout in (('none', None), ('a copy', dataclasses.replace(self.pin)),
+                                ('a stand-in', SimpleNamespace(**{f.name: getattr(self.pin, f.name)
+                                                                  for f in dataclasses.fields(self.pin)}))):
+            with self.subTest(checkout=label), self.assertRaisesRegex(SetSourceError, 'needs its verified mechanics checkout'):
+                self.config(checkout)
+        backend = _backend(self.april, self.config(self.pin))
+        object.__setattr__(backend.env.config, 'showdown_root', DEC_ROOT)
+        with self.assertRaisesRegex(SetSourceError, "is not its verified mechanics checkout's root"):
+            backend.ingest(_lines())
+        with self.assertRaisesRegex(SetSourceError, "is not its verified mechanics checkout's root"):
+            backend.env.config.resolved_showdown_root()
+
+    def test_a_changed_environment_never_moves_the_declared_root_or_dex(self):
+        from pathlib import Path
+        reference, _ = _play(_backend(self.april, self.config(self.pin)))
+        with mock.patch.dict(os.environ, POKEZERO_SHOWDOWN_ROOT=DEC_ROOT):
+            backend = _backend(self.april, self.config(self.pin))
+            self.assertEqual(backend.env.config.resolved_showdown_root(), Path(self.pin.root))
+            observation, _ = _play(backend)
+        _same_observation(self, observation, reference)
+
+    def test_a_stale_path_keyed_dex_cache_is_never_read_and_a_changed_own_dex_is_refused(self):
+        from pokezero.dex import load_showdown_dex
+        reference, _ = _play(_backend(self.april, self.config(self.pin)))
+        stale = load_showdown_dex(DEC_ROOT)   # another checkout's dex, cached under this checkout's path
+        with mock.patch('pokezero.local_showdown.load_showdown_dex_cached', return_value=stale) as cached:
+            observation, _ = _play(_backend(self.april, self.config(self.pin)))
+        cached.assert_not_called()
+        _same_observation(self, observation, reference)
+        backend = _backend(self.april, self.config(self.pin))
+        lines = _lines()
+        backend.ingest(lines)
+        move = next(iter(backend.env._declared_dex.moves.values()))
+        object.__setattr__(move, 'base_power', move.base_power + 1)
+        with self.assertRaisesRegex(SetSourceError, "the env's mechanics dex is not the verified checkout's"):
+            backend.ingest(['|'])
+        with self.assertRaisesRegex(SetSourceError, "the env's mechanics dex is not the verified checkout's"):
+            backend.encode(SimpleNamespace(own_request_line=lines[-1]))
+        with self.assertRaisesRegex(SetSourceError, "the env's mechanics dex is not the verified checkout's"):
+            backend.env._mechanics_dex(backend.env.config.resolved_showdown_root())
+
+    def test_the_choice_band_whitelist_is_keyed_by_source_and_dex(self):
+        from pokezero import local_showdown
+        from pokezero.declared_binding import dex_sha256
+        keys = {}
+        with mock.patch('pokezero.local_showdown.cb_whitelist_for_source',
+                        side_effect=AssertionError('the source-hash-keyed cache was read')):
+            for label, checkout, contract in (('pin', self.pin, self.april), ('24c80eef', self.dec, self.december)):
+                env = _backend(contract, self.config(checkout)).env
+                dex = env._mechanics_dex(env.config.resolved_showdown_root())
+                key = env._cb_whitelist_key(dex)
+                self.assertEqual(key, (self.tables.lineage.source_payload_sha256, dex_sha256(dex)))
+                whitelist = env._cb_whitelist(dex)
+                self.assertIs(local_showdown._DECLARED_CB_WHITELISTS[key], whitelist)
+                with self.assertRaises(TypeError):
+                    whitelist['pokezerotest'] = frozenset()
+                keys[label] = key
+                with self.assertRaisesRegex(SetSourceError, "only from this env's own source and checked dex"):
+                    env._cb_whitelist(dataclasses.replace(dex))
+                variant = env._belief_set_source.universes['gengar'].variants[0]
+                item = variant.item
+                object.__setattr__(variant, 'item', 'Choice Band')
+                try:
+                    with self.assertRaisesRegex(SetSourceError, r"the carried source's content \(its payload digest"):
+                        env._cb_whitelist_key(dex)
+                finally:
+                    object.__setattr__(variant, 'item', item)
+        self.assertEqual(keys['pin'][0], keys['24c80eef'][0])
+        self.assertEqual(keys['pin'][1], dex_sha256(self.pin.dex))
+        self.assertEqual(keys['24c80eef'][1], dex_sha256(self.dec.dex))
+
+    def test_the_engine_stacks_simulator_revision_must_be_the_verified_checkouts(self):
+        backend = _backend(self.april, self.config(self.pin))
+        backend.env._simulator_revision = DEC_COMMIT
+        with self.assertRaisesRegex(SetSourceError, f"replays simulator revision '{DEC_COMMIT}', not its verified "
+                                                    f"mechanics checkout's {self.pin.revision}"):
+            backend.ingest(_lines())
+        backend.env._simulator_revision = self.pin.revision
+        _play(backend)
 
 
 if __name__ == '__main__':

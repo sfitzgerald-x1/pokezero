@@ -123,7 +123,12 @@ A declared pin follows the run from its declaration to every place its checkpoin
   ingest and encode), as well as own_moves' always-Pressure species against the declared source. Materialization and
   restore refuse a belief engine that does not read the env's own source before installing anything.
   `PythonBackend` requires the exact declared carrier whenever either the contract or the config declares, and both
-  must name the same set source. Every other config loads the cached default source of its checkout, exactly as
+  must name the same set source. The config also carries its mechanics checkout exactly as
+  `declared_binding.verify_mechanics_checkout` returned it (`mechanics_checkout=`): the env's root is that checkout's,
+  never `POKEZERO_SHOWDOWN_ROOT`; observation, own PP and the trackers read the env's own copy of the verifier's dex
+  (`checked_dex`), checked against the verifier's digest at each use, never the path-keyed dex cache; the Choice Band
+  whitelist is cached by the source's payload digest and the dex's digest; and the checkout's revision must be the
+  contract's Showdown revision. Every other config loads the cached default source of its checkout, exactly as
   before, and reaches none of these checks (`tests/test_set_source_python_reader.py`).
 
 ## A declared mechanics revision

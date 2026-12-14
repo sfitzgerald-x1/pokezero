@@ -369,11 +369,19 @@ class DeclaredSourceConfig(LocalShowdownConfig):
     verifies the content it is about to read."""
     set_source: Any = None
     set_source_tables: Any = field(default=None, repr=False, compare=False)
+    # The mechanics checkout, exactly as ``declared_binding.verify_mechanics_checkout`` returned it. The env's root
+    # (simulator and dex) is this checkout's, never the environment's, and its dex is the verifier's (``checked_dex``).
+    mechanics_checkout: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _check_declared_config(self)
         object.__setattr__(self, 'category_vocab', _owned_vocabulary(self.category_vocab))
         _check_declared_carrier(self)
+
+    def resolved_showdown_root(self) -> Path:
+        """The VERIFIED mechanics checkout's root (``_checked_mechanics``), never ``POKEZERO_SHOWDOWN_ROOT`` or a
+        default."""
+        return Path(_checked_mechanics(self).root)
 
 
 def declares_set_source(config: Any) -> bool:
@@ -394,6 +402,7 @@ def _check_declared_carrier(config: Any):
     refusal = f"declared set source '{record.pin}'"
     if config.set_belief_source is not True:
         raise SetSourceError(f'{refusal}: the config must enable the belief set source (set_belief_source=True)')
+    _checked_mechanics(config)
     expected = (record.category_vocabulary_sha256, record.category_vocabulary_binding, record.category_vocab_size)
     try:
         found = vocabulary_identities(config.category_vocab)   # checks the live lookup, spare-row offset and drift record
@@ -403,6 +412,30 @@ def _check_declared_carrier(config: Any):
         raise SetSourceError(f"{refusal}: the config's category vocabulary is not the lineage's (identities {found}, "
                              f"lineage {expected})")
     return record
+
+
+def _checked_mechanics(config: Any):
+    """The verified mechanics checkout a DeclaredSourceConfig carries (``declared_binding.check_checkout``: the very
+    object the verifier issued, every field and its dex against the verifier's record, the Node executable re-hashed),
+    after checking that ``showdown_root``, when given, is that checkout's root. Refuses by name."""
+    from .declared_binding import DeclaredBindingError, check_checkout
+    from .set_source import SetSourceError
+    if type(config) is not DeclaredSourceConfig:
+        raise SetSourceError(f'declared set source: the config must be exactly a DeclaredSourceConfig, not '
+                             f'{type(config).__name__}')
+    try:
+        checkout = check_checkout(config.mechanics_checkout, context='declared Python reader')
+    except DeclaredBindingError as error:
+        raise SetSourceError(f'declared set source: the config needs its verified mechanics checkout ({error})') from None
+    root = config.showdown_root
+    if root is not None and (type(root) is not str and type(root) is not type(Path(root))
+                             or str(Path(root).expanduser().resolve()) != checkout.root):
+        raise SetSourceError(f"declared set source: the config's showdown_root {str(root)!r} is not its verified "
+                             f"mechanics checkout's root {checkout.root!r}")
+    return checkout
+
+
+_DECLARED_CB_WHITELISTS: dict[tuple[str, str], Mapping[str, frozenset]] = {}
 
 
 def _check_declared_config(config: Any):
@@ -539,6 +572,10 @@ def check_declared_reader_pair(contract: Any, config: Any) -> None:
         raise SetSourceError(f"declared Python reader: the contract declares set source {declared!r}, so the reader's "
                              f"config must be exactly a DeclaredSourceConfig, not {type(config).__name__}")
     carried = config.set_source
+    revision = _checked_mechanics(config).revision
+    if revision != object.__getattribute__(contract, 'showdown_revision'):
+        raise SetSourceError(f"declared Python reader: the config's verified mechanics checkout is at {revision}, the "
+                             f"contract's Showdown revision is {object.__getattribute__(contract, 'showdown_revision')}")
     if declared is None:
         raise SetSourceError(f'declared Python reader: the config declares set source {carried!r}, but the contract '
                              f'declares none')
@@ -696,6 +733,11 @@ class LocalShowdownEnv:
         # which every declared read re-checks (_check_declared_reader). None for every other config.
         self._belief_set_source = _belief_source_of(self.config)
         self._declared_source = self._belief_set_source if declares_set_source(self.config) else None
+        if self._declared_source is not None:
+            # the verified checkout this env reads, and its own copy of the verifier's dex (never the path-keyed cache)
+            from .declared_binding import checked_dex
+            self._declared_checkout = _checked_mechanics(self.config)
+            self._declared_dex = checked_dex(self._declared_checkout, context='declared Python reader')
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
@@ -744,8 +786,10 @@ class LocalShowdownEnv:
         """A declared env's reader at its use: the config (exactly a DeclaredSourceConfig naming a registered lineage,
         its own category vocabulary's three identities and live lookup), the source this env reads (its owned copy, still
         bound to the belief engine, its content re-checked against the lineage by exact types, hash and recomputed
-        payload digest), and own_moves' always-Pressure species against that source. Refuses by name
-        (``set_source.SetSourceError``). Only declared envs call this."""
+        payload digest), its mechanics (the very verified checkout it was built with, its own copy of that checkout's dex
+        against the verifier's digest, and the engine stack's simulator revision where it is set), and own_moves'
+        always-Pressure species against that source. Refuses by name (``set_source.SetSourceError``). Only declared envs
+        call this."""
         from . import own_moves
         from .set_source import SetSourceError
         record = _check_declared_carrier(self.config)
@@ -755,10 +799,72 @@ class LocalShowdownEnv:
             raise SetSourceError(f'{refusal}: the env no longer reads the source it was built with (the belief engine or '
                                  f'the env holds another)')
         _owned_source(source, record)
+        self._checked_declared_dex()
+        # The engine stack's simulator revision (the wire its parser and belief ledger replay), where it is set: the
+        # verified checkout's revision, never a revision read from another root.
+        revision = self._declared_checkout.revision
+        if '_simulator_revision' in vars(self) and vars(self)['_simulator_revision'] != revision:
+            raise SetSourceError(f"{refusal}: the env replays simulator revision {vars(self)['_simulator_revision']!r}, "
+                                 f"not its verified mechanics checkout's {revision}")
         expected, used = _always_pressure_species(source), own_moves.PRESSURE_SPECIES
         if type(used) is not frozenset or used != expected:
             raise SetSourceError(f"{refusal}: own_moves' always-Pressure species {sorted(used)} are not the declared "
                                  f"source's {sorted(expected)}")
+
+    def _checked_declared_dex(self):
+        """A declared env's mechanics dex at its use: the config still carries the very verified checkout this env was
+        built with (``_checked_mechanics``), and the env's own copy of its dex still hashes to the VERIFIER's recorded
+        digest. Refuses by name."""
+        from .declared_binding import VerifiedCheckout, dex_sha256
+        from .set_source import SetSourceError
+        checkout = _checked_mechanics(self.config)
+        if checkout is not getattr(self, '_declared_checkout', None):
+            raise SetSourceError('declared set source: the config carries another mechanics checkout than the verified '
+                                 'one this env was built with')
+        dex = self._declared_dex
+        if dex_sha256(dex) != VerifiedCheckout.identity(checkout)['dex_sha256']:
+            raise SetSourceError("declared set source: the env's mechanics dex is not the verified checkout's (its content "
+                                 "no longer hashes to the verifier's digest)")
+        return dex
+
+    def _mechanics_dex(self, root: Path):
+        """The dex this env reads: for every undeclared env exactly ``load_showdown_dex_cached(root)``, as before; for a
+        declared env its own copy of the verified checkout's dex, checked at this use (``_checked_declared_dex``)."""
+        if not self._reads_declared_source():
+            return load_showdown_dex_cached(root)
+        return self._checked_declared_dex()
+
+    def _cb_whitelist_key(self, dex: Any) -> tuple[str, str]:
+        """A declared env's Choice Band whitelist cache key for ``dex``, read-only (it builds nothing): (the payload digest
+        of this env's own source, recomputed and required to be the lineage's; the content digest of ``dex``, which must
+        be this env's checked dex). Refuses by name; only declared envs call it."""
+        from .declared_binding import dex_sha256
+        from .set_source import SetSourceError, source_payload_sha256
+        record = _check_declared_carrier(self.config)
+        source = self._declared_source
+        if dex is not self._checked_declared_dex() or source is None or self._belief_set_source is not source:
+            raise SetSourceError("declared set source: the Choice Band whitelist is built only from this env's own source "
+                                 "and checked dex")
+        payload = source_payload_sha256(source)
+        if payload != record.source_payload_sha256:
+            raise SetSourceError(f"declared set source '{record.pin}': the carried source's content (its payload digest, "
+                                 f"recomputed) is not the lineage's")
+        return payload, dex_sha256(dex)
+
+    def _cb_whitelist(self, dex: Any):
+        """The Choice Band whitelist for this env's source and ``dex``: for every undeclared env exactly
+        ``cb_whitelist_for_source(self._belief_set_source, dex)``, as before. For a declared env, a read-only whitelist
+        cached by BOTH digests (``_cb_whitelist_key``), each recomputed from the very objects it is built from."""
+        if not self._reads_declared_source():
+            return cb_whitelist_for_source(self._belief_set_source, dex)
+        from types import MappingProxyType
+        from .tier2 import build_cb_whitelist
+        key = self._cb_whitelist_key(dex)
+        held = _DECLARED_CB_WHITELISTS.get(key)
+        if held is None:
+            built = MappingProxyType(dict(build_cb_whitelist(self._declared_source.universes, dex)))
+            held = _DECLARED_CB_WHITELISTS.setdefault(key, built)
+        return held
 
     def _check_installed_engine(self, engine: Any, *, context: str) -> None:
         """Before a materialization or restore installs another belief engine: for a declared env, the engine must read
@@ -943,7 +1049,7 @@ class LocalShowdownEnv:
                 state,
                 category_vocab=vocab,
                 spec=self.config.observation_spec,
-                dex=load_showdown_dex_cached(root),
+                dex=self._mechanics_dex(root),
                 feature_masks=self.config.feature_masks,
             )
         finally:
@@ -2123,7 +2229,7 @@ class LocalShowdownEnv:
         request = self._latest_requests.get(player)
         if request is None:
             raise LocalShowdownError(f"self_moves: no request for {player}.")
-        dex = load_showdown_dex_cached(self.config.resolved_showdown_root())
+        dex = self._mechanics_dex(self.config.resolved_showdown_root())
 
         def maximum(key: str) -> int:
             info = dex.move_info(key)
@@ -2154,12 +2260,12 @@ class LocalShowdownEnv:
         if not own_team:
             return None
         root = self.config.resolved_showdown_root()
-        dex = load_showdown_dex_cached(root)
+        dex = self._mechanics_dex(root)
         tracker = Tier2LiveTracker(
             perspective_slot=player,
             own_team=own_team,
             dex=dex,
-            whitelist=cb_whitelist_for_source(self._belief_set_source, dex),
+            whitelist=self._cb_whitelist(dex),
             # The CB conclusion rides the SAME belief-narrowing switch as the investment
             # one rather than getting a third mask. Both are "a tier2 conclusion mutates
             # the Tier-1 candidate set", both perturb the same frozen legacy belief columns
@@ -2229,7 +2335,7 @@ class LocalShowdownEnv:
         own_team = own_team_from_request(request)
         if not own_team:
             return None
-        dex = load_showdown_dex_cached(self.config.resolved_showdown_root())
+        dex = self._mechanics_dex(self.config.resolved_showdown_root())
         tracker = InvestmentLiveTracker(
             perspective_slot=player,
             own_team=own_team,
