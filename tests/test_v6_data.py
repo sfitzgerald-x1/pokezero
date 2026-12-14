@@ -1777,7 +1777,7 @@ class BatchConsumerTests(contract.RefusalAssertions, unittest.TestCase):
                 self.assertEqual(reached, ['TrainingBatch'])
 
 
-_MUTATION_BOOTSTRAP = r'''
+_MUTATION_TEXT = r'''
 import glob, importlib, json, sys, tempfile, unittest
 from pathlib import Path
 spec = json.loads(sys.argv[1])
@@ -1833,11 +1833,16 @@ def mutated(*args, **kwargs):
     return original(*[convert(a) for a in args], **{k: convert(v) for k, v in kwargs.items()})
 setattr(owner, name, mutated)
 report = record_run(spec['tests'])
-report['applied'] = getattr(owner, name) is mutated
+report['applied'] = [dict(kind='wrap', module=spec['module'], qualname=spec['qualname'])] if getattr(owner, name) is mutated else []
 with open(spec['out'], 'w') as handle:
     json.dump(report, handle)
 '''
-_MUTATION_BOOTSTRAP = evidence.RECORDER + _MUTATION_BOOTSTRAP   # record_run: every outcome, in full
+_MUTATION_BOOTSTRAP = evidence.BOOTSTRAP_PREFIX + evidence.RECORDER + _MUTATION_TEXT   # record_run: every outcome
+# The wrapper's call of the original consumer only hands control to unmodified code; every other position in the
+# bootstrap (the wrapper's conversions) is the mutant's own text.
+_PASSTHROUGH = evidence.call_positions(_MUTATION_BOOTSTRAP, 'mutated', 'original')
+_TEST_FILES = sorted(str(path) for path in (REPO / 'tests').rglob('*.py'))
+_THIS_TEXT = Path(__file__).read_text()
 
 
 def batch_mutation_sites():
@@ -1846,35 +1851,55 @@ def batch_mutation_sites():
             for (path, name), tests in sorted(BATCH_CONSUMERS.items())]
 
 
-# Reviewed classifications of non-assertion exceptions raised in unmodified code by a site's mutation: (site, test,
-# exception class, origin file:function) -> why the contract requires a refusal before that operation. Only an entry
-# here lets such an exception count as detection (tests/_mutation_evidence.py).
-DATA_SUSPECT_REVIEW = {
-    ('gpu_engine/v2_bench_collector.py:compare_cache', 'tests.test_v6_data.BatchConsumerTests.test_bench_compare_cache', 'Stop', 'tests/test_v6_data.py:stop'):
-        "compare_cache must refuse a v6 store before converting it; the test's sentinel stands at the conversion (the v5 control reaches it), and with the consumer accepting the store execution reaches it",
-    ('src/pokezero/v5_data.py:attach_batch', 'tests.test_v6_data.BatchConsumerTests.test_attach_batch', 'ValueError', 'src/pokezero/v5_data.py:attach_batch'):
-        'attach_batch must refuse a v6 batch at its first check with its own message; with the consumer accepting it, a later prefix comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
-}
+# Approvals bound to exact commitments, as for the guard harness (tests/test_v6_contract.py, GUARD_APPROVALS).
+DATA_APPROVALS = evidence.Approvals((
+    evidence.Approval(
+        commitment='58fb7e4299e5b09db0ef16b80e8f120f795845816bf92dfaf9823e9d649971b7',
+        site='gpu_engine/v2_bench_collector.py:compare_cache',
+        guard='',
+        test='tests.test_v6_data.BatchConsumerTests.test_bench_compare_cache',
+        subtest=None,
+        summary='tests.test_v6_data.Stop from `raise Stop` in tests/test_v6_data.py:BatchConsumerTests.test_bench_compare_cache.<locals>.stop',
+        reason="compare_cache must refuse a v6 store before converting it; the test's sentinel stands at the conversion (the v5 control reaches it), and with the consumer accepting the store execution reaches it",
+    ),
+    evidence.Approval(
+        commitment='59a560874c67ac26e178adc08e30927b7543f83cbc064b4d8cfe8373a725a992',
+        site='src/pokezero/v5_data.py:attach_batch',
+        guard='',
+        test='tests.test_v6_data.BatchConsumerTests.test_attach_batch',
+        subtest=None,
+        summary="builtins.ValueError from `raise ValueError('original behavior observation and v5 prefix differ')` in src/pokezero/v5_data.py:attach_batch",
+        reason='attach_batch must refuse a v6 batch at its first check with its own message; with the consumer accepting it, a later prefix comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
+    ),
+))
 
 
 def run_batch_mutation(site):
     """Run the site's direct tests with its consumer wrapped to accept v6 values; classify every failing test and
     subtest by cause and location (tests/_mutation_evidence.py). The wrapper and its conversions run in the bootstrap
-    (frames in '<string>'), so an exception raised there is the mutant's own."""
+    (frames in the bootstrap file), so an exception raised there is the mutant's own."""
     module = site['path'][len('src/'):] if site['path'].startswith('src/') else site['path']
     tests = [f'tests.test_v6_data.BatchConsumerTests.{t}' for t in site['tests']]
     with tempfile.TemporaryDirectory() as scratch:
         out = str(Path(scratch) / 'report.json')
         spec = dict(module=module[:-3].replace('/', '.'), qualname=site['qualname'], tests=tests, repo=str(REPO),
                     behaviour=site['behaviour'], out=out)
-        process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
+        bootstrap = evidence.write_bootstrap(scratch, _MUTATION_BOOTSTRAP)
+        process = subprocess.run([sys.executable, bootstrap, json.dumps(spec)], cwd=REPO,
                                  capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
                                  timeout=1200)
         if not Path(out).exists():
             return dict(site, cls='BROKEN', findings=[dict(reason='no report')], output=process.stdout + process.stderr)
         report = json.loads(Path(out).read_text())
-    written = lambda filename, line, column=None, end_column=None: filename == '<string>'
-    cls, findings = evidence.classify(report, written, DATA_SUSPECT_REVIEW, site['id'], str(REPO))
+    mutant = evidence.Mutant(root=REPO, test_files=_TEST_FILES, sources={bootstrap: _MUTATION_BOOTSTRAP},
+                             whole=[bootstrap], passthrough=[(bootstrap, *position) for position in _PASSTHROUGH])
+    consumer = evidence.function_source((REPO / site['path']).read_text(), site['qualname'])
+    material = dict(harness='data', path=site['path'], qualname=site['qualname'], behaviour=site['behaviour'],
+                    consumer=None if consumer is None else evidence.sha256_text(consumer),
+                    mutation=evidence.sha256_text(_MUTATION_TEXT))
+    named = evidence.Site(site['id'], site['id'], '', material)
+    cls, findings = evidence.classify(report, mutant, DATA_APPROVALS, named, lambda test: evidence.function_source(
+        _THIS_TEXT, '.'.join(test.split('.')[-2:])))
     return dict(site, cls=cls, findings=findings, report=report)
 
 
@@ -1906,7 +1931,9 @@ class BatchMutationTests(unittest.TestCase):
     """Each site's generated "accept v6 here" mutation must make its direct tests fail by assertion."""
 
     def test_every_site_mutation_is_detected(self):
+        """Every site DETECTED; every approval used, and no approval matched by records of two sites or tests."""
         sites = batch_mutation_sites()
+        DATA_APPROVALS.reset()
         workers = max(1, min(2, (os.cpu_count() or 1)))
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             results = list(pool.map(run_batch_mutation, sites))
@@ -1917,6 +1944,8 @@ class BatchMutationTests(unittest.TestCase):
                       for r in results if r['cls'] != 'DETECTED']
         self.assertEqual(len(results), len(BATCH_CONSUMERS))
         self.assertEqual(undetected, [])
+        self.assertEqual(DATA_APPROVALS.unused(), [])
+        self.assertEqual(DATA_APPROVALS.collisions(), {})
 
 
 class InvisibilityTests(unittest.TestCase):
