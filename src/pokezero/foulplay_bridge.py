@@ -5446,6 +5446,14 @@ class _LiveFoulPlayContinuationProbe:
     rollout_config: RolloutConfig
     policy_id: str
 
+    def __post_init__(self) -> None:
+        # The probe searches continuations on LocalShowdownEnv: refuse a declared world by name (search_world).
+        from .search_world import require_undeclared
+        require_undeclared('foulplay_bridge._LiveFoulPlayContinuationProbe',
+                           simulator_revision=checkout_simulator_revision(self.env_config.resolved_showdown_root()))
+        require_undeclared('foulplay_bridge._LiveFoulPlayContinuationProbe',
+                           simulator_revision=checkout_simulator_revision(self.config.showdown_root))
+
     async def capture_boundary_async(
         self,
         *,
@@ -7133,6 +7141,13 @@ def _build_policy(
 
     if config.policy_mode == "raw":
         return raw_policy(policy_id)
+    # Every other mode searches (root-PUCT over LocalShowdownEnv, the search crate, the informed and reference roots):
+    # refuse a declared world by name before any of them is built (search_world).
+    from .search_world import require_undeclared
+    require_undeclared(f'foulplay_bridge._build_policy[{config.policy_mode}]',
+                       simulator_revision=checkout_simulator_revision(env_config.resolved_showdown_root()))
+    require_undeclared(f'foulplay_bridge._build_policy[{config.policy_mode}]',
+                       simulator_revision=checkout_simulator_revision(config.showdown_root))
 
     if config.policy_mode == "informed-one-ply":
         from .informed_policy import InformedRootPolicy

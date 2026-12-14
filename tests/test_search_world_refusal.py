@@ -349,10 +349,36 @@ class RealCallerTests(unittest.TestCase):
             self.build(fp, fp._opponent_seat_config(config))
         self.assertEqual(self.trap.used, [])
 
+    def test_live_actor_root_puct_seat_refuses_a_declared_world(self):
+        fp, config = self.foulplay(self.december, policy_mode='root-puct')
+        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+            self.build(fp, config)
+        self.assertIn('foulplay_bridge._build_policy[root-puct]', str(caught.exception))
+
+    def probe(self, root):
+        from pokezero import foulplay_bridge as fp
+        from pokezero.local_showdown import LocalShowdownConfig
+        from pokezero.rollout import RolloutConfig
+        _, config = self.foulplay(root, policy_mode='root-puct')
+        return fp._LiveFoulPlayContinuationProbe(config=config, model=None, result=None, value_model=None,
+            value_result=None, env_config=LocalShowdownConfig(showdown_root=root), rollout_config=RolloutConfig(),
+            policy_id='witness')
+
+    def test_continuation_probe_refuses_a_declared_world(self):
+        with self.assertRaises(sw.DeclaredWorldSearchRefused) as caught:
+            self.probe(self.december)
+        self.assertIn('_LiveFoulPlayContinuationProbe', str(caught.exception))
+        self.probe(self.april)   # the April world builds it as before
+
+    def test_break_continuation_probe_without_the_refusal_is_built(self):
+        with patch.object(sw, 'require_undeclared', lambda *a, **k: None):
+            self.assertIsNotNone(self.probe(self.december))
+
     def test_break_foulplay_without_the_refusal_constructs_the_search(self):
         from pokezero import engine_search
         fp, config = self.foulplay(self.december, policy_mode='engine-mcts')
-        with patch.object(engine_search, 'require_undeclared', lambda *a, **k: None):
+        with patch.object(engine_search, 'require_undeclared', lambda *a, **k: None), \
+                patch.object(sw, 'require_undeclared', lambda *a, **k: None):
             try:
                 policy = self.build(fp, config)
             except sw.DeclaredWorldSearchRefused:
