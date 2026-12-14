@@ -117,6 +117,9 @@ def lines_of(channel):
     return [x for x in channel if x]
 
 
+_RUNS = itertools.count()
+
+
 def run_case(sd, scenario, case_id, assignment):
     """{'sets', 'boundaries': [{'snapshot', 'channels': [p1 lines so far, p2 lines so far], 'new': [...]}], ...}"""
     prepared = sd.ask(cmd='prepare', teams=scenario['teams'])
@@ -128,6 +131,7 @@ def run_case(sd, scenario, case_id, assignment):
     bounds = [dict(snapshot=started['snapshots'][0], channels=[list(chans[0]), list(chans[1])], error=None)]
     last_tape = last_aux = None
     errors = []
+    run_id = next(_RUNS)                              # a fresh nonce per battle: the chance hooks refuse a reused role
     for step, script in enumerate(scenario['script']):
         prev = bounds[-1]['snapshot']
         tape, aux = step_inputs(scenario, assignment, step)
@@ -136,7 +140,7 @@ def run_case(sd, scenario, case_id, assignment):
             tape, aux = last_tape, dict(last_aux, entry_ties=aux['entry_ties'])
         else:
             last_tape, last_aux = tape, aux
-        body = dict(schema=TAPE_SCHEMA, nonce=f"{scenario['move']}:0:{step}", **{k: tape[k] for k in TAPE_KEYS},
+        body = dict(schema=TAPE_SCHEMA, nonce=f"{scenario['move']}:{run_id}:{step}", **{k: tape[k] for k in TAPE_KEYS},
                     entry_ties=list(aux['entry_ties']), resuming=resuming)
         reply = sd.ask(cmd='step', tapes=[body], choices=[list(script)], live=[True])
         r = reply['results'][0]
