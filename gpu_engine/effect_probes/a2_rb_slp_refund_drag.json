@@ -415,5 +415,165 @@
    "arcanine-1-variant-2"
   ]
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [
+  {
+   "id": "SLEEP_REFUND_DRAG_DEPARTURE",
+   "obligation": "Sleep Talk turn refunded as Whirlwind drags the sleeper out",
+   "firing_step": 3
+  }
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "CURSE_NONGHOST",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "whirlwind"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "whirlwind"
+  },
+  {
+   "branch": "DRAG_ORDINARY",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 1,
+   "move": "surf"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 1,
+   "move": "surf"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "MOVE_COST_MUSTPRESSURE",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "REENTRY",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 8,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 8,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 8,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  }
+ ]
 }

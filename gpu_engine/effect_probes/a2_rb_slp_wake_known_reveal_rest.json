@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_slp_wake_known_reveal_rest",
- "note": "WAKE_KNOWN after an announced ability, then Rest. Arcanine's Intimidate is announced on entry; Skarmory's Drill Peck damages it and it Rests (timer 3): with the ability revealed (not Early Bird) and Rest's fixed timer, the opponent knows the wake. Arcanine uses Sleep Talk, then wakes. Every member is one concrete variant of the December gen-3 random battle source (exact moves, ability, item and level; variant ids recorded), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-608 set them, and distinct species on each side.",
+ "note": "WAKE_KNOWN after an announced ability, then Rest. Arcanine's Intimidate is announced on entry; Blissey's Seismic Toss damages it and it Rests (timer 3): with the ability revealed (not Early Bird) and Rest's fixed timer, the opponent knows the wake. Arcanine uses Sleep Talk twice (the call is Flamethrower), then wakes. Every member is one concrete variant of the December gen-3 random battle source (exact moves, ability, item and level; variant ids recorded), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-608 set them, and distinct species on each side.",
  "teams": [
   [
    {
@@ -178,6 +178,34 @@
   ],
   [
    {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "aromatherapy",
+     "seismictoss",
+     "softboiled",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
     "species": "Skarmory",
     "level": 71,
     "ability": "Keen Eye",
@@ -205,34 +233,6 @@
      "spe": 31
     },
     "gender": "M"
-   },
-   {
-    "species": "Blissey",
-    "level": 74,
-    "ability": "Natural Cure",
-    "item": "Leftovers",
-    "moves": [
-     "aromatherapy",
-     "seismictoss",
-     "softboiled",
-     "thunderwave"
-    ],
-    "evs": {
-     "hp": 85,
-     "atk": 0,
-     "def": 85,
-     "spa": 85,
-     "spd": 85,
-     "spe": 85
-    },
-    "ivs": {
-     "hp": 31,
-     "atk": 0,
-     "def": 31,
-     "spa": 31,
-     "spd": 31,
-     "spe": 31
-    }
    },
    {
     "species": "Sableye",
@@ -352,20 +352,20 @@
  ],
  "script": [
   [
-   "move 4",
-   "move 1"
+   "move 1",
+   "move 2"
   ],
   [
    "move 2",
-   "move 1"
-  ],
-  [
-   "move 3",
    "move 2"
   ],
   [
    "move 3",
-   "move 2"
+   "move 3"
+  ],
+  [
+   "move 3",
+   "move 3"
   ],
   [
    "move 1",
@@ -395,13 +395,19 @@
    "machamp-1-variant-2"
   ],
   [
-   "skarmory-2-variant-2",
    "blissey-1-variant-1",
+   "skarmory-2-variant-2",
    "sableye-1-variant-1",
    "heracross-1-variant-1",
    "snorlax-3-variant-6",
    "kangaskhan-1-variant-1"
   ]
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [
+  {
+   "id": "WAKE_KNOWN_ABILITY_REVEAL_THEN_REST",
+   "obligation": "ability announced on entry, then Rest: the wake is known",
+   "firing_step": 2
+  }
+ ]
 }
