@@ -374,6 +374,13 @@ def main(argv=None):
     p.add_argument('--node', default='node')
     p.add_argument('--recipe', required=True)
     p.add_argument('--capabilities', required=True, help='reader capability manifest (JSON) the anchors require')
+    p.add_argument('--p-declared-set-root', default=None,
+                   help='build P on the declared set source: set_source.load(pin, set_source_root=THIS, ...) carried by '
+                        'DeclaredSourceConfig')
+    p.add_argument('--p-declared-mechanics-root', default=None, help='the mechanics_root for set_source.load '
+                   '(default: the set-source root)')
+    p.add_argument('--binding-label', default=None, help="appended to run.json source_binding.status, e.g. 'DECLARED (trial)'")
+    p.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='recorded in run.json notes')
     p.add_argument('--manifest', default=None, help='the frozen readout manifest (a2_manifest JSON) the anchors read')
     p.add_argument('--capabilities-tree', default=None,
                    help='the source tree entry to read from a manifest keyed by tree (its `trees` map)')
@@ -409,6 +416,24 @@ def main(argv=None):
     readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
     if readers.law_prior is not None or readers.law_prior_sha256 is not None:
         raise SystemExit('refused: the real-wire leg uses the real public source and its K1 prior')
+    p_declared = None
+    if a.p_declared_set_root:
+        # P on the declared set source: the production Python reader's DeclaredSourceConfig, carrying exactly what
+        # set_source.load returned for the recipe's pin (never a hand-built source), with every other field of the
+        # runner's Python configuration unchanged.
+        import dataclasses
+        from pokezero import set_source as SS
+        from pokezero.local_showdown import DeclaredSourceConfig, LocalShowdownConfig
+        pin = recipe.get('set_source') or reg.SET_SOURCE_PIN
+        tables = SS.load(pin, set_source_root=a.p_declared_set_root,
+                         mechanics_root=a.p_declared_mechanics_root or a.p_declared_set_root)
+        base = readers.python_config
+        fields = {f.name: getattr(base, f.name) for f in dataclasses.fields(LocalShowdownConfig)}
+        readers = readers._replace(python_config=DeclaredSourceConfig(**fields, set_source=pin, set_source_tables=tables))
+        p_declared = dict(constructor='pokezero.local_showdown.DeclaredSourceConfig', set_source=pin,
+                          set_source_root=a.p_declared_set_root,
+                          mechanics_root=a.p_declared_mechanics_root or a.p_declared_set_root,
+                          loader='pokezero.set_source.load')
     capabilities = json.loads(Path(a.capabilities).read_text())
     capabilities_doc = dict(schema=capabilities.get('schema'), status=capabilities.get('status'), tree=None)
     if 'trees' in capabilities:
@@ -455,6 +480,10 @@ def main(argv=None):
                             randbat_default=DEFAULT_GEN3_RULES)
     binding['ok'] = all(binding[k] == reg.SET_SOURCE_HASH for k in ('w_catalog', 'w_contract', 'p_ledger'))
     binding['status'] = 'BOUND' if binding['ok'] else f'MISMATCH (default {DEFAULT_GEN3_RULES} rules)'
+    binding['w_construction'] = getattr(readers, 'source_binding', None)
+    binding['p_construction'] = p_declared
+    if a.binding_label:
+        binding['status'] = f"{binding['status']}: {a.binding_label}"
     if not binding['ok'] and not a.allow_source_mismatch:
         raise SystemExit('refused: the readers are not bound to the recipe set source: ' + json.dumps(binding))
     prepared = time.monotonic() - started
@@ -464,6 +493,7 @@ def main(argv=None):
                          'anything else needs --diagnostic LABEL')
     header = dict(schema=reg.SCHEMA_RUN, kind=reg.SOURCE if a.diagnostic is None else reg.DIAGNOSTIC,
                   real_wire=True, removed_line_kinds={},
+                  notes=dict(x.split('=', 1) for x in a.note),
                   non_qualifying=bool(a.provisional or a.diagnostic is not None), diagnostic=a.diagnostic,
                   law=(f'set_posterior_law {law}, real-source K1 prior (no literal prior)' if law is not None
                        else 'none (K1 unbuildable under the default source)'),
