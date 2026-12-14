@@ -263,6 +263,10 @@ _PLAIN = (type(None), bool, int, float, str, bytes, Fraction, np.ndarray, np.gen
 def _lower(obj, memo, active):
     import enum
     import types
+    if isinstance(obj, np.ndarray) and (obj.dtype.hasobject or obj.dtype.fields is not None):
+        # object or structured arrays: their shape and each element, lowered
+        return {'__array__': list(obj.shape), 'dtype': obj.dtype.str if obj.dtype.fields is None else
+                [list(d) for d in obj.dtype.descr], 'items': [_lower(x, memo, active) for x in obj.reshape(-1).tolist()]}
     if isinstance(obj, _PLAIN):
         return obj
     key = id(obj)
