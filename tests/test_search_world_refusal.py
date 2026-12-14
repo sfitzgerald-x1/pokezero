@@ -21,7 +21,7 @@ import re
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from pokezero import replay_rules as rr
 from pokezero import search_world as sw
@@ -306,15 +306,15 @@ class RealCallerTests(unittest.TestCase):
         from pokezero import engine_search, neural_policy
         from pokezero.collection import policy_from_spec
         folder = Path(tempfile.mkdtemp(prefix='n90-'))
-        for name in ('checkpoint.pt', 'model.ts', 'tables.json'):
+        for name in ('checkpoint.pt', 'model.ts'):
             (folder / name).write_text('{}')
+        (folder / 'tables.json').write_text('{"layout": {"default_feature_masks": {}}}')
         env = {'POKEZERO_SHOWDOWN_ROOT': str(root), 'POKEZERO_BELIEF_SET_SOURCE': '1'}
         spec = f'engine-mcts:{folder}/checkpoint.pt?depth=1&sims=4&batch=1&model={folder}/model.ts&tables={folder}/tables.json'
         with patch.dict(os.environ, env), \
                 patch.object(neural_policy, 'load_transformer_checkpoint_payload', lambda path: {}), \
-                patch.object(neural_policy, 'parse_transformer_model_config', lambda payload: None), \
-                patch.object(engine_search, '_fence_calibration_seam', lambda *a, **k: None), \
-                patch.object(engine_search, '_latch_encoder_tables_to_model_config', lambda text, config: text):
+                patch.object(neural_policy, 'parse_transformer_model_config', lambda payload: MagicMock()), \
+                patch.object(engine_search, '_fence_calibration_seam', lambda *a, **k: None):
             return policy_from_spec(spec)()
 
     def test_a_declared_set_source_refuses_at_construction(self):
