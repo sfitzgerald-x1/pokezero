@@ -116,6 +116,9 @@ REFS = {
         'Girafarig reveals Wish: 8 consistent variants, 8-move union, Wish at bucket 7 (hard support)'),
     'a2_rb_coverage_opponent/base/7': (WIT + ' @ 61e81f2e (randbat-legal)', 0,
         'Charizard seen: 5 possible items (choiceband, leftovers, lumberry, petayaberry, salacberry) fill item buckets 0-4'),
+    'a2_rb_coverage_girafarig_mirror/base/1': (WIT + ' @ 2d3dd9e4 (randbat-legal)', 1,
+        'side 0 Girafarig reveals Thunder Wave: 4 consistent variants, 7-move union, Thunder Wave at bucket 5 (hard support; '
+        'the full-union rank 10 is not the bucket position)'),
     'a2_trapper_alive/base/2': (WIT + ' @ d3d06a53', 0, 'side 1 Wobbuffet (Shadow Tag, its only Gen 3 ability: publicly certain) benched and alive; active at steps 0-1 and 3-4'),
     'pin_n1_speed_tie_ordinary_switch/run_switch_tie=0/1': (SECOND, None,
         'switched_before_attack side 0 = 1, stayed_and_attacked side 1 = 1, turns_active_total, matchup cells'),
@@ -330,7 +333,7 @@ PP_INDEX_REAL = {0: 'a2_rb_item_knockoff_trick/base/1', 1: 'a2_rb_item_knockoff_
 # Positions derived under the hard support (several consistent variants): off and sm only; the law's support may
 # drop candidates and move the reveal to a lower position.
 PP_INDEX_REAL_HARD = {4: 'a2_rb_item_knockoff_trick/base/2', 6: 'a2_rb_pp_pressure_sleeptalk/base/1',
-                      7: 'a2_rb_coverage_opponent/base/4'}
+                      5: 'a2_rb_coverage_girafarig_mirror/base/1', 7: 'a2_rb_coverage_opponent/base/4'}
 PP_REACH = 8   # largest bucket position any reveal can take in sets-24c80eef (a2_source_buckets, run a2b/20261214T165656Z)
 SOURCE_REACH = ('bound source sets-24c80eef (source_hash c77b19b6990ed2e5, source_rows_sha256 b0149a82118d14cefd5f0d66'
                 '35b7bf994302efd82773a7f7f10347793c68781c): per-species unions are at most 2 abilities, 5 items '
