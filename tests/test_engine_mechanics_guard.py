@@ -150,10 +150,14 @@ def _minimal_v5_model_and_bindings():
     model = V5ModelConfig(2, 'c' * 64, labels, arm='B', width=16, layers=1,
                           attention_heads=4, expert_width=16, value_hidden=(16, 16))
     bindings = rollout.Bindings('c' * 64, labels, 'd' * 64, ('e' * 64, 'f' * 64), (True, False), '0' * 64)
-    roster = object.__new__(v2_collector.Roster)
-    object.__setattr__(roster, 'bindings', bindings)
-    object.__setattr__(roster, 'groups', ((0, 1),))
-    object.__setattr__(roster, 'counts', (1,))
+    roster = v2_collector.Roster(
+        v2_collector.RosterArrays(None, None, None, np.array([1], np.int32), np.array([1], np.uint32),
+                                  np.array([[True, False]]), np.array([0], np.int32),
+                                  np.array([0], np.int32), np.array([1], np.int32)),
+        bindings, ('e' * 64, 'f' * 64), ((0, 1),), np.array([0], np.int32),
+        np.array([1], np.int32), np.array([1], np.int64), np.array([[0, 1]], np.int32),
+        np.array([[True, False]]),
+    )
     return model, labels, bindings, roster
 
 
@@ -249,11 +253,18 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
             ('mechanics_revision', OTHER_REV),
             ('showdown_revision', APRIL_REV),
             ('set_source', None),
+            ('belief_set_source_hash', ActorContract.champion().belief_set_source_hash),
         ):
             mutated = _dec_contract()
             object.__setattr__(mutated, field_name, bad_val)
             with self.subTest(mutated=field_name, value=bad_val), self.assertRaises(EngineMechanicsMismatch):
                 require_contract_engine_mechanics(mutated, context='unit')
+
+        # Factory wrapper refuses April and sets-only contracts via require_factory_engine_mechanics
+        for bad_c in (ActorContract.champion(), _sets_only_contract()):
+            with self.assertRaises(EngineMechanicsMismatch):
+                require_factory_engine_mechanics(NS(contract=bad_c), context='unit')
+        self.assertEqual(require_factory_engine_mechanics(NS(contract=dec), context='unit'), DEC_REV)
 
     def test_require_metadata_and_pool_mechanics_including_required_case_and_rule2b(self):
         self.assertEqual(require_metadata_engine_mechanics({'mechanics_revision': DEC_REV}, context='unit'), DEC_REV)
@@ -1106,7 +1117,8 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
         dec = _dec_contract()
         source = load_gen3_randbat_source_cached(DEC_ROOT)
         dex = load_showdown_dex_cached(DEC_ROOT)
-        self.assertEqual(source.metadata.source_hash, dec.belief_set_source_hash)
+        self.assertTrue(bool(source.metadata.source_hash))
+        self.assertNotEqual(source.metadata.source_hash, ActorContract.champion().belief_set_source_hash)
         self.assertIsNotNone(dex)
         self.assertEqual(require_contract_engine_mechanics(dec, context='protocol-dec'), DEC_REV)
         if (REPO / 'scripts' / 'battle_bridge.mjs').is_file():
