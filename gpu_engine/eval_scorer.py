@@ -29,13 +29,13 @@ from typing import Any, Iterable
 
 
 WIN, NATURAL_DRAW, LOSS, CAP = 1.0, 0.5, 0.0, 0.0      # the plan's convention, as its block states it
-HALVES = dict(win=2, natural_draw=1, loss=0, cap=0)     # the same, exactly, in half points
-MAX_DRAWS = 1_000_000                                   # bounds every bootstrap before any arithmetic or allocation
-CLUSTER_TOTAL_MAX = 4                                   # two seats of at most two half points: score = total / 4
-NATURAL_DRAW_WINNER = 2        # the engine's winner code when both sides are out at once
-TERMINAL = ('COMPLETE', 'CAPPED')
-GENERATOR = 'python_random.Random'
-SPEC_KEYS = ('bootstrap_draws', 'bootstrap_generator', 'bootstrap_seed', 'cap', 'cluster_score', 'interval',
+_HALVES = dict(win=2, natural_draw=1, loss=0, cap=0)     # the same, exactly, in half points
+_MAX_DRAWS = 1_000_000                                   # bounds every bootstrap before any arithmetic or allocation
+_CLUSTER_TOTAL_MAX = 4                                   # two seats of at most two half points: score = total / 4
+_NATURAL_DRAW_WINNER = 2        # the engine's winner code when both sides are out at once
+_TERMINAL = ('COMPLETE', 'CAPPED')
+_GENERATOR = 'python_random.Random'
+_SPEC_KEYS = ('bootstrap_draws', 'bootstrap_generator', 'bootstrap_seed', 'cap', 'cluster_score', 'interval',
              'interval_level', 'interval_order_indices', 'loss', 'natural_draw', 'win')
 
 
@@ -64,8 +64,8 @@ def _fields(value: Any, kind: type, names: tuple[str, ...]) -> tuple:
 
 def _spec(draws: Any, seed: Any, level: Any, order: Any) -> tuple[int, int, int, int]:
     """(draws, seed, low, high), validated; every consumer reads these returned values."""
-    if not (_int(draws) and 2 <= draws <= MAX_DRAWS and _int(seed) and 0 <= seed < 2 ** 64):
-        raise ScorerError(f'scorer: the bootstrap needs an int draw count from 2 to {MAX_DRAWS} and an int seed from 0 '
+    if not (_int(draws) and 2 <= draws <= _MAX_DRAWS and _int(seed) and 0 <= seed < 2 ** 64):
+        raise ScorerError(f'scorer: the bootstrap needs an int draw count from 2 to {_MAX_DRAWS} and an int seed from 0 '
                           f'below 2**64')
     if type(level) is not float or not 0 < level < 1:
         raise ScorerError('scorer: the interval level is a float strictly between 0 and 1')
@@ -97,14 +97,14 @@ class ScorerSpec:
     @classmethod
     def from_plan(cls, block: Any) -> 'ScorerSpec':
         """A spec from the plan's scorer block, refusing any key, convention or type other than the declared ones."""
-        if type(block) is not dict or not all(type(key) is str for key in block) or set(block) != set(SPEC_KEYS):
-            raise ScorerError(f'scorer: the plan block must be a dict carrying exactly {list(SPEC_KEYS)}')
+        if type(block) is not dict or not all(type(key) is str for key in block) or set(block) != set(_SPEC_KEYS):
+            raise ScorerError(f'scorer: the plan block must be a dict carrying exactly {list(_SPEC_KEYS)}')
         convention = dict(win=WIN, natural_draw=NATURAL_DRAW, loss=LOSS, cap=CAP)
         for key, expected in convention.items():
             if not _number(block[key]) or block[key] != expected:
                 raise ScorerError(f'scorer: {key} scores {expected}')
         named = dict(cluster_score='mean_of_two_seats', interval='percentile_bootstrap_whole_cluster',
-                     bootstrap_generator=GENERATOR)
+                     bootstrap_generator=_GENERATOR)
         if any(type(block[key]) is not str or block[key] != value for key, value in named.items()):
             raise ScorerError('scorer: only the two-seat cluster mean and the whole-cluster percentile bootstrap from '
                               'random.Random are implemented')
@@ -137,18 +137,18 @@ def _game(game: Any) -> tuple[int, int, str, int]:
     cluster, seat, status, winner = _fields(game, Game, _GAME_FIELDS)
     if not _int(cluster) or not _int(seat) or seat not in (0, 1) or type(status) is not str:
         raise ScorerError('scorer: a game has an int cluster, seat 0 or 1 and a str status')
-    if status not in TERMINAL:
+    if status not in _TERMINAL:
         raise ScorerError(f'scorer: cluster {cluster} seat {seat} did not end COMPLETE or CAPPED; a refused or '
                           f'unfinished game leaves the match unscored')
     if status == 'CAPPED':
         if winner is not None:
             raise ScorerError(f'scorer: capped game at cluster {cluster} seat {seat} records a winner')
-        return cluster, seat, status, HALVES['cap']
-    if not _int(winner) or winner not in (0, 1, NATURAL_DRAW_WINNER):
+        return cluster, seat, status, _HALVES['cap']
+    if not _int(winner) or winner not in (0, 1, _NATURAL_DRAW_WINNER):
         raise ScorerError(f'scorer: complete game at cluster {cluster} seat {seat} has no valid winner')
-    if winner == NATURAL_DRAW_WINNER:
-        return cluster, seat, status, HALVES['natural_draw']
-    return cluster, seat, status, HALVES['win'] if winner == seat else HALVES['loss']
+    if winner == _NATURAL_DRAW_WINNER:
+        return cluster, seat, status, _HALVES['natural_draw']
+    return cluster, seat, status, _HALVES['win'] if winner == seat else _HALVES['loss']
 
 
 def game_halves(game: Game) -> int:
@@ -195,8 +195,8 @@ def quarters(score: Any) -> int:
         raise ScorerError('scorer: a recorded cluster score is a float, int or Fraction')
     if type(score) is float and not math.isfinite(score):
         raise ScorerError('scorer: a recorded cluster score is a two-seat mean (0, .25, .5, .75 or 1)')
-    total = Fraction(score) * CLUSTER_TOTAL_MAX
-    if total.denominator != 1 or not 0 <= total <= CLUSTER_TOTAL_MAX:
+    total = Fraction(score) * _CLUSTER_TOTAL_MAX
+    if total.denominator != 1 or not 0 <= total <= _CLUSTER_TOTAL_MAX:
         raise ScorerError('scorer: a recorded cluster score is a two-seat mean (0, .25, .5, .75 or 1)')
     return int(total)
 
@@ -209,7 +209,7 @@ def _rows(columns: tuple[Any, ...], clusters: Iterable[int]) -> list[tuple[int, 
         if any(c not in column for column in columns):
             raise ScorerError(f'scorer: cluster {c} has no total on every side')
         row = tuple(column[c] for column in columns)
-        if not all(_int(v) and 0 <= v <= CLUSTER_TOTAL_MAX for v in row):
+        if not all(_int(v) and 0 <= v <= _CLUSTER_TOTAL_MAX for v in row):
             raise ScorerError(f'scorer: cluster {c} has a total that is not an int from 0 to 4')
         rows.append(row)
     return rows
@@ -242,8 +242,8 @@ def summary(totals: dict[int, int], spec: ScorerSpec) -> dict[str, Any]:
     rows = _rows((totals,), list(totals) if type(totals) is dict else ())
     ordered = sorted(_bootstrap(rows, draws, seed)[0])
     n = len(rows)
-    return dict(clusters=n, denominator=CLUSTER_TOTAL_MAX * n,
-                **_side(sum(r[0] for r in rows), [ordered[low], ordered[high]], CLUSTER_TOTAL_MAX * n))
+    return dict(clusters=n, denominator=_CLUSTER_TOTAL_MAX * n,
+                **_side(sum(r[0] for r in rows), [ordered[low], ordered[high]], _CLUSTER_TOTAL_MAX * n))
 
 
 def paired_difference(candidate: dict[int, int], reference: dict[int, int], clusters: Iterable[int],
@@ -261,7 +261,7 @@ def paired_difference(candidate: dict[int, int], reference: dict[int, int], clus
         return [ordered[low], ordered[high]]
 
     n = len(rows)
-    denominator = CLUSTER_TOTAL_MAX * n
+    denominator = _CLUSTER_TOTAL_MAX * n
     ref_total, cand_total = sum(r[0] for r in rows), sum(r[1] for r in rows)
     difference = interval([d - a for a, d in zip(ref_draws, cand_draws)])
     return dict(clusters=n, denominator=denominator, difference_total=cand_total - ref_total,

@@ -154,7 +154,7 @@ class SpecTests(unittest.TestCase):
             'float draws': _block(bootstrap_draws=4000.0),
             'int level': _block(interval_level=1),
             'unbounded draws': _block(bootstrap_draws=10 ** 5000, interval_order_indices=[0, 10 ** 5000 - 1]),
-            'draws above the bound': _block(bootstrap_draws=S.MAX_DRAWS + 2, interval_order_indices=[0, S.MAX_DRAWS + 1]),
+            'draws above the bound': _block(bootstrap_draws=S._MAX_DRAWS + 2, interval_order_indices=[0, S._MAX_DRAWS + 1]),
             'an unbounded seed': _block(bootstrap_seed=2 ** 64),
             'not a dict': [('win', 1.0)],
         }
@@ -311,9 +311,9 @@ class ExactThresholdTests(unittest.TestCase):
                 S.compare(total, denominator, '0')
 
 
-class HostileInputTests(unittest.TestCase):
+class InputTypeTests(unittest.TestCase):
     """Consumers read the values that were validated, in the same call: exact types before any comparison, fields read
-    from the instance itself, and no representation of an untrusted value in a refusal."""
+    from the instance itself, and no representation of an unchecked value in a refusal."""
 
     def test_a_class_attribute_cannot_stand_in_for_a_games_field(self):
         game, mirror = Game(1, 1, 'COMPLETE', 1), Game(1, 0, 'COMPLETE', 0)
@@ -342,7 +342,7 @@ class HostileInputTests(unittest.TestCase):
             def __getitem__(self, key):
                 return 4
 
-        class Hostile:
+        class Opaque:
             def __repr__(self):
                 raise RuntimeError('represented')
             def __eq__(self, other):
@@ -353,19 +353,27 @@ class HostileInputTests(unittest.TestCase):
             'a str-subclass status': lambda: S.game_halves(Game(1, 0, Status('COMPLETE'), 0)),
             'a Game subclass': lambda: S.game_halves(type('SubGame', (Game,), {})(1, 0, 'COMPLETE', 0)),
             'a dict-subclass total map': lambda: S.summary(Totals({1: 2}), _small()),
-            'a non-int cluster key': lambda: S.summary({Hostile(): 2}, _small()),
-            'a hostile winner': lambda: S.game_halves(Game(1, 0, 'COMPLETE', Hostile())),
-            'a hostile plan key': lambda: ScorerSpec.from_plan({Hostile(): 1, **_block()}),
-            'a hostile plan value': lambda: ScorerSpec.from_plan(_block(interval=Hostile())),
-            'a hostile generator': lambda: ScorerSpec.from_plan(_block(bootstrap_generator=Status(S.GENERATOR))),
-            'hostile order indices': lambda: ScorerSpec.from_plan(_block(interval_order_indices=[Hostile(), 3799])),
-            'a hostile common side': lambda: S.common_clusters({Hostile(): 4}),
-            'a hostile threshold': lambda: S.compare(1, 2, Hostile()),
+            'a non-int cluster key': lambda: S.summary({Opaque(): 2}, _small()),
+            'an opaque winner': lambda: S.game_halves(Game(1, 0, 'COMPLETE', Opaque())),
+            'an opaque plan key': lambda: ScorerSpec.from_plan({Opaque(): 1, **_block()}),
+            'an opaque plan value': lambda: ScorerSpec.from_plan(_block(interval=Opaque())),
+            'a str-subclass generator': lambda: ScorerSpec.from_plan(_block(bootstrap_generator=Status(S._GENERATOR))),
+            'opaque order indices': lambda: ScorerSpec.from_plan(_block(interval_order_indices=[Opaque(), 3799])),
+            'an opaque common side': lambda: S.common_clusters({Opaque(): 4}),
+            'an opaque threshold': lambda: S.compare(1, 2, Opaque()),
             'a str-subclass threshold': lambda: S.compare(1, 2, Status('0')),
         }
         for label, call in refused.items():
             with self.subTest(label=label), self.assertRaises(ScorerError):
                 call()
+
+
+
+class ModuleConstantTests(unittest.TestCase):
+    def test_the_scorer_reads_no_public_module_constant(self):
+        public = [name for name, value in vars(S).items()
+                  if name.isupper() and not name.startswith('_') and not callable(value)]
+        self.assertEqual(public, [])
 
 
 if __name__ == '__main__':

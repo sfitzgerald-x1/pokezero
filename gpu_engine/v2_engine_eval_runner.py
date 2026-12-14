@@ -276,10 +276,10 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
 # - make_batch runs only after both sides are verified to carry the same world (_declared_batch);
 # - each match keeps numbered attempts, each with one create-once terminal decision (open_attempt).
 
-DECLARED_CONFIG_SCHEMA = 'pokezero.v2.engine_eval.declared_inputs.v1'
-DECLARED_CONFIG_KEYS = ('bank', 'constructor_metadata', 'runtime', 'schema')
-DECLARED_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.declared_receipt.v1'
-ATTEMPT_SCHEMA = 'pokezero.v2.engine_eval.attempt.v1'
+_DECLARED_CONFIG_SCHEMA = 'pokezero.v2.engine_eval.declared_inputs.v1'
+_DECLARED_CONFIG_KEYS = ('bank', 'constructor_metadata', 'runtime', 'schema')
+_DECLARED_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.declared_receipt.v1'
+_ATTEMPT_SCHEMA = 'pokezero.v2.engine_eval.attempt.v1'
 _DIGESTS = ('ruleset_sha256', 'compiled_tree_sha256', 'dex_sha256', 'category_vocabulary_binding', 'label_vocabulary_sha256',
             'set_posterior_law_sha256', 'v5_calc_sha256')
 
@@ -397,7 +397,7 @@ def _expected(expectations):
     return e
 
 
-RULESET_SCHEMA = 'pokezero.ruleset.v1'
+_RULESET_SCHEMA = 'pokezero.ruleset.v1'
 _RULESET_FIELDS = ('name', 'format', 'set_source', 'mechanics_revision', 'simulator_compiled_tree_sha256',
                    'team_builder')
 
@@ -418,7 +418,7 @@ def _ruleset(record, pin, *, context):
         if type(named) is not type(slot) or named != slot:
             raise DeclaredEvaluationError(f'{context}: the rule-set record\'s {name} does not read as its value')
     values = dict(zip(_RULESET_FIELDS, slots))
-    canonical = json.dumps(dict(values, schema=RULESET_SCHEMA), sort_keys=True, separators=(',', ':'),
+    canonical = json.dumps(dict(values, schema=_RULESET_SCHEMA), sort_keys=True, separators=(',', ':'),
                            ensure_ascii=True).encode()
     if not _hex(pin) or hashlib.sha256(canonical).hexdigest() != pin:
         raise DeclaredEvaluationError(f'{context}: the rule set {_shown(slots[0])} is not the pinned record')
@@ -646,7 +646,7 @@ def _declared_actor(request, world, cache, *, role):
     return _Side(_canon(world.identity), choose, params, model_config, contract, tables, asdict(request.snapshot))
 
 
-SEAT_RULE = 'p1_address_start_plus_2k_p2_plus_1'   # the k-th cluster's teams are addresses start+2k and start+2k+1
+_SEAT_RULE = 'p1_address_start_plus_2k_p2_plus_1'   # the k-th cluster's teams are addresses start+2k and start+2k+1
 _BANK_PLAN_KEYS = ('bank_sha256', 'battle_seed_base', 'builder', 'builder_sha256', 'cluster_start', 'cluster_stop',
                    'constructor_address_start', 'constructor_address_stop', 'generator_executed_sha256', 'seat_rule',
                    'seed_domain', 'teams_per_cluster')
@@ -678,7 +678,7 @@ def _bank_slice(blob, *, bank_sha256, plan_bank, set_source, ruleset_tree, panel
     is checked against independent values, never against itself: the builder path and digest against the plan; the
     executed generator digest against the plan and the set source's registered pin; the source hash against the
     lineage; the compiled simulator tree against the rule set; the seed domain against the set source; the cluster,
-    address and battle-seed ranges against the plan, with two teams per cluster by ``SEAT_RULE``. Every start is
+    address and battle-seed ranges against the plan, with two teams per cluster by ``_SEAT_RULE``. Every start is
     checked in order (offset k, seed = battle-seed base + cluster, exactly two non-empty packed teams). The slice is
     the panel's own cluster range; its rows are re-indexed locally while the returned first cluster keeps the global
     cluster identities."""
@@ -696,7 +696,7 @@ def _bank_slice(blob, *, bank_sha256, plan_bank, set_source, ruleset_tree, panel
             type(p[key]) is str for key in set(_BANK_PLAN_KEYS) - set(ints)):
         raise DeclaredEvaluationError(f'{context}: the plan bank block is not exactly typed')
     clusters = p['cluster_stop'] - p['cluster_start']
-    if (clusters <= 0 or p['seat_rule'] != SEAT_RULE or p['teams_per_cluster'] != 2
+    if (clusters <= 0 or p['seat_rule'] != _SEAT_RULE or p['teams_per_cluster'] != 2
             or p['constructor_address_stop'] - p['constructor_address_start'] != 2 * clusters):
         raise DeclaredEvaluationError(f'{context}: the plan bank block is not two teams per cluster by the seat rule')
     if not (type(panel_start) is int and type(panel_stop) is int
@@ -731,7 +731,7 @@ def _bank_slice(blob, *, bank_sha256, plan_bank, set_source, ruleset_tree, panel
         if (type(row) is not dict or set(row) != {'offset', 'seed', 'teams'} or type(row['offset']) is not int
                 or row['offset'] != k or type(row['seed']) is not int
                 or row['seed'] != p['battle_seed_base'] + p['cluster_start'] + k
-                or type(teams) is not dict or set(teams) != set(SEATS)
+                or type(teams) is not dict or set(teams) != {'p1', 'p2'}
                 or not all(type(team) is str and team for team in teams.values())):
             raise DeclaredEvaluationError(f'{context}: start {k} is not the registered start of cluster '
                                           f'{p["cluster_start"] + k}')
@@ -740,6 +740,13 @@ def _bank_slice(blob, *, bank_sha256, plan_bank, set_source, ruleset_tree, panel
             for i in range(last - first)]
     addresses = (p['constructor_address_start'] + 2 * first, p['constructor_address_start'] + 2 * (last - 1) + 1)
     return rows, panel_start, addresses
+
+
+def _declared_schedule(rows):
+    """The two mirrored cells of each row of a checked panel slice: seat 0 then seat 1, the teams packed p1 then p2."""
+    from .v2_engine_evaluation import Cell
+    return [Cell(row['offset'], row['seed'], seat, (row['teams']['p1'], row['teams']['p2']))
+            for row in rows for seat in (0, 1)]
 
 
 def _max_damage_side(world):
@@ -786,14 +793,14 @@ class Attempt:
     owner: str
 
 
-TERMINAL = 'terminal.json'
-QUARANTINE = 'quarantine.json'
-START_KEYS = ('attempt', 'identity', 'owner', 'pod_uid', 'schema', 'started_unix')
-DECISIONS = ('complete', 'failed', 'interrupted')
+_TERMINAL = 'terminal.json'
+_QUARANTINE = 'quarantine.json'
+_START_KEYS = ('attempt', 'identity', 'owner', 'pod_uid', 'schema', 'started_unix')
+_DECISIONS = ('complete', 'failed', 'interrupted')
 # Kubernetes DisruptionTarget reasons (and the kubelet's eviction) that classify a stopped pod as interrupted
-INTERRUPTION_REASONS = ('DeletionByTaintManager', 'EvictionByEvictionAPI', 'PreemptionByScheduler', 'Evicted',
+_INTERRUPTION_REASONS = ('DeletionByTaintManager', 'EvictionByEvictionAPI', 'PreemptionByScheduler', 'Evicted',
                         'TerminationByKubelet')
-EVIDENCE_KEYS = ('container_exit_code', 'container_reason', 'disruption_reason', 'pod_phase', 'pod_uid', 'raw_sha256')
+_EVIDENCE_KEYS = ('container_exit_code', 'container_reason', 'disruption_reason', 'pod_phase', 'pod_uid', 'raw_sha256')
 _TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 _UID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
@@ -834,7 +841,7 @@ def _attempts(match_dir):
 def _quarantine(match_dir, reason, attempts):
     """Quarantine the whole match (create-once; the first reason stands) and refuse: no score of it is admissible."""
     try:
-        _write_once(Path(match_dir) / QUARANTINE, dict(schema=ATTEMPT_SCHEMA, reason=reason, attempts=attempts))
+        _write_once(Path(match_dir) / _QUARANTINE, dict(schema=_ATTEMPT_SCHEMA, reason=reason, attempts=attempts))
     except FileExistsError:
         pass
     raise DeclaredEvaluationError(f'match {Path(match_dir).name}: quarantined ({reason}); no score of it is admissible')
@@ -844,7 +851,7 @@ def _start(path, number, identity):
     if not (path / 'start.json').is_file():
         raise DeclaredEvaluationError(f'{path.name}: its start record is missing')
     start = _read(path / 'start.json')
-    if (type(start) is not dict or set(start) != set(START_KEYS) or start['schema'] != ATTEMPT_SCHEMA
+    if (type(start) is not dict or set(start) != set(_START_KEYS) or start['schema'] != _ATTEMPT_SCHEMA
             or type(start['attempt']) is not int or start['attempt'] != number
             or type(start['owner']) is not str or not _TOKEN.fullmatch(start['owner'])
             or type(start['pod_uid']) is not str or not _UID.fullmatch(start['pod_uid'])):
@@ -858,11 +865,11 @@ def _eligible_interruption(evidence, start):
     """Cluster evidence for an interruption, bound to the ORIGINAL pod UID of the start record: the pod is terminal
     (Failed, or its container terminated) and Kubernetes names a disruption that stops it. NotReady, a clean exit, an
     unclassified nonzero exit or anything missing is not eligible."""
-    if type(evidence) is not dict or set(evidence) != set(EVIDENCE_KEYS) or not _hex(evidence['raw_sha256']):
+    if type(evidence) is not dict or set(evidence) != set(_EVIDENCE_KEYS) or not _hex(evidence['raw_sha256']):
         return False
     code, reason = evidence['container_exit_code'], evidence['disruption_reason']
     return (type(evidence['pod_uid']) is str and evidence['pod_uid'] == start['pod_uid']
-            and type(reason) is str and reason in INTERRUPTION_REASONS
+            and type(reason) is str and reason in _INTERRUPTION_REASONS
             and type(evidence['pod_phase']) is str and evidence['pod_phase'] == 'Failed'
             and (code is None or type(code) is int and code != 0)
             and (evidence['container_reason'] is None or type(evidence['container_reason']) is str))
@@ -870,12 +877,12 @@ def _eligible_interruption(evidence, start):
 
 def _decision(path, start):
     """The attempt's committed terminal decision, checked against its own staging; None while it has none."""
-    if not (path / TERMINAL).exists():
+    if not (path / _TERMINAL).exists():
         return None
-    decision = _read(path / TERMINAL)
-    if (type(decision) is not dict or decision.get('schema') != ATTEMPT_SCHEMA
+    decision = _read(path / _TERMINAL)
+    if (type(decision) is not dict or decision.get('schema') != _ATTEMPT_SCHEMA
             or decision.get('attempt') != start['attempt'] or type(decision.get('attempt')) is not int
-            or decision.get('decision') not in DECISIONS or type(decision.get('decision')) is not str):
+            or decision.get('decision') not in _DECISIONS or type(decision.get('decision')) is not str):
         raise DeclaredEvaluationError(f'{path.name}: its terminal decision is malformed')
     staged = {name for name in ('receipt.json', 'failure.json') if (path / name).exists()}
     kind = decision['decision']
@@ -899,7 +906,7 @@ def _chain(match_dir, identity):
     committed eligible interruption; a complete or failed attempt is the last; anything contradictory quarantines the
     whole match. A quarantined match always refuses."""
     match_dir = Path(match_dir)
-    if (match_dir / QUARANTINE).exists():
+    if (match_dir / _QUARANTINE).exists():
         raise DeclaredEvaluationError(f'match {match_dir.name}: quarantined; no score of it is admissible')
     chain = []
     attempts = _attempts(match_dir)
@@ -937,7 +944,7 @@ def open_attempt(match_dir, identity, *, owner, pod_uid):
     number = len(chain) + 1
     path = match_dir / f'attempt-{number:04d}'
     path.mkdir()   # exclusive: two apparent holders cannot both create attempt N
-    _write_once(path / 'start.json', dict(schema=ATTEMPT_SCHEMA, attempt=number, owner=owner, pod_uid=pod_uid,
+    _write_once(path / 'start.json', dict(schema=_ATTEMPT_SCHEMA, attempt=number, owner=owner, pod_uid=pod_uid,
                                           identity=identity, started_unix=time.time()))
     return Attempt(match_dir, path, number, owner)
 
@@ -945,13 +952,13 @@ def open_attempt(match_dir, identity, *, owner, pod_uid):
 def record_admission(attempt, admitted_sha256):
     if not _hex(admitted_sha256):
         raise DeclaredEvaluationError('attempt: the admission digest is a sha256 hex str')
-    _write_once(attempt.path / 'admission.json', dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number,
+    _write_once(attempt.path / 'admission.json', dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number,
                                                       admitted_sha256=admitted_sha256))
 
 
 def _commit(path, decision):
     try:
-        _write_once(path / TERMINAL, decision)
+        _write_once(path / _TERMINAL, decision)
     except FileExistsError:
         raise DeclaredEvaluationError(f'{path.name}: its terminal decision is already committed; this one is '
                                       f'refused') from None
@@ -961,7 +968,7 @@ def finish_attempt(attempt, receipt):
     """Stage the receipt, then commit the attempt's terminal decision 'complete' (create-once). A finalizer that
     loses the race to an interruption commits nothing; its staged receipt then quarantines the match."""
     _write_once(attempt.path / 'receipt.json', receipt)
-    _commit(attempt.path, dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number, decision='complete',
+    _commit(attempt.path, dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number, decision='complete',
                                staged_sha256=_file_sha(attempt.path / 'receipt.json')))
     return receipt
 
@@ -969,14 +976,14 @@ def finish_attempt(attempt, receipt):
 def fail_attempt(attempt, error):
     """Stage why the attempt failed, commit 'failed', and record a refusal entry: a failed match is never rerun until a
     person clears it (v2_gate_refusal.clearing_instruction)."""
-    _write_once(attempt.path / 'failure.json', dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number,
+    _write_once(attempt.path / 'failure.json', dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number,
                                                     error=type(error).__name__, message=str(error)[:4000]))
-    _commit(attempt.path, dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number, decision='failed',
+    _commit(attempt.path, dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number, decision='failed',
                                staged_sha256=_file_sha(attempt.path / 'failure.json')))
     refusals = attempt.match_dir / 'refusals'
     refusals.mkdir(exist_ok=True)
     _write_once(refusals / f'{attempt.path.name}-failed.json',
-                dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number, error=type(error).__name__))
+                dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number, error=type(error).__name__))
 
 
 def classify_interruption(match_dir, number, evidence):
@@ -986,11 +993,11 @@ def classify_interruption(match_dir, number, evidence):
     match_dir = Path(match_dir)
     path = match_dir / f'attempt-{number:04d}'
     start = _read(path / 'start.json')
-    if type(start) is not dict or set(start) != set(START_KEYS) or not _eligible_interruption(evidence, start):
+    if type(start) is not dict or set(start) != set(_START_KEYS) or not _eligible_interruption(evidence, start):
         raise DeclaredEvaluationError(f'{path.name}: not eligible interruption evidence for its original pod')
     if any((path / name).exists() for name in ('receipt.json', 'failure.json')):
         raise DeclaredEvaluationError(f'{path.name}: an outcome is staged; this attempt stops for a person')
-    _commit(path, dict(schema=ATTEMPT_SCHEMA, attempt=number, decision='interrupted', evidence=dict(evidence)))
+    _commit(path, dict(schema=_ATTEMPT_SCHEMA, attempt=number, decision='interrupted', evidence=dict(evidence)))
 
 
 def _score(games, cells, first_cluster, cap, block):
@@ -1042,7 +1049,7 @@ def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, wor
     receipt = _read(path / 'receipt.json')
     clusters = [first_cluster, first_cluster + len({cell.offset for cell in cells})]
     if (type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS)
-            or receipt['schema'] != DECLARED_RECEIPT_SCHEMA or receipt['identity'] != identity
+            or receipt['schema'] != _DECLARED_RECEIPT_SCHEMA or receipt['identity'] != identity
             or receipt['attempt'] != dict(number=number, owner=start['owner'])
             or type(receipt['max_requests']) is not int or receipt['max_requests'] != cap
             or receipt['scorer'] != block or receipt['clusters'] != clusters
@@ -1092,7 +1099,7 @@ def _record_readmission_failure(match_dir, error):
     folder.mkdir(exist_ok=True)
     stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     _write_once(folder / f'{stamp}-{os.urandom(4).hex()}.json',
-                dict(schema=ATTEMPT_SCHEMA, kind='readmission-failed', error=type(error).__name__,
+                dict(schema=_ATTEMPT_SCHEMA, kind='readmission-failed', error=type(error).__name__,
                      message=str(error)[:4000]))
 
 
@@ -1150,8 +1157,8 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_document, 
                                                None if anchor is None else anchor.declared_games)
     ScorerSpec.from_plan(block)   # refuse a malformed scorer before anything is built
     config = config_ref.document()
-    if type(config) is not dict or set(config) != set(DECLARED_CONFIG_KEYS) or config['schema'] != DECLARED_CONFIG_SCHEMA:
-        raise DeclaredEvaluationError(f'declared evaluation: the config carries exactly {list(DECLARED_CONFIG_KEYS)}')
+    if type(config) is not dict or set(config) != set(_DECLARED_CONFIG_KEYS) or config['schema'] != _DECLARED_CONFIG_SCHEMA:
+        raise DeclaredEvaluationError(f'declared evaluation: the config carries exactly {list(_DECLARED_CONFIG_KEYS)}')
     bank, first, _ = _bank_slice(Path(_artifact(config['bank']).path).read_bytes(), bank_sha256=bank_sha256,
                                  plan_bank=plan_bank, set_source=expected['set_source'],
                                  ruleset_tree=expected['compiled_tree_sha256'], panel_start=panel['cluster_start'],
@@ -1159,7 +1166,7 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_document, 
     sides = _recheck_sides(request, anchor)
     admitted = dict(panel=panel_id, cap=cap, scorer=block, clusters=[first, first + len(bank)], sides=list(sides))
     return SimpleNamespace(anchor=anchor, declaration=declaration, cap=cap, block=block, bank=bank, first=first,
-                           cells=schedule(bank), sides=sides, config=config,
+                           cells=_declared_schedule(bank), sides=sides, config=config,
                            sha256=hashlib.sha256(_canon(admitted).encode()).hexdigest())
 
 
@@ -1251,7 +1258,7 @@ def _play_declared(match, request, expected, identity, attempt, batch_size, prog
             anchor is not None and rival.snapshot != match.sides[1]['snapshot']):
         raise DeclaredEvaluationError('declared evaluation: a milestone changed during the match')
     elapsed = time.perf_counter() - start
-    return dict(schema=DECLARED_RECEIPT_SCHEMA, identity=identity,
+    return dict(schema=_DECLARED_RECEIPT_SCHEMA, identity=identity,
                 attempt=dict(number=attempt.number, owner=attempt.owner), declared_games=request.declared_games,
                 candidate=match.sides[0], opponent=match.sides[1], world=world.identity, max_requests=match.cap,
                 clusters=[first, first + len(match.bank)], scorer=match.block, games=games, result=result,

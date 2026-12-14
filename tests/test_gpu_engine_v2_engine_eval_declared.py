@@ -182,11 +182,11 @@ class ExpectationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'is not the pinned record'):
                 _expectations(ruleset_sha256='0' * 64)
             real = rulesets.get(RULESET)
-            forged = tuple.__new__(RuleSet, (RULESET, 'gen3randombattle', DEC, REV, TREE, 'gpu_engine/other.cjs'))
-            with mock.patch.object(rulesets, 'get', return_value=forged), \
+            mismatched = tuple.__new__(RuleSet, (RULESET, 'gen3randombattle', DEC, REV, TREE, 'gpu_engine/other.cjs'))
+            with mock.patch.object(rulesets, 'get', return_value=mismatched), \
                     mock.patch.object(RuleSet, 'sha256', property(lambda self: PIN)), \
                     mock.patch.object(RuleSet, 'identity', lambda self: real.identity()):
-                self.assertEqual(forged.sha256, PIN)          # the record's own digest claims the pin
+                self.assertEqual(mismatched.sha256, PIN)          # the record's own digest claims the pin
                 with self.assertRaisesRegex(ValueError, 'is not the pinned record'):
                     _expectations()
             with mock.patch.object(rulesets, 'get', return_value=real), \
@@ -368,12 +368,18 @@ class RoutingTests(unittest.TestCase):
         for label, anchor in (('another run', NS(run_directory=self.dir / 'other', declaration_sha256='b' * 64, declared_games=5)),
                               ('another declaration', NS(run_directory=run, declaration_sha256='c' * 64, declared_games=5)),
                               ('a later milestone', NS(run_directory=run, declaration_sha256='b' * 64, declared_games=6))):
+            match = self.dir / ('match-' + label.replace(' ', '-'))
             with self.subTest(label=label), \
                     mock.patch.object(deferred, 'read_owned_milestone', side_effect=[candidate, anchor]):
                 with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'earlier milestone of the same run'):
-                    runner.evaluate_declared(NS(sha256='a' * 64), NS(sha256='a' * 64), self.dir / 'match',
+                    runner.evaluate_declared(NS(sha256='a' * 64), NS(sha256='a' * 64), match,
                                              expectations=_expectations(), **PLAN_ARGS, source_sha='c' * 40, batch_size=1,
                                              owner='unit', opponent=NS(sha256='d' * 64))
+                # the admission failure is accounted for: a start record, a failed decision, a refusal entry
+                attempt = match / 'attempt-0001'
+                self.assertTrue((attempt / 'start.json').exists())
+                self.assertEqual(json.loads((attempt / runner._TERMINAL).read_bytes())['decision'], 'failed')
+                self.assertTrue((match / 'refusals' / 'attempt-0001-failed.json').exists())
 
     def test_the_declared_path_reads_no_champion(self):
         tree = ast.parse(inspect.getsource(runner))
@@ -396,6 +402,30 @@ class RoutingTests(unittest.TestCase):
                 self.assertEqual([n for n in names if 'champion' in n.lower()], [])
                 self.assertFalse({'_prepare', '_candidate', 'PANEL_PAIRS'} & names)
 
+    def test_the_declared_path_reads_no_public_module_constant(self):
+        public = {name for name, value in vars(runner).items()
+                  if name.isupper() and not name.startswith('_') and not callable(value)}
+        self.assertEqual(public, {'CONFIG_SCHEMA', 'RECEIPT_SCHEMA', 'PANEL_PAIRS', 'SEATS'})   # the original panels'
+        tree = ast.parse(inspect.getsource(runner))
+        start = next(i for i, node in enumerate(tree.body)
+                     if isinstance(node, ast.ClassDef) and node.name == 'DeclaredEvaluationError')
+        used = {getattr(inner, 'id', None) for node in tree.body[start:] for inner in ast.walk(node)}
+        self.assertEqual(public & used, set())
+
+    def test_rebinding_the_shared_seat_names_changes_nothing_the_declared_path_reads(self):
+        from gpu_engine import v2_engine_evaluation
+        with _registered(REV):
+            blob, plan, _ = _bank()
+            args = dict(bank_sha256=plan['bank_sha256'], plan_bank=plan, set_source=DEC, ruleset_tree=TREE,
+                        panel_start=100, panel_stop=104)
+            rows, first, addresses = runner._bank_slice(blob, **args)
+            cells = runner._declared_schedule(rows)
+            self.assertEqual(cells, runner.schedule(rows))
+            with mock.patch.object(runner, 'SEATS', ('p2', 'p1')), \
+                    mock.patch.object(v2_engine_evaluation, 'SEATS', ('p2', 'p1')):
+                again = runner._bank_slice(blob, **args)
+                self.assertEqual((again, runner._declared_schedule(again[0])), ((rows, first, addresses), cells))
+
 
 def _bank(clusters=4, cluster_start=100, address_start=5000, seed_base=900, **header):
     """A synthetic registered bank (bytes) and the plan block registering it, built for the December set source."""
@@ -413,7 +443,7 @@ def _bank(clusters=4, cluster_start=100, address_start=5000, seed_base=900, **he
     plan = dict(bank_sha256=hashlib.sha256(blob).hexdigest(), battle_seed_base=seed_base, builder='tools/unit-builder',
                 builder_sha256='c' * 64, cluster_start=cluster_start, cluster_stop=cluster_start + clusters,
                 constructor_address_start=address_start, constructor_address_stop=address_start + 2 * clusters,
-                generator_executed_sha256=generator['executed_sha256'], seat_rule=runner.SEAT_RULE,
+                generator_executed_sha256=generator['executed_sha256'], seat_rule=runner._SEAT_RULE,
                 seed_domain=generator['seed_domain'], teams_per_cluster=2)
     return blob, plan, document
 
@@ -800,11 +830,12 @@ class AttemptTests(unittest.TestCase):
     def open(self, owner='job-1', uid=UID):
         return runner.open_attempt(self.match, self.identity, owner=owner, pod_uid=uid)
 
-    def receipt(self, attempt, games=None, **overrides):
+    def receipt(self, opened, games=None, **overrides):
         games = _games(self.cells) if games is None else games
-        receipt = dict(schema=runner.DECLARED_RECEIPT_SCHEMA, identity=self.identity,
-                       attempt=dict(number=attempt.number, owner=attempt.owner), clusters=[10, 12], scorer=BLOCK,
-                       games=games, result=runner._score(games, self.cells, 10, CAP, BLOCK), max_requests=CAP,
+        result = runner._score(games, self.cells, 10, CAP, BLOCK) if len(games) == len(self.cells) else {}
+        receipt = dict(schema=runner._DECLARED_RECEIPT_SCHEMA, identity=self.identity,
+                       attempt=dict(number=opened.number, owner=opened.owner), clusters=[10, 12], scorer=BLOCK,
+                       games=games, result=result, max_requests=CAP,
                        declared_games=3000, candidate=dict(path='unit'), opponent=dict(kind='max_damage'),
                        world=self.world, wall_seconds=1.0, gpu_seconds=1.0)
         receipt.update(overrides)
@@ -823,9 +854,9 @@ class AttemptTests(unittest.TestCase):
         self.assertIsNone(self.scored())
         runner.record_admission(attempt, 'f' * 64)
         runner.finish_attempt(attempt, self.receipt(attempt))
-        decision = json.loads((attempt.path / runner.TERMINAL).read_bytes())
+        decision = json.loads((attempt.path / runner._TERMINAL).read_bytes())
         self.assertEqual(decision['decision'], 'complete')
-        for name in ('receipt.json', runner.TERMINAL, 'start.json', 'admission.json'):
+        for name in ('receipt.json', runner._TERMINAL, 'start.json', 'admission.json'):
             self.assertEqual(stat.S_IMODE(os.stat(attempt.path / name).st_mode), 0o444)
         self.assertEqual(self.scored()['attempt'], dict(number=1, owner='job-1'))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 is complete'):
@@ -854,10 +885,10 @@ class AttemptTests(unittest.TestCase):
         runner.classify_interruption(self.match, 1, _evidence())
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'already committed'):
             runner.finish_attempt(attempt, self.receipt(attempt))
-        self.assertEqual(json.loads((attempt.path / runner.TERMINAL).read_bytes())['decision'], 'interrupted')
+        self.assertEqual(json.loads((attempt.path / runner._TERMINAL).read_bytes())['decision'], 'interrupted')
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
             self.scored()
-        self.assertTrue((self.match / runner.QUARANTINE).exists())
+        self.assertTrue((self.match / runner._QUARANTINE).exists())
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
             self.open('job-2')
 
@@ -878,7 +909,7 @@ class AttemptTests(unittest.TestCase):
             runner.finish_attempt(first, self.receipt(first, _games(self.cells, winner=1)))   # the stale writer
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
             self.scored()   # revalidated at consumption: neither score is admissible
-        record = json.loads((self.match / runner.QUARANTINE).read_bytes())
+        record = json.loads((self.match / runner._QUARANTINE).read_bytes())
         self.assertEqual(record['attempts'], ['attempt-0001', 'attempt-0002'])
         self.assertTrue((first.path / 'receipt.json').exists() and (second.path / 'receipt.json').exists())
 
@@ -893,7 +924,7 @@ class AttemptTests(unittest.TestCase):
                                 'no evidence': None}.items():
             with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible'):
                 runner.classify_interruption(self.match, 1, evidence)
-        self.assertFalse((self.match / 'attempt-0001' / runner.TERMINAL).exists())
+        self.assertFalse((self.match / 'attempt-0001' / runner._TERMINAL).exists())
         runner.classify_interruption(self.match, 1, _evidence(container_exit_code=None))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'already committed'):
             runner.classify_interruption(self.match, 1, _evidence())
