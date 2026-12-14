@@ -308,7 +308,7 @@ def declared_prior_inputs(source: Any):
     must be the lineage's (WORKER-RULES rule 8), before any table is returned for it."""
     source_hash = getattr(getattr(source, 'metadata', None), 'source_hash', None)
     if type(source_hash) is not str:
-        raise _refuse('set source: a source names its hash as a str in its metadata')
+        return None   # not a declared source: k1_prior's default path runs exactly as before (and checks its own hash)
     name = name_of_source_hash(source_hash)
     if name is None:
         return None
