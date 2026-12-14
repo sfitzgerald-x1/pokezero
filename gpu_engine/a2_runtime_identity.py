@@ -28,7 +28,7 @@ P_CALLABLES = (
     ('pokezero.live_protocol_actor', 'PythonBackend.__init__'),
     ('pokezero.live_protocol_actor', 'PythonBackend.ingest'),
     ('pokezero.live_protocol_actor', 'PythonBackend.encode'),
-    ('pokezero.live_protocol_actor', 'PythonBackend._packet'),
+    ('pokezero.live_protocol_actor', '_packet'),
     ('pokezero.local_showdown', 'LocalShowdownEnv.__init__'),
     ('pokezero.local_showdown', 'LocalShowdownEnv._apply_event'),
     ('pokezero.local_showdown', 'LocalShowdownEnv._sync_incremental_state'),
