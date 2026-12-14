@@ -257,12 +257,17 @@ def p_constructed(owner, *, registered_root=None, registered_head=None):
     put('vocabulary_rows', lambda: D.digest('vocabulary_rows', dict(tokens=tuple(vocabulary.tokens),
                                                                      extension=extension or None)))
     put('vocabulary_aliases', lambda: D.digest('vocabulary_aliases', dict(vocabulary.aliases)))
-    label = lineage.lineage if lineage is not None else getattr(getattr(source, 'metadata', None), 'source_hash', None)
+    # The same five fields the wire reader's lineage_label digests: the declared set-source name, the lineage's pin and
+    # name, the consumed source's hash and how the source is bound (DECLARED for a declared reader).
+    declared = getattr(env.config, 'set_source', None)
+    label = dict(set_source=declared, pin=getattr(lineage, 'pin', None), lineage=getattr(lineage, 'lineage', None),
+                 source_hash=getattr(getattr(source, 'metadata', None), 'source_hash', None),
+                 source_binding='DECLARED' if declared is not None else None)
     put('lineage_label', lambda: D.digest('lineage_label', label))
 
     def pressure():
         from pokezero.own_moves import pressure_species
-        return D.digest('pressure_species', frozenset(pressure_species(source)))
+        return D.digest('pressure_species', tuple(sorted(pressure_species(source))))
     put('pressure_species', pressure if source is not None else (lambda: None))
     put('masks', lambda: D.digest('masks', D.lower(env.config.feature_masks)))
     put('belief_constants', lambda: D.digest('belief_constants', D.lower(_belief_constants())))
