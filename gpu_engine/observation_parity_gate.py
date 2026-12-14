@@ -1315,6 +1315,8 @@ def main(argv=None):
     p.add_argument('--execution', default='eager', choices=('eager', 'compiled'),
                    help='eager (default; CPU): every jitted function op by op; compiled: on an accelerator')
     p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
+    p.add_argument('--budget-seconds', type=float, default=None,
+                   help='start no new pair or case after this many seconds; the stop is recorded in the receipt')
     p.add_argument('--run-name', default=None)
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
     p.add_argument('--family', default=None, choices=('pp', 'item', 'sleep', 'seat'))
@@ -1397,6 +1399,7 @@ def main(argv=None):
         observer.hook_rows = []
         anchors_out.flush()
     summary = Counter()
+    run_started = time.monotonic()
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
@@ -1411,6 +1414,9 @@ def main(argv=None):
                                       source_tree=source_tree, constructor_source=constructor)
                 try:
                     for pair in _bridge_pairs(a.pairs):
+                        if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
+                            header['budget_stop'] = dict(before_pair=pair, seconds=round(time.monotonic() - run_started, 1))
+                            break
                         trackers = tracker_hooks(f'pair:{pair}')
                         worker.observer.hooks = tuple(trackers)
                         pair_row, rows = worker.run_pair(pair, bound.get(pair), parity)
@@ -1440,6 +1446,10 @@ def main(argv=None):
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree)
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
+                        if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
+                            header['budget_stop'] = dict(before_case=f"{scenario['move']}/{case['case_id']}",
+                                                         seconds=round(time.monotonic() - run_started, 1))
+                            break
                         trackers = tracker_hooks(f"{scenario['move']}/{case['case_id']}")
                         worker.observer.hooks = tuple(trackers)
                         case_row, rows = worker.run_case(scenario, case, parity)
