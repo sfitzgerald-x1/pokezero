@@ -1963,7 +1963,7 @@ class LocalShowdownEnv:
         env's line log (the protocol stream with ``player``'s requests; another seat's requests are ignored) and its
         latest request. Attached to the player state by ``_state_for_player`` when the masks have self_moves; public so
         a measurement can attach it to a state encoded under other masks."""
-        from .own_moves import own_move_states
+        from .own_moves import own_move_states, pressure_species
 
         request = self._latest_requests.get(player)
         if request is None:
@@ -1974,7 +1974,10 @@ class LocalShowdownEnv:
             info = dex.move_info(key)
             return info.max_pp if info is not None else 0
 
+        # The always-Pressure species of this env's own checkout's sets (the belief's source when it has one).
+        source = self._belief_set_source or load_gen3_randbat_source_cached(self.config.resolved_showdown_root())
         return own_move_states(tuple(self._lines), request, maximum_pp=maximum,
+                               pressure_species=pressure_species(source),
                                simulator_revision=self._simulator_revision)
 
     def tier2_residuals_active(self) -> bool:

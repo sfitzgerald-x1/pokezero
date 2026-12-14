@@ -93,6 +93,12 @@ RULES_BEFORE_DURATION_FILLS = {
     'state.locked.v1': ()}
 
 
+# Blocks appended to the catalogue after the duration fills, in order. Every historical reconstruction below is of the
+# catalogue without them; a test checks that they are exactly its last blocks.
+APPENDED_AFTER_DURATION_FILLS = ('bag.disabled_move.v1',)
+CATALOGUE_BEFORE_DISABLED_MOVE = tuple(b for b in v6.V0_CATALOGUE if b.v6_key not in APPENDED_AFTER_DURATION_FILLS)
+
+
 def before_duration_fills(block):
     """A duration block as it was before its fill (divisors open, its earlier rules); any other block unchanged."""
     if block.v6_key not in RULES_BEFORE_DURATION_FILLS:
@@ -107,7 +113,8 @@ def before_duration_fills(block):
 # that move with every engine change, and what a v6 test must show is only that importing v6 code leaves it unchanged
 # (see identity_probe below).
 PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
-          'catalogue': 'b23596ffb2d73622bb6d35421f9dbb58adf04e4886385d255306d0e40b2dda8f',
+          'catalogue': '1b10a5f0abf33ab8e7f6ec7d942552bf611ec2cbff9fa01d54bc40a7ffec370e',
+          'catalogue_before_disabled_move': 'b23596ffb2d73622bb6d35421f9dbb58adf04e4886385d255306d0e40b2dda8f',
           'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799'}
 
 # Run in a fresh interpreter of this checkout: the v5 and capture identities, computed (a) with no v6 module imported,
@@ -290,7 +297,12 @@ WELL_FORMED = {('slot', 'v6_tokens', 'an entry removed'), ('slot', 'v6_shape', '
                ('hail', 'v6_rules', 'empty'), ('hail', 'v6_rules', 'an entry removed'),
                ('hail', 'v6_engine_facts', 'empty'), ('hail', 'v6_engine_facts', 'an entry removed'),
                ('hail', 'v6_open', 'empty'), ('hail', 'v6_open', 'an entry removed'),
-               ('declaration', 'v6_blocks', 'empty'), ('declaration', 'v6_blocks', 'an entry removed')}
+               ('declaration', 'v6_blocks', 'empty'), ('declaration', 'v6_blocks', 'an entry removed'),
+               ('disabled', 'v6_tokens', 'an entry removed'), ('disabled', 'v6_divisors', 'empty'),
+               ('disabled', 'v6_divisors', 'an entry removed'), ('disabled', 'v6_rules', 'empty'),
+               ('disabled', 'v6_rules', 'an entry removed'),
+               ('disabled', 'v6_engine_facts', 'empty'), ('disabled', 'v6_engine_facts', 'an entry removed'),
+               ('disabled', 'v6_open', 'empty'), ('disabled', 'v6_open', 'an entry removed')}
 
 
 class _EqualsTupleMeta(type):
@@ -455,7 +467,8 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         keys = [b.v6_key for b in v6.V0_CATALOGUE]
         self.assertEqual(keys, ['rows.universe.v1', 'rows.unknown.v1', 'labels.appended.v1', 'property.v1', 'slot.v1',
                                 'state.hail.v1', 'state.side_timers.v1', 'state.delayed.v1', 'state.restrict.v1',
-                                'state.locked.v1', 'state.stockpile.v1', 'rows.charge.v1', 'bag.overflow.v1'])
+                                'state.locked.v1', 'state.stockpile.v1', 'rows.charge.v1', 'bag.overflow.v1',
+                                'bag.disabled_move.v1'])
         for block in v6.V0_CATALOGUE:
             self.assertEqual(block.v6_status, 'DECLARED_ONLY')
             self.assertEqual(block.v6_initial_weight, 'ZERO')
@@ -702,6 +715,32 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(pickle.loads(pickle.dumps(descriptor())), descriptor())
         self.assertEqual(v6.v6_contract_descriptor(healthy)['declaration_sha256'], healthy.v6_digest)   # control
 
+    def test_the_records_representation_checks_the_record_before_formatting(self):
+        """Worker rule 9b on the representation of the two contract records: each defines its own __repr__ (none is
+        inherited from a generated one) which checks the record first: exact type by type(), never by a receiver's
+        __class__; registered; intact fields. A record that is not intact formats as a fixed placeholder, never its
+        fields and never raising (v5_cuda_training_component.tensor_tree_sha digests repr() of non-tensor values); a
+        valid record formats as the earlier dataclass did."""
+        executed = []
+
+        class Impostor:
+            @property
+            def __class__(self):
+                executed.append(True)
+                return v6.V6BlockDescriptor
+        block, declaration = descriptor(), catalogue()
+        for cls, record in ((v6.V6BlockDescriptor, block), (v6.V6Declaration, declaration)):
+            placeholder = f'<{cls.__name__}, not intact>'
+            for label, receiver in (('None', None), ('a plain tuple', ('state', 1)), ('an impostor', Impostor()),
+                                    ('unregistered', object.__new__(cls)), ('the other record', block
+                                    if cls is v6.V6Declaration else declaration)):
+                with self.subTest(record=cls.__name__, receiver=label):
+                    self.assertEqual(cls.__repr__(receiver), placeholder)
+            self.assertEqual(repr(record), _dataclass_repr(record))
+        self.assertEqual(executed, [])
+        for cls in (v6.V6BlockDescriptor, v6.V6Declaration):
+            self.assertIn('__repr__', vars(cls))
+
     def test_every_public_reader_refuses_every_malformed_record(self):
         """Worker rules 6, 7 and 9. Every public callable of the module is classified in MODULE_CALLABLES (with its
         argument names), and every public method and property of the two record types has a reader below; an
@@ -845,7 +884,8 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         equality = {'__eq__ reflected': False}
 
         cases = []
-        for label, values in (('slot', slot_values), ('hail', hail_values)):
+        disabled_values = fields_of(v6.v0_catalogue_block('bag.disabled_move.v1'))   # the appended BAG block
+        for label, values in (('slot', slot_values), ('hail', hail_values), ('disabled', disabled_values)):
             for fixture_label, case, record, well in generated(label, D, SubD, values):
                 cases.append((f'descriptor {fixture_label} {case}', 'descriptor', descriptor_readers(values[0]), record, well))
                 if type(record) is D:
@@ -1039,13 +1079,42 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(v6.V6Declaration(()).v6_digest, PINNED['empty'])
         self.assertEqual(catalogue().v6_digest, PINNED['catalogue'])
 
+    def test_the_disabled_move_block_is_appended(self):
+        """The opponent's disabled move is one appended BAG block; appending it moved the catalogue digest and changed
+        no earlier block and no earlier column position. Its fields are spelled out here."""
+        appended = v6.V0_CATALOGUE[len(CATALOGUE_BEFORE_DISABLED_MOVE):]
+        self.assertEqual(tuple(b.v6_key for b in appended), APPENDED_AFTER_DURATION_FILLS)
+        before = v6.V6Declaration(CATALOGUE_BEFORE_DISABLED_MOVE)
+        self.assertEqual(before.v6_digest, PINNED['catalogue_before_disabled_move'])
+        self.assertTrue(catalogue().v6_is_extension_of(before))
+        self.assertEqual(catalogue().v6_digest, self.oracle(v6.V0_CATALOGUE))
+        block = v6.v0_catalogue_block('bag.disabled_move.v1')
+        self.assertEqual(fields_of(block)[:10], ('bag.disabled_move', 1, 'BAG', 'v6_bag', 'EMBEDDING_SUM',
+                                                 (7, 8, 9, 10, 11, 12), (29, 1), ('opponent_disabled_move',), (), 0))
+        self.assertEqual((block.v6_status, block.v6_initial_weight, block.v6_open), ('DECLARED_ONLY', 'ZERO', ()))
+        self.assertEqual(block.v6_dtype, 'int64')
+        rule = ('Record the move named by a successful public Disable start on the opposing Pokemon. Clear it to 0 on '
+                'Disable end, when that Pokemon leaves the field (including forced switching and Baton Pass), or when '
+                'it faints, whether or not a Disable end line is emitted. It is not inherited by a replacement and '
+                'does not revive on re-entry. Never infer an unannounced name.')
+        self.assertEqual(block.v6_rules[0], rule)
+        self.assertEqual(block.v6_engine_facts, (rule,))
+        self.assertEqual(block.v6_rules[1:], ("the value is the move's row id in the move family, so name dropout's "
+                                              'unknown row for that family applies; no new vocabulary rows',
+                                              'padding id 0 adds nothing'))
+        self.assertEqual(catalogue().v6_carrier_layout('v6_bag'),
+                         (('bag.overflow.v1', 0, 6), ('bag.disabled_move.v1', 6, 7)))
+        for carrier in v6.OBSERVATION_CARRIERS:
+            if carrier != 'v6_bag':
+                self.assertEqual(catalogue().v6_carrier_layout(carrier), before.v6_carrier_layout(carrier))
+
     def test_the_duration_fills_are_append_consistent(self):
         """Filling the three duration blocks moved the catalogue digest and nothing else: reopening them recovers the
         earlier digest exactly; no other block's bytes, and no carrier layout, changed."""
-        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        reopened = tuple(before_duration_fills(b) for b in CATALOGUE_BEFORE_DISABLED_MOVE)
         self.assertEqual(v6.V6Declaration(reopened).v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
         self.assertNotEqual(catalogue().v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
-        self.assertEqual([b.v6_key for b in v6.V0_CATALOGUE], list(BLOCK_SHA256_BEFORE_DURATION_FILLS))
+        self.assertEqual([b.v6_key for b in CATALOGUE_BEFORE_DISABLED_MOVE], list(BLOCK_SHA256_BEFORE_DURATION_FILLS))
         sha = lambda block: hashlib.sha256(block._v6_bytes).hexdigest()
         for now, before in zip(v6.V0_CATALOGUE, reopened):
             pinned = BLOCK_SHA256_BEFORE_DURATION_FILLS[now.v6_key]
@@ -1059,7 +1128,8 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
             else:
                 self.assertEqual(sha(now), pinned, now.v6_key)   # unchanged, against independently pinned bytes
         for carrier in v6.OBSERVATION_CARRIERS:
-            self.assertEqual(catalogue().v6_carrier_layout(carrier), v6.V6Declaration(reopened).v6_carrier_layout(carrier))
+            self.assertEqual(v6.V6Declaration(CATALOGUE_BEFORE_DISABLED_MOVE).v6_carrier_layout(carrier),
+                             v6.V6Declaration(reopened).v6_carrier_layout(carrier))
         self.assertEqual({b.v6_key: b.v6_divisors for b in v6.V0_CATALOGUE if b.v6_key in RULES_BEFORE_DURATION_FILLS},
                          {'state.delayed.v1': (3.0, 3.0), 'state.restrict.v1': (2.0, 6.0, 1.0),
                           'state.locked.v1': (5.0, 5.0)})
@@ -1216,7 +1286,7 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
 
     def test_an_open_block_cannot_carry_data(self):
         # The catalogue's open observation block, and the three duration blocks reopened (as before their fill).
-        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        reopened = tuple(before_duration_fills(b) for b in CATALOGUE_BEFORE_DISABLED_MOVE)
         declaration = v6.V6Declaration(reopened)
         for key in ('state.delayed.v1', 'state.locked.v1', 'state.restrict.v1', 'slot.v1'):
             block = next(b for b in reopened if b.v6_key == key)

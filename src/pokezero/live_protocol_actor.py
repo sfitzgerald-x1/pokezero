@@ -458,7 +458,7 @@ class JaxBackend(OwnedProvider):
         self._bound_owner, self._compiled_functions = owner, compiled_functions
         # The catalog's move ledger replays the contract's checkout: refuse a catalog bound to another revision.
         from gpu_engine.public_moves import require_simulator_revision
-        require_simulator_revision(catalog.moves.device.pressure_rule, contract.showdown_revision,
+        require_simulator_revision(catalog.moves.device.rules, contract.showdown_revision,
                                    world="the actor contract's Showdown checkout")
         self.adapter = JaxRecordedAdapter(catalog, owner_side=int(owner[1])-1,
                                          compiled_functions=compiled_functions)

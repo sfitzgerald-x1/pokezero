@@ -16,6 +16,9 @@ from . import engine_device_damage_history as damage_history
 from . import engine_device_public_port as port
 from . import engine_device_visible_belief as visible_belief
 from . import lane_index as _li
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero.belief import _simulator_rules
+from pokezero.replay_rules import engine_rules
 
 # Same-write HP notification classes for the separate public negative-item
 # updater. These are static provenance labels, not an event/witness roster.
@@ -225,6 +228,27 @@ def matchup(c,side,use,kind):
     return c._replace(trackers=t._replace(tendency=td._replace(matchup=values)))
 
 
+def knocked_item_lost_on_switch_in():
+    """Whether the engine strips a knocked-off mon's held item at each switch-in and drag-in: the engine's own
+    revision (ENGINE_MECHANICS_REVISION) looked up in the Python ledger's rule table
+    (pokezero.belief._SimulatorRules.knocked_off_item_lost_on_switch_in). The hooks mirror the engine's battle."""
+    return _simulator_rules(ENGINE_MECHANICS_REVISION,
+                            needed_for="A knocked-off Pokemon's item at switch-in").knocked_off_item_lost_on_switch_in
+
+
+def strip_knocked_on_arrival(t,state,side,use):
+    """The engine's switch-in strip on the public carry (transition.py's _knock_strip on a switch, _drag_strip on a drag;
+    Showdown prints only a -hint). Called by install, after the arrival is installed, only where
+    knocked_item_lost_on_switch_in() holds. A knocked-off arrival (the engine's item_knocked mark, set with the knock_off
+    hook) that publicly holds an item again (item_removed False: Trick, Thief or Covet gave it one) now holds none.
+    shown_item (the revealed name), the item ledger and the mark stay, as B2's public_items.strip_knocked_on_arrival
+    leaves them."""
+    r=j.arange(len(t.error));p=_li.take(state.active,r,side);at=j.clip(_li.take(t.active_slot,r,side),0,5)
+    knocked=_get(state,'item_knocked',side)
+    holding=~_li.take(t.item_removed,r,side,at)
+    return _write(t,'item_removed',side,p,j.ones_like(use),use&knocked&holding)
+
+
 def install(c,state,side,use,*,initial=False):
     t=c.trackers;b=len(t.error);use=_mask(use,b);r=j.arange(b);p=_li.take(state.active,r,side)
     history=j.zeros((b,2),bool) if t.type_changed is None else t.type_changed
@@ -240,6 +264,8 @@ def install(c,state,side,use,*,initial=False):
     # install (switch, replacement, drag, Baton target) moves it to the front.
     if not initial:t=tr.public_order_install(t,side,use)
     t=port.arrival(t,c.port_tables,state,side,use)
+    if not initial and t.item_removed is not None and knocked_item_lost_on_switch_in():
+        t=strip_knocked_on_arrival(t,state,side,use)
     if t.transformed is not None:
         # Transform: B2's arrival clears the incoming encounter's running override (public_abilities.arrive), which a
         # transformed departure kept (depart); the shown ability returns to the known original. Every other carry has no
@@ -620,10 +646,11 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     That observer knows its OWN active ability, including owner-only Pressure;
     using it for PP accounting does not reveal that ability to the acting seat.
     Original source targeting applies; called Sleep Talk children stay uncharged
-    on their own slot, while a foe-targeted child against opposing Pressure
-    adds +1 extra PP to caller_move (Gen 3 24c80eef, upstream #12220). That charge is the engine's own
-    mechanics revision's (ENGINE_MECHANICS_REVISION), the only world these hooks mirror; the belief tables they
-    read (engine_device_belief.compile_tables) refuse a catalog bound to any other simulator revision.
+    on their own slot. Whether a foe-targeted child against opposing Pressure adds +1 extra PP to caller_move
+    is the engine's own rules' pressure_extra_pp (replay_rules.engine_rules(), the registry's engine binding:
+    pp_bearing_caller charges the caller, called_move charges nothing), read once at trace time; it is the only
+    world these hooks mirror, and the belief tables they read (engine_device_belief.compile_tables) refuse a
+    catalog bound to any other simulator revision.
 
     from_tag (a static bool): the header line carries a [from] tag, as a Pursuit intercept's
     |move|X|Pursuit|Y|[from] Pursuit does. B2 records a last move only from an untagged line
@@ -681,7 +708,9 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         extra=own_pressure&target_known&targets[j.clip(actual_move,0,len(targets)-1)]
     charge=(use&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
     pp=_li.put(t.pp_used,r,(side,slot,at),count+charge)
-    if caller_move is not None:
+    # The engine's rules decide who pays Pressure's extra PP for a called move: the one registry read in this hook.
+    caller_pays=engine_rules().pressure_extra_pp=='pp_bearing_caller'
+    if caller_move is not None and caller_pays:
         caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
         if c.belief_tables is not None and hasattr(c.belief_tables,'public_move'):
             caller_valid=(caller_actual>=0)&(caller_actual<len(c.belief_tables.public_move))
@@ -701,7 +730,7 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         hit=(copied_moves==actual_move[:,None])&(actual_move[:,None]>0)
         paid=(declared&copied_actor&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
         delta=j.where(hit,paid[:,None],0)
-        if caller_move is not None:
+        if caller_move is not None and caller_pays:
             caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
             caller_hit=(copied_moves==caller_actual[:,None])&(caller_actual[:,None]>0)
             caller_paid=(declared&copied_actor&~j.asarray(pp_use)&extra).astype(j.int32)
@@ -783,7 +812,7 @@ def white_herb(c,before,after,side,use):
 def knock_off(c,before,after,side,use):
     """One actual Knock Off removal: -enditem|Y|Item|[from] move: Knock Off|[of] X.
 
-    B2: public_items REMOVE (revealed = the removed item, removed, mutated), the
+    B2: public_items KNOCK_OFF (revealed = the removed item, removed, mutated, knocked), the
     public_active ITEM_END clear of the choice/swap flags, and public_damage's
     removal credit on the victim's side (items_removed[victim] += 1). The
     removed item is shown without narrowing: a mutated item no longer narrows
@@ -797,7 +826,7 @@ def knock_off(c,before,after,side,use):
     for name in STINT_ITEM_KEYS:
         if c.trackers.mon_features is not None and name in c.trackers.mon_features:
             c=feature(c,side,p,name,j.zeros_like(p),use)
-    # Fidelity M1: B2's ledger REMOVE marks the item mutated and, for an unmutated mon with no recorded
+    # Fidelity M1: B2's ledger KNOCK_OFF marks the item mutated and, for an unmutated mon with no recorded
     # original, records the removed item as its original assignment (public_items.record own_removal).
     if c.trackers.mon_features is not None and 'item_mutated' in c.trackers.mon_features:
         lost=_get(before,'item',side)

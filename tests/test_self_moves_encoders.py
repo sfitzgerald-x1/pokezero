@@ -141,14 +141,14 @@ def fixture():
 def python_state(*, spite=False, self_moves=True, stop=None):
     from dataclasses import replace
     from pokezero import showdown as s
-    from pokezero.own_moves import own_move_states
+    from pokezero.own_moves import own_move_states, pressure_species
     f = fixture()
     lines, final = history(spite=spite, stop=stop)
     state = s.normalize_for_player(s.parse_showdown_replay(list(lines), battle_id='self-moves-fixture'), player_id='p1',
         configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'], simulator_revision=APRIL)
     if self_moves:
         state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp,
-                                                                simulator_revision=APRIL))
+                                                                pressure_species=pressure_species(f['source']), simulator_revision=APRIL))
     return state
 
 
