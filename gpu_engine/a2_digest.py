@@ -295,7 +295,12 @@ def _lower_new(obj, memo, active, enum, types):
     if isinstance(obj, Mapping):
         return {_lower_key(k): _lower(v, memo, active) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
-        return [_lower(v, memo, active) for v in obj]
+        # Iterate through the base type: a sealed subclass may refuse __iter__ (pokezero.replay_rules.ReplayRules);
+        # a subclass keeps its type name beside its items.
+        items = [_lower(v, memo, active) for v in (tuple.__iter__(obj) if isinstance(obj, tuple) else list.__iter__(obj))]
+        if type(obj) in (list, tuple):
+            return items
+        return {'__type__': type(obj).__name__, 'items': items}
     if isinstance(obj, (set, frozenset)):
         members = [_lower(v, memo, active) for v in obj]
         if all(isinstance(m, (type(None), bool, int, float, str, bytes, Fraction)) for m in members):

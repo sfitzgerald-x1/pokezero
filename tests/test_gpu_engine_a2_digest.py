@@ -195,6 +195,19 @@ class LowerTests(unittest.TestCase):
         self.assertNotEqual(D.digest('x', D.lower(_Plain(1, [2]))), D.digest('x', D.lower(_Plain(1, [3]))))
         self.assertNotEqual(D.digest('x', D.lower(_Plain(1, 2))), D.digest('x', D.lower(_Sealed(1))))
 
+    def test_sealed_tuple_subclass(self):
+        class Sealed(tuple):
+            __slots__ = ()
+
+            def __iter__(self):
+                raise TypeError('Sealed.__iter__ is not supported')
+
+            def __len__(self):
+                raise TypeError('Sealed.__len__ is not supported')
+        a, b = D.lower(Sealed(('rev', 1))), D.lower(Sealed(('rev', 2)))
+        self.assertEqual(a, {'__type__': 'Sealed', 'items': ['rev', 1]})
+        self.assertNotEqual(D.digest('s', a), D.digest('s', b))
+
     def test_shared_and_cyclic_references(self):
         shared = [1, 2]
         a = _Plain(shared, shared)
