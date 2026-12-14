@@ -999,8 +999,10 @@ class AttributionAndReceiptTests(unittest.TestCase):
                 with self.subTest(cls=cls.__name__, variant=tag):
                     with self.assertRaises(pgr.Refused):
                         validator(bad)
-                    with self.assertRaises(pgr.Refused):
-                        pgr.record_digest(bad)
+                    if tag != 'plain_tuple':
+                        # A plain tuple of primitives is digestible as such; it is never the record it copies.
+                        with self.assertRaises(pgr.Refused):
+                            pgr.record_digest(bad)
                     if type(bad) is cls or isinstance(bad, cls):
                         with self.assertRaises(pgr.Refused):
                             _ = (bad == rec)

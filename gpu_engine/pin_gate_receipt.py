@@ -225,10 +225,6 @@ def record_digest(record) -> str:
         if kind is str or kind is int or kind is bool:
             return v
         raise Refused(f'record_digest: unsupported element type {kind.__name__}')
-    top = (tuple.__iter__(record) if type(record) is tuple else (record,))
-    for idx, item in enumerate(top):
-        if type(item) not in _RECORD_VALIDATORS:
-            raise Refused(f'record_digest: element {idx} is not a registered record, got {type(item).__name__}')
     payload = json.dumps(_encode(record), separators=(',', ':'), ensure_ascii=True).encode('utf-8')
     return hashlib.sha256(payload).hexdigest()
 

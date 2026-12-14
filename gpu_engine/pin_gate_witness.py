@@ -541,7 +541,8 @@ def check_stored(stored, *, rand, dirx, roster, settings, bindings):
             _agree('receipt.status_counts', rc['status_counts'], rand['status_counts'], 'counts')
         if 'equal_speed_order_counts' in rc:
             _agree('receipt.equal_speed_order_counts', rc['equal_speed_order_counts'],
-                   {k: rand['order_counts'][k] + dirx['order_counts'][k] for k in ('p1_first', 'p2_first')})
+                   {k: rand['order_counts'][k] + dirx['order_counts'][k]
+                    for k in ('p1_first', 'p2_first', 'phazing_drag_ties')})
         if 'causes' in rc:
             if type(rc['causes']) is not dict or set(rc['causes']) != set(PG.CAUSE_IDS):
                 _refuse('stored aggregate receipt.causes disagrees with the registered causes')
