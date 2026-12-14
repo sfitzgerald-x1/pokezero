@@ -34,7 +34,8 @@ def _validate(state,mons,tables):
         'pending':((b,),jnp.bool_),'pending_side':((b,2),jnp.int32),'pending_slot':((b,2),jnp.int32),
         'pending_encounter':((b,2),jnp.int32),'pending_original_known':((b,2),jnp.bool_)}
     for name in ('revealed','original','current'):shapes[name]=((b,2,6),jnp.int32)
-    for name in ('mutated','removed','knocked'):shapes[name]=((b,2,6),jnp.bool_)
+    track=items.tracks_knocked(state)
+    for name in ('mutated','removed','knocked') if track else ('mutated','removed'):shapes[name]=((b,2,6),jnp.bool_)
     for name,(shape,dtype) in shapes.items():
         value=getattr(state,name)
         if getattr(value,'shape',None)!=shape or getattr(value,'dtype',None)!=jnp.dtype(dtype):
@@ -51,7 +52,7 @@ def _validate(state,mons,tables):
         value=getattr(state,name);ok &= jnp.all((value>=0)&(value<count),axis=(-1,-2))
     ok &= ~jnp.any(state.removed&(state.current>0),axis=(-1,-2))
     ok &= ~jnp.any((state.current>0)&~state.mutated,axis=(-1,-2))
-    for name in ('revealed','original','current','mutated','removed','knocked'):
+    for name in ('revealed','original','current','mutated','removed')+(('knocked',) if track else ()):
         ok &= ~jnp.any((mons.encounter==0)&(getattr(state,name)!=0),axis=(-1,-2))
     ok &= jnp.all((state.pending_side>=-1)&(state.pending_side<2)&(state.pending_slot>=-1)&(state.pending_slot<6)&
         (state.pending_encounter>=0),axis=-1)
@@ -86,7 +87,8 @@ def project(state,mons,tables,*,side,slot,encounter,item_id,operation,item_bindi
         item_id=item_id,operation=operation,item_binding=item_binding,valid=valid&ok)
     ok &= record_ok
     use=ok&valid
-    raw_end=(operation==items.REMOVE)|(operation==items.CONSUME)|(operation==items.OTHER_END)|(operation==items.KNOCK_OFF)
+    raw_end=(operation==items.REMOVE)|(operation==items.CONSUME)|(operation==items.OTHER_END)
+    if items.tracks_knocked(state):raw_end=raw_end|(operation==items.KNOCK_OFF)
     explicit=(operation==items.DIRECT)|(operation==items.TRICK_RECEIVE)|(operation==items.OTHER_RECEIVE)
     old=state.revealed[rows,jnp.clip(side,0,1),jnp.clip(slot,0,5)]
     mutation_callback=use&raw_end

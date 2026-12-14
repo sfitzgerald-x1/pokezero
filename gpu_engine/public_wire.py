@@ -301,7 +301,8 @@ def project_line(state, line, *, species_catalog, source, moves, abilities, item
         for ident in parts[2:4]:
             public_mon_protocol._exact_active(addresses,candidate.active_idents(),ident)
     events = []
-    item_projection=public_items.project_line(line,items=items) if items is not None else None
+    item_projection=public_items.project_line(line,items=items,knock_off=context_tables is not None and
+        public_items.knocked_item_lost_on_switch_in(context_tables.moves.rules)) if items is not None else None
     if item_projection is not None:
         main_handled |= item_projection.item_event or bool(item_projection.trick_idents)
         kwargs={}

@@ -201,6 +201,8 @@ class CompiledWireStripTests(unittest.TestCase):
     def check(self, lines, revision, side, species, expected):
         """The fold's facts of one mon equal `expected` (removed, current, revealed, knocked, mutated) and the Python ledger's."""
         got = self.fold(lines, revision)[side][species]
+        if revision == APRIL:   # an April ledger does not track the mark at all (bound to the world's rule at trace time)
+            expected = expected[:3] + (None,) + expected[4:]
         # Possession (removed, current, revealed) and the separate mark and mutation, each its own subtest so a failure
         # of one never hides the other.
         with self.subTest(fact='possession', at=lines[-1]):
@@ -242,12 +244,33 @@ class CompiledWireStripTests(unittest.TestCase):
     def test_the_knock_off_operation_is_its_own_lexical_fact(self):
         from gpu_engine import public_items
         items = self.catalogs[DECEMBER].items
-        knock = public_items.project_line(KNOCK_P1[1], items=items).facts
-        trick = public_items.project_line(TARGET_P1[2], items=items).facts
-        eaten = public_items.project_line(CONSUMED_P1[0], items=items).facts
-        self.assertEqual([op for _, op, _ in knock], [public_items.KNOCK_OFF])
-        self.assertEqual([op for _, op, _ in trick], [public_items.REMOVE])
-        self.assertEqual([op for _, op, _ in eaten], [public_items.CONSUME])
+        for tracked, knock_op in ((True, public_items.KNOCK_OFF), (False, public_items.REMOVE)):
+            with self.subTest(tracked=tracked):
+                knock = public_items.project_line(KNOCK_P1[1], items=items, knock_off=tracked).facts
+                trick = public_items.project_line(TARGET_P1[2], items=items, knock_off=tracked).facts
+                eaten = public_items.project_line(CONSUMED_P1[0], items=items, knock_off=tracked).facts
+                self.assertEqual([op for _, op, _ in knock], [knock_op])   # untracked: exactly the operation before the mark
+                self.assertEqual([op for _, op, _ in trick], [public_items.REMOVE])
+                self.assertEqual([op for _, op, _ in eaten], [public_items.CONSUME])
+
+    def test_a_december_world_tracks_the_mark_and_an_april_world_does_not(self):
+        """The tracking is bound to the world's rule when the fold is traced: the December world's item ledger carries the
+        knocked-off leaf and its wire lexes Knock Off as KNOCK_OFF; the April world's ledger has no leaf (None, so its
+        program carries none of it) and its wire lexes Knock Off as REMOVE, the stream it always produced."""
+        from gpu_engine import public_items, public_wire, v4_encoder
+        for revision, tracked in ((DECEMBER, True), (APRIL, False)):
+            with self.subTest(revision=revision[:8]):
+                catalog = self.catalogs[revision]
+                state = v4_encoder.initialize(catalog, stream_ids=self.j.array([1], self.j.int32))
+                self.assertIs(public_items.tracks_knocked(state.context.items), tracked)
+                self.assertIs(state.context.items.knocked is None, not tracked)
+                self.assertEqual(public_items.last_operation(state.context.items),
+                                 public_items.KNOCK_OFF if tracked else public_items.OTHER_END)
+                projections = public_wire.project_lines(public_wire.WireState(), PREFIX + KNOCK_P1, **v4_encoder.wire_kwargs(catalog))[1]
+                kinds = [e for x in projections for e in x.events if e.kind.name == 'ITEM']
+                self.assertTrue(kinds)
+                self.assertEqual({int(e.payload[2]) for e in kinds},
+                                 {public_items.KNOCK_OFF if tracked else public_items.REMOVE})
 
 
 # The device public hooks driven by the engine ----------------------------------------------------------------------------
