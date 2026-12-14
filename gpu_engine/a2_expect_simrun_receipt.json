@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.a2.expect_simrun_receipt.v1",
- "commit": "91ca99596abb6c7583cbdfddaef5e3bbd1b00bb6",
- "archive_sha256": "e6bee2394f9bd7906701a06d2f7c8f7cabc1d6975192a4c5031d647edcef014a",
+ "commit": "cba4c8961aa70659559fe21ea2d48857d394659a",
+ "archive_sha256": "8a3de63e5052412d0543fdca8f5a6cfca1824b6f2dd631afcc025da0095209d4",
  "simulator_heads": {
   "december": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
  },
@@ -26,7 +26,8 @@
     "DIFF": 0
    }
   },
-  "expectation_files_in_scenario_dirs": 0
+  "expectation_files_in_scenario_dirs": 0,
+  "duplicate_species_in_a2_witnesses": 0
  },
  "outputs": {
   "out/all/a2_expect_simrun.json": {
@@ -34,11 +35,11 @@
    "bytes": 362887
   },
   "out/all/a2_expect_transcripts.json": {
-   "sha256": "64e739e5b7712ab7865c5bf12cf5de2129fcb0373926529ffa702f1fc0108648",
+   "sha256": "a2353dd4a938221f5b87284b3de647239ba9643853583f975ddcf47d9cb49757",
    "bytes": 368158
   },
   "out/belief/a2_belief_simcheck.json": {
-   "sha256": "1f42f2d0989a40d9f024eaa79d163c5f9fc07a06222768a91b11c1e6e907184d",
+   "sha256": "84a3b2ef5e864ceb6e62e582b5b721b598d7282623f9fd086f216c3cb087c842",
    "bytes": 51542
   }
  }
