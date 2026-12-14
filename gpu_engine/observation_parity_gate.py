@@ -348,6 +348,17 @@ def _where(fn):
 _PROCESS = dict(kind=None, identity=None)
 
 
+def production_precision():
+    """The precision every production process sets before it builds a reader or compiles a tick (v2_fused.py:121,
+    v5_worker.py:296, v5_evaluation.py:612): 32-bit JAX and the highest matmul precision. The production W backend
+    refuses any other ('JAX precision drift'), and D's lowering depends on it."""
+    import jax
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
+    return dict(jax_enable_x64=bool(jax.config.jax_enable_x64),
+                jax_default_matmul_precision=jax.config.jax_default_matmul_precision)
+
+
 def _registry_sizes():
     """Sizes of the process-wide registries and caches readers fill (the source, law-prior and K1 registries, the dex
     and randbat caches)."""
@@ -393,6 +404,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     contract with the recipe's self_moves and set_posterior_law), the device tables from that catalog
     (v5_device_backend.prepare), the W factory and P configuration from the SAME catalog, and the D view function."""
     isolate_process('literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default')
+    production_precision()
     from dataclasses import replace
     import jax
     import jax.numpy as j
@@ -2703,7 +2715,7 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
-            w_p_source='online', process_identity=_PROCESS['identity'], witness_source=a.witness_source,
+            w_p_source='online', process_identity=_PROCESS['identity'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
                                                                or {}).items() if v)),
