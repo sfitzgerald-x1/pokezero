@@ -843,6 +843,30 @@ HAND = {
     ('white_herb_entry_drop', 'src/pokezero/v5_calc_reference.py'): ('unrelated match', "ko_case (line 70) models White Herb on a repeated move's drops; not the entry drop"),
 }
 
+# The engine step's own implementation of each rule (P-kernel pairs) is bound to the engine's revision by the pin,
+# and nothing else checks it. Each field enrolled as P-kernel names a witness test of the engine step: a directed
+# scenario whose expected behaviour was recorded from the successor simulator. Until it has one, the field is listed
+# here as ('P-kernel, unverified', part) against the part that owes the witness; the entry must become a witness test
+# id once that part has landed, so the list of unverified fields is empty at the freeze.
+UNVERIFIED = 'P-kernel, unverified'
+KERNEL_WITNESSES = {
+    'pressure_extra_pp': (UNVERIFIED, 'part 1'),
+    'encore_without_queued_move': (UNVERIFIED, 'part 1'),
+    'knocked_off_item': (UNVERIFIED, 'part 1'),
+    'white_herb_entry_drop': (UNVERIFIED, 'part 2'),
+    'simultaneous_weather': (UNVERIFIED, 'part 2'),
+    'forecast_with_suppressor': (UNVERIFIED, 'part 2'),
+    'spikes_ko_replacement': (UNVERIFIED, 'part 2'),
+    'entry_ability_after_hazard_ko': (UNVERIFIED, 'part 2'),
+    'tied_switch_in_sorts': (UNVERIFIED, 'part 2'),
+    'sleep_skipped_time_refund': (UNVERIFIED, 'part 2'),
+    'phazing_switch_in': (UNVERIFIED, 'part 3'),
+    'pursuit_faint_order': (UNVERIFIED, 'part 3'),
+    'truant_state': (UNVERIFIED, 'part 3'),
+    'grudge_source': (UNVERIFIED, 'part 3'),
+    'hazard_ko_source_cleanup': (UNVERIFIED, 'part 3'),
+}
+
 # Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
 # a witness test that asserts identical outputs at both checkouts (tests/replay_rule_invariance.py).
 REVISION_INVARIANT_ROWS = (

@@ -183,6 +183,33 @@ def invariant_site_problem(pair, row, read, registered=None):
     return None
 
 
+def kernel_witness_problems(witnesses, kernel_fields, landed):
+    """{field: problem} for the kernel witness map. Every field with a P-kernel pair has an entry; an entry is a
+    witness test id that exists, or ('P-kernel, unverified', part) while that part has not landed."""
+    problems = {}
+    for field in sorted(kernel_fields):
+        entry = witnesses.get(field)
+        if entry is None:
+            problems[field] = 'enrolled as P-kernel with no witness test and no unverified entry'
+        elif type(entry) is str:
+            if not _test_exists(entry):
+                problems[field] = f'names the witness test {entry}, which does not exist'
+        elif (type(entry) is tuple and len(entry) == 2 and entry[0] == 'P-kernel, unverified'
+              and entry[1] in PARTS):
+            if entry[1] in landed:
+                problems[field] = f'{entry[1]} has landed: the engine step needs its witness test'
+        else:
+            problems[field] = f'malformed entry {entry!r}'
+    for field in sorted(set(witnesses) - set(rr.FIELD_NAMES)):
+        problems[field] = 'is not a registry field'
+    return problems
+
+
+def _kernel_witnesses():
+    from tests import replay_rule_enrolment
+    return dict(getattr(replay_rule_enrolment, 'KERNEL_WITNESSES', {}))
+
+
 def _revision_invariant_rows():
     from tests import replay_rule_enrolment
     return tuple(getattr(replay_rule_enrolment, 'REVISION_INVARIANT_ROWS', ()))
@@ -283,6 +310,11 @@ class EnrolmentTests(unittest.TestCase):
                     problems[pair] = f'the search no longer hits lines {first}-{last}'
         self.assertEqual(problems, {})
 
+    def test_every_kernel_field_names_its_witness_or_its_owing_part(self):
+        fields = {key for (key, relative) in result().pairs
+                  if key in rr.FIELD_NAMES and (result().disposition((key, relative)) or '').startswith('P-kernel')}
+        self.assertEqual(kernel_witness_problems(_kernel_witnesses(), fields, _declared_landed()), {})
+
     def test_the_engine_request_copies_follow_the_landed_parts(self):
         # Before part 2 lands each engine request copy is pending on it. Once it lands each reads the request law and
         # names its behavioural test.
@@ -328,6 +360,31 @@ def fold(line, rules):
         raise ValueError('wrong world')
     return 0
 '''
+
+
+class KernelWitnessTests(unittest.TestCase):
+    """The kernel witness map: each refusal by name."""
+    TEST = 'tests.test_gpu_engine_request_law.TruthTableTests'
+
+    def test_a_witness_test_or_an_unverified_entry_before_its_part_is_accepted(self):
+        witnesses = {'pressure_extra_pp': self.TEST, 'truant_state': ('P-kernel, unverified', 'part 3')}
+        self.assertEqual(kernel_witness_problems(witnesses, {'pressure_extra_pp', 'truant_state'}, ()), {})
+
+    def test_a_kernel_field_with_no_entry_is_refused(self):
+        self.assertIn('no witness', kernel_witness_problems({}, {'truant_state'}, ())['truant_state'])
+
+    def test_an_unverified_entry_after_its_part_has_landed_is_refused(self):
+        problems = kernel_witness_problems({'truant_state': ('P-kernel, unverified', 'part 3')}, {'truant_state'}, ('part 3',))
+        self.assertIn('needs its witness test', problems['truant_state'])
+
+    def test_a_missing_witness_test_is_refused(self):
+        missing = 'tests.test_gpu_engine_request_law.NoSuchTests'
+        self.assertIn('does not exist', kernel_witness_problems({'truant_state': missing}, {'truant_state'}, ())['truant_state'])
+
+    def test_malformed_and_unknown_entries_are_refused(self):
+        problems = kernel_witness_problems({'truant_state': ('unverified',), 'not_a_field': self.TEST}, {'truant_state'}, ())
+        self.assertIn('malformed', problems['truant_state'])
+        self.assertIn('not a registry field', problems['not_a_field'])
 
 
 class RevisionInvariantSiteTests(unittest.TestCase):
