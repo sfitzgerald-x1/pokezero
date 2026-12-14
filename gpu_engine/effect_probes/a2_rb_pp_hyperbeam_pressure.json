@@ -1,0 +1,444 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_pp_hyperbeam_pressure",
+ "note": "Random-battle-legal interrupted Solar Beam and Hyper Beam recharge PP against Pressure. Pressure Zapdos badly poisons Sunflora and hits it with Hidden Power Ice; Sunflora charges Solar Beam into Zapdos and faints to poison before the release. Choice Band Slaking replaces it and loafs (Truant) while Zapdos hits it, then Hyper Beams Zapdos (knocked out). Machamp replaces Zapdos and knocks Slaking out with Cross Chop on Slaking's recharge turn. Every member is one variant of the December gen-3 random battle source; EVs and IVs as data/random-battles/gen3/teams.ts:534-606 set them; distinct species per side.",
+ "teams": [
+  [
+   {
+    "species": "Sunflora",
+    "level": 99,
+    "ability": "Chlorophyll",
+    "item": "Leftovers",
+    "moves": [
+     "solarbeam",
+     "hiddenpowerfire",
+     "sunnyday",
+     "synthesis"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 2,
+     "def": 31,
+     "spa": 30,
+     "spd": 31,
+     "spe": 30
+    }
+   },
+   {
+    "species": "Slaking",
+    "level": 78,
+    "ability": "Truant",
+    "item": "Choice Band",
+    "moves": [
+     "hyperbeam",
+     "doubleedge",
+     "earthquake",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Spinda",
+    "level": 100,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Togetic",
+    "level": 97,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Hypno",
+    "level": 88,
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Lickitung",
+    "level": 94,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Zapdos",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "hiddenpowerice",
+     "protect",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 2,
+     "def": 30,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "crosschop",
+     "rest",
+     "rockslide",
+     "sleeptalk"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Quagsire",
+    "level": 84,
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "icebeam",
+     "protect",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Spinda",
+    "level": 100,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Togetic",
+    "level": 97,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 4"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 3",
+   ""
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "tape_steps": {
+  "8": {
+   "draws.1.4": 0
+  }
+ },
+ "randbat_variants": [
+  [
+   "sunflora-2-variant-5",
+   "slaking-1-variant-1",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36",
+   "hypno-3-variant-7",
+   "lickitung-3-variant-5"
+  ],
+  [
+   "zapdos-1-variant-1",
+   "machamp-2-variant-6",
+   "blissey-2-variant-6",
+   "quagsire-1-variant-1",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "SOLARBEAM_CHARGE_INTERRUPTED",
+   "context": "pressure",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "solarbeam"
+  },
+  {
+   "branch": "HYPERBEAM_RECHARGE",
+   "context": "pressure",
+   "firing_step": 9,
+   "side": 0,
+   "physical": 1,
+   "move": "hyperbeam"
+  }
+ ],
+ "a2_semantic_keys": [
+  {
+   "id": "HYPERBEAM_RECHARGE_REQUEST",
+   "firing_step": 9
+  }
+ ],
+ "a2_status": {
+  "legality": "held receipt 2026-12-14T21:35:54Z (tree 1d67e14f4644), checker f8076ba1",
+  "simulator_exact": "held receipt 2026-12-14T21:35:54Z (tree 1d67e14f4644)"
+ }
+}
