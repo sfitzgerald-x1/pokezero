@@ -42,7 +42,9 @@ def _suffix(label):
 
 
 def token_of(view, catalog, tokens, species):
-    """The token in `tokens` whose PRIMARY category names `species` (toid), or None."""
+    """The token in `tokens` whose PRIMARY category names `species` (toid), or None (also with no view)."""
+    if view is None:
+        return None
     c = _columns()
     for t in tokens:
         label = category_label(catalog, view['categorical_ids'][t, c['primary']])
