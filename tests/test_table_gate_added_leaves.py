@@ -248,6 +248,22 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                         G.save_snapshot(Path(d) / 'bad.npz', snap, snapshot_schema=bad)
                     self.assertIn('snapshot_schema must be', str(caught.exception))
 
+    def test_fixture_identity_compares_exact_primitive_types(self):
+        """Rule 2b: World.mismatches compares each decoded identity field with exact keys and recursively exact
+        primitive types before equality. A boolean for an integer, an integral float for an integer and an extra null
+        key are mismatches; the exact header matches."""
+        mine = {'schema': G.SCHEMA, 'games': 2, 'teams': [1, 23], 'metadata_sha256': 'a' * 64}
+        with mock.patch.object(World, 'identity', classmethod(lambda cls: dict(mine))):
+            self.assertEqual(World.mismatches(dict(mine)), [])
+            self.assertEqual(World.mismatches(dict(mine, teams=[True, 23])), ['teams'])
+            self.assertEqual(World.mismatches(dict(mine, teams=[1, 23.0])), ['teams'])
+            self.assertEqual(World.mismatches(dict(mine, games=2.0)), ['games'])
+            self.assertEqual(World.mismatches(dict(mine, games=True)), ['games'])
+            self.assertEqual(World.mismatches(dict(mine, extra=None)), ['extra'])
+            self.assertEqual(World.mismatches(dict(mine, teams=(1, 23))), ['teams'])
+            missing = dict(mine); del missing['games']
+            self.assertEqual(World.mismatches(missing), ['games'])
+
     def test_deleted_live_leaf_in_current_schema_snapshot_refuses(self):
         """Deleting any live leaf (extension or core) from a current-schema snapshot refuses."""
         S, P, state_tpl, public_tpl = self._templates()

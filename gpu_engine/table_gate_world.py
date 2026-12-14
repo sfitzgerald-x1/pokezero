@@ -188,6 +188,21 @@ def _emit(name, report):
                                      sort_keys=True, default=str), file=sys.stderr, flush=True)
 
 
+def _same_exact(a, b):
+    """Equality of two decoded identity values with their primitive types compared exactly and recursively (rule 2b):
+    True is not 1, 23.0 is not 23, a list is not a tuple, and a dict's keys must match exactly. Only None, bool, int,
+    float, str, list and dict are admitted; anything else is unequal."""
+    if type(a) is not type(b):
+        return False
+    if a is None or type(a) in (bool, int, float, str):
+        return a == b
+    if type(a) is list:
+        return len(a) == len(b) and all(_same_exact(x, y) for x, y in zip(a, b))
+    if type(a) is dict:
+        return set(a) == set(b) and all(type(k) is str for k in a) and all(_same_exact(a[k], b[k]) for k in a)
+    return False
+
+
 class World:
     """Class-level fixture; a test class mixes it in and calls build() in setUpClass."""
     GAMES, TEAM_SEED, CANDIDATE_TEAMS, CONSTRUCTOR_SEED, POLICY_SEED = GAMES, TEAM_SEED, CANDIDATE_TEAMS, CONSTRUCTOR_SEED, POLICY_SEED
@@ -368,8 +383,9 @@ class World:
         fixture was written under are pinned in tests/test_table_gate.py by a digest of their integer and boolean leaves
         only, and their float leaves are compared in-process)."""
         mine = cls.identity()
-        stored = {k: v for k, v in header.items() if k not in ('provenance', 'snapshot_schema')}   # the layout: load_snapshot
-        return sorted(k for k in set(mine) | set(stored) if k != 'metadata_sha256' and mine.get(k) != stored.get(k))
+        stored = {k: v for k, v in header.items() if k not in ('provenance', 'snapshot_schema')}
+        return sorted(k for k in set(mine) | set(stored)
+                      if k != 'metadata_sha256' and (k not in mine or k not in stored or not _same_exact(mine[k], stored[k])))
 
     @classmethod
     def provenance(cls):
