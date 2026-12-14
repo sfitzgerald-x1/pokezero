@@ -76,37 +76,127 @@ def host_array(x):
     return np.array(jax.device_get(x), order='C', copy=True)
 
 
-def build(showdown_root, folder):
-    """{family: {path: numpy array}} of this interpreter's source tree (production calls only), each leaf of its
+BUILD_MODE_FIXTURE = 'fixture'
+BUILD_MODE_PRE_GUARD = 'pre-guard-compat'
+_SEMANTIC_POOL_META_KEYS = (
+    'schema', 'format', 'team_count', 'completed_teams', 'seed_start', 'source_commit_label',
+    'seed_domain', 'stats_order', 'type_chart', 'vocabulary', 'moves', 'move_slots',
+    'move_frequency', 'target85_move_count', 'tensor_move_slots', 'empty_move_id',
+    'frequency_basis', 'implemented_move_coverage', 'transition_implemented',
+)
+
+
+def _cjson(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+
+def _sha_json(value):
+    return hashlib.sha256(_cjson(value).encode('utf-8')).hexdigest()
+
+
+def _plain(val):
+    from dataclasses import fields, is_dataclass
+    from types import MappingProxyType
+    if is_dataclass(val):
+        return {f.name: _plain(getattr(val, f.name)) for f in fields(val)}
+    if type(val) is dict or type(val) is MappingProxyType:
+        return {str(k): _plain(v) for k, v in sorted(val.items(), key=lambda kv: str(kv[0]))}
+    if type(val) is tuple or type(val) is list:
+        return [_plain(x) for x in val]
+    if any(type(val) is t for t in (str, int, float, bool)) or val is None:
+        return val
+    raise Refused(f'unsupported value type in pre-guard digest: {type(val).__name__}')
+
+
+def tree_build_mode(tree):
+    """Classify a materialised target tree strictly by its files (never an exception fallback).
+
+    - ``fixture``: the tree carries ``gpu_engine/table_gate_fixture.py`` (uses its own registered
+      regression fixture and ``RegressionPrepared``).
+    - ``pre-guard-compat``: the tree predates BOTH ``gpu_engine/table_gate_fixture.py`` and
+      ``gpu_engine/mechanics_guard.py`` (narrowly scoped pre-guard base compatibility, with every
+      April input measured and verified against the driver's registered April literals).
+    - Any tree that carries ``mechanics_guard.py`` without ``table_gate_fixture.py`` (or a symlink)
+      is refused: never falls back to legacy preparation on a guarded tree.
+    """
+    tree = Path(tree).resolve()
+    fixture_mod = tree / 'gpu_engine' / 'table_gate_fixture.py'
+    guard_mod = tree / 'gpu_engine' / 'mechanics_guard.py'
+    if fixture_mod.is_symlink() or guard_mod.is_symlink():
+        raise Refused(f'{tree}: symbolic link at gate fixture or mechanics guard path')
+    if fixture_mod.is_file():
+        return BUILD_MODE_FIXTURE
+    if not fixture_mod.exists() and not guard_mod.exists():
+        return BUILD_MODE_PRE_GUARD
+    raise Refused(
+        f'{tree}: tree carries gpu_engine/mechanics_guard.py without gpu_engine/table_gate_fixture.py; '
+        'pre-guard compatibility is refused on guarded trees'
+    )
+
+
+def build(showdown_root, folder, *, mode=BUILD_MODE_FIXTURE):
+    """{family: {path: numpy array}} of this interpreter's source tree, each leaf of its
     original shape and dtype (host_array)."""
+    tables, _ = _build_with_digests(showdown_root, folder, mode=mode)
+    return tables
+
+
+def _build_with_digests(showdown_root, folder, *, mode=BUILD_MODE_FIXTURE):
     import jax
-    prepared, calc, catalog = build_production(showdown_root, folder)
-    observation = {jax.tree_util.keystr(p): host_array(x) for p, x in jax.tree_util.tree_leaves_with_path(prepared.observation_tables)}
-    return dict(observation=observation, calculator={k: host_array(v) for k, v in calc.items()},
-                binding={'.binding': host_array(catalog.binding)})
+    if mode == BUILD_MODE_FIXTURE:
+        from gpu_engine import table_gate_fixture
+        prepared, calc, catalog = build_production(showdown_root, folder)
+        _, obs_tables = table_gate_fixture.unwrap_regression_tables(prepared)
+        digests = None
+    elif mode == BUILD_MODE_PRE_GUARD:
+        obs_tables, calc, catalog, digests = _build_pre_guard_compat(showdown_root, folder)
+    else:
+        raise Refused(f'unknown table build mode {mode!r}')
+    observation = {jax.tree_util.keystr(p): host_array(x) for p, x in jax.tree_util.tree_leaves_with_path(obs_tables)}
+    tables = dict(observation=observation, calculator={k: host_array(v) for k, v in calc.items()},
+                  binding={'.binding': host_array(catalog.binding)})
+    return tables, digests
 
 
 def build_production(showdown_root, folder):
-    """(prepared, calculator tables, encoder catalog) as the production calls return them, on device: what ``build``
-    extracts the leaves from, and what the tests' independent oracle of the production shapes reads directly."""
-    from .mechanics_guard import refuse_regression_fixture_world
+    """(RegressionPrepared, calculator tables, encoder catalog) built through the registered April
+    regression fixture (``gpu_engine.table_gate_fixture``), never ``v5_device_backend.prepare``."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world
     refuse_regression_fixture_world(showdown_root, folder, context='table_gate_tables.build_production')
+    from gpu_engine import table_gate_fixture
+    world = table_gate_fixture.build_regression_fixture_world(
+        table_gate_fixture.PROFILE_TABLES, simulator_root=showdown_root)
+    try:
+        parts = table_gate_fixture.regression_world_parts(world)
+        prepared = table_gate_fixture.prepare_regression_fixture(world)
+        calc = table_gate_fixture.build_regression_calc_tables(world)
+        return prepared, calc, parts['catalog']
+    finally:
+        world.close()
+
+
+def _build_pre_guard_compat(showdown_root, folder):
+    """Narrowly scoped pre-guard base compatibility path (only for trees predating both
+    ``table_gate_fixture.py`` and ``mechanics_guard.py``). Runs the base tree's original preparation
+    and measures every April input so the parent verifies them against registered April literals."""
     from dataclasses import replace
-    import jax
     import numpy as np
     from pokezero.dex import load_showdown_dex_cached
-    from pokezero.generator_weights import SHOWDOWN_PIN, load_generator_weights
+    from pokezero.generator_weights import SHOWDOWN_PIN, load_generator_weights, source_manifest
     from pokezero.live_protocol_actor import ActorContract, _vocab_sha
     from pokezero.randbat import load_gen3_randbat_source_cached
     from pokezero.randbat_vocab import gen3_category_vocabulary
-    from pokezero import set_posterior_tables as T, v5_calc_model as cm
+    from pokezero import set_posterior_law as LAW, set_posterior_tables as T, v5_calc, v5_calc_model as cm
     from pokezero.v5_contract import LabelVocabulary
     from pokezero.v5_model import V5ModelConfig
     from gpu_engine import public_belief, source_provenance, team_pool, v4_encoder, v5_device_backend
+
     folder = Path(folder)
-    team_pool.generate(folder / 'teams.npz', teams=CANDIDATE_TEAMS, seed_start=TEAM_SEED, node='node',
+    node_bin = os.environ.get('NODE') or 'node'
+    team_pool.generate(folder / 'teams.npz', teams=CANDIDATE_TEAMS, seed_start=TEAM_SEED, node=node_bin,
                        showdown_root=showdown_root, source_commit_label=SHOWDOWN_PIN)
     pool = source_provenance.load_constructor_pool(folder / 'teams.npz')
+    source_provenance._pool(pool, rehash=True)
     source = load_gen3_randbat_source_cached(showdown_root)
     dex = load_showdown_dex_cached(showdown_root)
     vocabulary = gen3_category_vocabulary(showdown_root, include_feature_pack_v4=True)
@@ -115,8 +205,9 @@ def build_production(showdown_root, folder):
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
                                          simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     prepared = v5_device_backend.prepare(catalog, source, pool, source_commit='0' * 40)
-    table = load_generator_weights(source)
-    k1 = T.build(source, dex, T.k1_prior(source, table=table), table=table)
+    weight_table = load_generator_weights(source)
+    prior = T.k1_prior(source, table=weight_table)
+    k1 = T.build(source, dex, prior, table=weight_table)
     labels = LabelVocabulary('a' * 64, ('tackle',), (('snorlax', 1),))
     config = V5ModelConfig(vocabulary.size, _vocab_sha(vocabulary), labels, arm='B', width=WIDTH, layers=1,
                            attention_heads=4, expert_width=WIDTH, value_hidden=(WIDTH, WIDTH))
@@ -125,7 +216,53 @@ def build_production(showdown_root, folder):
     document = dict(category_vocabulary=dict(path=str(path.resolve()), sha256=hashlib.sha256(path.read_bytes()).hexdigest()),
                     showdown=dict(root=showdown_root, commit=SHOWDOWN_PIN))
     calc, _, _ = cm.build(document, config, k1, set_posterior_law=3)
-    return prepared, calc, catalog
+
+    # Measure every April input from actual contents so the parent verifies them against registered literals.
+    pool_hasher = hashlib.sha256()
+    for name in sorted(pool.arrays):
+        arr = np.ascontiguousarray(pool.arrays[name])
+        pool_hasher.update(f'array|{name}|{arr.shape}|{arr.dtype.str}|'.encode('utf-8'))
+        pool_hasher.update(arr.tobytes())
+    meta = pool.metadata()
+    pool_hasher.update(b'metadata|' + _cjson({k: meta[k] for k in _SEMANTIC_POOL_META_KEYS}).encode('utf-8'))
+
+    masks = contract.encoder_masks()
+    k1_without_sha = {k: v for k, v in k1.items() if k != 'sha256'}
+    digests = dict(
+        source_hash=source.metadata.source_hash,
+        source_content_sha256=_sha_json(dict(
+            source_manifest=source_manifest(source),
+            move_metadata=_plain(source.move_metadata),
+            species_metadata=_plain(source.species_metadata),
+        )),
+        dex_content_sha256=_sha_json(dict(
+            moves=_plain(dex.moves),
+            species=_plain(dex.species),
+            type_chart=_plain(dex.type_chart),
+        )),
+        vocabulary_content_sha256=_sha_json(dict(
+            tokens=list(vocabulary.tokens),
+            oov_buckets=int(vocabulary.oov_buckets),
+            aliases={k: vocabulary.aliases[k] for k in sorted(vocabulary.aliases)},
+        )),
+        vocabulary_size=int(vocabulary.size),
+        contract_identity_sha256=_sha_json(dict(
+            identity=ActorContract.identity(contract),
+            encoder_masks={k: bool(masks[k]) for k in sorted(masks)},
+            self_moves=bool(contract.self_moves),
+            set_posterior_law=int(contract.set_posterior_law),
+        )),
+        pool_content_sha256=pool_hasher.hexdigest(),
+        k1_prior_sha256=LAW.prior_sha256(prior),
+        k1_tables_sha256=_sha_json(k1_without_sha),
+        calc_config_sha256=_sha_json(dict(
+            model_config=config.metadata(),
+            rung=dict(cm.RUNG_DEFAULT),
+            set_posterior_law=3,
+            normalisation_sha256=v5_calc.normalisation_sha256(),
+        )),
+    )
+    return prepared.observation_tables, calc, catalog, digests
 
 
 def save(path, tables, **meta):
@@ -377,18 +514,26 @@ def text(report):
 
 def dump_tree(tree, out, *, simulator_root, python=None, timeout=3600):
     """Build ``tree``'s tables in a fresh interpreter (this file run by path, ``tree`` first on the import path, a
-    temporary home and cache directory of its own, the simulator checkout given explicitly) and save them to ``out``.
-    Returns the child's account: its leaf counts and the first-party modules it loaded from the tree (check_origins).
-    Refuses (Refused) a child that fails, times out or prints no account."""
+    temporary home and cache directory of its own, the simulator checkout verified against the registered April pin)
+    and save them to ``out``. Returns the child's account: its leaf counts, build mode, and the first-party modules
+    it loaded from the tree (check_origins). Refuses (Refused) a child that fails, times out, prints no account, or
+    (in pre-guard-compat mode) disagrees with the registered April input literals."""
+    from gpu_engine import table_gate_fixture
     tree = Path(tree).resolve()
+    try:
+        sim = table_gate_fixture.verify_april_simulator_root(simulator_root)
+    except table_gate_fixture.RegressionFixtureError as error:
+        raise Refused(str(error)) from error
+    mode = tree_build_mode(tree)
     with tempfile.TemporaryDirectory() as home:
         env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'JAX_COMPILATION'))}
         env.update(PYTHONPATH=os.pathsep.join([str(tree / 'src'), str(tree)]), HOME=home, XDG_CACHE_HOME=home,
                    TMPDIR=home, JAX_ENABLE_COMPILATION_CACHE='false', JAX_PLATFORMS=env.get('JAX_PLATFORMS', 'cpu'),
-                   POKEZERO_SHOWDOWN_ROOT=str(simulator_root), PYTHONDONTWRITEBYTECODE='1')
+                   POKEZERO_SHOWDOWN_ROOT=sim['root'], PYTHONDONTWRITEBYTECODE='1')
         try:
             p = subprocess.run([python or sys.executable, '-B', str(Path(__file__).resolve()), 'dump', str(out), '--tree',
-                                str(tree)], cwd=str(tree), env=env, capture_output=True, text=True, timeout=timeout)
+                                str(tree), '--mode', mode], cwd=str(tree), env=env, capture_output=True, text=True,
+                               timeout=timeout)
         except subprocess.TimeoutExpired as error:
             raise Refused(f'building the tables of {tree} timed out after {timeout} s') from error
     if p.returncode != 0:
@@ -399,6 +544,14 @@ def dump_tree(tree, out, *, simulator_root, python=None, timeout=3600):
             raise ValueError('no origins')
     except (ValueError, IndexError) as error:
         raise Refused(f'building the tables of {tree} printed no account of its imports ({error})') from error
+    if account.get('mode') != mode:
+        raise Refused(f'building the tables of {tree} reported mode {account.get("mode")!r}, expected {mode!r}')
+    if mode == BUILD_MODE_PRE_GUARD:
+        try:
+            table_gate_fixture.verify_pre_guard_input_digests(
+                account.get('input_digests'), profile_name=table_gate_fixture.PROFILE_TABLES)
+        except table_gate_fixture.RegressionFixtureError as error:
+            raise Refused(f'pre-guard base {tree}: {error}') from error
     return account
 
 
@@ -520,16 +673,24 @@ def _dump_main(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument('out')
     parser.add_argument('--tree', required=True)
+    parser.add_argument('--mode', choices=(BUILD_MODE_FIXTURE, BUILD_MODE_PRE_GUARD), default=None)
     args = parser.parse_args(argv)
     tree = Path(args.tree).resolve()
+    detected = tree_build_mode(tree)
+    mode = detected if args.mode is None else args.mode
+    if mode != detected:
+        raise Refused(f'{tree}: requested build mode {mode!r} does not match tree mode {detected!r}')
     here = str(Path(__file__).resolve().parent)
     sys.path[:] = [str(tree / 'src'), str(tree)] + [p for p in sys.path if p not in ('', here, str(tree / 'src'), str(tree))]
     root = os.environ['POKEZERO_SHOWDOWN_ROOT']
     with tempfile.TemporaryDirectory() as folder:
-        tables = build(root, folder)
+        tables, digests = _build_with_digests(root, folder, mode=mode)
     origins = check_origins(tree)
     save(args.out, tables)
-    print(json.dumps(dict(counts={f: len(g) for f, g in tables.items()}, origins=origins), sort_keys=True))
+    payload = dict(counts={f: len(g) for f, g in tables.items()}, origins=origins, mode=mode)
+    if digests is not None:
+        payload['input_digests'] = digests
+    print(json.dumps(payload, sort_keys=True))
     return 0
 
 

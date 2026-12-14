@@ -1,0 +1,946 @@
+"""Tests for the table gate's registered April regression fixture (gpu_engine/table_gate_fixture.py).
+
+Covers:
+1. Immutable-record validator checklist (rules 1-9b) for RegressionProfile, REGRESSION_PROFILES,
+   and RegressionReceiptEnvelope, including unbound foreign receivers, both operand orders, and
+   overriding subclasses through every inherited method and property.
+2. Opaque-handle isolation (rule 11) for RegressionFixtureWorld and RegressionPrepared (no tuple,
+   no __dict__, no copy/pickle/restore, no production receipt attributes, unregistered refusal).
+3. Introspective adversary classifying EVERY public callable in gpu_engine.table_gate_fixture
+   (rules 7 & 8; any unclassified public callable fails).
+4. Authority separation from gpu_engine.table_gate.TRUSTED_HISTORICAL_FIXTURES (Section E).
+5. Narrowly scoped pre-guard base compatibility vs refusal on guarded trees (no general fallback).
+6. Real April simulator root verification (commit, dirty/untracked/substituted source & dist files,
+   stale source/dex caches), both bank profiles (tables-24 and corpus-600), independent Bundle B,
+   in-place numerical mutation re-measurement at admission, and the gate-side rows of the shared
+   7-row negative evidence table against gpu_engine.mechanics_guard and operational entries.
+"""
+from __future__ import annotations
+
+from collections import UserString
+import copy
+from dataclasses import replace
+import hashlib
+import inspect
+import json
+import os
+from pathlib import Path
+import pickle
+import shutil
+import tempfile
+from types import MappingProxyType
+import unittest
+
+from _showdown_root import requires_showdown
+from gpu_engine import table_gate as G
+from gpu_engine import table_gate_fixture as F
+from gpu_engine import table_gate_rule as rule
+from gpu_engine import table_gate_tables as tt
+
+
+# Independently spelled-out profile expectations (never derived from F's constructors).
+EXPECTED_APRIL_COMMIT = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+EXPECTED_DEC_COMMIT = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+EXPECTED_FIXTURE = 'april-canonical-regression-v1'
+EXPECTED_PURPOSE = 'implementation regression comparison'
+EXPECTED_QUALIFICATION = (
+    'no simulator-fidelity, model-play, collection, training or deployment qualification'
+)
+
+EXPECTED_PROFILES = {
+    'tables-24': (
+        EXPECTED_FIXTURE,
+        'tables-24',
+        EXPECTED_APRIL_COMMIT,
+        '367bf8b3a45700aa6c0bc44089b8a4db623dd909f88d7fc2935a066418d3d4cb',
+        'c41f6a1e60688d29cfdc1171028b17c3b7bc75e205c956d84d012e78ec2e0a67',
+        'b4db5c8a2bc7e5fc0d523649433da2085613061723dbddbd2c75d715c11494d3',
+        'a27248481987e94a95cd2a1261ec7f2900b097c84bc1b670ab85f92c0db63f78',
+        'f5a5265143d423af',
+        '995d8f69982fd46fba83233c85ac853e3a89dd2a9718f027c6c1c5b65d64b02c',
+        '23b0fc0cf8c48c6fb689876bb617e79149bd00c4089998715057133d989117c0',
+        '6a4fcb1266edfdcd76372e428989af0f3092ef79dc944d62116fbe3e09198a99',
+        916,
+        '806ac392ef6173f1e87f5c4ac232520709bedea7572107779ed6c12aec68bc18',
+        '5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',
+        '20cbe0f2b3438b127959bcdc8f3d8eb77220ee2185a6a83a28d0ca90cdc3bd16',
+        '9ea48b303f41fcf088f64a00b734a49589bb047052f6667facf133ed4476c0a0',
+        8,
+        24,
+        2_143_539_976,
+        17,
+        23,
+        29,
+        31,
+        37,
+        41,
+        32,
+        'f13a20aaa46a30cef22d4207318d8efc533cb4c1903d10eeb95a83848e7a1c4e',
+        '4939a292c2f5164ddcf27a07ddc7ef96928baa3e8967453a7294a9ecebf0a5c3',
+        'e45c639a872edabcdec978adeab5cb7944ed84e334b22611702a2ab052dd4624',
+    ),
+    'corpus-600': (
+        EXPECTED_FIXTURE,
+        'corpus-600',
+        EXPECTED_APRIL_COMMIT,
+        '367bf8b3a45700aa6c0bc44089b8a4db623dd909f88d7fc2935a066418d3d4cb',
+        'c41f6a1e60688d29cfdc1171028b17c3b7bc75e205c956d84d012e78ec2e0a67',
+        'b4db5c8a2bc7e5fc0d523649433da2085613061723dbddbd2c75d715c11494d3',
+        'a27248481987e94a95cd2a1261ec7f2900b097c84bc1b670ab85f92c0db63f78',
+        'f5a5265143d423af',
+        '995d8f69982fd46fba83233c85ac853e3a89dd2a9718f027c6c1c5b65d64b02c',
+        '23b0fc0cf8c48c6fb689876bb617e79149bd00c4089998715057133d989117c0',
+        '6a4fcb1266edfdcd76372e428989af0f3092ef79dc944d62116fbe3e09198a99',
+        916,
+        '806ac392ef6173f1e87f5c4ac232520709bedea7572107779ed6c12aec68bc18',
+        '5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',
+        '20cbe0f2b3438b127959bcdc8f3d8eb77220ee2185a6a83a28d0ca90cdc3bd16',
+        '9ea48b303f41fcf088f64a00b734a49589bb047052f6667facf133ed4476c0a0',
+        32,
+        600,
+        2_143_539_376,
+        17,
+        23,
+        29,
+        31,
+        37,
+        41,
+        32,
+        '8eb7508044a807f353ad6ec6192de29dfc689c247a8ffd27d096744a51555745',
+        '23dcc56d7a6843cd3faea7184e24ab681c6bbe0866b6a4576e8a614783d4c445',
+        '77039a818119c17fc30a510100c5a784a62106600f02f69e57e5fe788f6a7ba9',
+    ),
+}
+
+
+def _sample_payload(schema='pokezero.table-gate.report'):
+    if schema == 'pokezero.table_gate.receipt.v1':
+        return dict(schema=schema, qualifying=False, evidence='cpu-fixture', verdict='identical')
+    if schema == 'pokezero.table_gate.v1':
+        return dict(schema=schema, profile='complete', qualifying=False, states=3)
+    return dict(schema=schema, profile='tables', identical=True)
+
+
+def _good_envelope(profile='tables-24', measurement='tables', schema='pokezero.table-gate.report'):
+    return F.wrap_regression_report(
+        _sample_payload(schema),
+        profile=profile,
+        measurement=measurement,
+        base_mechanics_revision=EXPECTED_APRIL_COMMIT,
+        head_mechanics_revision=EXPECTED_DEC_COMMIT,
+        payload_schema=schema,
+    )
+
+
+def _malformed_profiles():
+    good_raw = EXPECTED_PROFILES['tables-24']
+    good = F.get_regression_profile('tables-24')
+
+    class ProfileSub(F.RegressionProfile):
+        def identity(self):
+            return dict(zip(F.RegressionProfile._fields, good_raw))
+
+        def __eq__(self, other):
+            return True
+
+    extra = ['mutable']
+    overlong = tuple.__new__(F.RegressionProfile, (*good_raw, extra))
+    shortened = tuple.__new__(F.RegressionProfile, good_raw[:-1])
+    bad = [
+        ('none', None),
+        ('plain_tuple', tuple(good_raw)),
+        ('subclass', tuple.__new__(ProfileSub, good_raw)),
+        ('overlong_before_mutate', overlong),
+        ('shortened', shortened),
+    ]
+    # UserString in every str field; bool in every int field; altered value in every field.
+    for idx, fname in enumerate(F.RegressionProfile._fields):
+        row = list(good_raw)
+        if type(row[idx]) is str:
+            row[idx] = UserString(row[idx])
+            bad.append((f'userstring_{fname}', tuple.__new__(F.RegressionProfile, tuple(row))))
+            row2 = list(good_raw)
+            row2[idx] = ('0' * len(row2[idx])) if all(c in '0123456789abcdef' for c in row2[idx]) and len(row2[idx]) in (16, 40, 64) else 'other-value'
+            bad.append((f'altered_{fname}', tuple.__new__(F.RegressionProfile, tuple(row2))))
+        else:
+            row[idx] = True
+            bad.append((f'bool_in_int_{fname}', tuple.__new__(F.RegressionProfile, tuple(row))))
+            row2 = list(good_raw)
+            row2[idx] = row2[idx] + 1
+            bad.append((f'altered_{fname}', tuple.__new__(F.RegressionProfile, tuple(row2))))
+    # Also mutate extra element on overlong instance.
+    extra.append('mutated')
+    bad.append(('overlong_after_mutate', overlong))
+    # Ensure good still validates.
+    assert F.validate_regression_profile(good) == good
+    return bad
+
+
+def _malformed_envelopes():
+    good = _good_envelope()
+    good_raw = tuple(tuple.__iter__(good))
+
+    class EnvSub(F.RegressionReceiptEnvelope):
+        def identity(self):
+            return dict(zip(F.RegressionReceiptEnvelope._fields, good_raw))
+
+        def __eq__(self, other):
+            return True
+
+    extra = ['x']
+    overlong = tuple.__new__(F.RegressionReceiptEnvelope, (*good_raw, extra))
+    shortened = tuple.__new__(F.RegressionReceiptEnvelope, good_raw[:-1])
+    bad = [
+        ('none', None),
+        ('plain_tuple', tuple(good_raw)),
+        ('subclass', tuple.__new__(EnvSub, good_raw)),
+        ('overlong', overlong),
+        ('shortened', shortened),
+    ]
+    for idx, fname in enumerate(F.RegressionReceiptEnvelope._fields):
+        row = list(good_raw)
+        row[idx] = UserString(row[idx])
+        bad.append((f'userstring_{fname}', tuple.__new__(F.RegressionReceiptEnvelope, tuple(row))))
+        row2 = list(good_raw)
+        if fname == 'payload_json':
+            row2[idx] = '{"identical":false,"profile":"tables","schema":"pokezero.table-gate.report"}'
+        elif fname == 'payload_sha256':
+            row2[idx] = '0' * 64
+        elif fname in ('base_mechanics_revision', 'head_mechanics_revision'):
+            row2[idx] = 'not-a-hex-commit'
+        else:
+            row2[idx] = 'tampered'
+        bad.append((f'altered_{fname}', tuple.__new__(F.RegressionReceiptEnvelope, tuple(row2))))
+    # Non-canonical JSON with matching sha256
+    non_canon = '{ "identical": true, "profile": "tables", "schema": "pokezero.table-gate.report" }'
+    row_nc = list(good_raw)
+    row_nc[11] = hashlib.sha256(non_canon.encode()).hexdigest()
+    row_nc[12] = non_canon
+    bad.append(('non_canonical_json', tuple.__new__(F.RegressionReceiptEnvelope, tuple(row_nc))))
+    return bad
+
+
+def _malformed_worlds():
+    class WorldSub(F.RegressionFixtureWorld):
+        def identity(self):
+            return dict(fixture=EXPECTED_FIXTURE, profile='tables-24')
+
+        def __eq__(self, other):
+            return True
+
+    return [
+        ('none', None),
+        ('plain_tuple', EXPECTED_PROFILES['tables-24']),
+        ('dict', dict(fixture=EXPECTED_FIXTURE)),
+        ('unregistered_exact', object.__new__(F.RegressionFixtureWorld)),
+        ('subclass', object.__new__(WorldSub)),
+    ]
+
+
+def _malformed_prepared():
+    class PrepSub(F.RegressionPrepared):
+        def identity(self):
+            return dict(fixture=EXPECTED_FIXTURE, profile='tables-24')
+
+        def __eq__(self, other):
+            return True
+
+    return [
+        ('none', None),
+        ('plain_tuple', (None, None)),
+        ('dict', dict(engine_tables=None, observation_tables=None)),
+        ('unregistered_exact', object.__new__(F.RegressionPrepared)),
+        ('subclass', object.__new__(PrepSub)),
+    ]
+
+
+class RegressionProfileAdversaryTests(unittest.TestCase):
+    """Validator checklist (rules 1-9b) on RegressionProfile and REGRESSION_PROFILES."""
+
+    def test_both_profiles_registered_and_match_independent_literals(self):
+        self.assertIs(type(F.REGRESSION_PROFILES), MappingProxyType)
+        self.assertEqual(set(F.REGRESSION_PROFILES), {'tables-24', 'corpus-600'})
+        for name, expected_raw in EXPECTED_PROFILES.items():
+            prof = F.get_regression_profile(name)
+            self.assertIs(type(prof), F.RegressionProfile)
+            self.assertEqual(tuple(tuple.__iter__(prof)), expected_raw)
+            self.assertEqual(prof.name, name)
+            self.assertEqual(prof.fixture, EXPECTED_FIXTURE)
+            self.assertEqual(prof.showdown_commit, EXPECTED_APRIL_COMMIT)
+        self.assertNotEqual(
+            F.get_regression_profile('tables-24').pool_content_sha256,
+            F.get_regression_profile('corpus-600').pool_content_sha256,
+        )
+
+    def test_immutability_attacks_fail(self):
+        prof = F.get_regression_profile('tables-24')
+        with self.assertRaises(TypeError):
+            vars(prof)
+        with self.assertRaises(AttributeError):
+            object.__setattr__(prof, 'games', 99)
+        with self.assertRaises(TypeError):
+            prof.__init__()
+        with self.assertRaises(AttributeError):
+            prof.games = 99
+        with self.assertRaises(TypeError):
+            prof[0] = 'x'
+        with self.assertRaises(F.RegressionFixtureError):
+            prof._replace(games=99)
+        with self.assertRaises(F.RegressionFixtureError):
+            prof._replace(team_seed=1)
+        with self.assertRaises(F.RegressionFixtureError):
+            F.RegressionProfile(*EXPECTED_PROFILES['tables-24'][:-1])
+        with self.assertRaises(F.RegressionFixtureError):
+            F.get_regression_profile(UserString('tables-24'))
+        with self.assertRaises(F.RegressionFixtureError):
+            F.get_regression_profile('unknown-profile')
+
+    def test_registry_validation_refuses_tampered_mappings(self):
+        good = F.REGRESSION_PROFILES
+        self.assertIs(F.validate_regression_profiles(good), good)
+        for label, bad in (
+            ('plain_dict', dict(good)),
+            ('empty', MappingProxyType({})),
+            ('missing_key', MappingProxyType({'tables-24': good['tables-24']})),
+            ('extra_key', MappingProxyType(dict(good, extra=good['tables-24']))),
+            ('swapped_key', MappingProxyType({'tables-24': good['corpus-600'], 'corpus-600': good['tables-24']})),
+            ('userstring_key', MappingProxyType({UserString('tables-24'): good['tables-24'], 'corpus-600': good['corpus-600']})),
+        ):
+            with self.subTest(label=label):
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.validate_regression_profiles(bad)
+
+    def test_rule_9b_methods_properties_unbound_and_subclass(self):
+        good = F.get_regression_profile('tables-24')
+        bad_list = _malformed_profiles()
+        for label, bad in bad_list:
+            with self.subTest(label=label):
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.validate_regression_profile(bad)
+                for fname in F.RegressionProfile._fields:
+                    prop = getattr(F.RegressionProfile, fname)
+                    with self.assertRaises(F.RegressionFixtureError):
+                        prop.fget(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.identity(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.sha256.fget(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile._asdict(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile._replace(bad, games=8)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.count(bad, 8)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.index(bad, 8)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.__repr__(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.__hash__(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.__eq__(bad, good)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionProfile.__ne__(bad, good)
+                if bad is not None:
+                    with self.assertRaises(F.RegressionFixtureError):
+                        F.RegressionProfile.__eq__(good, bad)
+                    with self.assertRaises(F.RegressionFixtureError):
+                        F.RegressionProfile.__ne__(good, bad)
+                else:
+                    self.assertFalse(F.RegressionProfile.__eq__(good, None))
+                    self.assertTrue(F.RegressionProfile.__ne__(good, None))
+
+
+class RegressionEnvelopeTests(unittest.TestCase):
+    """Validator checklist (rules 1-9b) and schema enforcement on RegressionReceiptEnvelope."""
+
+    def test_valid_envelopes_and_human_summary_header(self):
+        for profile, meas, schema in (
+            ('tables-24', 'tables', 'pokezero.table-gate.report'),
+            ('corpus-600', 'stored-state', 'pokezero.table_gate.v1'),
+            ('corpus-600', 'fresh-replay', 'pokezero.table_gate.receipt.v1'),
+        ):
+            with self.subTest(profile=profile, meas=meas, schema=schema):
+                env = _good_envelope(profile, meas, schema)
+                doc = env.to_dict()
+                self.assertEqual(set(doc), set(F.ENVELOPE_KEYS))
+                roundtrip = F.read_regression_envelope(
+                    env.to_json(),
+                    expected_profile=profile,
+                    expected_measurement=meas,
+                    expected_payload_schema=schema,
+                )
+                self.assertEqual(roundtrip, env)
+                header = F.human_summary_header(env)
+                self.assertIn(EXPECTED_FIXTURE, header)
+                self.assertIn(profile, header)
+                self.assertIn(EXPECTED_APRIL_COMMIT, header)
+                self.assertIn(EXPECTED_DEC_COMMIT, header)
+                self.assertIn(EXPECTED_PURPOSE, header)
+                self.assertIn(EXPECTED_QUALIFICATION, header)
+                self.assertIn(F.MEASUREMENT_SCOPES[meas], header)
+
+    def test_bare_report_and_tampered_envelopes_refused(self):
+        env = _good_envelope()
+        doc = env.to_dict()
+        # Bare report without envelope
+        with self.assertRaises(F.RegressionFixtureError):
+            F.read_regression_envelope(_sample_payload())
+        # Missing/extra key
+        missing = dict(doc)
+        del missing['purpose']
+        with self.assertRaises(F.RegressionFixtureError):
+            F.read_regression_envelope(missing)
+        extra = dict(doc, operational_admission=True)
+        with self.assertRaises(F.RegressionFixtureError):
+            F.read_regression_envelope(extra)
+        # Altered purpose / qualification / input_revision / profile / measurement_scope
+        for key, val in (
+            ('purpose', 'operational qualification'),
+            ('qualification', 'qualified for training'),
+            ('input_revision', EXPECTED_DEC_COMMIT),
+            ('profile', 'custom-99'),
+            ('measurement_scope', 'wrong scope'),
+        ):
+            bad = dict(doc, **{key: val})
+            with self.subTest(key=key):
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.read_regression_envelope(bad)
+        # Tampered payload under retained payload_sha256
+        tampered = json.loads(env.to_json())
+        tampered['payload']['identical'] = False
+        with self.assertRaises(F.RegressionFixtureError):
+            F.read_regression_envelope(tampered)
+        # Diagnostic v1 claiming qualifying=True (#2114 point 3)
+        with self.assertRaises(F.RegressionFixtureError):
+            F.wrap_regression_report(
+                dict(schema='pokezero.table_gate.v1', qualifying=True),
+                profile='corpus-600',
+                measurement='stored-state',
+                base_mechanics_revision=EXPECTED_APRIL_COMMIT,
+                head_mechanics_revision=EXPECTED_DEC_COMMIT,
+            )
+        # Receipt v1 missing bool qualifying or str evidence (#2114 points 1 & 3)
+        with self.assertRaises(F.RegressionFixtureError):
+            F.wrap_regression_report(
+                dict(schema='pokezero.table_gate.receipt.v1', qualifying='yes', evidence=123),
+                profile='corpus-600',
+                measurement='fresh-replay',
+                base_mechanics_revision=EXPECTED_APRIL_COMMIT,
+                head_mechanics_revision=EXPECTED_DEC_COMMIT,
+            )
+        # Duplicate JSON key refused
+        dup_json = '{"schema":"a","schema":"b"}'
+        with self.assertRaises(F.RegressionFixtureError):
+            F.read_regression_envelope(dup_json)
+
+    def test_rule_9b_envelope_adversary(self):
+        good = _good_envelope()
+        with self.assertRaises(TypeError):
+            vars(good)
+        with self.assertRaises(AttributeError):
+            object.__setattr__(good, 'purpose', 'x')
+        with self.assertRaises(TypeError):
+            good.__init__()
+        for label, bad in _malformed_envelopes():
+            with self.subTest(label=label):
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.validate_regression_envelope(bad)
+                for fname in F.RegressionReceiptEnvelope._fields:
+                    with self.assertRaises(F.RegressionFixtureError):
+                        getattr(F.RegressionReceiptEnvelope, fname).fget(bad)
+                for mname in ('payload', 'to_dict', 'to_json', 'identity', '_asdict', '__repr__', '__hash__'):
+                    with self.assertRaises(F.RegressionFixtureError):
+                        getattr(F.RegressionReceiptEnvelope, mname)(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionReceiptEnvelope.sha256.fget(bad)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionReceiptEnvelope.__eq__(bad, good)
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.RegressionReceiptEnvelope.__ne__(bad, good)
+                if bad is not None:
+                    with self.assertRaises(F.RegressionFixtureError):
+                        F.RegressionReceiptEnvelope.__eq__(good, bad)
+                    with self.assertRaises(F.RegressionFixtureError):
+                        F.RegressionReceiptEnvelope.__ne__(good, bad)
+
+
+class OpaqueHandleAndIntrospectiveAdversaryTests(unittest.TestCase):
+    """Rules 7, 8, 9b, 11: opaque handle hardening and exhaustive public-callable adversary."""
+
+    # Explicit classification of EVERY public callable in gpu_engine.table_gate_fixture (rule 7 & 8).
+    # Any public callable not in this table fails test_introspective_public_callable_adversary.
+    PUBLIC_CALLABLE_TABLE = {
+        'RegressionFixtureError': ('non_taker', 'exception class'),
+        'RegressionProfile': ('non_taker', 'constructor tested in RegressionProfileAdversaryTests'),
+        'RegressionReceiptEnvelope': ('non_taker', 'constructor tested in RegressionEnvelopeTests'),
+        'RegressionFixtureWorld': ('non_taker', 'opaque handle; direct construction refused'),
+        'RegressionPrepared': ('non_taker', 'opaque handle; direct construction refused'),
+        'validate_regression_profile': ('taker', 'profile'),
+        'validate_regression_profiles': ('taker', 'profiles_registry'),
+        'get_regression_profile': ('non_taker', 'takes str profile name'),
+        'validate_regression_envelope': ('taker', 'envelope'),
+        'wrap_regression_report': ('non_taker', 'takes raw payload dict and str metadata'),
+        'read_regression_envelope': ('non_taker', 'takes JSON str or dict'),
+        'human_summary_header': ('taker', 'envelope'),
+        'tree_mechanics_revision': ('non_taker', 'takes git repo path and commit sha'),
+        'verify_april_simulator_root': ('non_taker', 'takes filesystem path'),
+        'pool_content_sha256': ('non_taker', 'takes ConstructorPool'),
+        'source_content_sha256': ('non_taker', 'takes Gen3RandbatSource'),
+        'dex_content_sha256': ('non_taker', 'takes ShowdownDex'),
+        'vocabulary_content_sha256': ('non_taker', 'takes CategoryVocabulary'),
+        'contract_identity_sha256': ('non_taker', 'takes ActorContract'),
+        'calc_config_sha256': ('non_taker', 'takes V5ModelConfig'),
+        'catalog_binding_sha256': ('non_taker', 'takes encoder catalog'),
+        'verify_pre_guard_input_digests': ('non_taker', 'takes pre-guard digest dict'),
+        'build_regression_fixture_world': ('non_taker', 'takes profile name and simulator_root'),
+        'validate_regression_world': ('taker', 'world'),
+        'regression_world_parts': ('taker', 'world'),
+        'prepare_regression_fixture': ('taker', 'world'),
+        'validate_regression_prepared': ('taker', 'prepared'),
+        'unwrap_regression_tables': ('taker', 'prepared'),
+        'build_regression_k1': ('taker', 'world'),
+        'build_regression_calc_config': ('taker', 'world'),
+        'build_regression_calc_tables': ('taker', 'world'),
+        'compile_regression_catalog': ('taker', 'world'),
+        'compile_independent_regression_bundle': ('taker', 'world'),
+    }
+
+    def test_opaque_handles_are_not_tuples_and_block_direct_construction_copy_pickle(self):
+        from gpu_engine.v5_device_backend import Prepared
+        from pokezero.live_protocol_actor import ActorContract
+
+        for cls in (F.RegressionFixtureWorld, F.RegressionPrepared):
+            self.assertFalse(issubclass(cls, tuple))
+            self.assertFalse(issubclass(cls, Prepared))
+            self.assertFalse(issubclass(cls, ActorContract))
+            self.assertFalse(hasattr(cls, '_asdict'))
+            self.assertFalse(hasattr(cls, '_replace'))
+            with self.assertRaises(F.RegressionFixtureError):
+                cls()
+            unreg = object.__new__(cls)
+            with self.assertRaises(TypeError):
+                vars(unreg)
+            with self.assertRaises(AttributeError):
+                object.__setattr__(unreg, 'injected', 1)
+            with self.assertRaises(TypeError):
+                unreg.__init__()
+            with self.assertRaises(TypeError):
+                iter(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                copy.copy(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                copy.deepcopy(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                pickle.dumps(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                cls.identity(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                cls.fixture.fget(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                cls.profile.fget(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                cls.__repr__(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                cls.__hash__(unreg)
+            with self.assertRaises(F.RegressionFixtureError):
+                cls.__eq__(unreg, None)
+            with self.assertRaises(F.RegressionFixtureError):
+                cls.__ne__(unreg, None)
+
+    def test_introspective_public_callable_adversary(self):
+        defined = {
+            name: obj
+            for name, obj in inspect.getmembers(F)
+            if not name.startswith('_')
+            and callable(obj)
+            and getattr(obj, '__module__', None) == F.__name__
+        }
+        unclassified = sorted(set(defined) - set(self.PUBLIC_CALLABLE_TABLE))
+        stale = sorted(set(self.PUBLIC_CALLABLE_TABLE) - set(defined))
+        self.assertEqual(unclassified, [], f'unclassified public callables: {unclassified}')
+        self.assertEqual(stale, [], f'stale entries in PUBLIC_CALLABLE_TABLE: {stale}')
+
+        generators = {
+            'profile': _malformed_profiles(),
+            'profiles_registry': [
+                ('plain_dict', dict(F.REGRESSION_PROFILES)),
+                ('empty', MappingProxyType({})),
+                ('none', None),
+            ],
+            'envelope': _malformed_envelopes(),
+            'world': _malformed_worlds(),
+            'prepared': _malformed_prepared(),
+        }
+
+        for name, (role, kind) in sorted(self.PUBLIC_CALLABLE_TABLE.items()):
+            if role != 'taker':
+                continue
+            fn = defined[name]
+            for label, bad in generators[kind]:
+                with self.subTest(callable=name, bad=label):
+                    with self.assertRaises(F.RegressionFixtureError):
+                        fn(bad)
+
+
+class AuthoritySeparationAndPreGuardTests(unittest.TestCase):
+    """Section E separation and narrowly scoped pre-guard base compatibility."""
+
+    def test_trusted_historical_fixtures_and_regression_profiles_are_separate_authorities(self):
+        trusted = G.TRUSTED_HISTORICAL_FIXTURES
+        profiles = F.REGRESSION_PROFILES
+        self.assertEqual(set(trusted) & set(profiles), set())
+        for entry in trusted.values():
+            with self.assertRaises(F.RegressionFixtureError):
+                F.validate_regression_profile(entry)
+        for entry in profiles.values():
+            with self.assertRaises(G.Refused):
+                G.validate_trusted_historical_fixture(entry)
+        with self.assertRaises(F.RegressionFixtureError):
+            F.validate_regression_profiles(trusted)
+        with self.assertRaises(G.Refused):
+            G.validate_trusted_historical_fixtures(profiles)
+
+    def test_pre_guard_tree_classification_never_falls_back_on_guarded_tree(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pre = root / 'pre'
+            (pre / 'gpu_engine').mkdir(parents=True)
+            self.assertEqual(tt.tree_build_mode(pre), tt.BUILD_MODE_PRE_GUARD)
+
+            post = root / 'post'
+            (post / 'gpu_engine').mkdir(parents=True)
+            (post / 'gpu_engine' / 'table_gate_fixture.py').write_text('# fixture\n')
+            (post / 'gpu_engine' / 'mechanics_guard.py').write_text('# guard\n')
+            self.assertEqual(tt.tree_build_mode(post), tt.BUILD_MODE_FIXTURE)
+
+            guarded_only = root / 'guarded_only'
+            (guarded_only / 'gpu_engine').mkdir(parents=True)
+            (guarded_only / 'gpu_engine' / 'mechanics_guard.py').write_text('# guard\n')
+            with self.assertRaises(tt.Refused) as caught:
+                tt.tree_build_mode(guarded_only)
+            self.assertIn('pre-guard compatibility is refused on guarded trees', str(caught.exception))
+
+            linked = root / 'linked'
+            (linked / 'gpu_engine').mkdir(parents=True)
+            os.symlink('/etc/hostname', linked / 'gpu_engine' / 'table_gate_fixture.py')
+            with self.assertRaises(tt.Refused):
+                tt.tree_build_mode(linked)
+
+    def test_verify_pre_guard_input_digests_enforces_exact_april_literals(self):
+        prof = F.get_regression_profile('tables-24')
+        good = dict(
+            source_hash=prof.source_hash,
+            source_content_sha256=prof.source_content_sha256,
+            dex_content_sha256=prof.dex_content_sha256,
+            vocabulary_content_sha256=prof.vocabulary_content_sha256,
+            vocabulary_size=prof.vocabulary_size,
+            contract_identity_sha256=prof.contract_identity_sha256,
+            pool_content_sha256=prof.pool_content_sha256,
+            k1_prior_sha256=prof.k1_prior_sha256,
+            k1_tables_sha256=prof.k1_tables_sha256,
+            calc_config_sha256=prof.calc_config_sha256,
+        )
+        self.assertEqual(F.verify_pre_guard_input_digests(good), good)
+        for key in good:
+            tampered = dict(good)
+            tampered[key] = (good[key] + 1) if type(good[key]) is int else ('0' * len(good[key]))
+            with self.subTest(tampered=key):
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.verify_pre_guard_input_digests(tampered)
+        missing = dict(good)
+        del missing['pool_content_sha256']
+        with self.assertRaises(F.RegressionFixtureError):
+            F.verify_pre_guard_input_digests(missing)
+        extra = dict(good, extra='x')
+        with self.assertRaises(F.RegressionFixtureError):
+            F.verify_pre_guard_input_digests(extra)
+
+
+@requires_showdown('requires the clean registered April Showdown checkout')
+class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
+    """End-to-end April simulator verification, both bank profiles, mutation re-measurement,
+    and gate-side rows of the shared 7-row negative evidence table against mechanics_guard."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pokezero.local_showdown import default_showdown_root
+        cls.root = str(default_showdown_root())
+        cls.world_24 = F.build_regression_fixture_world(F.PROFILE_TABLES, simulator_root=cls.root)
+        cls.prep_24 = F.prepare_regression_fixture(cls.world_24)
+        cls.world_600 = F.build_regression_fixture_world(F.PROFILE_CORPUS, simulator_root=cls.root)
+        cls.prep_600 = F.prepare_regression_fixture(cls.world_600)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.world_24.close()
+        cls.world_600.close()
+
+    def test_both_profiles_build_with_distinct_banks_and_zero_production_receipt_attrs(self):
+        self.assertIs(type(self.world_24), F.RegressionFixtureWorld)
+        self.assertIs(type(self.prep_24), F.RegressionPrepared)
+        self.assertIs(type(self.world_600), F.RegressionFixtureWorld)
+        self.assertIs(type(self.prep_600), F.RegressionPrepared)
+        self.assertNotEqual(self.world_24, self.world_600)
+        self.assertNotEqual(self.prep_24, self.prep_600)
+        self.assertEqual(self.world_24, self.world_24)
+        self.assertEqual(self.prep_24, self.prep_24)
+        # B(2): zero production preparation receipt attributes on RegressionPrepared
+        forbidden_attrs = (
+            'source_binding_json', 'source_sha256', 'pool_sha256', 'metadata_json',
+            'category_sha256', 'category_size', 'declaration_sha256', 'engine_tables',
+            'observation_tables', 'catalog', 'source',
+        )
+        for attr in forbidden_attrs:
+            self.assertFalse(hasattr(self.prep_24, attr), f'RegressionPrepared must not expose {attr}')
+            self.assertFalse(hasattr(self.prep_600, attr), f'RegressionPrepared must not expose {attr}')
+
+    def test_independent_bundle_b_is_disjoint_and_identical(self):
+        import jax
+        import numpy as np
+        bundle_b = F.compile_independent_regression_bundle(self.world_24, prepared_a=self.prep_24)
+        _, obs_a = F.unwrap_regression_tables(self.prep_24)
+        a_leaves = jax.tree.leaves(obs_a)
+        b_leaves = jax.tree.leaves(bundle_b.observation)
+        self.assertEqual(len(a_leaves), len(b_leaves))
+        for a, b in zip(a_leaves, b_leaves):
+            self.assertIsNot(a, b)
+            ua, ub = np.asarray(a), np.asarray(b)
+            self.assertEqual((ua.shape, ua.dtype, ua.tobytes()), (ub.shape, ub.dtype, ub.tobytes()))
+
+    def test_simulator_root_refuses_dirty_substituted_and_wrong_commit_checkouts(self):
+        src = Path(self.root).resolve()
+        # Copy only the verified subset + .git/HEAD into a temporary checkout copy to test refusals fast.
+        with tempfile.TemporaryDirectory(prefix='april-sim-adv-') as td:
+            sim = Path(td) / 'sim'
+            sim.mkdir()
+            (sim / '.git').mkdir()
+            (sim / '.git' / 'HEAD').write_text(EXPECTED_APRIL_COMMIT + '\n')
+            for rel in F._SIMULATOR_SOURCE_PATHS + F._SIMULATOR_DIST_PATHS:
+                s = src / rel
+                d = sim / rel
+                if s.is_dir():
+                    shutil.copytree(s, d)
+                else:
+                    d.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(s, d)
+            # Symlink node_modules for executed_sha256 probe (not inside verified paths).
+            if (src / 'node_modules').exists():
+                os.symlink(src / 'node_modules', sim / 'node_modules')
+            # 1. Wrong commit HEAD (even with valid April files!)
+            (sim / '.git' / 'HEAD').write_text(EXPECTED_DEC_COMMIT + '\n')
+            with self.assertRaises(F.RegressionFixtureError) as caught:
+                F.verify_april_simulator_root(sim)
+            self.assertIn('expected registered April commit', str(caught.exception))
+            (sim / '.git' / 'HEAD').write_text(EXPECTED_APRIL_COMMIT + '\n')
+
+            # 2. Modified sets.json
+            sets_file = sim / 'data/random-battles/gen3/sets.json'
+            orig_sets = sets_file.read_bytes()
+            sets_file.write_bytes(orig_sets + b' ')
+            with self.assertRaises(F.RegressionFixtureError):
+                F.verify_april_simulator_root(sim)
+            sets_file.write_bytes(orig_sets)
+
+            # 3. Substituted/extra file in relevant source tree
+            extra_file = sim / 'data/mods/gen3/substituted.ts'
+            extra_file.write_text('// forged\n')
+            with self.assertRaises(F.RegressionFixtureError):
+                F.verify_april_simulator_root(sim)
+            extra_file.unlink()
+
+            # 4. Modified built dist/sim/dex.js
+            dex_js = sim / 'dist/sim/dex.js'
+            orig_dex = dex_js.read_bytes()
+            dex_js.write_bytes(orig_dex + b'\n// tampered\n')
+            with self.assertRaises(F.RegressionFixtureError):
+                F.verify_april_simulator_root(sim)
+            dex_js.write_bytes(orig_dex)
+
+    def test_stale_cached_source_and_dex_are_refused(self):
+        from pokezero import dex as dex_mod, randbat
+        resolved = Path(self.root).resolve()
+
+        # Poison _DEX_CACHE with altered species entry under the same April root.
+        with dex_mod._DEX_CACHE_LOCK:
+            orig_dex = dex_mod._DEX_CACHE.get(resolved)
+        self.assertIsNotNone(orig_dex)
+        poisoned_dex = dex_mod.ShowdownDex(
+            moves=dict(orig_dex.moves),
+            species={},
+            type_chart=dict(orig_dex.type_chart),
+        )
+        try:
+            with dex_mod._DEX_CACHE_LOCK:
+                dex_mod._DEX_CACHE[resolved] = poisoned_dex
+            with self.assertRaises(F.RegressionFixtureError) as caught:
+                F.build_regression_fixture_world(F.PROFILE_TABLES, simulator_root=self.root)
+            self.assertIn('cached dex content', str(caught.exception))
+        finally:
+            with dex_mod._DEX_CACHE_LOCK:
+                dex_mod._DEX_CACHE[resolved] = orig_dex
+
+        # Poison _SOURCE_CACHE with altered universe under the same April source_hash!
+        with randbat._SOURCE_CACHE_LOCK:
+            keys = [k for k in randbat._SOURCE_CACHE if k[0] == resolved]
+            self.assertTrue(keys)
+            key = keys[0]
+            orig_src = randbat._SOURCE_CACHE[key]
+        poisoned_src = randbat.Gen3RandbatSource(
+            metadata=orig_src.metadata,
+            universes={},
+            move_metadata=orig_src.move_metadata,
+            species_metadata=orig_src.species_metadata,
+        )
+        try:
+            with randbat._SOURCE_CACHE_LOCK:
+                randbat._SOURCE_CACHE[key] = poisoned_src
+            with self.assertRaises(F.RegressionFixtureError) as caught:
+                F.build_regression_fixture_world(F.PROFILE_TABLES, simulator_root=self.root)
+            self.assertIn('cached source content', str(caught.exception))
+        finally:
+            with randbat._SOURCE_CACHE_LOCK:
+                randbat._SOURCE_CACHE[key] = orig_src
+
+    def test_in_place_numerical_mutation_caught_at_admission_boundary(self):
+        import jax.numpy as j
+        import numpy as np
+        # Build a disposable world & prepared handle, then tamper with backing table state
+        # to prove unwrap_regression_tables re-measures numerical contents at admission.
+        w = F.build_regression_fixture_world(F.PROFILE_TABLES, simulator_root=self.root)
+        try:
+            p = F.prepare_regression_fixture(w)
+            pstate = F._lookup_prepared(p)
+            orig_obs = pstate.observation_tables
+            mutated_species = np.array(orig_obs.species, copy=True)
+            mutated_species[0] = mutated_species[0] ^ 1
+            pstate.observation_tables = orig_obs._replace(species=j.asarray(mutated_species))
+            with self.assertRaises(F.RegressionFixtureError) as caught:
+                F.unwrap_regression_tables(p)
+            self.assertIn('mutated after preparation', str(caught.exception))
+        finally:
+            w.close()
+
+    def test_negative_evidence_gate_side_rows(self):
+        """Gate-side rows of reviewer 4237ff45's 7-row negative evidence table against G1's guard."""
+        from pokezero.live_protocol_actor import ActorContract
+        from gpu_engine import (
+            benchmark_device_selfplay,
+            device_public_teacher,
+            mechanics_guard as mg,
+            v2_collector,
+            v2_engine_evaluation_device,
+            v2_search_head_to_head,
+            v5_device_backend,
+            v5_device_rollout,
+            v5_device_teacher,
+        )
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+        parts = F.regression_world_parts(self.world_24)
+        reg_engine, reg_obs = F.unwrap_regression_tables(self.prep_24)
+
+        # Row 1: Extracted April contract -> EngineMechanicsMismatch
+        with self.assertRaises(mg.EngineMechanicsMismatch):
+            mg.require_contract_engine_mechanics(parts['contract'], context='neg:row1')
+
+        # Row 2: RegressionFixtureWorld and RegressionPrepared -> FixtureWorldNotAdmitted
+        for obj in (self.world_24, self.prep_24, self.world_600, self.prep_600):
+            with self.assertRaises(mg.FixtureWorldNotAdmitted):
+                v5_device_backend.RuntimeBackend(obj, parts['pool'])
+            with self.assertRaises(mg.FixtureWorldNotAdmitted):
+                v5_device_backend.prepare(obj, parts['source'], parts['pool'], source_commit='0' * 40)
+            with self.assertRaises(mg.FixtureWorldNotAdmitted):
+                mg.require_admitted_prepared(obj, context='neg:row2')
+            with self.assertRaises(mg.FixtureWorldNotAdmitted):
+                mg.require_admitted_tables(obj, reg_obs, context='neg:row2')
+            with self.assertRaises(mg.FixtureWorldNotAdmitted):
+                v2_collector.RefillCollector(obj, reg_obs, None, None, None)
+
+        # Row 3: Valid December contract + RegressionPrepared -> FixtureWorldNotAdmitted
+        dec_contract = ActorContract.for_set_source(
+            'sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+        self.assertEqual(
+            mg.require_contract_engine_mechanics(dec_contract, context='neg:row3-check'),
+            ENGINE_MECHANICS_REVISION,
+        )
+        with self.assertRaises(mg.FixtureWorldNotAdmitted):
+            v5_device_backend.RuntimeBackend(self.prep_24, parts['pool'])
+        with self.assertRaises(mg.FixtureWorldNotAdmitted):
+            v5_device_teacher.Provider(self.prep_24, None, None, None)
+
+        # Row 4: Ordinary-looking v5_device_backend.Prepared reconstructed from regression components
+        # (even with forged December metadata_json and source_binding_json!) -> EngineMechanicsMismatch
+        forged_meta = dict(parts['metadata'], source_commit_label=ENGINE_MECHANICS_REVISION,
+                           mechanics_revision=ENGINE_MECHANICS_REVISION)
+        forged_binding = dict(
+            source_commit='0' * 40,
+            mechanics_revision=ENGINE_MECHANICS_REVISION,
+            public_source_sha256='c77b19b6990ed2e5',
+            pool_metadata_sha256='0' * 64,
+        )
+        reconstructed = v5_device_backend.Prepared(
+            parts['catalog'],
+            parts['source'],
+            reg_engine,
+            reg_obs,
+            'a' * 64,
+            json.dumps(forged_meta, sort_keys=True),
+            json.dumps(forged_binding, sort_keys=True, separators=(',', ':')),
+            'b' * 64,
+            parts['vocabulary'].size,
+        )
+        with self.assertRaises(mg.EngineMechanicsMismatch):
+            mg.require_admitted_prepared(reconstructed, context='neg:row4')
+        with self.assertRaises(mg.EngineMechanicsMismatch):
+            v5_device_backend.RuntimeBackend(reconstructed, parts['pool'])
+
+        # Row 5: Ordinary December-registered Prepared with regression observation_tables OR
+        # engine_tables substituted under a retained binding -> EngineMechanicsMismatch
+        # Register a synthetic December Prepared handle via the private record, then substitute
+        # regression tables while keeping EVERY binding string and weakref registration intact!
+        dec_prepared = replace(reconstructed)
+        rec = mg._PreparedAdmissionRecord(
+            mechanics_revision=ENGINE_MECHANICS_REVISION,
+            set_source='sets-24c80eef',
+            source_hash='c77b19b6990ed2e5',
+            catalog_id=id(dec_prepared.catalog),
+            pool_sha256=dec_prepared.pool_sha256,
+            metadata_sha256=mg._canonical_sha256(forged_meta),
+            source_binding_sha256=dec_prepared.source_sha256,
+            category_sha256=dec_prepared.category_sha256,
+            category_size=dec_prepared.category_size,
+            engine_digest='1' * 64,
+            observation_digest='2' * 64,
+        )
+        import weakref
+        with mg._ADMISSION_LOCK:
+            mg._ADMITTED_PREPARED[id(dec_prepared)] = (weakref.ref(dec_prepared), rec)
+        try:
+            with self.assertRaises(mg.EngineMechanicsMismatch):
+                mg.require_admitted_prepared(dec_prepared, context='neg:row5-obs-sub')
+            with self.assertRaises(mg.EngineMechanicsMismatch):
+                v5_device_backend.RuntimeBackend(dec_prepared, parts['pool'])
+        finally:
+            with mg._ADMISSION_LOCK:
+                mg._ADMITTED_PREPARED.pop(id(dec_prepared), None)
+
+        # Row 6: Extracted (engine_tables, observation_tables) pair from RegressionPrepared supplied
+        # to EVERY external raw-table collector/search/eval/teacher/benchmark entry -> EngineMechanicsMismatch
+        for label, call in (
+            ('require_admitted_tables', lambda: mg.require_admitted_tables(reg_engine, reg_obs, context='neg:row6')),
+            ('RefillCollector', lambda: v2_collector.RefillCollector(reg_engine, reg_obs, None, None, None)),
+            ('make_collector', lambda: v5_device_rollout.make_collector(reg_engine, reg_obs, None, None, None)),
+            ('make_batch', lambda: v2_engine_evaluation_device.make_batch(reg_engine, reg_obs, None, None, None)),
+            ('make_executor', lambda: device_public_teacher.make_executor(reg_engine, reg_obs, None, None)),
+            ('make_step', lambda: v2_search_head_to_head.make_step(reg_engine, reg_obs, None, None)),
+            ('make_driver', lambda: benchmark_device_selfplay.make_driver(reg_engine, reg_obs, None)),
+            ('measure_pair', lambda: benchmark_device_selfplay.measure_pair(reg_engine, reg_obs, None, None)),
+        ):
+            with self.subTest(entry=label):
+                with self.assertRaises(mg.EngineMechanicsMismatch):
+                    call()
+
+
+if __name__ == '__main__':
+    unittest.main()
