@@ -304,14 +304,13 @@ def declared_tables(runtime,vocabulary):
     from . import set_source as declared_source
     name,root=declared_source.runtime_declaration(runtime)
     if name is None:return None
-    # A carrier from load, re-validated before any part is used (set_source.checked_tables: the registered record retrieved
-    # independently, the vocabulary's live lookup and identities, the label vocabulary, the source).
-    tables=declared_source.checked_tables(declared_source.load(name,set_source_root=root,mechanics_root=runtime['showdown']['root']))
+    # load builds every table here and compares it with the lineage record; this function uses what it has just built.
+    tables=declared_source.load(name,set_source_root=root,mechanics_root=runtime['showdown']['root'])
     built=tables.category_vocabulary
     if (tuple(vocabulary['tokens']),vocabulary['oov_buckets'],dict(vocabulary['aliases']))!=(tuple(built.tokens),built.oov_buckets,dict(built.aliases)):
         raise ValueError(f"set source '{name}': the runtime's category vocabulary is not the one its lineage builds")
     from gpu_engine import device_set_posterior
-    device_set_posterior.register_source(tables.source)
+    device_set_posterior.register_source(tables.world.source)
     return tables
 
 
@@ -333,7 +332,7 @@ def prepare_device_runtime(inputs, *, material_pool=None):
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     tables=declared_tables(runtime,v)
     # Dex data and mechanics are always the runtime's own (mechanics) checkout; the set source is the declared pin's.
-    source=load_gen3_randbat_source_cached(show['root']) if tables is None else tables.source
+    source=load_gen3_randbat_source_cached(show['root']) if tables is None else tables.world.source
     dex=load_showdown_dex_cached(show['root'])
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs' if set_source is None else

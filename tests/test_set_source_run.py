@@ -64,7 +64,7 @@ class RegistryReadTests(unittest.TestCase):
         lookups = {'law_inputs': lambda: set_source.law_inputs(DEC),
                    'name_of_source_hash': lambda: set_source.name_of_source_hash(record.source_hash),
                    'name_of_label_vocabulary': lambda: set_source.name_of_label_vocabulary(record.label_vocabulary_sha256),
-                   'registered_pin': lambda: set_source.registered_pin(set_source.lineage(DEC))}
+                   'set_generator': lambda: set_source.set_generator(DEC)}
         for label, call in lookups.items():
             with self.subTest(lookup=label), mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: tampered})):
                 with self.assertRaises(ValueError) as caught:
@@ -219,7 +219,7 @@ class LawTests(unittest.TestCase):
             declared.assert_not_called()
 
     def test_declared_prior_inputs_is_none_for_any_other_source(self):
-        for value in ('f5a5265143d423af', 'other', None):
+        for value in ('f5a5265143d423af', 'other'):
             self.assertIsNone(set_source.declared_prior_inputs(NS(metadata=NS(source_hash=value))))
 
 
@@ -403,7 +403,7 @@ class DeviceRuntimeTests(unittest.TestCase):
         record = set_source.LINEAGES[DEC]
         source = NS(metadata=NS(source_hash=record.source_hash))
         pool = NS(metadata=lambda: dict(compiled_tree=dict(sha256='d' * 64)))
-        with (mock.patch.object(w, 'declared_tables', return_value=NS(source=source)),
+        with (mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
               mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=object()),
@@ -417,7 +417,7 @@ class DeviceRuntimeTests(unittest.TestCase):
     def test_a_declared_source_that_is_not_the_lineages_is_refused(self):
         from pokezero import v5_worker as w
         source = NS(metadata=NS(source_hash='f5a5265143d423af'))
-        with (mock.patch.object(w, 'declared_tables', return_value=NS(source=source)),
+        with (mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', side_effect=_past('belief source compiled'))):
             with self.assertRaises(ValueError) as caught:
@@ -427,14 +427,12 @@ class DeviceRuntimeTests(unittest.TestCase):
     def test_the_runtimes_vocabulary_must_be_the_rebuilt_one(self):
         from pokezero import v5_worker as w
         built = NS(tokens=('a',), oov_buckets=1, aliases={})
-        tables = NS(category_vocabulary=built, source=None)
+        tables = NS(category_vocabulary=built, world=NS(source=None))
         runtime = dict(showdown=dict(root='/unit/showdown'), set_source=dict(name=DEC, root='/unit/december'))
         with mock.patch.object(set_source, 'load', return_value=tables), \
-                mock.patch.object(set_source, 'checked_tables', side_effect=lambda t: t) as checked, \
                 mock.patch('gpu_engine.device_set_posterior.register_source') as register:
             self.assertIs(w.declared_tables(runtime, dict(tokens=['a'], oov_buckets=1, aliases={})), tables)
             register.assert_called_once()
-            checked.assert_called_once_with(tables)   # the carrier is re-validated before any part is used
             with self.assertRaises(ValueError) as caught:
                 w.declared_tables(runtime, dict(tokens=['b'], oov_buckets=1, aliases={}))
         self.assertIn(f"set source '{DEC}': the runtime's category vocabulary is not the one its lineage builds",
@@ -733,7 +731,7 @@ class LineageCoverageTests(unittest.TestCase):
         vocabulary, dex = tables.category_vocabulary, load_showdown_dex_cached(ROOT)
         enumerated = range(1, len(vocabulary.tokens) + 1)
         missing, checked = [], 0
-        for key, universe in tables.source.universes.items():
+        for key, universe in tables.world.source.universes.items():
             info = dex.species_info(universe.variants[0].species)
             names = [f'species:{info.name if info is not None and info.name else universe.variants[0].species}']
             for variant in universe.variants:

@@ -413,6 +413,11 @@ class AdversaryTests(unittest.TestCase):
         'write_declaration': ('document', ('document', 'name'), ''),
         'read_declaration': ('document', ('document', 'context'), ''),
         'require_equal': ('name', ('recorded', 'expected', 'context'), ''),
+        'law_inputs': ('name', ('name',), ''),
+        'name_of_source_hash': ('hash', ('source_hash',), ''),
+        'name_of_label_vocabulary': ('hash', ('label_vocabulary_sha256',), ''),
+        'declared_prior_inputs': ('source', ('source',), ''),
+        'runtime_declaration': ('runtime', ('runtime', 'context'), ''),
         'source_payload': ('content', ('source',), 'the payload of the source it is given'),
         'source_payload_sha256': ('content', ('source',), 'the digest of that payload'),
         'load_source': ('name', ('name', 'set_source_root'), ''),
@@ -494,6 +499,7 @@ class AdversaryTests(unittest.TestCase):
                   'vocabulary_document': lambda n: set_source.vocabulary_document(n, **roots),
                   'lineage_files': lambda n: set_source.lineage_files(n, **roots),
                   'set_generator': set_source.set_generator,
+                  'law_inputs': set_source.law_inputs,
                   'write_declaration': lambda n: set_source.write_declaration({}, n),
                   'check_bank_generator': lambda n: set_source.check_bank_generator({}, n)}
         self.assertEqual({k.split(' ')[0] for k in takers}, {n for n, (kind, _, _) in self.PUBLIC.items()
@@ -537,6 +543,52 @@ class AdversaryTests(unittest.TestCase):
         for label, manifest in manifests.items():
             self.assert_refused(f'check_bank_generator <- {label}', lambda: set_source.check_bank_generator(manifest, DEC))
         set_source.check_bank_generator({'set_generator': dict(obj), 'set_generator_sha256': digest}, DEC)
+
+    def test_the_hash_takers_refuse_a_str_like_or_non_str_hash(self):
+        from collections import UserString
+        record = set_source.LINEAGES[DEC]
+        for name, value in (('name_of_source_hash', record.source_hash), ('name_of_label_vocabulary', record.label_vocabulary_sha256)):
+            call = getattr(set_source, name)
+            for label, bad in (('a str-like', UserString(value)), ('bytes', value.encode()), ('an int', 3), ('None', None)):
+                self.assert_refused(f'{name} <- {label}', lambda: call(bad))
+            self.assertEqual(call(value), DEC)
+            self.assertIsNone(call('0' * len(value)))
+
+    def test_the_source_taker_checks_content_not_the_embedded_hash(self):
+        from collections import UserString
+        from types import SimpleNamespace as NS
+        record = set_source.LINEAGES[DEC]
+        @dataclasses.dataclass(frozen=True)
+        class Meta:
+            source_hash: str
+            format_id: str = 'gen3randombattle'
+        @dataclasses.dataclass(frozen=True)
+        class Source:
+            metadata: Meta
+            universes: dict
+            move_metadata: dict
+            species_metadata: dict
+        sources = {'December hash, other content': Source(Meta(record.source_hash), {'pikachu': {'level': 86}}, {}, {}),
+                   'December hash, empty content': Source(Meta(record.source_hash), {}, {}, {}),
+                   'December hash, unreadable content': NS(metadata=NS(source_hash=record.source_hash)),
+                   'a str-like hash': NS(metadata=NS(source_hash=UserString(record.source_hash))),
+                   'no metadata': NS()}
+        for label, source in sources.items():
+            self.assert_refused(f'declared_prior_inputs <- {label}', lambda: set_source.declared_prior_inputs(source))
+
+    def test_the_runtime_taker_refuses_every_malformed_declaration(self):
+        from collections import UserString
+        runtimes = {'a list': [DEC], 'a str-like name': {'set_source': {'name': UserString(DEC), 'root': '/dec'}},
+                    'a str-like root': {'set_source': {'name': DEC, 'root': UserString('/dec')}},
+                    'a read-only declaration': {'set_source': MappingProxyType({'name': DEC, 'root': '/dec'})},
+                    'an extra key': {'set_source': {'name': DEC, 'root': '/dec', 'extra': 1}},
+                    'a relative root': {'set_source': {'name': DEC, 'root': 'dec'}},
+                    'the default named': {'set_source': {'name': 'pinned', 'root': '/dec'}},
+                    'None': {'set_source': None}}
+        for label, runtime in runtimes.items():
+            self.assert_refused(f'runtime_declaration <- {label}', lambda: set_source.runtime_declaration(runtime))
+        self.assertEqual(set_source.runtime_declaration({'set_source': {'name': DEC, 'root': '/dec'}}), (DEC, '/dec'))
+        self.assertEqual(set_source.runtime_declaration({}), (None, None))
 
     def records(self, good):
         from collections import UserString
