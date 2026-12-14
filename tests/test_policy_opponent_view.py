@@ -434,6 +434,8 @@ class PolicyOpponentViewSimulatorRevisionTest(unittest.TestCase):
     def test_view_ledger_replays_the_given_revision(self):
         for revision, uses in self.USES:
             with self.subTest(revision=revision):
+                before = view(lines=PRESSURE_LINES, simulator_revision=revision)
+                self.assertEqual(before.materialization.belief_engine.simulator_revision, revision)
                 built = view(lines=(*PRESSURE_LINES, *SLEEP_TALK_TURN, "|turn|3"), simulator_revision=revision)
                 engine = built.materialization.belief_engine
                 self.assertEqual(engine.simulator_revision, revision)
@@ -443,6 +445,9 @@ class PolicyOpponentViewSimulatorRevisionTest(unittest.TestCase):
         for revision, uses in self.USES:
             with self.subTest(revision=revision):
                 parent = view(lines=PRESSURE_LINES, simulator_revision=revision)
+                quiet = advance_policy_opponent_view(parent, public_branch_lines=("|turn|3",),
+                    branch_hp_visibility={}, sampled_self_request=request(), set_source=FakeSetSource())
+                self.assertEqual(quiet.materialization.belief_engine.simulator_revision, revision)
                 child = advance_policy_opponent_view(parent, public_branch_lines=(*SLEEP_TALK_TURN, "|turn|3"),
                     branch_hp_visibility={"p1": "exact", "p2": "exact"},
                     sampled_self_request=request(), set_source=FakeSetSource())
@@ -457,9 +462,13 @@ class PolicyOpponentViewSimulatorRevisionTest(unittest.TestCase):
 
         source = Gen3RandbatSource.__new__(Gen3RandbatSource)
         object.__setattr__(source, "summarize", lambda **arguments: None)
+        prefix = parse_showdown_replay(PRESSURE_LINES, battle_id="test").public_events
         events = parse_showdown_replay((*PRESSURE_LINES, *SLEEP_TALK_TURN), battle_id="test").public_events
         for revision, uses in self.USES:
             with self.subTest(revision=revision):
+                before = _rebuild_policy_belief(prefix, format_id="gen3randombattle", set_source=source,
+                    item_belief_narrowing=False, simulator_revision=revision)
+                self.assertEqual(before.simulator_revision, revision)
                 engine = _rebuild_policy_belief(events, format_id="gen3randombattle", set_source=source,
                     item_belief_narrowing=False, simulator_revision=revision)
                 self.assertIs(engine.set_source, source)
