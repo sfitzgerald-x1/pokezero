@@ -849,6 +849,32 @@ class GateReceiptFailClosedTests(unittest.TestCase):
         self.assertEqual((result.testsRun, len(result.skipped), len(result.errors), len(result.failures)), (1, 0, 0, 1))
 
 
+class DirectedObservationTests(unittest.TestCase):
+    """Directed cases keep one divergence record per case and seed, reconciled with the mismatch counts."""
+
+    def test_directed_divergence_records_are_kept_per_case_and_seed(self):
+        records = []
+        for s in range(13):
+            for k in range(5 if s < 10 else 4):
+                rec = dict(case_id=f'dmg={k}', status='MISMATCH', steps=[
+                    dict(step=1, diffs=[dict(field='0:0:hp'), dict(field='1:0:hp'), dict(field='0:0:hp')])])
+                records += gate.directed_case_divergences(scenario=f'pin_scenario_{s}', check='white_herb_intimidate',
+                                                          seed=[1, 2, 3, 10 + k], record=rec)
+        self.assertEqual(len(records), 124)
+        self.assertEqual(len({(r['scenario'], r['case'], tuple(r['seed'])) for r in records}), 62)
+        self.assertEqual(len({(r['scenario'], r['step'], r['field']) for r in records}), 26)
+        counts = gate.empty_trigger_counts()
+        counts['white_herb_intimidate'] = 62
+        gate.reconcile_directed_counts(records, counts, {})   # control
+        counts['white_herb_intimidate'] = 61
+        with self.assertRaises(ValueError):
+            gate.reconcile_directed_counts(records, counts, {})
+        counts['white_herb_intimidate'] = 62
+        with self.assertRaises(ValueError):
+            gate.reconcile_directed_counts(records, counts, {'preexisting_trace_truant': dict(
+                scenarios=3, cases=24, triggers=24, mismatches=1)})
+
+
 class DirectedScenarioSuiteTests(unittest.TestCase):
     def test_directed_scenarios_cover_all_9_implemented_causes_with_at_least_20_cases(self):
         scenarios = gate.discover_directed_scenarios(gate.DEFAULT_SCENARIO_DIR)
