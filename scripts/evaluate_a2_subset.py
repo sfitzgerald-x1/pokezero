@@ -842,6 +842,16 @@ DEX_ROOT_HEAD = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # lineage's category_vocabulary_sha256; aliases: registered at the freeze), and vocabulary_binding = {verdict: 'ok',
 # binding_sha256 == lineage_binding_sha256} (else REFUSE_VOCABULARY_BINDING). Anything else refuses.
 REGISTERED_VOCABULARY_SHA256 = None
+# Offline W/P replay (the carry-forward ruling, replay contract section 3): a run whose W/P outputs come from offline
+# replay (run.json w_p_source: offline_replay, replay: {online_run, receipt_sha256}) is accepted only with the
+# registered replay-equality receipt (--replay-receipt, schema REPLAY_SCHEMA) passing for its leg, AND the evaluator's
+# own re-derivation from raw evidence against the online run: (a) the coordinate set, (b) W and P observation digests,
+# (c) classes, refusals (kind, reason, first step), stickiness and terminal rows, (d) facts records, (e) the owner
+# projection (receipt) and each row's transcript check, (f) the stored D row digests. Otherwise REFUSE_REPLAY_EQUALITY.
+REGISTERED_REPLAY_RECEIPT_SHA256 = None
+REPLAY_SCHEMA = 'pokezero.a2.replay_equality.v1'
+REPLAY_CONDITIONS = ('a', 'b', 'c', 'd', 'e', 'f')
+TRANSCRIPT_CHECK = ('pass', 'not_applicable')
 REGISTERED_VOCABULARY_ALIASES_SHA256 = None
 REGISTERED_GUARD_BRANCHES_SHA256 = None
 GUARD_DIR = 'a2_witnesses/guard'
@@ -1134,6 +1144,82 @@ def check_dex_root(runs, v, record=None):
         v.count('dex_root.checked')
 
 
+def _file_sha(directory, stem):
+    return hashlib.sha256(jsonl_path(directory, stem).read_bytes()).hexdigest()
+
+
+def _sticky(rows, field):
+    """{(source, case, seat): (first refusing step, reason)} for a refusal field, refusing unless it runs to the end."""
+    out, by = {}, {}
+    for (src, case, step, seat), r in rows.items():by.setdefault((src, case, seat), []).append((step, r))
+    for k, seq in by.items():
+        seq.sort(key=lambda x: x[0])
+        first = next((i for i, (_, r) in enumerate(seq) if r.get(field)), None)
+        if first is None:continue
+        tail = seq[first:]
+        if not all(r.get(field) or r['class'] == 'TERMINAL_BOUNDARY' for _, r in tail):out[k] = 'not sticky'
+        else:out[k] = (tail[0][0], canonical(tail[0][1].get(field)))
+    return out
+
+
+def check_replay_equality(runs, receipt, receipt_sha, v):
+    by_name = {r.name: r for r in runs}
+    legs = {} if receipt is None else {leg.get('run'): leg for leg in receipt.get('legs') or ()}
+    for run in runs:
+        src = run.meta.get('w_p_source', 'online')
+        if src == 'online':continue
+        def refuse(cond, detail):raise Refuse(f'REFUSE_REPLAY_EQUALITY {run.name}: ({cond}) {detail}')
+        if src != 'offline_replay':raise Refuse(f'{run.name}: w_p_source {src!r}')
+        rp = run.meta.get('replay')
+        if not isinstance(rp, dict):refuse('-', 'no replay binding')
+        if receipt is None:refuse('-', 'no registered replay-equality receipt')
+        if rp.get('receipt_sha256') != receipt_sha:refuse('-', 'the run names another receipt')
+        online = by_name.get(rp.get('online_run'))
+        if online is None or online.meta.get('w_p_source', 'online') != 'online':refuse('-', 'no online counterpart run')
+        leg = legs.get(run.name)
+        if leg is None:refuse('-', 'the receipt has no leg for this run')
+        if leg.get('replay_tool_sha256', receipt.get('replay_tool_sha256')) != receipt.get('replay_tool_sha256'):
+            refuse('-', 'the leg\'s replay tool is not the receipt\'s')
+        used = leg.get('d_row_digests_used_online')
+        if not isinstance(used, list) or set(used) != {r.get('d_row_sha256') for r in online.by_key.values()}:
+            refuse('f', 'd_row_digests_used_online is not the online run\'s d_row_sha256 set')
+        conds = leg.get('conditions') or {}
+        bad = [c for c in REPLAY_CONDITIONS if conds.get(c) != 'pass']
+        if bad:refuse(','.join(bad), 'the receipt does not pass')
+        for side, r in (('online', online), ('offline', run)):
+            for stem in ('rows', 'facts'):
+                if leg.get(f'{side}_{stem}_sha256') != _file_sha(r.dir, stem):
+                    refuse('-', f'the receipt\'s {side} {stem} sha is not the file given')
+        # (a) the coordinate set
+        if set(run.by_key) != set(online.by_key):
+            refuse('a', f'coordinates differ: {len(set(run.by_key) ^ set(online.by_key))} not in both')
+        if leg.get('coordinates_online') != len(online.by_key) or leg.get('coordinates_offline') != len(run.by_key):
+            refuse('a', 'the receipt\'s coordinate counts are not the rows given')
+        for k in sorted(run.by_key):
+            mine, theirs = run.by_key[k], online.by_key[k]
+            # (b) observations, byte for byte (digests over all 29 tokens, masks and tail)
+            for f in ('w_obs_sha256', 'p_obs_sha256'):
+                if mine.get(f) != theirs.get(f) or (mine['class'] == 'COMPARED' and not _hex64(mine.get(f))):
+                    refuse('b', f'{k}: {f} differs or is missing')
+            # (c) class and refusals
+            for f in ('class', 'w_refusal', 'p_refusal'):
+                if mine.get(f) != theirs.get(f):refuse('c', f'{k}: {f} differs')
+            # (e) the transcript check, mandatory wherever applicable
+            if mine.get('transcript_check') not in TRANSCRIPT_CHECK:refuse('e', f'{k}: transcript_check {mine.get("transcript_check")!r}')
+            # (f) the stored D rows
+            if not _hex64(mine.get('d_row_sha256')) or mine.get('d_row_sha256') != theirs.get('d_row_sha256'):
+                refuse('f', f'{k}: d_row_sha256 differs or is missing')
+        for field in ('w_refusal', 'p_refusal'):
+            if _sticky(run.by_key, field) != _sticky(online.by_key, field):refuse('c', f'{field} stickiness differs')
+        # (d) facts
+        if run.fact_at != online.fact_at:refuse('d', 'facts records differ')
+        # (e) the owner projection, re-derived from the raw simulator log by the replay tool
+        proj = leg.get('projection') or {}
+        if proj.get('log_vs_online') is not True or proj.get('log_vs_streams') is not True or proj.get('steps') != len(run.by_key):
+            refuse('e', 'the owner projection check does not cover every coordinate')
+        v.count(f'replay_equality.{run.name}', len(run.by_key))
+
+
 def check_execution(runs, v):
     """d_execution and lowering_id on every run; eager CPU only on the named cross-check, against a compiled GPU run on
     identical inputs."""
@@ -1391,6 +1477,16 @@ def evaluate(args):
         else:record = doc
         inputs['dex_root_record_sha256'] = got
     check_dex_root(runs, v, record)
+    receipt = receipt_sha = None
+    if args.replay_receipt:
+        receipt_sha = hashlib.sha256(Path(args.replay_receipt).read_bytes()).hexdigest()
+        doc = read_json(args.replay_receipt, REPLAY_SCHEMA)
+        if REGISTERED_REPLAY_RECEIPT_SHA256 is None:v.fail('-', 'frozen_inputs', 'the replay-equality receipt is not registered yet')
+        elif receipt_sha != REGISTERED_REPLAY_RECEIPT_SHA256:raise Refuse('--replay-receipt is not the registered receipt')
+        elif doc.get('verdict') != 'PASS':raise Refuse('REFUSE_REPLAY_EQUALITY: the registered receipt\'s verdict is not PASS')
+        else:receipt = doc
+        inputs['replay_receipt_sha256'] = receipt_sha
+    check_replay_equality(runs, receipt, receipt_sha, v)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if args.guard or args.guard_branches or args.guard_scenarios:
         if not (args.guard and args.guard_branches and args.guard_scenarios):
@@ -1439,6 +1535,7 @@ def main(argv=None):
     ap.add_argument('--guard', help="the source guard's verdict (guard.json)")
     ap.add_argument('--guard-branches', help="the guard's branch table (a2_source_guard_branches.table_document() as JSON)")
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
+    ap.add_argument('--replay-receipt', help='the registered online-vs-offline replay-equality receipt')
     ap.add_argument('--dex-root-record', help='the registered December checkout record (head, compiled-tree digest, paths)')
     ap.add_argument('--control-allowlist', help='the registered patch/shim allowlist of the historical controls')
     ap.add_argument('--nseat-expected', help='the seat control\'s frozen expected ownership differences on the pre-fix tree')

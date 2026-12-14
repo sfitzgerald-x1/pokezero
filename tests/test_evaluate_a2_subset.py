@@ -1004,6 +1004,59 @@ class EvaluatorTests(unittest.TestCase):
                             'lineage_binding_sha256': 'e5' * 32}), 'REFUSE_VOCABULARY_BINDING')
         self.assert_refuses(vocab('p_constructed', vocabulary_binding=None), 'REFUSE_VOCABULARY_BINDING')
 
+    def run_replay(self, mutate=lambda fx, leg: None, receipt_mutate=lambda doc: None):
+        """A clean witness run 'online' and its offline replay 'offline', bound by a receipt."""
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d)
+            for name, src in (('online', 'online'), ('offline', 'offline_replay')):
+                r = fx.witness_run(name, 'counterpart', 'pp', [PPW], case=PPW)
+                for x in r['rows']:
+                    x.update(w_obs_sha256='1' * 64, p_obs_sha256='2' * 64, transcript_check='pass',
+                             d_row_sha256=hashlib.sha256(f"{x['case']}{x['step']}{x['seat']}".encode()).hexdigest())
+                r['meta']['w_p_source'] = src
+                fx.runs[name] = r
+            leg = dict(run='offline', coordinates_online=6, coordinates_offline=6,
+                       conditions={c: 'pass' for c in ev.REPLAY_CONDITIONS},
+                       projection=dict(log_vs_online=True, log_vs_streams=True, steps=6),
+                       d_row_digests_used_online=sorted({x['d_row_sha256'] for x in fx.runs['online']['rows']}))
+            mutate(fx, leg)
+            args = fx.write()
+            for side, name in (('online', 'online'), ('offline', 'offline')):
+                for stem in ('rows', 'facts'):
+                    leg[f'{side}_{stem}_sha256'] = hashlib.sha256((Path(d) / name / f'{stem}.jsonl').read_bytes()).hexdigest()
+            doc = dict(schema=ev.REPLAY_SCHEMA, head='h', replay_tool_sha256='9' * 64, backends={}, legs=[leg], verdict='PASS')
+            receipt_mutate(doc)
+            rp = Path(d) / 'replay.json';rp.write_text(json.dumps(doc))
+            sha = hashlib.sha256(rp.read_bytes()).hexdigest()
+            m = json.loads((Path(d) / 'offline' / 'run.json').read_text());m['replay'] = dict(online_run='online', receipt_sha256=sha)
+            (Path(d) / 'offline' / 'run.json').write_text(json.dumps(m))
+            out = Path(d) / 'v.json';err = io.StringIO()
+            from unittest import mock
+            with mock.patch.object(ev, 'REGISTERED_REPLAY_RECEIPT_SHA256', sha), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = ev.main(args + ['--replay-receipt', str(rp), '--out', str(out)])
+            return rc, err.getvalue(), json.loads(out.read_text()) if out.exists() else None
+
+    def test_replay_equality(self):
+        rc, err, v = self.run_replay()
+        self.assertEqual(rc, 0, (err, v and v['failures']));self.assertEqual(v['counts'].get('replay_equality.offline'), 6)
+        def row(field, value, i=1):
+            def m(fx, leg):fx.runs['offline']['rows'][i][field] = value
+            return m
+        for cond, m in (('(b)', row('w_obs_sha256', '3' * 64)), ('(b)', row('p_obs_sha256', None)),
+                        ('(c)', row('class', 'W_REFUSED')), ('(e)', row('transcript_check', None)),
+                        ('(f)', row('d_row_sha256', '4' * 64))):
+            with self.subTest(cond):
+                rc, err, _ = self.run_replay(m);self.assertEqual(rc, 2);self.assertIn(f'REFUSE_REPLAY_EQUALITY offline: {cond}', err)
+        rc, err, _ = self.run_replay(lambda fx, leg: fx.runs['offline']['rows'].pop());self.assertIn('(a)', err)
+        def facts(fx, leg):fx.runs['offline']['facts'][1]['facts']['W'][0]['observer'] = 9
+        rc, err, _ = self.run_replay(facts);self.assertIn('(d)', err)
+        rc, err, _ = self.run_replay(lambda fx, leg: leg['projection'].update(steps=5));self.assertIn('(e)', err)
+        rc, err, _ = self.run_replay(lambda fx, leg: leg['conditions'].update(c='fail'));self.assertIn('does not pass', err)
+        rc, err, _ = self.run_replay(lambda fx, leg: leg.update(d_row_digests_used_online=[]));self.assertIn('d_row_digests_used_online', err)
+        rc, err, _ = self.run_replay(lambda fx, leg: leg.update(replay_tool_sha256='8' * 64));self.assertIn('replay tool', err)
+        rc, err, _ = self.run_replay(receipt_mutate=lambda doc: doc.update(verdict='FAIL'));self.assertIn('not PASS', err)
+
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
         self.assert_fails('execution', lambda fx: fx.runs['nseat']['meta'].pop('d_execution'))
