@@ -69,14 +69,20 @@ def load_settings(runtime_path, expected_sha, *, dry_run, self_moves):
     return inputs, config
 
 
-def load_actor(actor, config):
-    from gpu_engine import v5_model
-
-    params, actual, metadata = v5_model.load(
+def load_actor(actor, config, *, expected_set_source=None):
+    from gpu_engine.mechanics_guard import load_engine_v5_model, refuse_regression_fixture_world
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    refuse_regression_fixture_world(actor, config, context='s0_transfer_harness.load_actor')
+    if expected_set_source is None and isinstance(actor, dict):
+        expected_set_source = actor.get('set_source')
+    params, actual, metadata = load_engine_v5_model(
         actor["archive"], expected_archive_sha256=actor["archive_sha256"],
         expected_checkpoint_sha256=actor["checkpoint_sha256"], enable_v5=True,
         expected_category_vocabulary_sha256=config.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=config.label_vocabulary.sha256,
+        expected_set_source=expected_set_source,
+        expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+        context='s0_transfer_harness.load_actor',
     )
     if actual != config or metadata.get("self_moves", False) != actor["self_moves"]:
         raise ValueError("checkpoint model or archive observation convention differs")
@@ -359,12 +365,15 @@ def install_bridge(path, expected_sha):
 
 
 def engine(inputs, model, manifest, cells, *, publish, replica):
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world
+    refuse_regression_fixture_world(inputs, model, manifest, context='s0_transfer_harness.engine')
     from gpu_engine.s0_transfer_engine import evaluate
     from . import v5_worker
 
     runtime = dict(inputs.runtime, source_commit=manifest["source_commit"])
     prepared, pool, _, _ = v5_worker.prepare_device_runtime(replace(inputs, runtime_json=json.dumps(runtime)))
-    actors = {role: (actor["archive_sha256"], load_actor(actor, model))
+    expected_set_source = getattr(inputs.plan, "set_source", None)
+    actors = {role: (actor["archive_sha256"], load_actor(actor, model, expected_set_source=expected_set_source))
               for role, actor in manifest["actors"][replica].items() if role != "H"}
     groups = [[c for c in cells if c["role"] == role and c["seat"] == seat]
               for role in ("T", "C") for seat in (0, 1)]
@@ -376,10 +385,14 @@ def engine(inputs, model, manifest, cells, *, publish, replica):
 
 def factories(prepared, model, actors, *, sampled):
     from gpu_engine import v4_encoder
-    from gpu_engine.v5_live_protocol import load_factory
+    from gpu_engine.v5_live_protocol import archive_mechanics_revision, load_factory
+    from . import mechanics_revision as declared_mechanics
 
     result = {}
     for role, actor in actors.items():
+        archive_mech = archive_mechanics_revision(actor["archive"])
+        declared_mechanics.require_equal(archive_mech, prepared.contract.mechanics_revision,
+                                         context='s0_transfer_harness.factories')
         contract = replace(prepared.contract, checkpoint_sha256=actor["checkpoint_sha256"],
                            model_config_sha256=actor["model_sha256"])
         catalog = v4_encoder.compile_encoder(
@@ -392,6 +405,8 @@ def factories(prepared, model, actors, *, sampled):
             expected_category_vocabulary_sha256=model.category_vocabulary_sha256,
             expected_label_vocabulary_sha256=model.label_vocabulary.sha256, deterministic=not sampled,
             compute_dtype="bfloat16" if sampled else "float32",
+            expected_set_source=contract.set_source,
+            expected_mechanics_revision=contract.mechanics_revision,
         )
     return result
 

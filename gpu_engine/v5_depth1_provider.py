@@ -260,8 +260,12 @@ class Provider:
     producer_sha256:str=''
 
     def __post_init__(self):
+        from .mechanics_guard import refuse_regression_fixture_world, require_contract_engine_mechanics
+        refuse_regression_fixture_world(self.prepared, self.public_config, self.contract, self.recipe,
+            context='v5_depth1_provider.Provider')
         if type(self.recipe) is not g.Recipe or type(self.public_config) is not LocalShowdownConfig or type(self.contract) is not ActorContract:
             raise ValueError('explicit original public parser and bounded teacher recipe required')
+        require_contract_engine_mechanics(self.contract, context='v5_depth1_provider.Provider')
         r=collection.driver._checked(self.prepared);catalog=r['catalog']
         if (self.public_config.set_belief_source is not True or self.public_config.category_vocab is not catalog.vocabulary
                 or _vocab_sha(catalog.vocabulary)!=self.contract.category_vocab_sha256

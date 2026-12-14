@@ -55,8 +55,18 @@ class Distribution:
             dist.barrier(group=self.process_group)
 
     def bind(self, context, args):
+        from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+            require_engine_mechanics_revision)
+        refuse_regression_fixture_world(context, args,
+            context.get('plan') if isinstance(context, dict) else None,
+            context.get('prepared') if isinstance(context, dict) else None,
+            context='v2_distributed.Distribution.bind')
         from pokezero.v2_distributed import shard_bounds
         plan = context['plan']
+        require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+            context='v2_distributed.Distribution.bind')
+        if isinstance(context, dict) and 'prepared' in context and context['prepared'] is not None:
+            require_admitted_prepared(context['prepared'], context='v2_distributed.Distribution.bind')
         if args.row_order not in (None, 'file') or args.order != 'ordered' or args.mode == 'reference':
             raise ValueError('distributed V2 requires file row order and static ordered learner')
         if plan.train.batch_size % self.world_size:

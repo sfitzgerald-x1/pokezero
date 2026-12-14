@@ -198,6 +198,8 @@ class World:
 
     @classmethod
     def build(cls):
+        from gpu_engine.mechanics_guard import refuse_regression_fixture_world
+        refuse_regression_fixture_world(cls, context='table_gate_world.World.build')
         import jax.numpy as j
         from pokezero.category_vocab import CategoryVocabulary  # noqa: F401
         from pokezero.dex import load_showdown_dex_cached

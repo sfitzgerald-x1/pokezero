@@ -17,8 +17,12 @@ from .phase_d_ladder_panel import encoded
 
 
 def factory(config,*,raw_factory,client,telemetry_path):
-    if (type(raw_factory)is not OwningActorFactory or raw_factory.contract!=ActorContract.champion()
-            or type(client)is not Client):raise ValueError('same9375 raw fallback factory and explicit GPU rung required')
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_factory_engine_mechanics
+    refuse_regression_fixture_world(config, raw_factory, client, context='phase_d_ladder_actor.factory')
+    if type(raw_factory)is not OwningActorFactory:
+        raise ValueError('same9375 raw fallback factory and explicit GPU rung required')
+    require_factory_engine_mechanics(raw_factory, context='phase_d_ladder_actor.factory')
+    if type(client)is not Client:raise ValueError('same9375 raw fallback factory and explicit GPU rung required')
     require_actor_factory(config,raw_factory)
     pending={};path=Path(telemetry_path);path.parent.mkdir(parents=True,exist_ok=True)
     def emit(row):

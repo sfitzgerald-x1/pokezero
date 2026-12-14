@@ -421,6 +421,13 @@ class DepthNLiveSearch:
         with child_opponent_actor, whose bank already prices below the root); `tree_chunk` the below-root reply call's node rows
         (None: depthn_reply_prior.TREE_CHUNK). `deep_pricers`: make_pricers(depth=DEEP)'s {bucket: pricer}, exactly when `depths`
         holds DEEP (the same buckets, executor and evaluator; prior selection, k1 9/9): a depth-3 root prices on them."""
+        from .mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+            require_metadata_engine_mechanics)
+        refuse_regression_fixture_world(constructor, binding, reply, replies,
+            *(pricers.values() if isinstance(pricers, dict) else (pricers,)),
+            context='depthn_live_search.DepthNLiveSearch')
+        require_contract_engine_mechanics(getattr(constructor, 'actor_contract', None),
+            context='depthn_live_search.DepthNLiveSearch constructor')
         if root_operator not in ROOT_OPERATORS:raise ValueError(f'root_operator in {ROOT_OPERATORS} required')
         self.root_operator=root_operator
         self.ability_guard=bool(ability_guard)   # the effect guard's ability arms (depthn_guard_inputs.effect_record's metadata); off by default
@@ -443,6 +450,8 @@ class DepthNLiveSearch:
                     or p.forward is not first.forward):
                 raise ValueError(f'bucket {b}: a fixed-capacity DepthNPricer of capacity {b}x{self.K}, depth 2, k 9, k1 9/9, prior, sharing the executor and evaluator required')
         self.forward=first.forward;ident=evaluators.identity(self.forward)
+        require_metadata_engine_mechanics(getattr(self.forward, 'meta', None),
+            context='depthn_live_search.DepthNLiveSearch evaluator')
         if ident[0]not in('champion','v2-archive'):raise ValueError('the champion or a V2 archive evaluator required (forward=)')
         max_requests=self.buckets[-1]if max_requests is None else max_requests
         if type(max_requests)is not int or not 1<=max_requests<=self.buckets[-1]:raise ValueError(f'max_requests in 1..{self.buckets[-1]} (the largest bucket) required')
@@ -473,6 +482,12 @@ class DepthNLiveSearch:
         from .depthn_reply_prior import ReplyPrior
         if reply is not None and not isinstance(reply,ReplyPrior):raise ValueError('reply: a depthn_reply_prior.ReplyPrior or None required')
         reply,self.modes,self.replies=self._modes_of(reply,depths,default_depth,replies,default_reply,ReplyPrior,child_opponent_actor)
+        if reply is not None:
+            require_metadata_engine_mechanics(getattr(reply.evaluator, 'meta', None),
+                context='depthn_live_search.DepthNLiveSearch reply')
+        for name,hosted in (self.replies or {}).items():
+            require_metadata_engine_mechanics(getattr(hosted.evaluator, 'meta', None),
+                context=f'depthn_live_search.DepthNLiveSearch reply {name}')
         if child_opponent_actor is not None:
             if (type(child_opponent_actor)is not int or not 0<child_opponent_actor<len(params)
                     or reply is None or params[child_opponent_actor]is not reply.params):
