@@ -595,7 +595,7 @@ class PairObserver:
         self.case, self.env = case, env
         self.rows, self.boundaries, self.pending = [], 0, None
         self.log_offsets = [len(x) for x in getattr(env, 'owner_transcripts', ([], []))]
-        self.delta = ([], [])                     # owner lines not yet fed, per seat
+        self.delta = [[], []]                     # owner lines not yet fed, per seat
         self.channel_mismatch = []
         self.streams = [self.readers.factory.game(owner_side=s, stream_id=self._stream_id(), battle_id=f'{case}/p{s+1}')
                         for s in (0, 1)]
@@ -719,7 +719,12 @@ class PairObserver:
         w_views = [None, None]
         lines = (list(self.delta[0]), list(self.delta[1]))
         for seat in (0, 1):
-            fed = list(self.delta[seat]) + ([] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
+            # The owner readers admit the Gen 3 Random Battle wire; the Custom Game lines it never carries are dropped
+            # exactly as the effect-probe device mode drops them (effect_probe_device.wire_lines: |debug|, the |raw|
+            # rule box, Splash's |-nothing|, the EV-limit warning, |win|/|tie|, and the |tier| header replaced).
+            from .effect_probe_device import wire_lines
+            fed = wire_lines(list(self.delta[seat])) + ([] if request[seat] is None
+                                                       else ['|request|' + json.dumps(request[seat])])
             refusal = self.streams[seat].feed(fed)
             self.delta[seat] = []
             if sim[seat]['requested'] and refusal is None:
@@ -1124,8 +1129,12 @@ class WitnessWorker:
                 status = 'SCRIPT_INVALID_FOR_ENGINE';first_divergence = step if first_divergence is None else first_divergence
                 actions = [max(0, a) for a in actions]
             chance = engine.chance([tape], [aux])
+            clock = time.monotonic()
             obs.advance(state, np.asarray([actions], np.int32), chance)
+            advanced = time.monotonic()
             obs.decide(step, {'p1': requests[0], 'p2': requests[1]}, battle)
+            print(json.dumps(dict(case=case_name, step=step, advance_s=round(advanced - clock, 1),
+                                  decide_s=round(time.monotonic() - advanced, 1))), file=sys.stderr, flush=True)
             reply = self.showdown.ask(cmd='step', tapes=[tape], choices=[list(script)], live=[True])['results'][0]
             steps = step + 1
             state = self.lane.carry.state
@@ -1255,7 +1264,9 @@ def main(argv=None):
                   pool_sha256=hashlib.sha256(Path(a.pool).read_bytes()).hexdigest(), gate_settings=GATE_SETTINGS,
                   forced_actor='the collector tick runs with its actor forward replaced by forced logits that select '
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
-                  harness_disclosures=[percent_hp_prelude.__doc__.strip()],
+                  harness_disclosures=[percent_hp_prelude.__doc__.strip(),
+                      'owner readers are fed each channel through effect_probe_device.wire_lines (the Custom Game '
+                      'lines the Random Battle wire never carries are dropped; the |tier| header is replaced)'],
                   execution=a.execution, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     from .device_observation_parity import AgreementParity
     parity = AgreementParity(source_bindings=dict(source_tree=source_tree, recipe_sha256=recipe['recipe_sha256']),
