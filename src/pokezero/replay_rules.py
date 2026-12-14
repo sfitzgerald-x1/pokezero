@@ -137,8 +137,8 @@ FIELDS: tuple[FieldSpec, ...] = (
         "Pressure's extra PP for a move called by another move (Sleep Talk is the case the "
         "admitted format reaches) is deducted from the immediate PP-bearing caller."),
     FieldSpec(
-        'white_herb_entry_drop', ENGINE_ONLY, ('after_entry', 'during_entry'),
-        {A: 'after_entry', S: 'during_entry'},
+        'white_herb_entry_drop', ENGINE_ONLY, ('restored_after_entry', 'restored_during_entry'),
+        {A: 'restored_after_entry', S: 'restored_during_entry'},
         {A: (_src(_G4I, 'onAnySwitchInPriority: undefined', False),),
          S: (_src(_G4I, 'onAnySwitchInPriority: undefined, // no inherit'),)},
         Markers(names=('white herb',), events=('item: White Herb',)),
@@ -159,15 +159,15 @@ FIELDS: tuple[FieldSpec, ...] = (
         Markers(names=('weather setter', 'weather order', 'drizzle', 'drought', 'sand stream'), leaves=('weather', 'weather_counter'), events=('|-weather|',)),
         'On a turn after the first, the last surviving weather setter to execute sets the weather.'),
     FieldSpec(
-        'forecast_with_suppressor', REPLAYED, ('on_switch_in', 'after_entry_hazard'),
-        {A: 'on_switch_in', S: 'after_entry_hazard'},
+        'forecast_with_suppressor', REPLAYED, ('reformed_on_switch_in', 'reformed_after_entry_hazard'),
+        {A: 'reformed_on_switch_in', S: 'reformed_after_entry_hazard'},
         {A: (_src(_G3A, 'onAfterEntryHazard(pokemon) {', False),),
          S: (_src(_G3A, 'onAfterEntryHazard(pokemon) {'),)},
         Markers(names=('forecast', 'castform', 'air lock', 'cloud nine'), events=('-formechange',)),
         "Castform's Forecast takes its forme on entry, before a suppressor entering second."),
     FieldSpec(
-        'spikes_ko_replacement', REPLAYED, ('skips_other_entry', 'queued_replacement'),
-        {A: 'skips_other_entry', S: 'queued_replacement'},
+        'spikes_ko_replacement', REPLAYED, ('other_entry_skipped', 'replacement_queued_behind_entry'),
+        {A: 'other_entry_skipped', S: 'replacement_queued_behind_entry'},
         {A: (_src(_G3S, 'queuedSwitchOuts', False),),
          S: (_src(_G3S, 'const queuedSwitchOuts = this.queue.getSwitches().map(action => action.pokemon);'),)},
         Markers(names=('spikes', 'queued replacement', 'suspended replacement', 'queued switch outs', 'get switches', 'hazard ko'), leaves=('entry_pending', 'replacement_count'), events=('[from] Spikes',)),
@@ -198,8 +198,8 @@ FIELDS: tuple[FieldSpec, ...] = (
         Markers(names=('speed sort', 'tie coin', 'entry ties', 'initial tie', 'tied sort'), leaves=('tie_coin',)),
         'The timing and count of equal-Speed tied sorts at switch-in (both revisions consume tie draws).'),
     FieldSpec(
-        'phazing_switch_in', ENGINE_ONLY, ('queued_run_switch', 'immediate_retained_speed'),
-        {A: 'queued_run_switch', S: 'immediate_retained_speed'},
+        'phazing_switch_in', ENGINE_ONLY, ('phazed_via_queued_run_switch', 'phazed_at_once_on_retained_speed'),
+        {A: 'phazed_via_queued_run_switch', S: 'phazed_at_once_on_retained_speed'},
         {A: (_src(_BA, 'if (isDrag && this.battle.gen >= 5) {'),),
          S: (_src(_BA, 'if (isDrag && this.battle.gen >= 5) {', False),)},
         Markers(names=('phaz', 'whirlwind', 'roar', 'drag'), leaves=('phazing_draws',), events=('|drag|',), exclude=(r'dragon', r'drag(?:ging)?[\s_-]?(?:and|&)[\s_-]?drop')),

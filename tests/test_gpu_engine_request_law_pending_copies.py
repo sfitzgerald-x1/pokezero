@@ -64,6 +64,22 @@ class PendingCopyTests(unittest.TestCase):
             h = host(s)
             cls.rows[name] = (s, h, law.seat_requests(h, done=h.done, xp=np), cls.engine.mask(s))
 
+    def migrated(self, *paths):
+        """Read from the tree: True when every listed module's request row says it reads the request law (the part
+        that migrated it named its test there). A landed replacement change with a copy still pending is refused by
+        name, before any old expression is evaluated."""
+        from tests import replay_rule_enrolment as table
+        from tests.test_gpu_engine_replay_rule_enrolment import READS, _test_exists, landed_parts
+        rows = {path: table.HAND.get(('request', path)) for path in paths}
+        if all(row is not None and row[0] == READS for row in rows.values()):
+            for path, row in rows.items():
+                self.assertTrue(len(row) == 3 and _test_exists(row[2]), f'{path}: its migration names no existing test: {row}')
+            return True
+        if 'part 2' in landed_parts():
+            pending = sorted(path for path, row in rows.items() if row is None or row[0] != READS)
+            self.fail(f'the replacement change has landed, but these request copies are still pending: {pending}')
+        return False
+
     def each(self):
         for name, row in self.rows.items():
             with self.subTest(boundary=name):
@@ -77,6 +93,8 @@ class PendingCopyTests(unittest.TestCase):
             self.assertEqual((r.requested[0].tolist(), r.waiting[0].tolist()), expected[name])
 
     def test_step_request_expression(self):
+        if self.migrated(*('gpu_engine/transition.py',)):
+            return
         from gpu_engine import transition
         code = _statements(transition.step_with_chance, ['active_hp', 'forced', 'replacement', 'requested'])
         for name, (_, h, r, _) in self.each():
@@ -87,6 +105,8 @@ class PendingCopyTests(unittest.TestCase):
             np.testing.assert_array_equal(ns['requested'] & live[:, None], r.requested)
 
     def test_action_mask_and_legal_actions_forced_flag(self):
+        if self.migrated(*('gpu_engine/transition.py', 'gpu_engine/state.py')):
+            return
         from gpu_engine import state as state_module, transition
         mask_code = _statements(transition.action_mask, ['hp', 'forced'])
         legal_code = _statements(state_module.legal_actions, ['active_hp', 'forced'])
@@ -97,6 +117,8 @@ class PendingCopyTests(unittest.TestCase):
             np.testing.assert_array_equal(ns['forced'], r.raw_forced)
 
     def test_request_source_mode(self):
+        if self.migrated(*('gpu_engine/engine_request_source.py',)):
+            return
         from gpu_engine import engine_request_source as source
         code = _statements(source._produce, ['all_active_hp', 'forced', 'replacement', 'own_forced', 'mode'])
         for name, (_, h, r, _) in self.each():
@@ -121,6 +143,8 @@ class PendingCopyTests(unittest.TestCase):
 
     def test_device_observation_request_kind_on_the_raw_production_mask(self):
         """Forced seats encode FORCE_SWITCH, ordinary seats MOVE and finished games NONE, as the law says."""
+        if self.migrated(*('gpu_engine/engine_device_observation.py',)):
+            return
         for name, (_, h, r, mask) in self.each():
             for owner in (0, 1):
                 kind = self._observation_kind(h, mask, owner)
@@ -138,6 +162,8 @@ class PendingCopyTests(unittest.TestCase):
         does not see the wait. Moving the request kind onto seat_requests resolves it; this test then
         changes to expect 1.
         """
+        if self.migrated(*('gpu_engine/engine_device_observation.py',)):
+            return
         waiting = 0
         for name, (_, h, r, mask) in self.each():
             for owner in (0, 1):
@@ -149,6 +175,8 @@ class PendingCopyTests(unittest.TestCase):
 
     def test_capture_gap_census_requested(self):
         """The census runtime's host request copy (a byte-pinned file, so it moves with part 2)."""
+        if self.migrated(*('gpu_engine/benchmark_capture_gap_census.py',)):
+            return
         from gpu_engine import benchmark_capture_gap_census as census
         for name, (s, h, r, _) in self.each():
             runtime = object.__new__(census._Runtime)
@@ -157,6 +185,8 @@ class PendingCopyTests(unittest.TestCase):
             np.testing.assert_array_equal(requested & ~h.done[:, None], r.requested)
 
     def test_lifecycle_clock_replacing(self):
+        if self.migrated(*('gpu_engine/engine_lifecycle_callbacks.py',)):
+            return
         from gpu_engine import engine_lifecycle_callbacks as lifecycle
         code = _statements(lifecycle.begin, ['hp', 'replacing'])
         for name, (_, h, r, _) in self.each():
@@ -164,6 +194,8 @@ class PendingCopyTests(unittest.TestCase):
             np.testing.assert_array_equal(ns['replacing'] & ~h.done, r.replacement)
 
     def test_species_diagnostic_requested(self):
+        if self.migrated(*('gpu_engine/species_diagnostic.py',)):
+            return
         from gpu_engine import species_diagnostic
         tree = ast.parse(textwrap.dedent(inspect.getsource(species_diagnostic.driver)))
         advance = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'advance')
