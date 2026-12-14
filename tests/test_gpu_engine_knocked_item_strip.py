@@ -45,10 +45,14 @@ class RuleLookupTests(unittest.TestCase):
                 public_items.knocked_item_lost_on_switch_in(bad)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_the_device_lookup_reads_the_engines_revision(self):
+    def test_the_device_lookup_reads_the_engines_registry_record(self):
+        from pokezero import replay_rules
         from gpu_engine import engine_device_public_hooks as hooks
+        self.assertEqual(replay_rules.ENGINE_REVISION, DECEMBER)
+        self.assertEqual(replay_rules.engine_rules().knocked_off_item, 'stripped_on_switch_in')
         self.assertIs(hooks.knocked_item_lost_on_switch_in(), True)
-        with patch.object(hooks, 'ENGINE_MECHANICS_REVISION', APRIL):
+        with patch.object(replay_rules, 'ENGINE_REVISION', APRIL):   # the champion's record: the state never arises
+            self.assertEqual(replay_rules.engine_rules().knocked_off_item, 'never_received')
             self.assertIs(hooks.knocked_item_lost_on_switch_in(), False)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -297,10 +301,10 @@ class DevicePossessionStripTests(unittest.TestCase):
                 with self.subTest(lane=name, step=k):self.assertEqual(self.facts(*played[k], lane, side), want)
 
     def test_under_an_april_engine_revision_the_carry_keeps_the_item(self):
-        """The control: the hooks read the ENGINE's revision. Under April's rule row they would keep the received item,
+        """The control: the hooks read the ENGINE's registry record. Under the champion's record they keep the received item,
         exactly as before the fix (the engine's own physical strip is unconditional, so physics still clears it)."""
-        from gpu_engine import engine_device_public_hooks as hooks
-        with patch.object(hooks, 'ENGINE_MECHANICS_REVISION', APRIL):played = self.play()
+        from pokezero import replay_rules
+        with patch.object(replay_rules, 'ENGINE_REVISION', APRIL):played = self.play()
         for lane, (name, victim, _, _) in enumerate(LANES):
             side, steps = self.expected(name, victim, stripping=False)
             for k, want in enumerate(steps):

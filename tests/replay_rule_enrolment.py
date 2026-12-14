@@ -224,7 +224,7 @@ DISPOSITIONS = {
     ('knocked_off_item', 'gpu_engine/coverage.py'): ('off-model audit', "selected-effect coverage ledger: the 'knockoff' group (:88) and the 'trick' group's knocked-off failure text (:130-131)"),
     ('knocked_off_item', 'gpu_engine/effect_probe.cjs'): ('off-model audit', "two-engine probe bridge: :113 reads Showdown's itemKnockedOff into the probe's state view"),
     ('knocked_off_item', 'gpu_engine/effect_probe.py'): ('off-model audit', "two-engine probe: check() at :229 compares the engine's item_knocked with Showdown's"),
-    ('knocked_off_item', 'gpu_engine/engine_device_public_hooks.py'): ('pending migration', 'part 1', 'knock_off (:721) and trick (:754-783) write item_removed with no switch-in strip of a received item (FIX index 2)'),
+    ('knocked_off_item', 'gpu_engine/engine_device_public_hooks.py'): ('reads the registry or the law', "knocked_item_lost_on_switch_in reads engine_rules().knocked_off_item; install (which a drag also runs) calls strip_knocked_on_arrival, dropping possession of a marked arrival's received item (tests/test_gpu_engine_knocked_item_strip.py DevicePossessionStripTests, both records)"),
     ('knocked_off_item', 'gpu_engine/entry.py'): ('unrelated match', 'knocked_out (:156, :262-263) is the entry-hazard faint mask, not Knock Off'),
     ('knocked_off_item', 'gpu_engine/fresh200_native_initial.py'): ('off-model audit', "native witness projection: :240 copies Showdown's itemKnockedOff into item_knocked"),
     ('knocked_off_item', 'gpu_engine/fresh200_native_projector.py'): ('off-model audit', "native witness projection: :26 and :111 copy Showdown's itemKnockedOff into item_knocked"),
