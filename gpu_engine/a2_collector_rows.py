@@ -53,6 +53,9 @@ def actor_weights(config, *, seed=0, include_auxiliary=False):
     return out
 
 
+_ARCHIVE = {}
+
+
 @contextlib.contextmanager
 def real_masked_actor():
     """The real actor forward and calculator features, with the logits masked to the forced action carried in the
@@ -68,6 +71,7 @@ def real_masked_actor():
     def forward(params, inputs, config, *, compute_dtype='float32', calc_features=None):
         import jax.numpy as j
         gate._FORCED['chance'] = params.get('a2_chance')
+        config = _ARCHIVE.get('config', config)
         out = original[0](strip(params), inputs, config, compute_dtype=compute_dtype, calc_features=calc_features)
         forced = params['a2_forced_logits']
         if forced.shape != out.policy_logits.shape:
@@ -76,7 +80,7 @@ def real_masked_actor():
         return v5_model.Output(logits, out.value, out.value_logits, out.valid)
 
     def calc_features(params, inputs, config, *, ops=None):
-        return original[1](strip(params), inputs, config, ops=ops)
+        return original[1](strip(params), inputs, _ARCHIVE.get('config', config), ops=ops)
 
     def step_with_public(state, actions, table, trackers, *, belief_tables=None, chance_inputs=None):
         chance = gate._FORCED['chance'] if chance_inputs is None else chance_inputs
@@ -143,9 +147,11 @@ def compare_rows(forced, real):
 
 
 def archive_weights(path, config, *, expected_sha256):
-    """The actor archive's arrays (network, calculator layer and tables) as one parameter tree, read directly: the
-    archive's own shapes must match the architecture (v5_model.shapes) for every network tensor. The calculator arrays
-    are kept as the archive carries them, so calc_features runs the real calculator path."""
+    """The actor archive's arrays (network, calculator layer and tables) as one parameter tree, read directly, and
+    the archive's own model configuration (from its metadata), which the real actor then runs with in place of the
+    runner's: every network tensor must match that configuration's shapes. The calculator arrays are kept as the
+    archive carries them, so calc_features runs the real calculator path. ``config`` is the runner's configuration;
+    the observation inputs must have the widths both configurations read."""
     import hashlib
     from . import v5_model
     blob = open(path, 'rb').read()
@@ -153,7 +159,15 @@ def archive_weights(path, config, *, expected_sha256):
         raise ValueError('actor archive sha256 differs')
     import io
     with np.load(io.BytesIO(blob), allow_pickle=False) as archive:
+        metadata = json.loads(archive['metadata_json'].tobytes())
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
+    archived = v5_model.V5ModelConfig.from_metadata(metadata['model'])
+    for field in ('category_vocab_size', 'category_vocabulary_sha256', 'label_vocabulary'):
+        if getattr(archived, field) != getattr(config, field):
+            raise ValueError(f'archive model {field} {getattr(archived, field, None)} differs from the runner\'s '
+                             f'{getattr(config, field)}')
+    config = archived
+    _ARCHIVE['config'] = config
     for name, shape in v5_model.shapes(config).items():
         if name in params and tuple(params[name].shape) != tuple(shape):
             raise ValueError(f'archive tensor {name} has shape {params[name].shape}, the architecture needs {shape}')
