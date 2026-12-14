@@ -404,7 +404,8 @@ class ScratchInitializerTests(unittest.TestCase):
             (run, 'checked_run_shapes'): ('not a taker', [], None),
             (profile, 'check_profile_model'): ('taker', ['model'], carriers(profile.check_profile_model, 'declared run shape')),
             (v5_worker, 'load_inputs'): ('taker', ['declaration', 'expected_declaration_sha256', 'runtime',
-                                                   'expected_runtime_sha256', 'arm', 'enable_v5', 'material'], drive_load_inputs),
+                                                   'expected_runtime_sha256', 'arm', 'enable_v5', 'material',
+                                                   'require_engine_mechanics'], drive_load_inputs),
         }
         IMPORTED = {'asdict': 'dataclasses.asdict, imported to serialise the snapshot',
                     'Path': 'pathlib.Path, imported for file paths'}

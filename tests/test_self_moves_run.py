@@ -76,10 +76,6 @@ class DeviceRuntimeTests(unittest.TestCase):
             category_vocab_size=vocabulary.size,
         )
         source = replace(f.source, metadata=replace(f.source.metadata, source_hash=record.source_hash))
-        pool = SimpleNamespace(metadata=lambda: dict(
-            compiled_tree=dict(sha256='d' * 64),
-            set_generator=dict(pin='sets-24c80eef', pin_sha256=record.pin_sha256),
-        ))
         captured = {}
 
         def prepare(catalog, source, pool, *, source_commit):
@@ -95,13 +91,20 @@ class DeviceRuntimeTests(unittest.TestCase):
             plan=plan,
             vocabulary=dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets, aliases=dict(vocabulary.aliases)),
         )
-        with (mock.patch.object(set_source, 'LINEAGES', MappingProxyType({'sets-24c80eef': record})),
-              mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
-              mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex),
-              mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
-              mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64)),
-              mock.patch('gpu_engine.v5_device_backend.prepare', side_effect=prepare)):
-            self.assertEqual(w.prepare_device_runtime(inputs), ('prepared', pool, None, None))
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({'sets-24c80eef': record})):
+            gen = set_source.set_generator('sets-24c80eef')
+            pool = SimpleNamespace(metadata=lambda: dict(
+                compiled_tree=dict(sha256='d' * 64),
+                source_commit_label=ENGINE_MECHANICS_REVISION,
+                set_generator=gen,
+                set_generator_sha256=set_source.set_generator_sha256(gen),
+            ))
+            with (mock.patch.object(w, 'declared_tables', return_value=SimpleNamespace(world=SimpleNamespace(source=source))),
+                  mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex),
+                  mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
+                  mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64)),
+                  mock.patch('gpu_engine.v5_device_backend.prepare', side_effect=prepare)):
+                self.assertEqual(w.prepare_device_runtime(inputs), ('prepared', pool, None, None))
         return captured
 
     def test_an_on_plan_compiles_on_tables(self):
