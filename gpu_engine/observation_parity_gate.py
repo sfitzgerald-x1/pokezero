@@ -375,6 +375,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from pokezero import set_source as SS
     import pokezero.live_protocol_actor as live
     real = None
+    declared_set_tables = None
     if source is not None:
         # A witness run: the literal source of its authored sets, with the recipe's masks and vocabulary; the real
         # set source is neither loaded nor verified.
@@ -410,8 +411,8 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                 constructors.update(checkout=dict(root=checkout.root, head=checkout.revision,
                                                   compiled_tree_sha256=getattr(checkout, 'compiled_tree_sha256', None),
                                                   verifier=_where(declared_binding.verify_mechanics_checkout)))
-            tables = declared(runtime, doc, **extra_declared)
-            real = tables.world.source
+            declared_set_tables = declared(runtime, doc, **extra_declared)
+            real = declared_set_tables.world.source
             contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
             binding = 'DECLARED'
             constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
@@ -514,9 +515,20 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     factory.functions.require_catalog(catalog)
     masks = dict(catalog.masks.__dict__)
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
-    python_config = LocalShowdownConfig(showdown_root=showdown_root, node_binary=node,
-        observation_spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(**masks),
-        category_vocab=catalog.vocabulary, set_belief_source=True)
+    p_kwargs = dict(showdown_root=showdown_root, node_binary=node, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                    feature_masks=ObservationFeatureMasks(**masks), category_vocab=catalog.vocabulary, set_belief_source=True)
+    if declared_set_tables is not None:
+        # The registered P constructor: LocalShowdownEnv over a DeclaredSourceConfig carrying the SAME declared set
+        # source object W and D are built on (never the checkout's cached default source).
+        from pokezero.local_showdown import DeclaredSourceConfig
+        python_config = DeclaredSourceConfig(**p_kwargs, set_source=lineage.pin, set_source_tables=declared_set_tables)
+        constructors['p_config'] = dict(type='DeclaredSourceConfig', set_source=lineage.pin,
+                                        source_hash=declared_set_tables.world.source.metadata.source_hash,
+                                        constructor=_where(DeclaredSourceConfig))
+    else:
+        python_config = LocalShowdownConfig(**p_kwargs)
+        constructors['p_config'] = dict(type='LocalShowdownConfig', note='the checkout\'s cached default belief '
+                                        'source (witness and development runs only)')
     observe = scoped(jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables)))
     return Readers(catalog, contract, source, metadata, engine, tables, adapter, model_config, labels, bindings,
                    factory, python_config, observe, recipe, law_prior, law_sha,
