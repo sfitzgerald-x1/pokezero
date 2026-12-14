@@ -50,26 +50,6 @@
    "side": 1,
    "physical": null,
    "family": "seat",
-   "field": "trainable",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
-  },
-  {
-   "step": 2,
-   "seat_observer": 1,
-   "side": 1,
-   "physical": null,
-   "family": "seat",
-   "field": "aux_targets",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
-  },
-  {
-   "step": 2,
-   "seat_observer": 1,
-   "side": 1,
-   "physical": null,
-   "family": "seat",
    "field": "legal",
    "value": [
     "switch:blissey",
@@ -119,26 +99,6 @@
    "field": "kind",
    "value": "force_switch",
    "citation": "sim/battle.ts:1452-1460 (getRequests switch: a side with an active switchFlag gets forceSwitch); data/mods/gen3/scripts.ts:16-33 (checkFainted: both sides fainted, so onePerSide is false and every fainted active is flagged)"
-  },
-  {
-   "step": 2,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": null,
-   "family": "seat",
-   "field": "trainable",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
-  },
-  {
-   "step": 2,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": null,
-   "family": "seat",
-   "field": "aux_targets",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
   },
   {
    "step": 2,
@@ -202,19 +162,9 @@
    "side": 1,
    "physical": null,
    "family": "seat",
-   "field": "trainable",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
-  },
-  {
-   "step": 3,
-   "seat_observer": 1,
-   "side": 1,
-   "physical": null,
-   "family": "seat",
    "field": "aux_targets",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
+   "value": false,
+   "citation": "auxiliary opponent and hidden targets need BOTH seats requested (gpu_engine/v2_collector.py:647-650, opponent_mask = requested & requested[::-1] & target >= 0 & ~refused); at this boundary one seat has a wait request: sim/battle.ts:1487-1491, data/mods/gen3/scripts.ts:18-31"
   },
   {
    "step": 3,
@@ -279,7 +229,7 @@
    "family": "seat",
    "field": "trainable",
    "value": false,
-   "citation": "a seat that is not requested has no decision, so it has no trainable row and no auxiliary target: sim/battle.ts:1487-1491"
+   "citation": "not requested, so no valid row: the collector marks a row valid only when the seat is requested (gpu_engine/v2_collector.py:647-650, valid = requested & input_valid & ~refused; trainable = valid & learner); the request itself: sim/battle.ts:1487-1491"
   },
   {
    "step": 3,
@@ -289,7 +239,7 @@
    "family": "seat",
    "field": "aux_targets",
    "value": false,
-   "citation": "a seat that is not requested has no decision, so it has no trainable row and no auxiliary target: sim/battle.ts:1487-1491"
+   "citation": "auxiliary opponent and hidden targets need BOTH seats requested (gpu_engine/v2_collector.py:647-650, opponent_mask = requested & requested[::-1] & target >= 0 & ~refused); at this boundary one seat has a wait request: sim/battle.ts:1487-1491, data/mods/gen3/scripts.ts:18-31"
   },
   {
    "step": 3,
@@ -340,26 +290,6 @@
    "field": "kind",
    "value": "active",
    "citation": "sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
-  },
-  {
-   "step": 4,
-   "seat_observer": 1,
-   "side": 1,
-   "physical": null,
-   "family": "seat",
-   "field": "trainable",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
-  },
-  {
-   "step": 4,
-   "seat_observer": 1,
-   "side": 1,
-   "physical": null,
-   "family": "seat",
-   "field": "aux_targets",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
   },
   {
    "step": 4,
@@ -418,26 +348,6 @@
    "field": "kind",
    "value": "active",
    "citation": "sim/battle.ts:1474-1482 (default request: active move request for every side with Pokemon left)"
-  },
-  {
-   "step": 4,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": null,
-   "family": "seat",
-   "field": "trainable",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
-  },
-  {
-   "step": 4,
-   "seat_observer": 0,
-   "side": 0,
-   "physical": null,
-   "family": "seat",
-   "field": "aux_targets",
-   "value": true,
-   "citation": "a requested seat with two or more legal choices is a decision; sim/battle.ts:1452-1460,1474-1482"
   },
   {
    "step": 4,
