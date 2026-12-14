@@ -119,6 +119,9 @@ REFS = {
     'a2_rb_coverage_girafarig_mirror/base/1': (WIT + ' @ 2d3dd9e4 (randbat-legal)', 1,
         'side 0 Girafarig reveals Thunder Wave: 4 consistent variants, 7-move union, Thunder Wave at bucket 5 (hard support; '
         'the full-union rank 10 is not the bucket position)'),
+    'a2_rb_coverage_opponent_2/base/1': (WIT + ' (after 8db67de8; pending EXACT and legality)', 0,
+        'Arcanine\'s first reveal is Toxic: the union of the variants containing Toxic puts Toxic at bucket 8, the '
+        'largest reveal position in sets-24c80eef'),
     'a2_trapper_alive/base/2': (WIT + ' @ d3d06a53', 0, 'side 1 Wobbuffet (Shadow Tag, its only Gen 3 ability: publicly certain) benched and alive; active at steps 0-1 and 3-4'),
     'pin_n1_speed_tie_ordinary_switch/run_switch_tie=0/1': (SECOND, None,
         'switched_before_attack side 0 = 1, stayed_and_attacked side 1 = 1, turns_active_total, matchup cells'),
@@ -333,7 +336,10 @@ PP_INDEX_REAL = {0: 'a2_rb_item_knockoff_trick/base/1', 1: 'a2_rb_item_knockoff_
 # Positions derived under the hard support (several consistent variants): off and sm only; the law's support may
 # drop candidates and move the reveal to a lower position.
 PP_INDEX_REAL_HARD = {4: 'a2_rb_item_knockoff_trick/base/2', 6: 'a2_rb_pp_pressure_sleeptalk/base/1',
-                      5: 'a2_rb_coverage_girafarig_mirror/base/1', 7: 'a2_rb_coverage_opponent/base/4'}
+                      5: 'a2_rb_coverage_girafarig_mirror/base/1', 7: 'a2_rb_coverage_opponent/base/4',
+                      8: 'a2_rb_coverage_opponent_2/base/1'}
+PLANNED = {'a2_rb_coverage_opponent_2/base/1': dict(case='effect_probes/a2_rb_coverage_opponent_2/base', step=1, seat=0,
+                                                   status='pending: scenario EXACT and randbat legality not yet confirmed')}
 PP_REACH = 8   # largest bucket position any reveal can take in sets-24c80eef (a2_source_buckets, run a2b/20261214T165656Z)
 SOURCE_REACH = ('bound source sets-24c80eef (source_hash c77b19b6990ed2e5, source_rows_sha256 b0149a82118d14cefd5f0d66'
                 '35b7bf994302efd82773a7f7f10347793c68781c): per-species unions are at most 2 abilities, 5 items '
@@ -414,6 +420,8 @@ def opponent_numeric(column, recipe, reader):
             table.update({k: v for k, v in PP_INDEX_REAL_HARD.items() if k not in table})
             if i in table:
                 ev = witness(table[i])
+                if table[i] in PLANNED:
+                    ev['planned_witness'] = PLANNED[table[i]]
                 if recipe == 'sm_law3' and i in PP_INDEX_REAL_HARD and table[i] == PP_INDEX_REAL_HARD[i]:
                     ev['provisional'] = ('position derived under the hard support; law 3 accepted provisionally for '
                                          'planning; final coverage cites the observed write (run, case, step, reader)')
