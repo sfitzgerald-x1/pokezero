@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const {compiledTree} = require('./gender_policy.cjs');
-const PIN = 'f76228a1354b5d0f307ca2d16101294ad3a2308b';
+const PIN = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7';
 const FILES = ['sim/pokemon.ts','sim/battle.ts','sim/side.ts','sim/dex.ts',
   'data/abilities.ts','data/conditions.ts','data/moves.ts',
   'data/mods/gen3/abilities.ts','data/mods/gen3/moves.ts','data/mods/gen5/typechart.ts',

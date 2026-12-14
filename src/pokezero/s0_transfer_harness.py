@@ -382,9 +382,10 @@ def factories(prepared, model, actors, *, sampled):
     for role, actor in actors.items():
         contract = replace(prepared.contract, checkpoint_sha256=actor["checkpoint_sha256"],
                            model_config_sha256=actor["model_sha256"])
+        from gpu_engine.public_moves import checkout_simulator_revision
         catalog = v4_encoder.compile_encoder(
             prepared.compiled_source, prepared.dex, prepared.vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
+            simulator_revision=checkout_simulator_revision(prepared.public_config.showdown_root),checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
         )
         result[role] = load_factory(
             actor["archive"], catalog=catalog, contract=contract, expected_archive_sha256=actor["archive_sha256"],

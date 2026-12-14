@@ -19,12 +19,48 @@ the test did not run, which the silent-skip behaviour this module replaces did n
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import unittest
 
 from pokezero.local_showdown import default_showdown_root
 
-__all__ = ["showdown_root", "showdown_root_str", "has_showdown", "requires_showdown"]
+ENGINE_SHOWDOWN_ROOT_ENV = "POKEZERO_ENGINE_SHOWDOWN_ROOT"
+
+__all__ = [
+    "ENGINE_SHOWDOWN_ROOT_ENV",
+    "engine_showdown_root",
+    "engine_showdown_root_str",
+    "showdown_root",
+    "showdown_root_str",
+    "has_showdown",
+    "requires_showdown",
+]
+
+
+def engine_showdown_root() -> Path:
+    """Built December (24c80eef) Showdown checkout for engine-mechanics-vs-target tests.
+
+    Fails closed (never skips) when ``POKEZERO_ENGINE_SHOWDOWN_ROOT`` is unset or does not
+    point to a built Showdown checkout.
+    """
+    raw = os.environ.get(ENGINE_SHOWDOWN_ROOT_ENV, "").strip()
+    if not raw:
+        raise RuntimeError(
+            f"{ENGINE_SHOWDOWN_ROOT_ENV} must be set to a built December (24c80eef) Showdown checkout"
+        )
+    root = Path(raw).expanduser().resolve()
+    if not (root / "data").is_dir() or not (root / "dist" / "sim" / "dex.js").is_file():
+        raise RuntimeError(
+            f"{ENGINE_SHOWDOWN_ROOT_ENV}={root} is not a built Showdown checkout "
+            "(missing data/ or dist/sim/dex.js)"
+        )
+    return root
+
+
+def engine_showdown_root_str() -> str:
+    """:func:`engine_showdown_root` as ``str``."""
+    return str(engine_showdown_root())
 
 
 def showdown_root() -> Path:

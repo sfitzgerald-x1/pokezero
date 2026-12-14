@@ -1,6 +1,7 @@
 """Tendency raw controls compose with the ordered public input transaction."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -15,7 +16,7 @@ class PublicTendencyContextTests(unittest.TestCase):
         cls.t,cls.ref=t,transitions
         moves=dict(cls.dex.moves);moves['pursuit']=moves['bodyslam']
         cls.dex=ShowdownDex(moves,cls.dex.species,cls.dex.type_chart)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.tendency_catalog=t.compile_tendency(cls.species_catalog,cls.catalog,cls.vocab)
         cls.tables=cls.tendency_catalog.device
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,
@@ -147,12 +148,12 @@ class PublicTendencyJointContextTests(unittest.TestCase):
         from gpu_engine import public_toxic,public_sleep,public_types,public_damage
         cls.vocab=CategoryVocabulary(tuple(dict.fromkeys((*cls.vocab.tokens,'stats','type:normal','type:water'))))
         configure_truant(cls)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.field_catalog=cls.f.compile_field(cls.vocab)
         cls.damage_tables=public_damage.compile_damage(cls.vocab)
         cls.type_catalog=public_types.compile_types(cls.species_catalog,cls.dex,cls.vocab)
-        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
+        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.toxic_tables=public_toxic.compile_toxic(cls.species_catalog,cls.vocab)
         cls.tendency_catalog=cls.t.compile_tendency(cls.species_catalog,cls.catalog,cls.vocab);cls.tables=cls.tendency_catalog.device
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,

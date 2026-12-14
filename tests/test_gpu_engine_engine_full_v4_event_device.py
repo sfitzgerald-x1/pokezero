@@ -13,6 +13,7 @@ from gpu_engine import engine_lifecycle_callbacks as life, engine_public_event_d
 from gpu_engine import public_wire, public_inputs as inputs, v4_encoder as v4, transition
 import test_gpu_engine_engine_own_facts as fixture
 import gpu_engine_shared_public_jits as shared
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class FullV4EventDeviceTests(unittest.TestCase):
@@ -341,7 +342,7 @@ class FullV4EventDeviceTests(unittest.TestCase):
         vocab = CategoryVocabulary(tuple(sorted(set(self.f.catalog.vocabulary.tokens) |
             {'move:mudshot', 'belief:possible_move:mudshot', 'move_effect:lower_foe_spe'})))
         catalog = v4.compile_encoder(self.f.host, dex, vocab, checkpoint_sha256='a'*64,
-            feature_masks=self.f.catalog.masks.__dict__)
+            feature_masks=self.f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         table = transition.tables_from_metadata(metadata)
         events = d.engine.compile_catalog(metadata, table, public_moves=catalog.moves, dex=dex,
             exposure=d.engine.HealthExposure(d.engine.SHOWDOWN, 'gen3randombattle', True, False))

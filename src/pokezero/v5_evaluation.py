@@ -645,12 +645,14 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     # (version, law hash) that differs from that catalog's, so a law archive is never served on legacy inputs.
     contract=replace(original,checkpoint_sha256=request.snapshot.checkpoint_sha256,model_config_sha256=request.snapshot.model_sha256,
         set_posterior_law=archive_law(request.archive_path))
+    from gpu_engine.public_moves import checkout_simulator_revision
     if checkout is None:
         dex=load_showdown_dex_cached(runtime['showdown']['root'])
     else:   # the verified dex, its content re-hashed at this use
         from . import declared_binding
         dex=declared_binding.check_checkout(checkout,context='evaluation catalog').dex
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,v,
+        simulator_revision=checkout_simulator_revision(runtime['showdown']['root']),
         checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     factory=load_factory(request.archive_path,catalog=catalog,contract=contract,
         expected_archive_sha256=request.snapshot.archive_sha256,expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,

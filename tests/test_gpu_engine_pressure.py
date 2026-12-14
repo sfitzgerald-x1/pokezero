@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -89,10 +89,10 @@ class PressureTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(a[:2],b)))
         for a,b in zip(s,compiled.state):self.assertTrue(bool(j.array_equal(a[2:],b[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires pinned Showdown and Node")
     def test_pinned_target_catalog_and_authored_pp_events(self):
         result=subprocess.run([NODE,str(Path(__file__).with_name("gpu_pressure_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+            engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
         actual=json.loads(result.stdout)
         self.assertEqual(actual["non_foe"],sorted(self.p.NON_FOE_MOVES))

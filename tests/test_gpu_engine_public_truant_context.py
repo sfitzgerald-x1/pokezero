@@ -1,6 +1,7 @@
 """Known and unknown Truant phases in the canonical ordered public stream."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -11,7 +12,7 @@ class PublicTruantContextTests(unittest.TestCase):
         from test_gpu_engine_public_truant import configure_truant
         fixtures.PublicFieldContextTests.setUpClass.__func__(cls)
         configure_truant(cls)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.field_catalog=cls.f.compile_field(cls.vocab)
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,

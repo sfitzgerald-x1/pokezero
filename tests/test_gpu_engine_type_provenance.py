@@ -1,6 +1,7 @@
 """Type-event history follows the host parser, including restoration to native typing."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
@@ -17,7 +18,7 @@ class TypeProvenanceTests(unittest.TestCase):
         moves['return'] = MoveInfo('return', 'Return', 'Normal', 'Physical', 'Physical', 102, 100, 0,
                                   False, False, False, None, {}, 'normal', False, pp=20)
         cls.dex = ShowdownDex(moves, cls.dex.species, cls.dex.type_chart)
-        cls.catalog = cls.p.compile_moves(cls.host, cls.dex, cls.vocab)
+        cls.catalog = cls.p.compile_moves(cls.host, cls.dex, cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.abilities = cls.a.compile_abilities(cls.host, cls.vocab,
             ability_names=('Pressure', 'Trace', 'Immunity', 'Levitate', 'Color Change', 'Forecast', 'Water Absorb'))
         cls.item_catalog = cls.items.compile_items(cls.host, cls.vocab, item_names=('Mystery Orb',))

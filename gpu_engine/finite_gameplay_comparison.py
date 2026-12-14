@@ -25,10 +25,37 @@ from pokezero.showdown import showdown_choice_for_action
 
 SCHEMA = 'pokezero.B4-conditional-gameplay-stream-comparison.v1'
 MAX_RECORD_BYTES = 16*1024**2
-STATE_FIELDS = frozenset(BattleState._fields)
-PRE_CURE_FIELDS = STATE_FIELDS - {'shed_skin_draws'}
-PRE_TRANSFORM_FIELDS = PRE_CURE_FIELDS - set(TRANSFORM_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+# Every accepted saved-state schema is an explicit committed field list, never derived from the current BattleState
+# (a new engine leaf must not silently change which saved packets decode). Newest first.
+PRE_TRANSFORM_FIELDS = frozenset((
+    'species', 'level', 'hidden_power_type', 'hidden_power_power', 'happiness', 'gender', 'types', 'base_types', 'stats',
+    'hp', 'max_hp', 'status', 'status_counter', 'sleep_skipped', 'rest_origin', 'moves', 'pp', 'disabled', 'choice_move',
+    'last_move', 'last_action_kind', 'last_action_index', 'encore_move', 'encore_counter', 'charge_move', 'charge_counter',
+    'item', 'ability', 'base_ability', 'boosts', 'volatile', 'confusion_counter', 'protect_counter', 'substitute_hp',
+    'active', 'entry_pending', 'active_turns', 'trapped', 'trap_source', 'forced_switch', 'baton_pass', 'queued_actor',
+    'queued_actions', 'queued_stall', 'pending_residual', 'residual_draws', 'phazing_draws', 'secondary_draws',
+    'sleep_talk_draws', 'replacement_count', 'spikes', 'wish_counter', 'wish_amount', 'weather', 'weather_counter', 'turn',
+    'keys', 'done', 'winner', 'truant_loaf', 'item_knocked', 'effect_draws', 'recharge_counter', 'perish_counter',
+    'yawn_counter', 'partial_trap_counter', 'partial_trap_source'))
+# + Transform's leaves (no saved Shed Skin cure bank yet)
+PRE_CURE_FIELDS = PRE_TRANSFORM_FIELDS | frozenset((
+    'transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp', 'transform_hidden_power'))
+# + the saved Shed Skin cure bank: the complete layout before PR 2's Gen 3 Spikes-KO switch-queue suspension leaves
+PRE_SUSPENSION_FIELDS = PRE_CURE_FIELDS | frozenset(('shed_skin_draws',))
+PRE_SWITCH_QUEUE_FIELDS = PRE_SUSPENSION_FIELDS   # backward-compatible alias
+# + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2) and infatuation's recorded source (PR 3): the current layout.
+# PR 2's layout without the source was never released or retained, so it is not an accepted schema: current storage
+# always carries attract_source, and only the stamped historical layouts below decode with it neutral (-1).
+SUSPENSION_QUEUE_FIELDS = ('queued_switch_target', 'queued_run_switch')
+ATTRACT_SOURCE_FIELDS = ('attract_source',)
+STATE_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS) | frozenset(ATTRACT_SOURCE_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_SUSPENSION_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
+
+
+def missing_saved_cure(fields):
+    """A layout from before the saved Shed Skin bank: its suspended turns lack saved chance operands."""
+    return 'shed_skin_draws' not in fields
 
 
 class ChanceControl:
@@ -105,10 +132,12 @@ def _state_values(packet, layout):
     layout_fields = set(layout)
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
-    if fields != STATE_FIELDS and 'shed_skin_draws' in layout:
-        spec=layout['shed_skin_draws']
-        if tuple(spec['shape'])!=(2,) or np.dtype(spec['dtype'])!=np.dtype('int32'):
-            raise ValueError('actual state shape/type changed: shed_skin_draws')
+    for extra, kind, extra_shape in (('shed_skin_draws', 'int32', (2,)), ('queued_switch_target', 'int32', (2,)),
+                                     ('queued_run_switch', 'bool', (2,)), ('attract_source', 'int32', (2, 6))):
+        if extra not in fields and extra in layout:
+            spec = layout[extra]
+            if tuple(spec['shape']) != extra_shape or np.dtype(spec['dtype']) != np.dtype(kind):
+                raise ValueError('actual state shape/type changed: ' + extra)
     values = {}
     for name in BattleState._fields:
         if name not in fields:
@@ -128,26 +157,66 @@ def _state_values(packet, layout):
     return values, fields != STATE_FIELDS
 
 
+def historical_attract_source(values):
+    """[B,2,6] int32 infatuation sources for a stamped historical layout (no attract_source leaf). Every relation's source
+    was then the opposing active, so it is bound once, here, to the then-opposing LIVING active. A relation off the
+    holder's active slot, or facing a fainted opposing active (a replacement wait: the source may already have left),
+    is ambiguous and refused; the step never rebinds a source."""
+    volatile = np.asarray(values['volatile']); active = np.asarray(values['active']); hp = np.asarray(values['hp'])
+    held = (volatile.astype(np.int64) & 128) != 0
+    source = np.full(held.shape, -1, np.int32)
+    def suspended(b):
+        flags = [np.asarray(values[name])[b] for name in ('pending_residual', 'forced_switch', 'entry_pending', 'baton_pass')
+                 if name in values]
+        return any(bool(np.any(x)) for x in flags)
+    for b, side, slot in zip(*np.nonzero(held)):
+        foe = int(active[b, 1 - side])
+        if slot != active[b, side] or not 0 <= foe < 6 or hp[b, 1 - side, foe] <= 0 or suspended(b):
+            raise ValueError('ambiguous historical infatuation source: refused')
+        source[b, side, slot] = foe
+    return source
+
+
+def _no_suspension_queue(values):
+    """A layout from before PR 2's switch-queue suspension leaves: neutral defaults (-1, False), not a missing
+    chance operand, so closed and suspended turns both decode. It also predates the infatuation source, bound once
+    (or refused) by historical_attract_source."""
+    return {**values, 'queued_switch_target': np.full((1, 2), -1, np.int32),
+            'queued_run_switch': np.zeros((1, 2), np.bool_), 'attract_source': historical_attract_source(values)}
+
+
+def restore_state(values):
+    """Decode a validated older layout. Missing switch-queue suspension leaves are filled as inactive (-1, False);
+    missing saved chance operands (layouts before the Shed Skin bank) decode only on a closed turn."""
+    if missing_saved_cure(values.keys()):
+        return _restore_closed_state(values)
+    if values.keys() != PRE_SUSPENSION_FIELDS:
+        raise ValueError('literal complete actual state packet required')
+    return BattleState(**_no_suspension_queue(values))
+
+
 def _restore_closed_state(values):
-    # Both older layouts lack the saved cure bank. A closed turn has no saved
+    # Both layouts before the saved cure bank lack it. A closed turn has no saved
     # residual operands. The pre-Transform kernel also has no Transform state.
+    # None of them has PR 2's switch-queue suspension leaves (inactive: -1, False).
     if values['pending_residual'].any():
         raise ValueError('legacy suspended state lacks saved Shed Skin draws')
-    if values.keys() == PRE_TRANSFORM_FIELDS:
+    values = dict(values)
+    if set(values) == PRE_TRANSFORM_FIELDS:
         effect = values['effect_draws']
         if effect.shape != (1, 2, 4) or effect.dtype.kind not in 'iu' or np.any(effect):
             raise ValueError('legacy closed state has an invalid saved effect block')
-        values = dict(values, effect_draws=np.zeros((1, 2, 5), np.int32))
+        values['effect_draws'] = np.zeros((1, 2, 5), np.int32)
         for field in TRANSFORM_FIELDS:
             dtype = np.bool_ if field == 'transformed' else np.int32
             values[field] = np.zeros((1, *SHAPES[field]), dtype)
-    return BattleState(**values, shed_skin_draws=np.zeros((1, 2), np.int32))
+    return BattleState(**_no_suspension_queue(values), shed_skin_draws=np.zeros((1, 2), np.int32))
 
 
 def decode_state(packet, layout):
     values, old = _state_values(packet, layout)
     if old:
-        return _restore_closed_state(values)
+        return restore_state(values)
     return BattleState(**values)
 
 
@@ -685,9 +754,10 @@ def main(argv=None):
     measured = json.loads(raw); values=json.loads(args.vocabulary.read_text())
     vocabulary=CategoryVocabulary(tuple(values['tokens']), values['oov_buckets'], values['aliases'])
     masks=CHAMPION_CONTRACT['feature_masks']
+    from .public_moves import checkout_simulator_revision
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(load_gen3_randbat_source_cached(args.showdown_root)),
         load_showdown_dex_cached(args.showdown_root), vocabulary,
-        checkpoint_sha256=values['checkpoint_sha256'], feature_masks=masks)
+        simulator_revision=checkout_simulator_revision(args.showdown_root),checkpoint_sha256=values['checkpoint_sha256'], feature_masks=masks)
     config=champion_env_config(showdown_root=args.showdown_root,node=args.node,vocabulary=vocabulary,masks=masks)
     pool=source_provenance.load_constructor_pool(args.team_pool)
     ivs=original.load_original_ivs(args.team_pool,pool,expected_pool_sha256=measured['pool_receipt']['pool_sha256'])

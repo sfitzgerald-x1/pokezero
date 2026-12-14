@@ -6,6 +6,7 @@ from pokezero.belief import (
     PlayerBeliefView,
     PublicBattleBeliefEngine,
     RevealedPokemonBelief,
+    SimulatorRevisionError,
     sample_opponent_determinizations,
 )
 from pokezero.showdown import parse_showdown_replay
@@ -13,6 +14,45 @@ from _showdown_root import showdown_root_str
 
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "showdown"
+
+# The two registered simulator revisions, bound to the repository's constants in
+# SimulatorRevisionLedgerTest.
+APRIL_REVISION = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+DECEMBER_REVISION = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+# Blissey Ice Beams a Pressure Entei twice, Rests, then Sleep Talk calls Ice Beam into Pressure.
+SLEEP_TALK_INTO_PRESSURE = [
+    "|switch|p1a: Entei|Entei, L78|307/307",
+    "|-ability|p1a: Entei|Pressure",
+    "|switch|p2a: Blissey|Blissey, L80|600/600",
+    "|turn|1",
+    "|move|p2a: Blissey|Ice Beam|p1a: Entei",
+    "|turn|2",
+    "|move|p2a: Blissey|Ice Beam|p1a: Entei",
+    "|turn|3",
+    "|move|p2a: Blissey|Rest|p2a: Blissey",
+    "|-status|p2a: Blissey|slp|[from] move: Rest",
+    "|turn|4",
+    "|cant|p2a: Blissey|slp",
+    "|move|p2a: Blissey|Sleep Talk|p2a: Blissey",
+    "|move|p2a: Blissey|Ice Beam|p1a: Entei|[from]Sleep Talk",
+]
+# The Sleep Talk turn split off, so a ledger can be cloned or rebuilt before it.
+SLEEP_TALK_PREFIX = SLEEP_TALK_INTO_PRESSURE[:-3]
+SLEEP_TALK_SUFFIX = SLEEP_TALK_INTO_PRESSURE[-3:]
+SLEEP_TALK_USES = ((APRIL_REVISION, 1), (DECEMBER_REVISION, 2))
+
+
+def _events(lines, *, with_players=True):
+    header = ["|player|p1|PokeZeroBot|1", "|player|p2|Rival|2"] if with_players else []
+    return parse_showdown_replay([*header, *lines], battle_id="b").public_events
+
+
+def _sleep_talk_uses(engine: PublicBattleBeliefEngine) -> int:
+    for belief in engine.snapshot().sides["p2"]:
+        if belief.species == "Blissey":
+            return dict(belief.move_uses).get("sleeptalk", 0)
+    raise AssertionError("no belief for Blissey")
 
 
 def fixture_lines(name: str) -> list[str]:
@@ -420,9 +460,9 @@ class ExactStateLedgerTest(unittest.TestCase):
     Dust identification, Trick mutation freeze."""
 
     @staticmethod
-    def engine_from(lines: list[str]) -> PublicBattleBeliefEngine:
+    def engine_from(lines: list[str], *, simulator_revision: str | None = None) -> PublicBattleBeliefEngine:
         replay = parse_showdown_replay(["|player|p1|PokeZeroBot|1", "|player|p2|Rival|2", *lines], battle_id="b")
-        engine = PublicBattleBeliefEngine()
+        engine = PublicBattleBeliefEngine(simulator_revision=simulator_revision)
         for event in replay.public_events:
             engine.ingest_event(event)
         return engine
@@ -435,30 +475,18 @@ class ExactStateLedgerTest(unittest.TestCase):
         raise AssertionError(f"no belief for {species}")
 
     def test_pp_ledger_charges_uses_pressure_and_called_moves(self) -> None:
-        engine = self.engine_from([
-            "|switch|p1a: Entei|Entei, L78|307/307",
-            "|-ability|p1a: Entei|Pressure",
-            "|switch|p2a: Blissey|Blissey, L80|600/600",
-            "|turn|1",
-            "|move|p2a: Blissey|Ice Beam|p1a: Entei",
-            "|turn|2",
-            "|move|p2a: Blissey|Ice Beam|p1a: Entei",
-            "|turn|3",
-            "|move|p2a: Blissey|Rest|p2a: Blissey",
-            "|-status|p2a: Blissey|slp|[from] move: Rest",
-            "|turn|4",
-            "|cant|p2a: Blissey|slp",
-            "|move|p2a: Blissey|Sleep Talk|p2a: Blissey",
-            "|move|p2a: Blissey|Ice Beam|p1a: Entei|[from]Sleep Talk",
-        ])
-        blissey = self.opponent(engine, "Blissey")
-        uses = dict(blissey.move_uses)
-        # Pressure doubles every charge; the called Ice Beam charges nothing extra —
-        # only Sleep Talk's own line pays (x2 under Pressure).
-        self.assertEqual(uses.get("icebeam"), 4)
-        # self-targeted moves are never pressured in gen3
-        self.assertEqual(uses.get("rest"), 1)
-        self.assertEqual(uses.get("sleeptalk"), 1)
+        # Pressure doubles every foe-targeted charge; the called Ice Beam spends none of its own
+        # PP. Whether its foe-targeting also deducts +1 extra PP from the caller depends on the
+        # simulator revision: not at f76228a1 (Sleep Talk 1 total), yes at 24c80eef (upstream
+        # #12220 / 9b5c760fc; Sleep Talk 2 total).
+        for revision, sleep_talk_uses in ((APRIL_REVISION, 1), (DECEMBER_REVISION, 2)):
+            with self.subTest(revision=revision):
+                engine = self.engine_from(SLEEP_TALK_INTO_PRESSURE, simulator_revision=revision)
+                uses = dict(self.opponent(engine, "Blissey").move_uses)
+                self.assertEqual(uses.get("icebeam"), 4)
+                # self-targeted moves are never pressured in gen3
+                self.assertEqual(uses.get("rest"), 1)
+                self.assertEqual(uses.get("sleeptalk"), sleep_talk_uses)
 
     def test_sleep_talk_move_line_charges_caller_only(self) -> None:
         engine = self.engine_from([
@@ -756,10 +784,11 @@ class ExactStateLedgerTest(unittest.TestCase):
         self.assertEqual(dodrio.revealed_ability, "Early Bird")
 
     def test_sleep_talk_skipped_turns_refunded_on_pivot(self) -> None:
-        # gen3 refunds Sleep-Talk/Snore turns on switch-in (`slp.onSwitchIn`: `time += skippedTime`)
-        # — those turns did not advance the wake timer once the mon pivots. pokezero ticks
-        # `sleep_turns` on every `|cant|slp` (Sleep-Talk turns included) and must subtract the
-        # skipped turns when the sleeper returns, so the count matches the sim.
+        # April revision (f76228a1): gen3 refunds Sleep-Talk/Snore turns on switch-in
+        # (`slp.onSwitchIn`: `time += skippedTime`) — those turns did not advance the wake timer
+        # once the mon pivots. pokezero ticks `sleep_turns` on every `|cant|slp` (Sleep-Talk turns
+        # included) and must subtract the skipped turns when the sleeper returns, so the count
+        # matches the sim. The 24c80eef twin is SleepRefundAtDepartureTest.
         base = [
             "|switch|p1a: Vaporeon|Vaporeon, L80|400/400",
             "|switch|p2a: Snorlax|Snorlax, L80|500/500",
@@ -783,13 +812,14 @@ class ExactStateLedgerTest(unittest.TestCase):
             "|turn|5",
         ]
         # Two Sleep-Talk turns accrued: sleep_turns == 2, and both are skippedTime.
-        before = self.opponent(self.engine_from(base), "Snorlax")
+        before = self.opponent(self.engine_from(base, simulator_revision=APRIL_REVISION), "Snorlax")
         self.assertEqual(before.sleep_turns, 2)
         self.assertEqual(before.sleep_skipped_turns, 2)
         # On re-entry (still asleep) gen3 refunds the two skipped turns → true progress is 0.
         after = self.opponent(
             self.engine_from(
-                base + ["|switch|p2a: Snorlax|Snorlax, L80|450/500 slp", "|upkeep", "|turn|6"]
+                base + ["|switch|p2a: Snorlax|Snorlax, L80|450/500 slp", "|upkeep", "|turn|6"],
+                simulator_revision=APRIL_REVISION,
             ),
             "Snorlax",
         )
@@ -1697,6 +1727,573 @@ class AbsorbAbilityAttributionTest(unittest.TestCase):
             ruled_out_abilities=zapdos.ruled_out_abilities,
         )
         self.assertFalse(summary.inconsistent)
+
+
+def _sleep_lines(*middle: str) -> list[str]:
+    return [
+        "|switch|p1a: Vaporeon|Vaporeon, L80|400/400",
+        "|switch|p2a: Snorlax|Snorlax, L80|500/500",
+        "|turn|1",
+        *middle,
+    ]
+
+
+_REST = ["|move|p2a: Snorlax|Rest|p2a: Snorlax", "|-status|p2a: Snorlax|slp|[from] move: Rest", "|upkeep", "|turn|2"]
+_TALK = [
+    "|cant|p2a: Snorlax|slp",
+    "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+    "|move|p2a: Snorlax|Body Slam|p1a: Vaporeon|[from]Sleep Talk",
+]
+_PLAIN = ["|cant|p2a: Snorlax|slp"]
+_OUT = ["|switch|p2a: Gengar|Gengar, L80|300/300"]
+_DRAG = ["|move|p1a: Vaporeon|Roar|p2a: Snorlax", "|drag|p2a: Gengar|Gengar, L80|300/300"]
+_BACK = ["|switch|p2a: Snorlax|Snorlax, L80|450/500 slp"]
+
+
+class SleepRefundAtDepartureTest(unittest.TestCase):
+    """The skippedTime refund is revision-timed (data/mods/gen3/conditions.ts:20-23): f76228a1
+    refunds at the sleeper's next switch-in, 24c80eef as a living sleeper departs. Expected values
+    are the simulator's timer by hand: Rest sets time 3, induced sleep draws time 2-5, each attempt
+    takes 1 (2 under Early Bird) and a Sleep Talk/Snore attempt adds 1 to skippedTime, which the
+    refund adds back to time. sleep_turns counts ATTEMPTS net of refunded attempts."""
+
+    def engine(self, lines: list[str], revision: str | None) -> PublicBattleBeliefEngine:
+        return ExactStateLedgerTest.engine_from(lines, simulator_revision=revision)
+
+    def snorlax(self, lines: list[str], revision: str | None) -> tuple[int, int]:
+        belief = ExactStateLedgerTest.opponent(self.engine(lines, revision), "Snorlax")
+        return belief.sleep_turns, belief.sleep_skipped_turns
+
+    def test_rest_bench_before_return_and_after_return(self) -> None:
+        # Rest: time 3; two Sleep Talk attempts: time 1, skippedTime 2. 24c80eef refunds on the
+        # switch-out (time 3 on the bench, skippedTime 0): 0 net attempts. f76228a1 keeps both
+        # stored until the switch-in. After the return both are time 3, 0 net attempts.
+        bench = _sleep_lines(*_REST, *_TALK, "|upkeep", "|turn|3", *_TALK, "|upkeep", "|turn|4", *_OUT)
+        self.assertEqual(self.snorlax(bench, DECEMBER_REVISION), (0, 0))
+        self.assertEqual(self.snorlax(bench, APRIL_REVISION), (2, 2))
+        back = bench + ["|upkeep", "|turn|5", *_BACK]
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            with self.subTest(revision=revision):
+                self.assertEqual(self.snorlax(back, revision), (0, 0))
+                # The next attempt on return counts from there: time 2.
+                self.assertEqual(self.snorlax(back + ["|cant|p2a: Snorlax|slp", "|upkeep"], revision), (1, 0))
+
+    def test_induced_sleep_drag_out_refunds_at_departure(self) -> None:
+        # Induced sleep, a plain attempt (skippedTime 0), then a Sleep Talk attempt (skippedTime 1),
+        # then Roar drags it out: 24c80eef refunds 1 on the drag (SwitchOut runs for a drag).
+        lines = _sleep_lines(
+            "|move|p1a: Vaporeon|Hypnosis|p2a: Snorlax",
+            "|-status|p2a: Snorlax|slp",
+            "|upkeep",
+            "|turn|2",
+            *_PLAIN,
+            "|upkeep",
+            "|turn|3",
+            *_TALK,
+            "|upkeep",
+            "|turn|4",
+            *_DRAG,
+        )
+        self.assertEqual(self.snorlax(lines, DECEMBER_REVISION), (1, 0))
+        self.assertEqual(self.snorlax(lines, APRIL_REVISION), (2, 1))
+
+    def test_plain_attempt_then_drag_in_the_same_turn_refunds_nothing(self) -> None:
+        # Sleep Talk (skippedTime 1), then next turn a plain attempt (the simulator clears
+        # skippedTime at once) and a drag in that same turn: nothing to refund at 24c80eef. The
+        # ledger's stale count is retired by upkeep at both revisions.
+        lines = _sleep_lines(*_REST, *_TALK, "|upkeep", "|turn|3", *_PLAIN, *_DRAG)
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            with self.subTest(revision=revision):
+                self.assertEqual(self.snorlax(lines, revision), (2, 1))
+                self.assertEqual(self.snorlax(lines + ["|upkeep", "|turn|4"], revision), (2, 0))
+
+    def test_early_bird_refunds_one_unit_per_attempt(self) -> None:
+        # Early Bird Rest: time 3, one Sleep Talk attempt takes 2 (time 1, skippedTime 1). The
+        # refund adds ONE unit (time 2): the ledger removes the one refunded attempt, never two.
+        lines = _sleep_lines("|-ability|p2a: Snorlax|Early Bird", *_REST, *_TALK, "|upkeep", "|turn|3", *_OUT)
+        self.assertEqual(self.snorlax(lines, DECEMBER_REVISION), (0, 0))
+        self.assertEqual(self.snorlax(lines, APRIL_REVISION), (1, 1))
+
+    def test_fainted_departure_is_not_refunded(self) -> None:
+        lines = _sleep_lines(
+            *_REST, *_TALK, "|-damage|p2a: Snorlax|0 fnt", "|faint|p2a: Snorlax", "|upkeep",
+            "|switch|p2a: Gengar|Gengar, L80|300/300",
+        )
+        # A fainted mon runs no SwitchOut: no refund is decided, so even a revision-less ledger
+        # replaces it without refusing.
+        self.engine(lines, None)
+
+    def test_witness_rest_cant_sleep_talk_switch_out(self) -> None:
+        # Directed witness (tests/sleep_refund_witness.py): Rest, a plain attempt, a Sleep Talk attempt, then a
+        # switch-out, as a 24c80eef wire showed. Expected values are the simulator's own statusState at each
+        # boundary (startTime - time attempts, skippedTime stored), which test_sleep_refund_witness_simulator
+        # checks against both simulator checkouts.
+        import sleep_refund_witness as witness
+
+        def sleeper(lines: list[str], revision: str) -> tuple[int, int]:
+            engine = ExactStateLedgerTest.engine_from(lines, simulator_revision=revision)
+            belief = next(b for b in engine.snapshot().sides["p1"] if b.species == witness.SLEEPER)
+            return belief.sleep_turns, belief.sleep_skipped_turns
+
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            with self.subTest(revision=revision):
+                self.assertEqual(
+                    sleeper(witness.BEFORE_SWITCH, revision), witness.expected_counters(revision, "active")
+                )
+                self.assertEqual(sleeper(witness.WITNESS_LINES, revision), witness.expected_counters(revision, "bench"))
+        self.assertEqual(witness.expected_counters(DECEMBER_REVISION, "bench"), (1, 0))
+
+    def test_a_ledger_without_a_revision_refuses_at_the_refund(self) -> None:
+        lines = _sleep_lines(*_REST, *_TALK, "|upkeep", "|turn|3")
+        self.assertEqual(self.snorlax(lines, None), (1, 1))
+        with self.assertRaisesRegex(SimulatorRevisionError, "sleep skippedTime refund"):
+            self.engine(lines + _OUT, None)
+
+    def test_rule_lookup_reads_the_registered_rules(self) -> None:
+        from pokezero import replay_rules
+        from pokezero.belief import sleep_refund_at_departure
+
+        # The rule is the replay-rule registry's sleep_skipped_time_refund field; the ledger keeps no table of its own.
+        for revision, refund in ((APRIL_REVISION, "switch_in"), (DECEMBER_REVISION, "switch_out")):
+            self.assertEqual(replay_rules.described_rules(revision).sleep_skipped_time_refund, refund)
+        import importlib.util
+
+        if importlib.util.find_spec("jax"):
+            import gpu_engine.public_moves  # noqa: F401  (imports against these rows)
+
+        self.assertIs(sleep_refund_at_departure(APRIL_REVISION), False)
+        self.assertIs(sleep_refund_at_departure(DECEMBER_REVISION), True)
+        for bad in (None, "24c80eef", b"x"):
+            with self.subTest(bad=bad), self.assertRaises(SimulatorRevisionError):
+                sleep_refund_at_departure(bad)
+
+
+class SimulatorRevisionLedgerTest(unittest.TestCase):
+    """The PP ledger replays the rules of the simulator revision whose wire it reads: Pressure's
+    extra PP on a Sleep-Talk-called move is charged at 24c80eef and not at f76228a1."""
+
+    def test_registered_revisions_are_the_champion_and_engine_constants(self) -> None:
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
+        from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION
+
+        self.assertIs(type(REGISTERED_SIMULATOR_REVISIONS), tuple)
+        self.assertEqual(REGISTERED_SIMULATOR_REVISIONS, (CHAMPION_SHOWDOWN_REVISION, ENGINE_MECHANICS_REVISION))
+        self.assertEqual((APRIL_REVISION, DECEMBER_REVISION), REGISTERED_SIMULATOR_REVISIONS)
+
+    def test_the_ledger_keeps_no_rule_table_and_reads_the_registry(self) -> None:
+        from pokezero import belief as belief_module
+        from pokezero import replay_rules
+
+        self.assertFalse(hasattr(belief_module, "_SIMULATOR_RULES"))
+        self.assertEqual(belief_module.REGISTERED_SIMULATOR_REVISIONS, replay_rules.DESCRIBED_REVISIONS)
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            self.assertIs(belief_module.replay_rules_of(revision, needed_for="t"), replay_rules.described_rules(revision))
+        with self.assertRaises(belief_module.SimulatorRevisionError):
+            belief_module.replay_rules_of(None, needed_for="t")
+
+    def test_same_sequence_charges_by_revision(self) -> None:
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                engine = PublicBattleBeliefEngine(simulator_revision=revision)
+                for event in _events(SLEEP_TALK_INTO_PRESSURE):
+                    engine.ingest_event(event)
+                self.assertEqual(engine.simulator_revision, revision)
+                self.assertEqual(_sleep_talk_uses(engine), uses)
+
+    def test_from_events_charges_by_revision(self) -> None:
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                before = PublicBattleBeliefEngine.from_events(_events(SLEEP_TALK_PREFIX), simulator_revision=revision)
+                self.assertEqual(before.simulator_revision, revision)
+                engine = PublicBattleBeliefEngine.from_events(
+                    _events(SLEEP_TALK_INTO_PRESSURE), simulator_revision=revision
+                )
+                self.assertEqual(_sleep_talk_uses(engine), uses)
+
+    def test_clone_keeps_the_revision_and_its_rule(self) -> None:
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                engine = PublicBattleBeliefEngine.from_events(
+                    _events(SLEEP_TALK_PREFIX), simulator_revision=revision
+                )
+                twin = engine.clone()
+                self.assertEqual(twin.simulator_revision, revision)
+                for event in _events(SLEEP_TALK_SUFFIX, with_players=False):
+                    twin.ingest_event(event)
+                self.assertEqual(_sleep_talk_uses(twin), uses)
+
+    def test_missing_revision_refuses_at_the_revision_dependent_event(self) -> None:
+        engine = PublicBattleBeliefEngine()
+        events = list(_events(SLEEP_TALK_INTO_PRESSURE))
+        for event in events[:-1]:
+            engine.ingest_event(event)  # nothing before the called move depends on the revision
+        with self.assertRaisesRegex(ValueError, "simulator_revision"):
+            engine.ingest_event(events[-1])
+
+    def test_missing_revision_does_not_refuse_without_pressure(self) -> None:
+        lines = [line for line in SLEEP_TALK_INTO_PRESSURE if "-ability" not in line]
+        engine = PublicBattleBeliefEngine.from_events(_events(lines))
+        self.assertEqual(_sleep_talk_uses(engine), 1)
+
+    def test_unregistered_revision_refuses_at_construction(self) -> None:
+        from pokezero.belief import SimulatorRevisionError
+
+        class Revision(str):
+            pass
+
+        for revision in (
+            "0" * 40,
+            DECEMBER_REVISION[:8],
+            DECEMBER_REVISION.upper(),
+            Revision(DECEMBER_REVISION),
+            DECEMBER_REVISION.encode(),
+            "",
+            1,
+        ):
+            with self.subTest(revision=revision):
+                with self.assertRaises(SimulatorRevisionError):
+                    PublicBattleBeliefEngine(simulator_revision=revision)
+                with self.assertRaises(SimulatorRevisionError):
+                    PublicBattleBeliefEngine.from_events((), simulator_revision=revision)
+
+
+# Production calls that build a belief ledger (directly or through a wrapper that forwards the
+# revision) but cannot name the simulator revision of the world they replay. Each entry is
+# (file, enclosing function, callee) -> reason, and must match exactly one call.
+_REVISIONLESS_LEDGER_CALLS = {
+    ("src/pokezero/deep_line_audit.py", "audit_protocol_cut_fixture", "from_events"):
+        "a hand-written protocol fixture, written by no simulator",
+    ("gpu_engine/g3rb_views.py", "replay_rows", "build_policy_opponent_view"):
+        "public server replays, whose simulator revision is not recorded",
+    ("src/pokezero/policy_opponent_view.py", "build_policy_opponent_view_from_native_bundle", "build_policy_opponent_view"):
+        "forwards its caller's keyword arguments, simulator_revision included",
+    ("src/pokezero/online_client.py", "build_agent", "OnlineBattleAgent"):
+        "a remote server, which does not report its simulator revision; the operator sets it on the agent",
+    ("src/pokezero/online_client.py", "build_agent_remote", "OnlineBattleAgent"):
+        "a remote server, which does not report its simulator revision; the operator sets it on the agent",
+    ("gpu_engine/constructor_worlds.py", "_table", "CarryTables"):
+        "the carry tables' layout helper; carry_tables sets its catalog's revision, and tables without one refuse every "
+        "revision-dependent PP rule",
+}
+# Wrappers are found, not listed: every function, method or class in the scanned folders that takes
+# a ``simulator_revision`` with a default (a parameter, or a dataclass field) can build a ledger
+# without one, so every call to it must pass one. Fixed entries cover the constructors themselves.
+# The value is a keyword that hands a ledger in already built (normalize_for_player builds one only
+# when it is not given a belief_engine).
+_LEDGER_CALLEES_FIXED = {"PublicBattleBeliefEngine": None, "from_events": None}
+_HANDED_IN = {"normalize_for_player": "belief_engine"}
+_SCANNED_FOLDERS = ("src/pokezero", "gpu_engine", "scripts")
+
+
+def _has_defaulted_revision(function) -> bool:
+    arguments = function.args
+    positional = arguments.posonlyargs + arguments.args
+    first_default = len(positional) - len(arguments.defaults)
+    if any(arg.arg == "simulator_revision" and index >= first_default for index, arg in enumerate(positional)):
+        return True
+    return any(arg.arg == "simulator_revision" and default is not None
+               for arg, default in zip(arguments.kwonlyargs, arguments.kw_defaults))
+
+
+def _parsed(repo_root: Path):
+    import ast
+
+    for folder in _SCANNED_FOLDERS:
+        for path in sorted((repo_root / folder).rglob("*.py")):
+            relative = path.relative_to(repo_root).as_posix()
+            yield relative, ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+
+
+def _ledger_wrappers(repo_root: Path) -> dict:
+    """{name: (defining files)} for every callable that takes a defaulted simulator_revision."""
+    import ast
+
+    found: dict = {}
+    for relative, tree in _parsed(repo_root):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if (isinstance(item, ast.FunctionDef) and item.name == "__init__" and _has_defaulted_revision(item)) or (
+                        isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+                        and item.target.id == "simulator_revision" and item.value is not None
+                    ):
+                        found.setdefault(node.name, set()).add(relative)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name != "__init__":
+                if _has_defaulted_revision(node):
+                    found.setdefault(node.name, set()).add(relative)
+    for name in _LEDGER_CALLEES_FIXED:
+        found.setdefault(name, set()).add("src/pokezero/belief.py")
+    return found
+
+
+def _ledger_calls(repo_root: Path):
+    import ast
+
+    wrappers = _ledger_wrappers(repo_root)
+    for relative, tree in _parsed(repo_root):
+        parents = {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                parents[child] = node
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+            if (name == "__init__" and isinstance(func, ast.Attribute) and isinstance(func.value, ast.Call)
+                    and isinstance(func.value.func, ast.Name) and func.value.func.id == "super"):
+                # super().__init__(...) in a subclass of a wrapper builds that wrapper's ledger.
+                cursor = node
+                while cursor in parents and not isinstance(cursor, ast.ClassDef):
+                    cursor = parents[cursor]
+                bases = [base.id if isinstance(base, ast.Name) else base.attr if isinstance(base, ast.Attribute) else None
+                         for base in getattr(cursor, "bases", ())]
+                name = next((base for base in bases if base in wrappers), None)
+            if name not in wrappers:
+                continue
+            if name == "from_events" and not (
+                isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+                and func.value.id in {"PublicBattleBeliefEngine", "cls"}
+            ):
+                continue
+            if name == "Reference" and not (
+                # pokezero.set_posterior_reference.Reference (imported as R); other classes of
+                # that name build no belief ledger.
+                (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "R")
+                or relative == "src/pokezero/set_posterior_reference.py"
+            ):
+                continue
+            enclosing, cursor = "<module>", node
+            while cursor in parents:
+                cursor = parents[cursor]
+                if isinstance(cursor, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    enclosing = cursor.name
+                    break
+            yield relative, enclosing, name, node
+
+
+# Dusclops knocks off Snorlax's Leftovers, Snorlax Tricks its way to Dusclops's Choice Band (a
+# December-only success), switches out and back in: December strips the Band at the switch-in.
+KNOCK_OFF_THEN_TRICK = [
+    "|switch|p1a: Dusclops|Dusclops, L84|210/210",
+    "|switch|p2a: Snorlax|Snorlax, L74|400/400",
+    "|turn|1",
+    "|move|p1a: Dusclops|Knock Off|p2a: Snorlax",
+    "|-damage|p2a: Snorlax|372/400",
+    "|-enditem|p2a: Snorlax|Leftovers|[from] move: Knock Off|[of] p1a: Dusclops",
+    "|turn|2",
+    "|move|p2a: Snorlax|Trick|p1a: Dusclops",
+    "|-activate|p2a: Snorlax|move: Trick|[of] p1a: Dusclops",
+    "|-enditem|p1a: Dusclops|Choice Band|[silent]|[from] move: Trick",
+    "|-item|p2a: Snorlax|Choice Band|[from] move: Trick",
+    "|turn|3",
+    "|switch|p2a: Swellow|Swellow, L82|240/240",
+    "|turn|4",
+    "|switch|p2a: Snorlax|Snorlax, L74|372/400",
+]
+KNOCK_OFF_SPLIT = -1   # the last line is the switch-in that strips
+
+
+class KnockedOffItemRevisionTest(unittest.TestCase):
+    """At 24c80eef a knocked-off Pokemon that took an item by Trick loses it at its next switch-in;
+    at f76228a1 that state cannot arise, and the ledger leaves the item where the wire put it."""
+
+    @staticmethod
+    def _snorlax(engine):
+        return next(b for b in engine.snapshot().sides["p2"] if b.species == "Snorlax")
+
+    def test_switch_in_strips_by_revision(self) -> None:
+        for revision, stripped in ((APRIL_REVISION, False), (DECEMBER_REVISION, True)):
+            with self.subTest(revision=revision):
+                engine = PublicBattleBeliefEngine(simulator_revision=revision)
+                events = list(_events(KNOCK_OFF_THEN_TRICK))
+                for event in events[:KNOCK_OFF_SPLIT]:
+                    engine.ingest_event(event)
+                before = self._snorlax(engine)
+                self.assertEqual((before.item_removed, before.current_public_item), (False, "Choice Band"))
+                for event in events[KNOCK_OFF_SPLIT:]:
+                    engine.ingest_event(event)
+                after = self._snorlax(engine)
+                self.assertEqual(after.item_removed, stripped)
+                self.assertEqual(after.current_public_item, None if stripped else "Choice Band")
+                self.assertTrue(after.item_mutated)
+
+    def test_clone_keeps_the_knocked_off_mark(self) -> None:
+        for revision, stripped in ((APRIL_REVISION, False), (DECEMBER_REVISION, True)):
+            with self.subTest(revision=revision):
+                events = list(_events(KNOCK_OFF_THEN_TRICK))
+                engine = PublicBattleBeliefEngine.from_events(events[:KNOCK_OFF_SPLIT], simulator_revision=revision)
+                twin = engine.clone()
+                for event in events[KNOCK_OFF_SPLIT:]:
+                    twin.ingest_event(event)
+                self.assertEqual(self._snorlax(twin).item_removed, stripped)
+
+    def test_a_pokemon_never_knocked_off_keeps_a_tricked_item(self) -> None:
+        lines = [line for line in KNOCK_OFF_THEN_TRICK if "Knock Off" not in line and "-damage" not in line]
+        engine = PublicBattleBeliefEngine.from_events(_events(lines), simulator_revision=DECEMBER_REVISION)
+        self.assertEqual(self._snorlax(engine).current_public_item, "Choice Band")
+
+    def test_missing_revision_refuses_only_at_the_stripping_switch_in(self) -> None:
+        engine = PublicBattleBeliefEngine()
+        events = list(_events(KNOCK_OFF_THEN_TRICK))
+        for event in events[:KNOCK_OFF_SPLIT]:
+            engine.ingest_event(event)   # knock-off, Trick, a switch-out: none depends on the revision
+        with self.assertRaisesRegex(ValueError, "simulator_revision"):
+            engine.ingest_event(events[KNOCK_OFF_SPLIT])
+
+
+class SimulatorRevisionGoldenTest(unittest.TestCase):
+    """A fixed April-wire transcript (Sleep Talk calling a foe-targeted move into Pressure, a second
+    Sleep Talk calling a self-targeted move, Knock Off, a sleeping switch-out and return, Encore)
+    replayed under each registered revision matches the ledger output recorded before the pin
+    moved: April against main at 0c8cc9fa, December against 15c095d7 (see the generator)."""
+
+    def _assert_matches(self, golden_name: str, revision: str, produced_at: str) -> None:
+        import json
+        import sys
+
+        folder = Path(__file__).parent / "fixtures" / "belief_revision"
+        sys.path.insert(0, str(folder))
+        try:
+            import generate_golden
+        finally:
+            sys.path.remove(str(folder))
+        golden = json.loads((folder / golden_name).read_text(encoding="utf-8"))
+        self.assertIs(type(golden), dict)
+        self.assertEqual(set(golden), {"produced_at", "ledger"})
+        self.assertIs(type(golden["produced_at"]), str)
+        self.assertEqual(golden["produced_at"], produced_at)
+        replayed = json.loads(json.dumps(generate_golden.replay(revision), sort_keys=True))
+        self._assert_same_types(replayed, golden["ledger"], "ledger")
+        self.assertEqual(replayed, golden["ledger"])
+
+    def _assert_same_types(self, replayed, stored, where: str) -> None:
+        """Exact keys and exact primitive types before equality (1 is not 1.0, True is not 1)."""
+        self.assertIs(type(replayed), type(stored), where)
+        if type(stored) is dict:
+            self.assertEqual(set(replayed), set(stored), where)
+            for key in stored:
+                self._assert_same_types(replayed[key], stored[key], f"{where}.{key}")
+        elif type(stored) is list:
+            self.assertEqual(len(replayed), len(stored), where)
+            for index, (left, right) in enumerate(zip(replayed, stored)):
+                self._assert_same_types(left, right, f"{where}[{index}]")
+
+    def test_april_revision_matches_main_before_the_pin_moved(self) -> None:
+        self._assert_matches("golden_april.json", APRIL_REVISION, "0c8cc9fa3ed20a89fe7d5f9c2fd101b880b5bbf6")
+
+    def test_december_revision_matches_the_unconditional_december_ledger(self) -> None:
+        self._assert_matches("golden_december.json", DECEMBER_REVISION, "15c095d7a42aac78994069ee01381df6d3cf7f9e")
+
+    def test_knocked_off_tricked_item_transcript_by_revision(self) -> None:
+        import copy
+        import json
+        import sys
+
+        folder = Path(__file__).parent / "fixtures" / "belief_revision"
+        sys.path.insert(0, str(folder))
+        try:
+            import generate_golden
+        finally:
+            sys.path.remove(str(folder))
+        golden = json.loads((folder / "golden_knockoff_trick_april.json").read_text(encoding="utf-8"))
+        self.assertIs(type(golden), dict)
+        self.assertEqual(set(golden), {"produced_at", "ledger"})
+        self.assertEqual(golden["produced_at"], "0c8cc9fa3ed20a89fe7d5f9c2fd101b880b5bbf6")
+        name = "transcript_knockoff_trick.txt"
+        april = json.loads(json.dumps(generate_golden.replay(APRIL_REVISION, transcript=name), sort_keys=True))
+        self._assert_same_types(april, golden["ledger"], "ledger")
+        self.assertEqual(april, golden["ledger"])
+        # December differs from main's April output by exactly the stripped item of the knocked-off Snorlax.
+        expected = copy.deepcopy(golden["ledger"])
+        snorlax = [row for row in expected["sides"]["p2"] if row["species"] == "Snorlax"]
+        self.assertEqual(len(snorlax), 1)
+        self.assertEqual((snorlax[0]["item_removed"], snorlax[0]["current_public_item"]), (False, "Choice Band"))
+        snorlax[0]["item_removed"], snorlax[0]["current_public_item"] = True, None
+        december = json.loads(json.dumps(generate_golden.replay(DECEMBER_REVISION, transcript=name), sort_keys=True))
+        self._assert_same_types(december, expected, "ledger")
+        self.assertEqual(december, expected)
+
+    def test_the_goldens_differ_only_by_the_sleep_talk_pressure_charge(self) -> None:
+        import json
+
+        folder = Path(__file__).parent / "fixtures" / "belief_revision"
+        april = json.loads((folder / "golden_april.json").read_text(encoding="utf-8"))["ledger"]
+        december = json.loads((folder / "golden_december.json").read_text(encoding="utf-8"))["ledger"]
+        snorlax = [
+            (a, d) for a, d in zip(april["sides"]["p2"], december["sides"]["p2"]) if a["species"] == "Snorlax"
+        ]
+        self.assertEqual(len(snorlax), 1)
+        a, d = snorlax[0]
+        self.assertEqual(dict(a["move_uses"])["sleeptalk"], 2)
+        self.assertEqual(dict(d["move_uses"])["sleeptalk"], 3)
+        self.assertEqual({k: v for k, v in a.items() if k not in {"move_uses", "encoded_pp"}},
+                         {k: v for k, v in d.items() if k not in {"move_uses", "encoded_pp"}})
+        self.assertEqual(april["sides"]["p1"], december["sides"]["p1"])
+
+
+class SimulatorRevisionCallSiteTest(unittest.TestCase):
+    """Every production call that builds a belief ledger hands it the simulator revision of the
+    world it replays, or is named above with the reason it cannot."""
+
+    def test_every_production_ledger_call_names_a_simulator_revision(self) -> None:
+        import ast
+
+        repo_root = Path(__file__).resolve().parents[1]
+        missing, revisionless, seen = [], [], []
+        for relative, enclosing, name, node in _ledger_calls(repo_root):
+            key = (relative, enclosing, name)
+            keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+            if name in _HANDED_IN and _HANDED_IN[name] in keywords:
+                continue
+            if None in keywords:   # **kwargs forwarding: only on the allow-list
+                seen.append(key)
+                if key not in _REVISIONLESS_LEDGER_CALLS:
+                    missing.append(f"{relative}:{node.lineno} {enclosing} -> {name} (**kwargs)")
+                continue
+            value = keywords.get("simulator_revision")
+            named = value is not None and not (isinstance(value, ast.Constant) and value.value is None)
+            if named:
+                continue
+            seen.append(key)
+            if key not in _REVISIONLESS_LEDGER_CALLS:
+                (revisionless if value is not None else missing).append(f"{relative}:{node.lineno} {enclosing} -> {name}")
+        self.assertEqual(missing, [], "ledger built without simulator_revision")
+        self.assertEqual(revisionless, [], "ledger built with simulator_revision=None and no named reason")
+        for key in _REVISIONLESS_LEDGER_CALLS:
+            self.assertEqual(seen.count(key), 1, f"allow-list entry must match exactly one call: {key}")
+
+    def test_the_scan_sees_a_call_that_omits_the_revision(self) -> None:
+        import ast
+
+        tree = ast.parse("PublicBattleBeliefEngine.from_events(events, format_id=f)\nPublicBattleBeliefEngine()\n")
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertNotIn("simulator_revision", {keyword.arg for keyword in call.keywords})
+        # And the real scan finds the known production ledger calls at all.
+        repo_root = Path(__file__).resolve().parents[1]
+        found = {(relative, name) for relative, _, name, _ in _ledger_calls(repo_root)}
+        for expected in (
+            ("src/pokezero/local_showdown.py", "PublicBattleBeliefEngine"),
+            ("src/pokezero/policy_opponent_view.py", "from_events"),
+            ("src/pokezero/foulplay_bridge.py", "from_events"),
+            ("gpu_engine/fp_reply_data.py", "build_policy_opponent_view"),
+            ("src/pokezero/local_showdown.py", "own_move_states"),
+            ("gpu_engine/phase_d_protocol_world.py", "own_pp_carry"),
+            ("src/pokezero/foulplay_bridge.py", "normalize_for_player"),
+            ("src/pokezero/mirror_value_probe.py", "PublicBattleBeliefEngine"),
+            *((("scripts/encode_foulplay_capture.py", "normalize_for_player"), ("scripts/tier2_gate.py", "infer_tier2"))
+              if (repo_root / "scripts").is_dir() else ()),
+        ):
+            self.assertIn(expected, found)
+        # The wrappers are discovered from their signatures, including those that build a ledger
+        # only through another wrapper.
+        wrappers = _ledger_wrappers(repo_root)
+        for name in ("normalize_for_player", "infer_tier2", "infer_investment", "make_policy_opponent_callback",
+                     "own_move_states", "own_pp_carry", "HostFold", "OnlineBattleAgent", "_ControlledBattleState"):
+            self.assertIn(name, wrappers)
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -18,8 +18,9 @@ from gpu_engine import engine_execution_completeness as ex,engine_kernel_frame_r
 from gpu_engine import engine_lifecycle_callbacks as life,engine_public_events as public
 from gpu_engine import engine_retained_encoder_driver as driver,engine_request_source as request,engine_own_facts as own
 from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_callbacks as leftovers
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class ColorChangeOwningTests(unittest.TestCase):
  def setUp(self):
@@ -45,7 +46,7 @@ class ColorChangeOwningTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.NoDamageOwningTests.setUpClass();cls.f=fixtures.NoDamageOwningTests;cls.metadata=deepcopy(cls.f.metadata)
-  native=load_showdown_dex_cached(showdown_root());moves=dict(cls.f.dex.moves);species=dict(cls.f.dex.species);cls.names=('surf','tackle','protect','roar')
+  native=load_showdown_dex_cached(engine_showdown_root());moves=dict(cls.f.dex.moves);species=dict(cls.f.dex.species);cls.names=('surf','tackle','protect','roar')
   for name in cls.names:
    info=native.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
@@ -60,9 +61,9 @@ class ColorChangeOwningTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-color-change-source'),variants)
   labels=set(cls.f.catalog.vocabulary.tokens)|{'ability:colorchange','belief:possible_ability:colorchange','species:kecleon','species:blastoise'}
   for name in cls.names:labels|={'move:'+name,'belief:possible_move:'+name}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,cls.facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.water=cls.metadata['vocabulary']['types'].index('water');cls.normal=cls.metadata['vocabulary']['types'].index('normal');cls.color=cls.metadata['vocabulary']['abilities'].index('colorchange');cls.pressure=cls.metadata['vocabulary']['abilities'].index('pressure');cls.surf=cls.metadata['vocabulary']['moves'].index('surf')
@@ -70,7 +71,7 @@ class ColorChangeOwningTests(unittest.TestCase):
   script=r"""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),a=d.abilities.get('colorchange'),out=[];
 for(const [damage,hp,active,same,category,type]of[[10,100,true,false,'Special','Water'],[0,100,true,false,'Special','Water'],[10,0,true,false,'Special','Water'],[10,100,false,false,'Special','Water'],[10,100,true,true,'Special','Water'],[10,100,true,false,'Status','Water'],[10,100,true,false,'Special','???']]){
 const lines=[],p={hp,isActive:active,hasType:()=>same,setType(t){this.type=t;return true},toString:()=> 'p2a: Kecleon'};a.onDamagingHit.call({add:(...x)=>lines.push(x.map(String).join('|'))},damage,p,{}, {category,type});out.push({type:p.type||null,lines});}process.stdout.write(JSON.stringify({after:a.onAfterMoveSecondary===undefined,out}));"""
-  original=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertTrue(original['after']);self.assertEqual(original['out'][0],dict(type='Water',lines=['-start|p2a: Kecleon|typechange|Water|[from] ability: Color Change']));self.assertTrue(all(not x['lines']for x in original['out'][1:]))
+  original=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertTrue(original['after']);self.assertEqual(original['out'][0],dict(type='Water',lines=['-start|p2a: Kecleon|typechange|Water|[from] ability: Color Change']));self.assertTrue(all(not x['lines']for x in original['out'][1:]))
   b=8;s=states.empty_state(b);base=j.broadcast_to(j.array([self.normal,0]),s.types.shape);side=j.arange(b)%2;rows=j.arange(b);target=1-side
   s=s._replace(types=base,base_types=base,hp=j.ones_like(s.hp)*100,ability=j.ones_like(s.ability)*self.color,base_ability=j.ones_like(s.ability)*self.color)
   s=s._replace(hp=s.hp.at[2,target[2],0].set(0),types=s.types.at[3,target[3],0].set(j.array([self.water,0])),ability=s.ability.at[4,target[4],0].set(self.pressure))
@@ -126,15 +127,15 @@ const lines=[],p={hp,isActive:active,hasType:()=>same,setType(t){this.type=t;ret
   from gpu_engine import v5_hypothetical_state as mapping
   spec,metadata=TypedMappingTests().fixture();mon=spec.side_one.pokemon[0]
   missing=replace(mon,types=('ice',),base_types=None);side=replace(spec.side_one,pokemon=(missing,));changed=replace(spec,side_one=side)
-  result=mapping.map_spec(changed,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(showdown_root()))
+  result=mapping.map_spec(changed,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(engine_showdown_root()))
   self.assertIsNone(result.state);self.assertIn('changed-types-base-unavailable',result.refusals)
   original=mapping.map_spec(spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)))
   self.assertFalse(original.refusals);self.assertEqual(original.state.base_types[0,0,0].tolist(),[1,0])
   normal=replace(mon,base_types=None);normal_spec=replace(spec,side_one=replace(spec.side_one,pokemon=(normal,)))
-  mapped=mapping.map_spec(normal_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(showdown_root()))
+  mapped=mapping.map_spec(normal_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(engine_showdown_root()))
   self.assertFalse(mapped.refusals);self.assertEqual(mapped.state.base_types[0,0,0].tolist(),[1,0])
   forged=replace(missing,base_types=('ice',));forged_spec=replace(spec,side_one=replace(spec.side_one,pokemon=(forged,)))
-  rejected=mapping.map_spec(forged_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(showdown_root()))
+  rejected=mapping.map_spec(forged_spec,metadata=metadata,seed=1,turn=1,active_turns=(0,0),happiness=((7,),(255,)),dex=load_showdown_dex_cached(engine_showdown_root()))
   self.assertIsNone(rejected.state);self.assertIn('base-types-differ-original-species',rejected.refusals)
 
  def component(self):
@@ -182,7 +183,7 @@ const lines=[],p={hp,isActive:active,hasType:()=>same,setType(t){this.type=t;ret
   for team in (0,1):arrays['species'][team,0]=self.metadata['vocabulary']['species'].index('kecleon'if team==0 else'blastoise')
   arrays['ability'][0,0]=self.color
   arrays['species'][:,1]=self.metadata['vocabulary']['species'].index('vaporeon')
-  dex=load_showdown_dex_cached(showdown_root())
+  dex=load_showdown_dex_cached(engine_showdown_root())
   for team in (0,1):
    self.assertEqual(len(set(arrays['species'][team].tolist())),6)
    for slot in range(6):

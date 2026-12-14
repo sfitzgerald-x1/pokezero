@@ -25,7 +25,7 @@ function onlyActives(b) {
 function seedCases() {
   let b=create();b.p1.active[0].hp=101;seed(b);b.fieldEvent('Residual');
   const full=[b.p1.active[0].hp,b.p2.active[0].hp];b.destroy();
-  b=create();seed(b);b.p1.active[0].faint();b.faintMessages();b.fieldEvent('Residual');
+  b=create();seed(b);b.p1.active[0].faint();(b.resolveFaints||b.faintMessages).call(b);b.fieldEvent('Residual');
   const dead=b.p2.active[0].hp;b.destroy();
   b=create();b.p1.active[0].hp=50;b.p1.pokemon[1].hp=10;seed(b);
   b.makeChoices('switch 2','move 1');
@@ -61,7 +61,7 @@ function wishCases() {
   b.actions.useMove('wish',p);b.fieldEvent('Residual');b.makeChoices('switch 2','move 1');
   const switched=b.p1.active[0].hp;b.destroy();
   b=create();p=b.p1.active[0];b.actions.useMove('wish',p);b.fieldEvent('Residual');
-  p.faint();b.faintMessages();b.fieldEvent('Residual');
+  p.faint();(b.resolveFaints||b.faintMessages).call(b);b.fieldEvent('Residual');
   const dead=[p.hp,!!b.p1.slotConditions[0].wish];b.destroy();
   b=create();p=b.p1.active[0];p.hp=1;b.actions.useMove('wish',p);b.fieldEvent('Residual');
   onlyActives(b);b.field.setWeather('sandstorm',p);b.fieldEvent('Residual');

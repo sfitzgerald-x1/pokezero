@@ -10,8 +10,9 @@ import test_gpu_engine_baton_pass_transaction as fixture
 from gpu_engine import engine_baton_pass_callbacks as cb,engine_execution_completeness as ex
 from gpu_engine import engine_kernel_frame_risk as risk,engine_lifecycle_callbacks as life
 from gpu_engine import engine_public_events as public,state
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 BASE='6a55ed80787129fdfab289f20f97193e263f60c2'
 
 class DormantOutgoingTests(unittest.TestCase):
@@ -94,13 +95,13 @@ for(const [id,hook] of [['insomnia','onUpdate'],['naturalcure','onSwitchOut']])f
 }
 console.log(JSON.stringify(rows));
 """
-  rows=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+  rows=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
   for row in rows:
    self.assertEqual(row['hp'],row['before']['hp']);self.assertEqual(row['pp'],row['before']['pp'])
    self.assertEqual(row['hash'],cb.INSOMNIA_UPDATE_SHA256 if row['id']=='insomnia'else cb.NATURAL_CURE_SWITCH_OUT_SHA256)
    if not row['status']:self.assertEqual(row['lines'],[]);self.assertEqual(row['after'],'')
   self.assertEqual(rows[1]['lines'],['|-activate|p1a: Actor|ability: Insomnia'])
-  self.assertEqual(rows[5]['lines'],['|-curestatus|p1a: Actor|par|[from] ability: Natural Cure'])
+  self.assertEqual(rows[5]['lines'],['|-curestatus|p1a: Actor|par|[from] ability: Natural Cure|[silent]'])
   for name in ('insomnia','naturalcure'):
    index=self.metadata['vocabulary']['abilities'].index(name)
    self.assertFalse(bool(self.data.quiet_abilities[index]));self.assertTrue(bool(self.data.outgoing_dormant_abilities[index]))
@@ -113,7 +114,7 @@ console.log(JSON.stringify(rows));
   # entry.py, baton.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   pins = {'mechanics.py': '233bf444', 'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
   for name in ('mechanics.py','engine_retained_encoder_driver.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',pins.get(name, 'b8092a85')+':gpu_engine/'+name]),name)
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),anchored(pins.get(name, 'b8092a85'),'gpu_engine/'+name),name)
   # engine_baton_pass_callbacks.py is byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   new=ast.parse(Path(cb.__file__).read_text())
   actual=[]

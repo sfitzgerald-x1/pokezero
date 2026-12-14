@@ -74,11 +74,17 @@ class JaxRecordedAdapter:
     """Actual device fold/encode with atomic public-boundary host commitment."""
     def __init__(self,catalog,*,model=None,torch_module=None,owner_side=None,compiled_functions=None,law_prior=None):
         import jax
-        from gpu_engine import v4_encoder
+        from gpu_engine import public_moves, v4_encoder
         self.jax=jax;self.encoder=v4_encoder;self.catalog=catalog
         # set_posterior_law: the host fold's prior (None: the hash-pinned K1 prior of the catalog's bound source; a dict of
         # source-order Fractions only for a literal test source K1 does not cover).
         self.law_prior=law_prior
+        # The revision of the simulator that wrote the folded lines; the law fold's belief ledger replays its rules.
+        # It is the revision the catalog's device move ledger is bound to (validated there), never a caller's
+        # argument, so the host law fold and the device fold cannot replay different worlds.
+        rules=catalog.moves.device.rules
+        public_moves.require_simulator_revision(rules,rules.revision,world="the recorded encoder's catalog")
+        self.simulator_revision=rules.revision
         self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None
         self.model=model;self.torch=torch_module;self.registered={}
         if owner_side is not None and (type(owner_side) is not int or owner_side not in (0,1)):
@@ -128,8 +134,10 @@ class JaxRecordedAdapter:
         # V2 self_moves: the owner's protocol history (fed lines plus the requests it encodes, in order) and an explicit
         # override a caller sets for one block (literal_history); both read only under masks.self_moves.
         self._own_log=[];self._own_requests=[];self.own_lines=None
-        from .own_moves import OwnMoveHistory
-        self._move_history=OwnMoveHistory() if getattr(self.catalog,'self_moves',None) is not None else None
+        from .own_moves import OwnMoveHistory, pressure_species
+        self._move_history=(OwnMoveHistory(simulator_revision=self.simulator_revision,
+                                           pressure_species=pressure_species(self.catalog.source))
+                            if getattr(self.catalog,'self_moves',None) is not None else None)
         self._root_set_posterior=None
         # Workstream P's set_posterior_law: the owner's history for the host fold (fed lines plus encoded requests).
         self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None
@@ -195,7 +203,8 @@ class JaxRecordedAdapter:
             source=bound_source(self.catalog.source.source_hash)
             prior=self.law_prior if self.law_prior is not None else _k1_prior(source)
             fold=HostFold(source=source,dex=self.catalog.dex,prior=prior,
-                owner=('p1','p2')[owner_side],law=self.catalog.masks.set_posterior_law)
+                owner=('p1','p2')[owner_side],law=self.catalog.masks.set_posterior_law,
+                simulator_revision=self.simulator_revision)
             if not fresh:self._law_folds[owner_side]=fold
         return fold
 

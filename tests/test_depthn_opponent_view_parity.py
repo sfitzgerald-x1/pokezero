@@ -686,6 +686,9 @@ class WireReferenceTests(unittest.TestCase):
         build = object.__new__(P.ReferenceViews)
         build.source, build.dex, build.spec, build.vocab = FakeSetSource(), _dex(), V4_REPLAY_OBSERVATION_SPEC, VOCAB
         build.masks = ObservationFeatureMasks(transition_token_budget=0)
+        # __init__ (bypassed here) reads its checkout's revision; this fixture is April-recorded wire.
+        from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION
+        build.simulator_revision = CHAMPION_SHOWDOWN_REVISION
         mine = request('p2');mine['side']['pokemon'][0]['condition'] = '300/400'
         arrays, credit = build(wire(omniscient, 'p2'), mine, fp='p2', ours='p1', seed=1)
         n = arrays['numeric_features'];d = cw.peer_damage_facts(wire(omniscient, 'p1'), 0)

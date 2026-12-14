@@ -35,9 +35,9 @@ SUCCESSOR_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 DESCRIBED_REVISIONS = (CHAMPION_REVISION, SUCCESSOR_REVISION)
 
 # The revision of the engine's own mechanics. Device consumers that mirror the engine's battle bind to it.
-ENGINE_REVISION = CHAMPION_REVISION
+ENGINE_REVISION = SUCCESSOR_REVISION
 # The world revisions a wire tracker may be admitted for. Their order does not matter.
-ADMITTED_WORLD_REVISIONS = (CHAMPION_REVISION,)
+ADMITTED_WORLD_REVISIONS = (CHAMPION_REVISION, SUCCESSOR_REVISION)
 
 REPLAYED, ENGINE_ONLY, UNREACHABLE = 'replayed', 'engine-only', 'unreachable'
 _SCOPES = (REPLAYED, ENGINE_ONLY, UNREACHABLE)

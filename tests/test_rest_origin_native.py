@@ -6,6 +6,25 @@ import unittest
 AVAILABLE=all(importlib.util.find_spec(n) for n in ('jax','poke_engine'))
 
 
+class BenchRestRefundCanonicalTests(unittest.TestCase):
+    """Native credits a pending Rest refund at the next switch-in; the JAX engine (24c80eef) credits it at
+    departure. The canonical member of a benched native sleeper carries the refund in its timer."""
+
+    def test_benched_pending_refund_folds_into_the_engine_timer(self):
+        from unittest import mock
+        from gpu_engine import future_state as f
+        mon=lambda **kw:dict(dict(status='sleep',rest_turns=1,rest_sleep_pending_refund=2,sleep_turns=0),**kw)
+        for given,expected in ((mon(),(3,0)),(mon(rest_turns=2,rest_sleep_pending_refund=2),(3,0)),
+                               (mon(rest_sleep_pending_refund=0),(1,0)),(mon(status='none',rest_turns=0),(0,2)),
+                               (mon(rest_turns=0),(0,2))):
+            with self.subTest(given=given):
+                f._fold_bench_rest_refund(given)
+                self.assertEqual((given['rest_turns'],given['rest_sleep_pending_refund']),expected)
+        with mock.patch.object(f,'_engine_refunds_sleep_at_departure',return_value=False):
+            given=mon();f._fold_bench_rest_refund(given)
+            self.assertEqual((given['rest_turns'],given['rest_sleep_pending_refund']),(1,2))
+
+
 @unittest.skipUnless(AVAILABLE,'requires isolated JAX and native91 binding')
 class NativeRestOriginTests(unittest.TestCase):
     @classmethod

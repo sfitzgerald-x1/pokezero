@@ -10,7 +10,7 @@ from gpu_engine import future_state as f
 from test_gpu_engine_future_state import FAKE, fixture
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 def constructed():
@@ -63,10 +63,10 @@ class SubstituteFutureTests(unittest.TestCase):
             self.assertIn(side+'.baton_passing',{g.field for g in result.gaps})
             self.assertEqual(f._native_wire(result.raw_native)[side]['substitute_health'],60)
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Gen3 Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Gen3 Showdown')
     def test_showdown_ordinary_switch_clears_but_completed_baton_retains_substitute(self):
         specs=[dict(side=side,baton=baton) for side in (0,1) for baton in (False,True)]
-        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_substitute_future_oracle.cjs')),SHOWDOWN],
+        run=subprocess.run([NODE,str(Path(__file__).with_name('gpu_substitute_future_oracle.cjs')),engine_showdown_root_str()],
             input=json.dumps(specs),text=True,capture_output=True,check=True)
         rows=json.loads(run.stdout);self.assertEqual(len(rows),4)
         for spec,row in zip(specs,rows,strict=True):

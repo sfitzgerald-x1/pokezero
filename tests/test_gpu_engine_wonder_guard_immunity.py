@@ -13,24 +13,25 @@ from gpu_engine import engine_execution_completeness as ex,engine_lifecycle_call
 from gpu_engine import engine_retained_encoder_driver as driver,engine_request_source as request,engine_own_facts as own
 from gpu_engine import engine_leftovers_callbacks as leftovers,engine_full_v4_event_device as full
 from gpu_engine import public_belief,v4_encoder as v4,public_wire,public_inputs as inputs,transition,absorption
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class WonderGuardImmunityTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixture.NoDamageOwningTests.setUpClass();f=fixture.NoDamageOwningTests;cls.f=f
   cls.metadata=deepcopy(f.metadata);cls.metadata['vocabulary']['abilities'].append('wonderguard');cls.wg=cls.metadata['vocabulary']['abilities'].index('wonderguard')
-  dex=load_showdown_dex_cached(showdown_root());species=dict(f.dex.species,shedinja=dex.species_info('shedinja'))
+  dex=load_showdown_dex_cached(engine_showdown_root());species=dict(f.dex.species,shedinja=dex.species_info('shedinja'))
   cls.metadata['vocabulary']['species'].append('shedinja');cls.dex=ShowdownDex(f.dex.moves,species,dex.type_chart)
   variants={name:Gen3RandbatSpeciesUniverse(name,80,tuple(Gen3RandbatVariant(name+str(i),'authored',name,'authored',80,f.names,abi,'Leftovers')
       for i,abi in enumerate(('Pressure','Wonder Guard'))))for name in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-wonder-guard-type-immunity'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'ability:wonderguard','belief:possible_ability:wonderguard','species:shedinja'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,
       exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False))
-  rules=request.load_source_rules(showdown_root(),cls.metadata)
+  rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
   req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer)
   facts=own.compile_own_facts(req,cls.catalog);cls.helper=hit.compile_direct_hit_controls(engine_catalog=cls.producer)
   cls.prepared=driver.prepare(req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',
@@ -67,12 +68,25 @@ for(const [category,type,eff,imm]of [['Physical','Ground',0,false],['Special','P
 const lines=[],source={toString:()=> 'p1a: Actor'},target={toString:()=> 'p2a: Shedinja',runEffectiveness:()=>eff,runImmunity:()=>imm};
 const result=handler.call({debug:()=>{},add:(...v)=>lines.push(v.map(String).join('|'))},target,source,{id:'hiddenpower',category,type});out.push({lines,blocked:result===null});}
 process.stdout.write(JSON.stringify({out,sha:require('crypto').createHash('sha256').update(handler.toString()).digest('hex')}));'''
-  result=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+  result=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
   self.assertEqual([x['blocked']for x in result['out']],[True,True,False,False,False]);self.assertEqual(result['out'][0]['lines'],['-immune|p2a: Shedinja|[from] ability: Wonder Guard'])
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # secondary.py, entry.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   for n in ('mechanics.py','engine_no_damage_callbacks.py','engine_direct_hit_controls.py'):
-   self.assertEqual(Path('gpu_engine',n).read_bytes(),subprocess.check_output(['git','show',('233bf444:gpu_engine/' if n=='mechanics.py' else 'b8092a85:gpu_engine/')+n]))
+   expected=subprocess.check_output(['git','show',('233bf444:gpu_engine/' if n=='mechanics.py' else 'b8092a85:gpu_engine/')+n])
+   if n=='engine_no_damage_callbacks.py':
+    # Declared Showdown callback-hash delta (April f76228a1 -> target 24c80eef)
+    # for tryMoveHit, runImmunity, and isGrounded; every other byte stays identical.
+    for old_h,new_h in (
+     (b'af529997d52b6d856301bc8f958ead5963f68abc58d9568c82df24f212b0a97f',b'6a569a811b6a572db24b87fbd6e15017e9111ad665c5d43e07f1ed2c9ea33493'),
+     (b'4c7cbdb0b36ed635276037455e9ee78593e79268c4c97c70a1a892d6651c198d',b'a38963c2d0ddf6993fe99a9f6259e320d8b155d825ddaff05f923a140b2b540b'),
+     (b'41fe7f621f5d22f868652eb3a41e25e8858ca58c0194e2aaab865808830838e6',b'3443a02ff8f45c0c74005677385336ba19b8e52b81661027980f6a47732bcb10'),
+    ):
+     self.assertEqual(expected.count(old_h),1);expected=expected.replace(old_h,new_h,1)
+   actual=Path('gpu_engine',n).read_bytes()
+   self.assertEqual(actual,expected,n)
+   if n=='engine_no_damage_callbacks.py':
+    self.assertNotEqual(actual.replace(b'ignoreImmunity',b'ignoreImmun1ty',1),expected)
   self.assertEqual(int(self.runtime['public'].device.causal.wonder_guard_engine_ability),self.wg)
   self.assertEqual(int(self.runtime['public'].device.causal.wonder_guard_public_ability),self.catalog.abilities.ids['wonderguard'])
 

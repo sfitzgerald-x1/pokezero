@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE = os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated spike JAX')
@@ -147,10 +147,10 @@ class StaticTests(unittest.TestCase):
         out = self.tr.step(s, actions, self.table).state
         for x, y in zip(s, out): self.assertTrue(bool(j.array_equal(x, y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN, 'requires pinned Showdown and Node')
+    @unittest.skipUnless(NODE, 'requires pinned Showdown and Node')
     def test_pinned_gen3_contact_flags_and_actual_damaging_hit_callbacks(self):
         p = subprocess.run([NODE, str(Path(__file__).with_name('gpu_static_oracle.cjs')),
-            str(Path(SHOWDOWN).resolve())], capture_output=True, text=True)
+            engine_showdown_root_str()], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         evidence = json.loads(p.stdout)
         self.assertEqual(evidence['static_chance'], [1, 3])

@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -151,7 +151,7 @@ class SelfDestructTests(unittest.TestCase):
         self.assertEqual(int(self.play(s).state.pp[0,0,0,0]),8)
         talk=s._replace(moves=s.moves.at[0,0,0].set(self.j.array([8,1,8,8])),
             status=s.status.at[0,0,0].set(self.m.SLP),status_counter=s.status_counter.at[0,0,0].set(5))
-        self.assertEqual(self.play(talk).state.pp[0,0,0].tolist(),[9,10,10,10])
+        self.assertEqual(self.play(talk).state.pp[0,0,0].tolist(),[8,10,10,10])
 
     def test_jit_batch_prefix_and_invalid_terminal_identity(self):
         j=self.j;s=self.live(4);s=s._replace(done=s.done.at[3].set(True))
@@ -165,10 +165,10 @@ class SelfDestructTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(x[:2],y)))
         for x,y in zip(s,a.state):self.assertTrue(bool(j.array_equal(x[2:],y[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_pinned_gen3_self_ko_gates_damage_and_endings(self):
         r=subprocess.run([NODE,str(Path(__file__).with_name("gpu_self_destruct_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+            engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
         result=json.loads(r.stdout);cases=result["cases"]
         for row in result["damage"]:
@@ -190,7 +190,7 @@ class SelfDestructTests(unittest.TestCase):
         self.assertEqual(cases["pressure"]["pp"][0],6)
         for name in ("talk","talk_pressure"):
             self.assertEqual(cases[name]["hp"],[0,578])
-            self.assertEqual((cases[name]["pp"][0],cases[name]["calledPP"]),(15,8))
+            self.assertEqual((cases[name]["pp"][0],cases[name]["calledPP"]),(14 if name=="talk_pressure" else 15,8))
         self.assertEqual(cases["talk_damp"]["hp"],[1000,1000])
         self.assertEqual(cases["damp_choice"]["lock"],"explosion")
 

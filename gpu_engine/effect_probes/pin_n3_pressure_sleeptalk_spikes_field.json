@@ -1,0 +1,181 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n3_pressure_sleeptalk_spikes_field",
+ "note": "N3 target 24c80eef (#12220 / 9b5c760fc): sleeping Skarmory calls Spikes (foeSide + mustpressure -> 2 PP), Rain Dance (all -> 2 PP), and Protect (self -> 1 PP) via Sleep Talk into Pressure Zapdos.",
+ "teams": [
+  [
+   {
+    "species": "Skarmory",
+    "moves": [
+     "sleeptalk",
+     "spikes",
+     "raindance",
+     "protect"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Snorlax",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "rest",
+     "protect"
+    ],
+    "ability": "Immunity",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Smeargle",
+    "moves": [
+     "spore",
+     "splash",
+     "protect",
+     "tackle"
+    ],
+    "ability": "Own Tempo",
+    "item": ""
+   },
+   {
+    "species": "Zapdos",
+    "moves": [
+     "splash",
+     "drillpeck",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Pressure",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "talk",
+   "field": "sleep_talk.0",
+   "values": [
+    0,
+    1,
+    2
+   ]
+  }
+ ],
+ "tape_steps": {
+  "0": {
+   "draws.1.7": 3
+  }
+ },
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

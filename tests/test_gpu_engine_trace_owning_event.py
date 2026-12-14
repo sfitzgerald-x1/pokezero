@@ -1,5 +1,5 @@
 """Prospective literal entry fixtures only; no games/Native/models or replay."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str
 import ast
 from copy import deepcopy
 import hashlib
@@ -17,6 +17,7 @@ from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3Ra
 from pokezero.category_vocab import CategoryVocabulary
 import test_gpu_engine_pressure_entry_owning as fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class TraceOwningEventTests(unittest.TestCase):
  @classmethod
@@ -28,7 +29,7 @@ class TraceOwningEventTests(unittest.TestCase):
       ('Surf',),'Sturdy' if name=='absol' else 'Trace','Leftovers'),)) for name in ('snorlax','absol','gardevoir')}
   source=public_belief.compile_source(Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-trace'),variants))
   vocabulary=CategoryVocabulary(tuple(sorted(set(original.vocabulary.tokens)|{'ability:sturdy','belief:possible_ability:sturdy'})))
-  cls.catalog=v4.compile_encoder(source,original.dex,vocabulary,checkpoint_sha256='a'*64,feature_masks=fixture.encoder_fixture.V4EncoderTests.masks)
+  cls.catalog=v4.compile_encoder(source,original.dex,vocabulary,checkpoint_sha256='a'*64,feature_masks=fixture.encoder_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=entry.from_metadata(cls.metadata);cls.engine=cls.f.engine._replace(entry=cls.table)
   cls.producer=events.compile_catalog(cls.metadata,cls.engine,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixture.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))
@@ -113,7 +114,7 @@ class TraceOwningEventTests(unittest.TestCase):
   feature_entry=subprocess.check_output(['git','show','47a15a55:gpu_engine/entry.py'],text=True)
   self.assertEqual(dump_default_program(enter_body(old_entry)),dump_default_program(enter_body(feature_entry)))
   # entry.py: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
-  root=Path(showdown_root_str())
+  root=Path(engine_showdown_root_str())
   callback=(root/'data/mods/gen3/abilities.ts').read_text().split('\ttrace: {',1)[1].split('\n\t},',1)[0]
   self.assertIn('pokemon.setAbility(ability, target)',callback);self.assertIn('onUpdate: undefined',callback)
   self.assertIn('this.battle.gen > 3',(root/'sim/pokemon.ts').read_text())
@@ -176,7 +177,7 @@ process.stdout.write(JSON.stringify({ability:p.ability,lines,calls,update:typeof
   import json,shutil
   node=shutil.which('node')
   if node is None:self.skipTest('node unavailable')
-  data=json.loads(subprocess.check_output([node,'-e',script,showdown_root_str()],text=True))
+  data=json.loads(subprocess.check_output([node,'-e',script,engine_showdown_root_str()],text=True))
   self.assertEqual(data,dict(ability='sturdy',lines=['-ability|p1a: Porygon2|Sturdy|Trace|[from] ability: Trace|[of] p2a: Donphan'],calls=['End'],update='undefined'))
 
  def test_frozen_source_pins_and_legacy_copy_path_stay_closed(self):

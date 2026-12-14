@@ -764,6 +764,11 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
     accepted = jnp.where(arrival, aa & ma, jnp.where(faint, fa, jnp.where(is_move, update.admitted,
         jnp.where(is_ability, rev.admitted, jnp.where(is_trace, ta, jnp.where(is_transform, tr, True))))))
     items=context.items
+    if items is not None and item.knocked_item_lost_on_switch_in(tables.moves.rules):
+        # The replayed world's rule (its revision is the PP ledger rule's): a knocked-off arrival, by switch, drag,
+        # replacement or Baton Pass, loses the item it received since. The wire prints only a -hint here. A world whose
+        # rule keeps it (f76228a1, where the state cannot arise) traces no strip at all.
+        items=item.strip_knocked_on_arrival(items,mons,tables.items,side=side,slot=slot,encounter=data[:,0],valid=valid&arrival)
     if items is not None:
         raw=k==raw_kind
         items,ra=item.begin_event(items,mons,tables.items,item_event=(data[:,0]&3)==1,trick=(data[:,0]&3)==2,

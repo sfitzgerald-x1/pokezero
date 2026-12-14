@@ -7,7 +7,7 @@ import jax.numpy as j
 import numpy as np
 from gpu_engine import engine_before_move_blocked_callbacks as cb,engine_execution_completeness as ex,engine_kernel_frame_risk as risk,engine_lifecycle_callbacks as life,engine_public_events as public,engine_full_v4_event_device as full,engine_source_frame_witness as witness
 from gpu_engine import mechanics as m,sleep_talk as talking,v4_encoder as v4,public_wire,state,engine_direct_hit_controls as direct
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
 BASE='4bc12b59c24d4d7f2f51f1f4248c966e71b74f48'
@@ -49,8 +49,8 @@ class BeforeMoveBlockedInputTests(unittest.TestCase):
  def test_original_callbacks_default_and_legacy_closed(self):
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   self.assertEqual(static._undefined_step_globals(Path('gpu_engine/transition.py').read_text()),set());self.assertIsNone(direct.compile_direct_hit_controls(engine_catalog=self.producer).device.before_move_blocked);witness._source()
-  script="""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),out=[];for(const [status,roll,defrost,magic]of [['par',0,false,false],['par',24,false,false],['par',25,false,false],['frz',19,false,false],['frz',20,false,false],['frz',99,false,false],['frz',99,true,false],['par',0,false,true]]){const lines=[],calls=[],p={hasAbility:n=>n==='magicguard'&&magic,cureStatus:()=>lines.push('cure'),toString:()=> 'p2a: Actor'},b={randomChance:(n,z)=>{calls.push([n,z]);return roll<100*n/z;},add:(...a)=>lines.push(a.map(String).join('|'))};const r=d.conditions.get(status).onBeforeMove.call(b,p,null,{flags:{defrost}});out.push({status,roll,defrost,magic,blocked:r===false,lines,calls});}console.log(JSON.stringify(out));"""
-  v=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual([r['blocked']for r in v],[True,True,False,False,True,True,False,False]);self.assertEqual(v[0]['lines'],['cant|p2a: Actor|par']);self.assertEqual(v[4]['lines'],['cant|p2a: Actor|frz']);self.assertEqual(v[0]['calls'],[[1,4]]);self.assertEqual(v[4]['calls'],[[1,5]])
+  script="""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),out=[];for(const [status,roll,defrost,magic]of [['par',0,false,false],['par',24,false,false],['par',25,false,false],['frz',19,false,false],['frz',20,false,false],['frz',99,false,false],['frz',99,true,false],['par',0,false,true]]){const lines=[],calls=[],p={hasAbility:n=>(Array.isArray(n)?n.includes('magicguard'):n==='magicguard')&&magic,cureStatus:()=>lines.push('cure'),toString:()=> 'p2a: Actor'},b={randomChance:(n,z)=>{calls.push([n,z]);return roll<100*n/z;},add:(...a)=>lines.push(a.map(String).join('|'))};const r=d.conditions.get(status).onBeforeMove.call(b,p,null,{flags:{defrost}});out.push({status,roll,defrost,magic,blocked:r===false,lines,calls});}console.log(JSON.stringify(out));"""
+  v=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual([r['blocked']for r in v],[True,True,False,False,True,True,False,False]);self.assertEqual(v[0]['lines'],['cant|p2a: Actor|par']);self.assertEqual(v[4]['lines'],['cant|p2a: Actor|frz']);self.assertEqual(v[0]['calls'],[[1,4]]);self.assertEqual(v[4]['calls'],[[1,5]])
  def test_both_original_full_consumers_exact_cant_packets(self):
   x=self.component();b=8;z=j.zeros(b,j.int32);yes=j.ones(b,bool);f0=life.LifecycleResult(x.s,x.initial.cursor,x.initial,life.snapshot(x.start),life.snapshot(x.initial.cursor),~yes,z);owners=[]
   for owner in (0,1):

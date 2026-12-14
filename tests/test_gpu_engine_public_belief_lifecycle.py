@@ -1,6 +1,7 @@
 """Exit/cure epoch and Rest-wake inference against the actual source engine."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -15,11 +16,11 @@ class PublicBeliefLifecycleTests(unittest.TestCase):
         dex_moves=dict(cls.dex.moves)
         for name in ('healbell','aromatherapy'):dex_moves[name]=dex_moves['rest']
         cls.dex=ShowdownDex(dex_moves,cls.dex.species,cls.dex.type_chart)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.abilities=cls.a.compile_abilities(cls.host,cls.vocab,
             ability_names=('Pressure','Trace','Immunity','Natural Cure','Early Bird','Shed Skin'))
         cls.species_catalog=public_team.compile_species(cls.host,cls.dex,cls.vocab,cls.abilities)
-        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
+        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.field_catalog=public_field.compile_field(cls.vocab)
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,
             item_belief_narrowing=n,field_catalog=cls.field_catalog,sleep_tables=cls.sleep_tables) for n in (False,True)}

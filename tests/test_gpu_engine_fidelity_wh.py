@@ -181,12 +181,13 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(self.at(s, 'hp', 0)[2:4].tolist(), [0, 0]);self.assertEqual(self.at(s, 'hp', 1)[2:4].tolist(), [0, 0])
 
     def test_intimidate_switch_in_is_restored_only_later(self):
-        """Gen 3 runSwitch: SwitchIn (White Herb's onAnySwitchIn) before the entrant's Intimidate. Lanes 0/1: side 1 switches
-        in its Intimidate mon; side 0's Tackle hits it at -1 with or without the herb (equal damage), then the herb restores
-        at AfterMove. Lanes 2/3: both switch (side 0 first), no move: the herb restores at residual order 29, unless its
-        holder (poisoned at 1 HP) faints at its order-10 poison first (the herb stays). Lanes 4-6 (initial leads, side 1's
-        lead Intimidate): 4 the slower holder restores at its own runSwitch (its Tackle at 0); 5 the faster holder keeps -1
-        into its Tackle; 6 control without the herb."""
+        """Showdown 24c80eef Gen 3 runSwitch (data/mods/gen4/items.ts:465-468, sim/battle-actions.ts:228-249):
+        Intimidate (priority 2) precedes White Herb's onAnySwitchIn (priority 0) inside SwitchIn.
+        Lanes 0/1: side 1 switches in Intimidate; lane 0's White Herb restores immediately so Tackle hits at 0 Atk
+        (more damage than lane 1 at -1 Atk). Lanes 2/3: both switch (side 0 first), no move: White Herb restores inside
+        side 1's SwitchIn BEFORE residual poison KOs lane 3 (so lane 3's herb IS consumed too). Lanes 4-6 (initial leads,
+        side 1's lead Intimidate): both slower (lane 4) and faster (lane 5) White Herb holders restore at Turn-0 SwitchIn
+        and hit at 0 Atk (more damage than lane 6 without the herb)."""
         lead = {'ability': [((1, 0), INTIMIDATE)], 'entry_pending': [((0,), True), ((1,), True)]}
         slow = [((0, 0, 5), 150)]
         lanes = [{'item': [((0, 0), HERB)]}, {'item': [((0, 0), LEFTOVERS)]}, {'item': [((0, 1), HERB)]},
@@ -196,15 +197,15 @@ class TransitionTests(unittest.TestCase):
         a0 = j.asarray([0, 0, 4, 4, 0, 0, 0, 0]);a1 = j.asarray([4, 4, 4, 4, 0, 0, 0, 0])
         s = self.play(self.build(lanes, move=TACKLE), self.chance(), a0=a0, a1=a1)
         hp = np.asarray(s.hp)
-        self.assertEqual(hp[0, 1, 1], hp[1, 1, 1]);self.assertLess(hp[0, 1, 1], 400)              # both hit at -1
+        self.assertGreater(400 - int(hp[0, 1, 1]), 400 - int(hp[1, 1, 1]))                         # lane 0 hit at 0, lane 1 at -1
         self.assertEqual(np.asarray(s.boosts)[:2, 0, 0, 0].tolist(), [0, -1])
         self.assertEqual(self.at(s, 'item', 0)[:2].tolist(), [0, LEFTOVERS])
         self.assertEqual((int(np.asarray(s.boosts)[2, 0, 1, 0]), int(self.at(s, 'item', 0, 1)[2])), (0, 0))
-        self.assertEqual((int(hp[3, 0, 1]), int(self.at(s, 'item', 0, 1)[3])), (0, HERB))
+        self.assertEqual((int(hp[3, 0, 1]), int(self.at(s, 'item', 0, 1)[3])), (0, 0))              # consumed at SwitchIn before poison KO
         self.assertEqual(np.asarray(s.boosts)[4:7, 0, 0, 0].tolist(), [0, 0, -1])
         self.assertEqual(self.at(s, 'item', 0)[4:7].tolist(), [0, 0, LEFTOVERS])
-        self.assertGreater(400 - int(hp[4, 1, 0]), 400 - int(hp[5, 1, 0]))                        # lane 4 hit at 0
-        self.assertEqual(int(hp[5, 1, 0]), int(hp[6, 1, 0]))                                       # 5 and 6 at -1
+        self.assertEqual(int(hp[4, 1, 0]), int(hp[5, 1, 0]))                                       # both leads hit at 0
+        self.assertGreater(400 - int(hp[5, 1, 0]), 400 - int(hp[6, 1, 0]))                         # lane 6 at -1
 
     def test_baton_passed_drops_are_restored_on_entry(self):
         """Side 0 at -2 Atk Baton Passes (the turn waits, every lane); its recipient (party 1) holds the herb in lane 0,

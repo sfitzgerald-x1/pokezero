@@ -176,8 +176,20 @@ def audit_evidence(payload,plan,entry):
 def _batched(raw):
     import numpy as np
     from .state import BattleState
-    return BattleState(**{name:np.asarray([raw[name]],dtype=np.uint32 if name in ('keys','volatile')
-        else None) for name in BattleState._fields})
+    # A saved root from before PR 2 has no switch-queue suspension fields: neutral defaults (-1, False).
+    # Every other field is still required.
+    # Such a root also predates attract_source (PR 3): its relation, if any, is bound once to the then-opposing living
+    # active, or the root is refused (finite_gameplay_comparison.historical_attract_source); the step never rebinds it.
+    if 'attract_source' not in raw:
+        from .finite_gameplay_comparison import historical_attract_source
+        source = historical_attract_source({name: np.asarray([raw[name]]) for name in
+            ('volatile', 'active', 'hp', 'pending_residual', 'forced_switch', 'entry_pending', 'baton_pass') if name in raw})
+        raw = {**raw, 'attract_source': source[0].tolist()}
+    raw = {**{'queued_switch_target': [-1, -1], 'queued_run_switch': [False, False]}, **raw}
+    return BattleState(**{name: np.asarray([raw[name]], dtype=np.uint32 if name in ('keys', 'volatile')
+        else np.int32 if name in ('queued_switch_target', 'attract_source') else np.bool_ if name == 'queued_run_switch'
+        else None)
+        for name in BattleState._fields})
 
 
 def audit_dispatch(root,context,entry):

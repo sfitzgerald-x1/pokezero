@@ -121,7 +121,7 @@ def reprocess_saved(measurement_bytes, native_result_bytes, catalog, *, expected
 
 def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_start, env_config=None,
                   original_ivs=None):
-    from .finite_gameplay_comparison import STATE_FIELDS, STATE_SCHEMAS, _restore_closed_state
+    from .finite_gameplay_comparison import STATE_FIELDS, STATE_SCHEMAS, missing_saved_cure, restore_state
 
     if original_ivs is not None and original_ivs.pool_sha256 != measured.get('pool_receipt', {}).get('pool_sha256'):
         raise ValueError('saved measurement original pool binding differs')
@@ -145,18 +145,21 @@ def compare_saved(measured, pool, catalog, *, showdown_root, node, native_seed_s
     if any(value.shape[0] != len(ids) for value in (*arrays.values(), *capture)):
         raise ValueError('original saved constructor batch shape required')
     legacy = set(state_packet) != STATE_FIELDS
+    # Only layouts before the saved Shed Skin bank lack chance operands; a layout from before PR 2's
+    # switch-queue suspension leaves lacks only those neutral fields (-1, False) and decodes on closed and suspended turns.
+    no_cure = missing_saved_cure(state_packet)
     if legacy and (arrays['pending_residual'].shape != (len(ids),)
             or arrays['pending_residual'].dtype != np.bool_):
         raise ValueError('literal legacy pending-residual flags required')
     rows = []
     for index, root_id in enumerate(ids):
         values = {name:value[index:index+1] for name,value in arrays.items()}
-        if legacy and arrays['pending_residual'][index]:
+        if no_cure and arrays['pending_residual'][index]:
             rows.append(dict(root_id=root_id,state_status='UNKNOWN',owners=[],
                 error=dict(type='MISSING_SAVED_SHED_SKIN_BLOCK',
                     message='Legacy suspended state has no saved cure roll.')))
             continue
-        state = _restore_closed_state(values) if legacy else BattleState(**values)
+        state = restore_state(values) if legacy else BattleState(**values)
         actual = captured_observations(measured, index, len(ids))
         # B=1 slicing preserves the actual packet and allows each refused owner
         # to remain absent independently. Native seeds retain original ordinal.
@@ -200,9 +203,10 @@ def main(argv=None):
     vocab=CategoryVocabulary(tuple(vocabulary['tokens']),vocabulary['oov_buckets'],vocabulary['aliases'])
     source=load_gen3_randbat_source_cached(args.showdown_root)
     masks=CHAMPION_CONTRACT['feature_masks']
+    from .public_moves import checkout_simulator_revision
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),
         load_showdown_dex_cached(args.showdown_root),vocab,
-        checkpoint_sha256=vocabulary['checkpoint_sha256'],feature_masks=masks)
+        simulator_revision=checkout_simulator_revision(args.showdown_root),checkpoint_sha256=vocabulary['checkpoint_sha256'],feature_masks=masks)
     config=champion_env_config(showdown_root=args.showdown_root,node=args.node,vocabulary=vocab,masks=masks)
     if args.native_result is not None:
         result=reprocess_saved(raw,args.native_result.read_bytes(),catalog,env_config=config,

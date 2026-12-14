@@ -1532,6 +1532,25 @@ class CanonicalCorpusTests(unittest.TestCase):
         self.assertEqual(counts, {k: CANONICAL_CORPUS[k] for k in ('stored_steps', 'stored_rows', 'decision_states')})
         self.assertEqual((counts['stored_steps'], counts['stored_rows'], counts['decision_states']), (15, 480, 657))
 
+    def test_the_five_attract_cells_are_terminal_with_no_seat_requested(self):
+        """PR 3's attract_source loads neutral (-1) for this historical corpus. Its ATTRACT cells are exactly five, all in
+        game row 27 (steps 80, 98, 118, 140 and 165), each terminal with neither seat requested and the opposing active at
+        zero HP, so none of the 657 decisions carries an infatuation whose source the leaf would have to name."""
+        arrays = _fixture_arrays()
+        cells = []
+        for k in range(len(arrays['steps'])):
+            volatile = arrays[f'{k}/state.volatile'].astype(np.int64)
+            for b, side, slot in np.argwhere((volatile & 128) != 0):
+                cells.append((int(b), int(arrays['steps'][k]), int(side), int(slot), k))
+        self.assertEqual(sorted({(b, step) for b, step, *_ in cells}), [(27, 80), (27, 98), (27, 118), (27, 140), (27, 165)])
+        for b, step, side, slot, k in cells:
+            with self.subTest(game=b, step=step):
+                self.assertTrue(bool(arrays[f'{k}/state.done'][b]))
+                self.assertFalse(bool(np.any(arrays['requested'][k][b])))
+                foe = int(arrays[f'{k}/state.active'][b, 1 - side])
+                self.assertEqual(int(arrays[f'{k}/state.hp'][b, 1 - side, foe]), 0)
+                self.assertNotIn(f'{k}/state.attract_source', arrays)
+
     def test_lowered_active_hp_is_refused(self):
         """Active HP lowered by one at 143 decision-bearing positions, everything else (the header included) as
         committed: refused by the stored-bytes digest."""

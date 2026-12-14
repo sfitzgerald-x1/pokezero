@@ -1,0 +1,210 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_encore_slower_walrein",
+  "pin_cause": "encore_slower_after_moved",
+  "note": "Cause 3: Slower Walrein Encores faster Starmie after Starmie already moved; Dec Encore ends 1 turn earlier.",
+  "teams": [
+    [
+      {
+        "species": "Walrein",
+        "level": 70,
+        "ability": "Thick Fat",
+        "item": "Leftovers",
+        "moves": [
+          "encore",
+          "protect",
+          "splash",
+          "surf"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Starmie",
+        "level": 85,
+        "ability": "Illuminate",
+        "item": "Leftovers",
+        "moves": [
+          "recover",
+          "splash",
+          "protect",
+          "surf"
+        ]
+      },
+      {
+        "species": "Blissey",
+        "level": 75,
+        "ability": "Serene Grace",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "softboiled",
+          "protect",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "peck"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ]
+      },
+      {
+        "species": "Suicune",
+        "level": 75,
+        "ability": "Pressure",
+        "item": "Leftovers",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "icebeam"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 2",
+      "move 1"
+    ],
+    [
+      "move 1",
+      "move 2"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ],
+    [
+      "move 3",
+      "move 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "dur",
+      "field": "draws.0.7",
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "name": "dmg",
+      "field": "draws.0.5",
+      "values": [
+        0,
+        15
+      ]
+    }
+  ]
+}

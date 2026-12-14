@@ -72,7 +72,7 @@ process.stdout.write(JSON.stringify({rows,conditions,tryMoveHit,source_tree:veri
             and int(t.priority[i])==row['priority']and float(t.accuracy[i])==float(row['accuracy']))
         for name in ('self_boosts','heal_half','rest','haze','substitute','protect','endure','heal_bell','weather_heal','pain_split','belly_drum','hit_spa_drop','bypass_sub'):
             mask[i] &= not bool(np.any(np.asarray(getattr(e,name)[i])!=0))
-    if descriptor['tryMoveHit']!='af529997d52b6d856301bc8f958ead5963f68abc58d9568c82df24f212b0a97f':raise ValueError('original Gen3 accuracy branch changed')
+    if descriptor['tryMoveHit']!='6a569a811b6a572db24b87fbd6e15017e9111ad665c5d43e07f1ed2c9ea33493':raise ValueError('original Gen3 accuracy branch changed')
     wisp=0
     for i,row in enumerate(descriptor['rows']):
         if mask[i] and row['id']=='willowisp' and row['type']=='Fire' and row['ignoreImmunity'] is True and row['accuracy']==75 and row['priority']==0 and int(t.type[i])==metadata['vocabulary']['types'].index('fire') and not bool(t.always_hit[i]):wisp=i

@@ -323,7 +323,9 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
     def test_counterexample_random_play_leg_deleted_and_options_refused(self):
         self.assertFalse(hasattr(CD, 'parse_random_play'))
         self.assertNotIn('random_play', CD.SECTIONS)
-        self.assertFalse((ROOT / 'gpu_engine' / 'pin_gate_receipt.py').exists())
+        # The random-play gate's own receipt module (gpu_engine/pin_gate_receipt.py) belongs to that gate, not to this
+        # script: the script must not import or reach it.
+        self.assertNotIn('pin_gate_receipt', SCRIPT.read_text())
 
         # random_play declared section -> Refused
         with self.assertRaises(CD.Refused):

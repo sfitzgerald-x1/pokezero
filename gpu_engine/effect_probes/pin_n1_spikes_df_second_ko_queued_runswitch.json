@@ -1,0 +1,178 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n1_spikes_df_second_ko_queued_runswitch",
+ "note": "Cause #6 (Case 6.2): p2 side has Spikes. Double faint via Explosion. Faster outgoing p1 sends Gyarados (Intimidate, survives -> queues runSwitch), slower outgoing p2 sends Shedinja (1 HP, KO by Spikes). checkFainted requests ONLY p2 while Gyarados runSwitch stays queued; p2 sends Snorlax -> batched runSwitch fires Gyarados Intimidate onto Snorlax.",
+ "teams": [
+  [
+   {
+    "species": "Forretress",
+    "moves": [
+     "spikes",
+     "explosion",
+     "splash",
+     "protect"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Gyarados",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "dragondance"
+    ],
+    "ability": "Intimidate",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Pineco",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "tackle"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "swordsdance"
+    ],
+    "ability": "Wonder Guard",
+    "item": ""
+   },
+   {
+    "species": "Snorlax",
+    "moves": [
+     "splash",
+     "protect",
+     "rest",
+     "bodyslam"
+    ],
+    "ability": "Thick Fat",
+    "item": "",
+    "level": 100
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "",
+   "switch 3"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

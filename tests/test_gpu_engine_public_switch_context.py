@@ -1,6 +1,7 @@
 """Raw pending-switch chronology and checkpoint parity in the complete fold."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -19,7 +20,7 @@ class SwitchContextTests(unittest.TestCase):
         raw=replace(raw,universes=universes);source=public_belief.compile_source(raw)
         labels=set(f.vocab.tokens)|{'ability:intimidate','belief:possible_ability:intimidate'}
         vocab=CategoryVocabulary(tuple(sorted(labels)))
-        catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks)
+        catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         f.source,f.vocab,f.catalog=source,vocab,catalog
         f.public=SimpleNamespace(source=raw,prefix=('|switch|p1a: Nick|Snorlax, L80|100/100',
             '|switch|p2a: Absol|Absol, L80|100/100'))

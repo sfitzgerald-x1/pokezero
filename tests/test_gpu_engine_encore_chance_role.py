@@ -1,7 +1,7 @@
 """Original callbacks on inert objects only; no Native battle/game/RNG sampling."""
 import hashlib,json,subprocess,unittest
 from pathlib import Path
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 
 SCRIPT=r'''
 const path=require('path'),crypto=require('crypto'),hookPath=process.argv[1],root=process.argv[2],mode=process.argv[3];
@@ -61,16 +61,16 @@ process.stdout.write(JSON.stringify({sources,callbacks_unchanged:condition.durat
 
 class EncoreChanceRoleTests(unittest.TestCase):
  def run_component(self,mode):
-  raw=subprocess.check_output(['node','-e',SCRIPT,str(Path('gpu_engine/chance_hooks.cjs').resolve()),str(showdown_root()),mode],text=True)
+  raw=subprocess.check_output(['node','-e',SCRIPT,str(Path('gpu_engine/chance_hooks.cjs').resolve()),str(engine_showdown_root()),mode],text=True)
   data=json.loads(raw);Path('/tmp/pokezero-encore-chance-'+mode+'-current.json').write_text(json.dumps(data,sort_keys=True)+'\n');return data
  def test_original_duration_and_queue_correspondence_both_actors_all_four_draws(self):
-  data=self.run_component('positive');self.assertTrue(data['callbacks_unchanged']);self.assertEqual(data['sources'],dict(duration='5fa95c56ee1187568ff774129ba7816873d4d6a4806130268725463caea45786',start='65cca25468443dea05dd74c855318f3668d29f5a791838ef10d845536937eeca',addVolatile='cddf90eeb6711d33592f46b063e3f804f395d5dfe9ec8ccd833540d4280add51'))
+  data=self.run_component('positive');self.assertTrue(data['callbacks_unchanged']);self.assertEqual(data['sources'],dict(duration='5fa95c56ee1187568ff774129ba7816873d4d6a4806130268725463caea45786',start='d8eaf449a1013a4f047d9c3217e84134f009a6bb33ee590aadd8a7d65d522cc2',addVolatile='cddf90eeb6711d33592f46b063e3f804f395d5dfe9ec8ccd833540d4280add51'))
   for row in data['rows']:
    with self.subTest(name=row['name']):
-    self.assertIsNone(row['error']);self.assertEqual(row['duration'],3+row['draw']+int(not row['queued']));self.assertEqual(row['fallback'],[])
+    self.assertIsNone(row['error']);self.assertEqual(row['duration'],3+row['draw']);self.assertEqual(row['fallback'],[])
     coupled=[x for x in row['events']if x['kind']=='COUPLED'];self.assertEqual([(x['role'],x['side'],x['raw'])for x in coupled],[('encore_duration',row['actor'],row['draw'])])
     self.assertEqual(row['lines'],[f"-start|p{2-row['actor']}a: UNIT|Encore"])
-  engine=Path('gpu_engine/encore.py').read_text();self.assertIn('duration=3+roll+(~jnp.asarray(queued)).astype(jnp.int32)',engine)
+  engine=Path('gpu_engine/encore.py').read_text();self.assertIn('duration=3+roll\n',engine)
   self.assertIn('work=repeating.apply(work,foe,move,chance[:,7],table.encore',Path('gpu_engine/transition.py').read_text())
  def test_noncallback_called_missing_context_mixed_roles_and_source_drift_stay_unknown(self):
   for mode in ('negative','source_drift','callsite_drift','no_path'):

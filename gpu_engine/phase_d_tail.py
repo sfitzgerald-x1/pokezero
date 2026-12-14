@@ -1,11 +1,68 @@
 """Final bounded Phase D tail: positive public facts, no truth donor."""
 from dataclasses import replace
+from types import MappingProxyType
 
 import numpy as np
 from pokezero.dex import normalize_id
 
 
-def replacement_phase(request,payload,lines):
+# Whether a Spikes KO during a simultaneous replacement leaves the other side's replacement queued, per registered
+# simulator revision (the April champion's contract revision, then the engine's mechanics revision; tests bind both).
+#   f76228a1: switchIn queues each entrant's runSwitch, which carries Spikes, so both replacements install before any
+#     Spikes damage, and no replacement is requested while a switch is still queued.
+#   24c80eef: switchIn runs EntryHazard per entrant before the next one installs (sim/battle-actions.ts:195-206), and
+#     Gen 3 checkFainted requests the fainted side's next replacement while the other side's switch is still queued
+#     (data/mods/gen3/scripts.ts:16-33); the queued switch then runs after the new one (sim/battle.ts:3080-3095,
+#     commitChoices: the new choices are inserted before the saved queue). The engine carries the two queue leaves
+#     (gpu_engine/state.py queued_switch_target, queued_run_switch; transition.py replacement batch).
+_SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE = MappingProxyType({
+    'f76228a1354b5d0f307ca2d16101294ad3a2308b': False,
+    '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7': True,
+})
+
+
+def spikes_ko_suspends_replacement_queue(simulator_revision):
+    """The one reader of the rule above: an exact registered revision string, else refused by name."""
+    if type(simulator_revision) is not str or simulator_revision not in _SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE:
+        raise ValueError('PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED')
+    return _SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE[simulator_revision]
+
+
+def _replacement_queue(window,owner,payload,simulator_revision):
+    """Per seat, whether an installed replacement's runSwitch is still queued (``state.queued_run_switch``).
+
+    Read from the public window only, and only where the rule differs between revisions: the owner's dead active
+    entered as a replacement in this phase (its previous active fainted first) and fainted in turn, while the other
+    side had fainted before that replacement. Then, at 24c80eef:
+      - the other side's replacement shows no switch line: its switch is suspended in the queue and its target is the
+        other side's private choice, which no public line names. That root is REFUSED by name,
+        PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE; the search request is answered constructor_refused and no world
+        is built (depthn_live_search causes);
+      - the other side's replacement installed before the owner's: its runSwitch waits for the owner's next
+        replacement, so that seat's queued_run_switch is True (and queued_switch_target stays -1 on both seats).
+    At f76228a1 neither leaf is set, as before.
+    """
+    queued=[False,False]
+    foe='p2' if owner=='p1' else 'p1'
+    def rows(side,kinds):return [i for i,row in enumerate(window) if len(row)>2 and row[1] in kinds and row[2][:3]==side+'a']
+    own_events=sorted([(i,'switch') for i in rows(owner,('switch',))]+[(i,'faint') for i in rows(owner,('faint',))])
+    switches=[k for k,(i,kind) in enumerate(own_events) if kind=='switch']
+    if not switches:return tuple(queued)
+    last=switches[-1];entered=own_events[last][0]
+    if last==0 or own_events[last-1][1]!='faint' or not any(kind=='faint' for _,kind in own_events[last+1:]):return tuple(queued)
+    foe_faints=[i for i in rows(foe,('faint',)) if i<entered]
+    if not foe_faints:return tuple(queued)
+    if not spikes_ko_suspends_replacement_queue(simulator_revision):return tuple(queued)
+    installed=[i for i in rows(foe,('switch',)) if i>foe_faints[-1]]
+    if not installed:raise ValueError('PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE')
+    members=[row for row in payload['sides'][foe]['pokemon'] if row.get('active')is True]
+    if installed[0]>entered or len(members)!=1 or str(members[0].get('condition','')).split()[:1]==['0']:
+        raise ValueError('PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE')
+    queued[int(foe[1])-1]=True
+    return tuple(queued)
+
+
+def replacement_phase(request,payload,lines,*,simulator_revision=None):
     if not any(request.get('forceSwitch',())):return None
     party=request.get('side',{}).get('pokemon',());owner=request.get('side',{}).get('id')
     active=[row for row in party if row.get('active')is True]
@@ -39,7 +96,8 @@ def replacement_phase(request,payload,lines):
         if len(p)>2 and p[1] in ('switch','drag','replace'):ages[int(p[2][1])-1]=0
         elif len(p)>1 and p[1]=='turn':ages=[None if age is None else age+1 for age in ages]
     if any(age is None for age in ages):raise ValueError('PUBLIC_REPLACEMENT_AGE_UNAVAILABLE')
-    return dict(pending_residual=not paid,queued_actor=-1,turn=payload['turn'],ages=tuple(ages))
+    queued_run_switch=_replacement_queue(window,owner,payload,simulator_revision)
+    return dict(pending_residual=not paid,queued_actor=-1,turn=payload['turn'],ages=tuple(ages),queued_run_switch=queued_run_switch)
 
 
 def fresh_substitutes(payload,lines,origins=None):
@@ -87,10 +145,10 @@ def wish_facts(payload):
     return result
 
 
-def inspect_facts(request,payload,lines):
+def inspect_facts(request,payload,lines,*,simulator_revision=None):
     checks=[];result=dict(turn=payload.get('turn'))
     for key,kind,fn in (
-            ('replacement','PUBLIC_REPLACEMENT_PHASE',lambda:replacement_phase(request,payload,lines)),
+            ('replacement','PUBLIC_REPLACEMENT_PHASE',lambda:replacement_phase(request,payload,lines,simulator_revision=simulator_revision)),
             ('wish_set_turns','PUBLIC_WISH_TIMING',lambda:wish_facts(payload))):
         try:result[key]=fn()
         except (ValueError,KeyError,IndexError,TypeError) as error:
@@ -104,8 +162,15 @@ def inspect_facts(request,payload,lines):
     return checks,result
 
 
+def simulator_revision(public):
+    """The simulator revision whose rules the public root replays: its belief engine's. A root that carries none gives
+    None, which replacement_phase refuses by name wherever the replacement-queue rule applies (and nowhere else)."""
+    try:return public.context.public_materialization_state.belief_engine.simulator_revision
+    except AttributeError:return None
+
+
 def facts(public,request,lines):
-    checks,result=inspect_facts(request,public.materialization_payload,lines)
+    checks,result=inspect_facts(request,public.materialization_payload,lines,simulator_revision=simulator_revision(public))
     for check in checks:
         if check['status']=='TRIGGERED':raise ValueError(check['kind'])
     return result
@@ -179,6 +244,13 @@ def restore(state,original_spec,cursors,tail,*,metadata,checks):
                 elif last.startswith('switch:'):state=state._replace(last_action_kind=_put(state.last_action_kind,(0,seat),1),last_action_index=_put(state.last_action_index,(0,seat),cursor))
                 else:raise ValueError('PUBLIC_REPLACEMENT_LAST_MOVE_UNAVAILABLE')
         alive=j.any(state.hp>0,axis=2);hp=j.take_along_axis(state.hp,state.active[...,None],axis=2)[...,0]
+        queued_run_switch=phase['queued_run_switch']
+        if type(queued_run_switch) is not tuple or len(queued_run_switch)!=2 or any(type(x) is not bool for x in queued_run_switch):
+            raise ValueError('PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE')
+        if any(queued_run_switch) and 'queued_run_switch' not in state._fields:raise ValueError('PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE')
+        if 'queued_run_switch' in state._fields:
+            state=state._replace(queued_run_switch=j.array([queued_run_switch],bool),
+                queued_switch_target=j.full_like(state.queued_switch_target,-1))
         state=state._replace(forced_switch=(hp<=0)&alive,pending_residual=j.array([phase['pending_residual']]),
             queued_actor=j.array([-1],j.int32),queued_actions=j.zeros_like(state.queued_actions),queued_stall=j.zeros_like(state.queued_stall),
             turn=j.array([phase['turn']],j.int32),active_turns=j.array([phase['ages']],j.int32))

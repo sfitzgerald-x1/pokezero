@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 NODE=os.environ.get('NODE') or shutil.which('node')
-SHOWDOWN=os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+from _showdown_root import engine_showdown_root_str
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -105,9 +105,9 @@ class HustleTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(eager),self.jax.tree.leaves(small)):
             self.assertTrue(bool(j.array_equal(x[:2],y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,'requires pinned Showdown')
+    @unittest.skipUnless(NODE,'requires pinned Showdown')
     def test_pinned_showdown_all_accuracy_cells_damage_and_confusion(self):
-        r=subprocess.run([NODE,str(Path(__file__).with_name('gpu_hustle_oracle.cjs')),SHOWDOWN],
+        r=subprocess.run([NODE,str(Path(__file__).with_name('gpu_hustle_oracle.cjs')),engine_showdown_root_str()],
             text=True,capture_output=True)
         self.assertEqual(r.returncode,0,r.stderr);d=json.loads(r.stdout)
         self.assertEqual(d['metadata'],self.metadata)

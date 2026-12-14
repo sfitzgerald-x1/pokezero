@@ -26,6 +26,7 @@ from pokezero import v5_gumbel as original
 from gpu_engine import d3_depthn_gate as gate, depthn_oracle, device_public_teacher_batch as batch, device_public_world_state as mapping
 from tests import test_gpu_engine_champion_evaluator as C, test_gpu_engine_depthn_oracle as N
 from _showdown_root import requires_showdown, showdown_root
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 TURNS = (2,) * 50 + (5,) * 50 + (12,) * 50 + (25,) * 50   # band-major, 50 per turn band, as the roster
 FLAGS = ('--constructor-roster', 'roster.json', 'a' * 64, '--showdown-root', 'showdown', '--node-binary', 'node', '--constructor-metadata', 'metadata.json',
@@ -619,7 +620,7 @@ class TablesBridgeTests(unittest.TestCase):
         cls.metadata = json.loads(subprocess.check_output(['node', '-e', script, str(gate.REPO_ROOT / 'gpu_engine/generate_teams.cjs'), str(root)], text=True))
         vocabulary = gen3_category_vocabulary(root, include_feature_pack_v4=True)
         cls.catalog = v4_encoder.compile_encoder(public_belief.compile_source(load_gen3_randbat_source_cached(root)), load_showdown_dex_cached(root), vocabulary,
-            checkpoint_sha256='a' * 64, feature_masks=CHAMPION_CONTRACT['feature_masks'])
+            checkpoint_sha256='a' * 64, feature_masks=CHAMPION_CONTRACT['feature_masks'], simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def documents(self):
         """(bank, constructor) metadata: the generator's static metadata with the four statistics keys at different values on each side."""
@@ -654,7 +655,7 @@ class TablesBridgeTests(unittest.TestCase):
         from gpu_engine import constructor_worlds as cw, public_belief, v4_encoder
         root = showdown_root();masks = dict(CHAMPION_CONTRACT['feature_masks'], stats_block=not CHAMPION_CONTRACT['feature_masks']['stats_block'])
         flipped = v4_encoder.compile_encoder(public_belief.compile_source(load_gen3_randbat_source_cached(root)), load_showdown_dex_cached(root),
-            gen3_category_vocabulary(root, include_feature_pack_v4=True), checkpoint_sha256='a' * 64, feature_masks=masks)
+            gen3_category_vocabulary(root, include_feature_pack_v4=True), checkpoint_sha256='a' * 64, feature_masks=masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         bank, live = self.documents();mine, theirs = cw.engine_tables(live, self.catalog), cw.engine_tables(live, flipped)
         self.assertEqual(cw.tables_differences(dict(engine=mine[0]), dict(engine=theirs[0])), [])   # the engine tables do not read the catalog
         with self.assertRaisesRegex(ValueError, r"compiled tables differ \(TABLES_BRIDGE\): tables\['observation'\]\."):

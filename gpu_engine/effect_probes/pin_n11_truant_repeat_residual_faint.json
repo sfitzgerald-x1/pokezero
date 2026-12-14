@@ -1,0 +1,186 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n11_truant_repeat_residual_faint",
+ "note": "Repeat Trace after switch-out on post-residual faint (April->December change, upstream 477b52cd0 / #11803): Gardevoir Traces Truant on Turn 1 (residual sets truantTurn=true & volatiles['truant']), switches out Turn 2 to Shedinja in Sandstorm (clearVolatile keeps truantTurn=true and clears volatiles['truant']), Shedinja faints during Turn 2 residual, Gardevoir returns post-residual and repeat-Traces Truant with NO residual before Turn 3 -> at 24c80eef onBeforeMove checks volatiles['truant'] (absent), so Gardevoir ACTs Turn 3 (residual flips truantTurn true->false) AND ACTs AGAIN Turn 4 (residual flips false->true) AND LOAFs Turn 5. Exact on December 24c80eef; differs from April f76228a1 on Turn 3.",
+ "teams": [
+  [
+   {
+    "species": "Tyranitar",
+    "moves": [
+     "splash",
+     "protect",
+     "crunch",
+     "rockslide"
+    ],
+    "ability": "Sand Stream",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Gardevoir",
+    "moves": [
+     "psychic",
+     "splash",
+     "protect",
+     "calmmind"
+    ],
+    "ability": "Trace",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "scratch",
+     "shadowball"
+    ],
+    "ability": "Wonder Guard",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "level": 75
+   }
+  ],
+  [
+   {
+    "species": "Slaking",
+    "moves": [
+     "splash",
+     "earthquake",
+     "protect",
+     "return"
+    ],
+    "ability": "Truant",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Natural Cure",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 75
+   }
+  ]
+ ],
+ "script": [
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "switch 3",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

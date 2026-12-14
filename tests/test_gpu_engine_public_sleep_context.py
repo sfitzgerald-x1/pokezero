@@ -1,6 +1,7 @@
 """Real sleep facts share lifecycle, clocks and atomic stream rollback."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -12,8 +13,8 @@ class PublicSleepContextTests(unittest.TestCase):
         from gpu_engine import public_sleep,public_damage
         fixtures.PublicFieldContextTests.setUpClass.__func__(cls)
         configure_truant(cls)
-        cls.sl=public_sleep;cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.sl=public_sleep;cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=ENGINE_MECHANICS_REVISION)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.field_catalog=cls.f.compile_field(cls.vocab);cls.damage_tables=public_damage.compile_damage(cls.vocab)
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,
@@ -43,7 +44,7 @@ class PublicSleepContextTests(unittest.TestCase):
         check=PublicSleepTests();check.sleep,check.sleep_tables,check.reference=self.sl,self.sleep_tables,self.s
         check.catalog,check.vocab=self.species_catalog,self.vocab
         engine=self.Reference.from_events([self.s._public_event_from_line(x) for x in lines],
-            format_id='gen3randombattle',set_source=self.source)
+            format_id='gen3randombattle',set_source=self.source,simulator_revision=ENGINE_MECHANICS_REVISION)
         book=tuple({self.s._normalize_identifier(self.species_catalog.names[int(result.mon_state.species[0,s,n])]):n
             for n in range(6) if int(result.mon_state.encounter[0,s,n])>0} for s in (0,1))
         check.compare(result.context.sleep,result.mon_state,engine,lines,book)

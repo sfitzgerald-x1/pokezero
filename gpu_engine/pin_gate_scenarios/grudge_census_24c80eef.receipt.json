@@ -1,0 +1,16 @@
+{
+  "census_file": "gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json",
+  "census_sha256": "b4aad96345e47d86a232db36445b3b16c20cfa10d5e75a6c60c28e72010ae78c",
+  "conclusion": "NO_SET_CARRIES_GRUDGE",
+  "generated_at": "2026-12-13T23:31:40Z",
+  "grudge_sets": 0,
+  "job_name": "v2e-0f5006-cpu",
+  "roles_count": 396,
+  "schema": "pokezero.grudge_census_receipt.v1",
+  "sets_json_sha256": "cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19",
+  "showdown_commit": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "source_commit": "5cd4d93e71164c471a9521521aa8952ace0e5464",
+  "species_count": 220,
+  "teams_js_sha256": "008c886906e480e7df1573411d8f44686ab2f98df0802774c8c49436fc24fcfa",
+  "teams_ts_sha256": "4511caf63fd0c28182264ffdd25117f2698fbb9d240f69f19fdee0676596a6f1"
+}

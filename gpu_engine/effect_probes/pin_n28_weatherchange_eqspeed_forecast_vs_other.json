@@ -1,0 +1,197 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n28_weatherchange_eqspeed_forecast_vs_other",
+ "note": "Equal-Speed WeatherChange tie (sim/field.ts:87,97; sim/battle.ts:480-486; data/abilities.ts:1476-1505): L85 Politoed (70 base Spe, Water Absorb) vs L85 Castform (70 base Spe, Forecast). Rain Dance sets weather (setWeather -> eachEvent('WeatherChange')) and expires on Turn 5 residual (clearWeather -> eachEvent('WeatherChange')). Forecast's own-holder onWeatherChange commutes across tie orders.",
+ "teams": [
+  [
+   {
+    "species": "Politoed",
+    "moves": [
+     "raindance",
+     "splash",
+     "protect",
+     "surf"
+    ],
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Castform",
+    "moves": [
+     "splash",
+     "sunnyday",
+     "return",
+     "protect"
+    ],
+    "ability": "Forecast",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 3"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "initial_tie",
+   "field": "initial_tie",
+   "values": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "move_tie",
+   "field": "draws.0.0",
+   "values": [
+    0,
+    1
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

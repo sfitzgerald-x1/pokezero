@@ -41,8 +41,9 @@ CONSUMERS = {
     **{f"{name}.{s}": (use,) for s in range(2) for name, use in (
         ("phazing", "phazing.choose_bench modulo bench count OR secondary.apply_contact Static/Poison Point/Flame Body/Cute Charm<20, Effect Spore<6 then its status draw//2 (<2, <4); dispatched Gen3 moves are disjoint, and no contact move is multi-hit"),
         ("secondary", "secondary.apply and secondary.apply_chance_effects: shared draw<chance*SereneGrace"),
-        ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"),
-        ("entry_ties", "transition resumed switch/callback ordering"))},
+        ("sleep_talk", "sleep_talk.choose: draw modulo callable count before PP test"))},
+    "entry_ties.0": ("transition resumed switch installation ordering OR non-resuming second voluntary runSwitch callback ordering (transition.py:992, chance_hooks.cjs:482-483)",),
+    "entry_ties.1": ("transition resumed runSwitch callback ordering (non-resuming drag_entry_tie in chance_hooks.cjs:473-474 is simulator-only; transition.py/phazing.py never reads it)",),
     "initial_tie": ("transition.initialize unresolved initial entry ordering",),
     **{f"shed_skin.{s}": ("transition residual Shed Skin: independent roll<33 of 100",) for s in range(2)},
     # Fidelity R (design 2.1): the appended effect stream's consumers, finite_law.COORDINATES' effect.{s}.{c} axes (§6).
@@ -435,10 +436,15 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         if all(live_move):
             use("draws.0.0", Observation("identity"))
         both_switch = all(original[s] >= 4 and (not replacement or forced[s]) for s in range(2))
+        any_voluntary_switch = not replacement and any(original[s] >= 4 for s in range(2))
         if both_switch:
             use("draws.0.11", Observation("identity"))
             if replacement and t.get("entry") is not None:
                 use("draws.1.10", Observation("identity"))
+            elif not replacement and t.get("entry") is not None:
+                use("entry_ties.0", Observation("identity"))
+        if any_voluntary_switch and t.get("entry") is not None:
+            inactive("draws.1.10", "Non-resuming first voluntary runSwitch reads draws.1.10 (transition.py:992, chance_hooks.cjs:481) for one entrant only (ord_entering has one True side); onAnySwitchIn White Herb touches only its own holder and commutes, so the coin cannot change the outcome")
         seed = [any(data["volatile"][s][p] & 4 for p in participants[s]) or
                 any(_at(t, "sustain", "seed", move) for move in selected[1-s]) for s in range(2)]
         if not replacement and all(seed):
@@ -490,8 +496,12 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         inactive("draws.0.9", "Selected item callbacks heal or boost only their own live holder; neither can KO, resurrect, or alter the frozen residual ordering or the other's callback")
         inactive("draws.1.11", "Encore residual callbacks change only own counter/lock and cannot KO or alter the other's callback")
         inactive("initial_tie", "Full input mapper refuses unresolved entry_pending; initialize has no eligible initial callback")
-        for s in range(2):
-            inactive(f"entry_ties.{s}", "Full input mapper refuses pending_residual; resuming is false so saved/replacement tie stream is not read")
+        if not observations["entry_ties.0"]:
+            inactive("entry_ties.0", "Full input mapper refuses pending_residual; non-resuming second voluntary runSwitch tie (transition.py:992, chance_hooks.cjs:482-483) is read only on a double voluntary switch with an entry table")
+        if any(_at(t, "phazing", "move", move) for choices in selected for move in choices):
+            inactive("entry_ties.1", "Full input mapper refuses pending_residual; on a non-resuming drag, chance_hooks.cjs:473-474 couples entry_ties.1 on the simulator side only — transition.py/phazing.py never reads it, at most one entrant enters (clearVolatile zeroes its boosts), and White Herb commutes")
+        else:
+            inactive("entry_ties.1", "Full input mapper refuses pending_residual; resuming is false and no phazing move is in the reachable closure, so entry_ties.1 is not read")
 
         axes = []
         for name, _ in COORDINATES:

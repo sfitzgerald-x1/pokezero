@@ -16,6 +16,9 @@ from . import engine_device_damage_history as damage_history
 from . import engine_device_public_port as port
 from . import engine_device_visible_belief as visible_belief
 from . import lane_index as _li
+from pokezero.replay_rules import engine_rules
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero.belief import sleep_refund_at_departure
 
 # Same-write HP notification classes for the separate public negative-item
 # updater. These are static provenance labels, not an event/witness roster.
@@ -225,7 +228,48 @@ def matchup(c,side,use,kind):
     return c._replace(trackers=t._replace(tendency=td._replace(matchup=values)))
 
 
+def knocked_item_lost_on_switch_in():
+    """Whether the engine strips a knocked-off mon's held item at each switch-in and drag-in. The hooks mirror the
+    engine's own battle, so the rule is the engine's record in the replay-rule registry (engine_rules)."""
+    return engine_rules().knocked_off_item == 'stripped_on_switch_in'
+
+
+def strip_knocked_on_arrival(t,state,side,use):
+    """The engine's switch-in strip on the public carry (transition.py's _knock_strip on a switch, _drag_strip on a drag;
+    Showdown prints only a -hint). Called by install, after the arrival is installed, only where
+    knocked_item_lost_on_switch_in() holds. A knocked-off arrival (the engine's item_knocked mark, set with the knock_off
+    hook) that publicly holds an item again (item_removed False: Trick, Thief or Covet gave it one) now holds none.
+    shown_item (the revealed name), the item ledger and the mark stay, as B2's public_items.strip_knocked_on_arrival
+    leaves them."""
+    r=j.arange(len(t.error));p=_li.take(state.active,r,side);at=j.clip(_li.take(t.active_slot,r,side),0,5)
+    knocked=_get(state,'item_knocked',side)
+    holding=~_li.take(t.item_removed,r,side,at)
+    return _write(t,'item_removed',side,p,j.ones_like(use),use&knocked&holding)
+
+
+def _sleep_refund_at_departure():
+    """These hooks' sleep-refund rule: the ENGINE's mechanics revision's (they mirror only the engine), True
+    refunding skippedTime when the sleeper departs (24c80eef, entry.depart), False at its next arrival."""
+    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+
+
+def _refund_skipped_on_departure(c,state,side,use):
+    """24c80eef slp.onSwitchOut, as entry.depart applies it: the living sleeper this install replaces gives its
+    trailing Sleep Talk/Snore attempts back, one per attempt (Early Bird included), before it reaches the bench. A
+    pending cant saw no sleepUsable move, so its run is already cleared: refund nothing (upkeep retires the count).
+    `state` is the arrival's: the departing mon is the trackers' active, its engine status and HP are unchanged."""
+    t=c.trackers;b=len(t.error);use=_mask(use,b);r=j.arange(b);old=_li.take(t.active_physical,r,side);at=j.clip(old,0,5)
+    slot=j.clip(_li.take(t.physical_to_public,r,side,at),0,5);facts=t.mon_features
+    count=_li.take(facts['sleep_turns'],r,side,slot);skipped=_li.take(facts['sleep_skipped_turns'],r,side,slot)
+    refund=(use&(old>=0)&(old<6)&(old!=_li.take(state.active,r,side))&(_li.take(state.hp,r,side,at)>0)
+            &(_li.take(state.status,r,side,at)==5)&(_li.take(facts['sleep_cant_pending'],r,side,slot)==0)&(skipped>0))
+    c=feature(c,side,old,'sleep_turns',j.maximum(0,count-skipped),refund)
+    return feature(c,side,old,'sleep_skipped_turns',j.zeros(b,j.int32),refund)
+
+
 def install(c,state,side,use,*,initial=False):
+    departure_refund=_sleep_refund_at_departure()
+    if departure_refund and not initial:c=_refund_skipped_on_departure(c,state,side,use)
     t=c.trackers;b=len(t.error);use=_mask(use,b);r=j.arange(b);p=_li.take(state.active,r,side)
     history=j.zeros((b,2),bool) if t.type_changed is None else t.type_changed
     t=t._replace(type_changed=_li.put(history,r,(side,),j.where(use,False,_li.take(history,r,side))))
@@ -240,6 +284,8 @@ def install(c,state,side,use,*,initial=False):
     # install (switch, replacement, drag, Baton target) moves it to the front.
     if not initial:t=tr.public_order_install(t,side,use)
     t=port.arrival(t,c.port_tables,state,side,use)
+    if not initial and t.item_removed is not None and knocked_item_lost_on_switch_in():
+        t=strip_knocked_on_arrival(t,state,side,use)
     if t.transformed is not None:
         # Transform: B2's arrival clears the incoming encounter's running override (public_abilities.arrive), which a
         # transformed departure kept (depart); the shown ability returns to the known original. Every other carry has no
@@ -271,9 +317,11 @@ def install(c,state,side,use,*,initial=False):
             c=c._replace(trackers=_write(c.trackers,'shown_types',side,p,j.where(known[:,None],types,0),use))
     # switch resets public volatiles, not cumulative shown move/PP knowledge.
     t=c.trackers;at=j.clip(_li.take(t.active_slot,r,side),0,5)
-    count=_li.take(t.mon_features['sleep_turns'],r,side,at)
-    skipped=_li.take(t.mon_features['sleep_skipped_turns'],r,side,at)
-    c=feature(c,side,p,'sleep_turns',j.maximum(0,count-skipped),use&(_get(state,'status',side)==5))
+    if not departure_refund:
+        # f76228a1 slp.onSwitchIn: the arriving sleeper's stored run goes back to its timer now.
+        count=_li.take(t.mon_features['sleep_turns'],r,side,at)
+        skipped=_li.take(t.mon_features['sleep_skipped_turns'],r,side,at)
+        c=feature(c,side,p,'sleep_turns',j.maximum(0,count-skipped),use&(_get(state,'status',side)==5))
     for name in ('turns_active','confusion_turns','encore_turns','stall_counter','sub_present','meanlook_trap',
                  'sleep_skipped_turns','sleep_cant_pending','sleep_usable_pending','toxic_stage'):
         c=feature(c,side,p,name,j.zeros(b,j.int32),use)
@@ -417,45 +465,84 @@ def reveal_item(c,state,side,item,use,*,original=True):
     return _refresh(c,side,p,use&mutated)
 
 
-def entry(c,before,after,side,table,use):
+def entry_spikes(c,before,after,side,use):
+    """Per-entrant EntryHazard (Spikes) public update, matching Showdown 24c80eef sim/battle-actions.ts:197."""
     # Bug K (and J's drag): every install (switch, replacement, drag) precedes this entry, so the install's HP_ACTION
     # non-proc snapshot is the entrant's pre-Spikes HP. B2 updates the snapshot from the entry's |-damage|X|...|[from]
     # Spikes (an action-phase line: belief._hp_snapshot_action UPDATE, "Spikes chip on entry"), so the upkeep's
     # Leftovers and pinch rules read the post-Spikes HP; the entrant's HP drop here is that line.
-    dropped=_mask(use,len(c.trackers.error))&(_get(after,'hp',side)<_get(before,'hp',side))
+    use=_mask(use,len(c.trackers.error))
+    dropped=use&(_get(after,'hp',side)<_get(before,'hp',side))
     c=negative_hp_line(c,after,side,dropped,source_class=HP_ACTION)
     c=observe(c,after,use)
+    return c._replace(trackers=port.spikes(c.trackers,before,after,side,use,tr._percent))
+
+
+def entry_weather(c,before,after,side,table,use):
+    """AfterEntryHazard (or Turn-0 SwitchIn priority 3) weather-ability public reveal and field update."""
     if table is None:return c
+    use=_mask(use,len(c.trackers.error))
     ability=_get(before,'ability',side);starts=use&(_get(after,'hp',side)>0)
-    # Only an actual shared line reveals. Gen3 Intimidate prints -ability only
-    # with a living foe that has no Substitute (otherwise an owner-only hint);
-    # a weather ability prints -weather only when setWeather changes the field
-    # (the same permanent weather is a silent no-op): entry.py's change test.
     requested=table.weather_ability[ability]
-    foe_open=(_get(before,'hp',1-side)>0)&(_get(before,'substitute_hp',1-side)==0)
     sets_weather=(requested!=0)&((before.weather!=requested)|(before.weather_counter>0))
-    reveal=starts&(sets_weather|(table.intimidate[ability]&foe_open))
+    c=reveal_ability(c,after,side,starts&sets_weather,ability=ability)
+    changed=starts&(requested!=0)&((before.weather!=after.weather)|(before.weather_counter!=after.weather_counter))
+    return weather(c,before,after,changed,permanent=True,side=side)
+
+
+def entry_intimidate(c,before,after,side,table,use):
+    """SwitchIn priority 2 Intimidate public reveal and foe stage observation, before Trace and White Herb."""
+    if table is None:return c
+    use=_mask(use,len(c.trackers.error))
+    ability=_get(before,'ability',side);starts=use&(_get(after,'hp',side)>0)
+    foe_open=(_get(before,'hp',1-side)>0)&(_get(before,'substitute_hp',1-side)==0)
+    reveal=starts&table.intimidate[ability]&foe_open
     c=reveal_ability(c,after,side,reveal,ability=ability)
-    blocked=starts&table.intimidate[ability]&foe_open&table.attack_drop_immune[_get(before,'ability',1-side)]
+    blocked=reveal&table.attack_drop_immune[_get(before,'ability',1-side)]
     c=reveal_ability(c,before,1-side,blocked)
-    changed=starts&(table.weather_ability[ability]!=0)&((before.weather!=after.weather)|(before.weather_counter!=after.weather_counter))
-    c=c._replace(trackers=port.spikes(c.trackers,before,after,side,use,tr._percent))
-    c=weather(c,before,after,changed,permanent=True,side=side)
-    if table.trace is not None:
-        copied=starts&table.trace[ability]&(_get(before,'hp',1-side)>0)
-        # Trace confirms the donor's ability and the tracer's running copy.
-        # B2/Python leave the tracer's original-ability observation untouched.
-        c=reveal_ability(c,before,1-side,copied)
-        p=_li.take(after.active,_r(after),side)
-        c=c._replace(trackers=_write(c.trackers,'borrowed_ability',side,p,_get(after,'ability',side),copied))
-        c=reveal_ability(c,after,side,copied,original=False)
+    foe_p=_li.take(after.active,_r(after),1-side)
+    return c._replace(trackers=_write(c.trackers,'boosts',1-side,foe_p,_get(after,'boosts',1-side),reveal&~blocked))
+
+
+def entry_trace(c,before,after,side,table,use):
+    """SwitchIn priority 1 Trace public reveal (donor + borrowed copy), after Intimidate and before White Herb."""
+    if table is None or table.trace is None:return c
+    use=_mask(use,len(c.trackers.error))
+    ability=_get(before,'ability',side);starts=use&(_get(after,'hp',side)>0)
+    copied=starts&table.trace[ability]&(_get(before,'hp',1-side)>0)
+    # Trace confirms the donor's ability and the tracer's running copy.
+    # B2/Python leave the tracer's original-ability observation untouched.
+    c=reveal_ability(c,before,1-side,copied)
+    p=_li.take(after.active,_r(after),side)
+    c=c._replace(trackers=_write(c.trackers,'borrowed_ability',side,p,_get(after,'ability',side),copied))
+    return reveal_ability(c,after,side,copied,original=False)
+
+
+def entry_cures(c,before,after,side,table,use):
+    """Post-SwitchIn Update status-curing ability and Own Tempo public reveals."""
+    if table is None:return c
+    use=_mask(use,len(c.trackers.error))
+    starts=use&(_get(after,'hp',side)>0)
     current=_get(after,'ability',side)
-    cure=starts&(_get(before,'status',side)!=0)&(_get(after,'status',side)==0)
+    status_cured=starts&(_get(before,'status',side)!=0)&(_get(after,'status',side)==0)
+    cure=status_cured
     if table.own_tempo is not None:
-        cure |= starts&table.own_tempo[current]&(_get(before,'confusion_counter',side)>0)
+        unconf=starts&table.own_tempo[current]&(_get(before,'confusion_counter',side)>0)
+        cure=cure|unconf
         # Fidelity patch B: Own Tempo's onUpdate removes a Baton-passed confusion (-end|X|confusion).
-        c=confusion_end(c,after,side,starts&table.own_tempo[current]&(_get(before,'confusion_counter',side)>0))
+        c=confusion_end(c,after,side,unconf)
     c=reveal_ability(c,after,side,cure)
+    return observe(c,after,status_cured)
+
+
+def entry(c,before,after,side,table,use):
+    """Combined single-entrant entry public hook (used by drag and direct unit callers)."""
+    c=entry_spikes(c,before,after,side,use)
+    if table is None:return c
+    c=entry_weather(c,before,after,side,table,use)
+    c=entry_intimidate(c,before,after,side,table,use)
+    c=entry_trace(c,before,after,side,table,use)
+    c=entry_cures(c,before,after,side,table,use)
     # Pressure's Gen3 start line is owner-only; never shared with the foe here.
     return c
 
@@ -574,13 +661,18 @@ def transform(c,before,after,side,use):
     return _refresh(c,side,p,use)
 
 
-def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False):
+def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False,caller_move=None):
     """Actual declarations charge public PP, never hidden physical PP cost.
 
     The ledger for side s is read as opponent knowledge only by seat 1-s.
     That observer knows its OWN active ability, including owner-only Pressure;
     using it for PP accounting does not reveal that ability to the acting seat.
-    Original source targeting applies; called Sleep Talk children stay uncharged.
+    Original source targeting applies; called Sleep Talk children stay uncharged
+    on their own slot. Whether a foe-targeted child against opposing Pressure adds +1 extra PP to caller_move
+    is the engine's own rules' pressure_extra_pp (replay_rules.engine_rules(), the registry's engine binding:
+    pp_bearing_caller charges the caller, called_move charges nothing), read once at trace time; it is the only
+    world these hooks mirror, and the belief tables they read (engine_device_belief.compile_tables) refuse a
+    catalog bound to any other simulator revision.
 
     from_tag (a static bool): the header line carries a [from] tag, as a Pursuit intercept's
     |move|X|Pursuit|Y|[from] Pursuit does. B2 records a last move only from an untagged line
@@ -638,14 +730,35 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         extra=own_pressure&target_known&targets[j.clip(actual_move,0,len(targets)-1)]
     charge=(use&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
     pp=_li.put(t.pp_used,r,(side,slot,at),count+charge)
+    # The engine's rules decide who pays Pressure's extra PP for a called move: the one registry read in this hook.
+    caller_pays=engine_rules().pressure_extra_pp=='pp_bearing_caller'
+    if caller_move is not None and caller_pays:
+        caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
+        if c.belief_tables is not None and hasattr(c.belief_tables,'public_move'):
+            caller_valid=(caller_actual>=0)&(caller_actual<len(c.belief_tables.public_move))
+            caller_pub=j.where(caller_valid,c.belief_tables.public_move[j.clip(caller_actual,0,len(c.belief_tables.public_move)-1)],0)
+        else:caller_pub=caller_actual
+        caller_row=_li.take(observed,r,side,slot)
+        caller_match=(caller_row==caller_pub[:,None])&(caller_pub[:,None]>0)
+        caller_has=j.any(caller_match,axis=1)
+        caller_at=j.argmax(caller_match,axis=1)
+        caller_count=_li.take(pp,r,side,slot,caller_at)
+        caller_charge=(use&~j.asarray(pp_use)&extra&caller_has).astype(j.int32)
+        pp=_li.put(pp,r,(side,slot,caller_at),caller_count+caller_charge)
     c=c._replace(trackers=t._replace(observed_moves=observed,pp_used=pp))
     if c.trackers.copied_pp_used is not None:
         # The copied slot holding the move (a moveset never repeats a move), charged as the public PP would be.
         copied_moves=_li.take(state.moves,r,side,j.clip(p,0,5))
         hit=(copied_moves==actual_move[:,None])&(actual_move[:,None]>0)
         paid=(declared&copied_actor&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
+        delta=j.where(hit,paid[:,None],0)
+        if caller_move is not None and caller_pays:
+            caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
+            caller_hit=(copied_moves==caller_actual[:,None])&(caller_actual[:,None]>0)
+            caller_paid=(declared&copied_actor&~j.asarray(pp_use)&extra).astype(j.int32)
+            delta=delta+j.where(caller_hit,caller_paid[:,None],0)
         ledger=c.trackers.copied_pp_used;old_used=_li.take(ledger,r,side)
-        c=c._replace(trackers=c.trackers._replace(copied_pp_used=_li.put(ledger,r,(side,),old_used+j.where(hit,paid[:,None],0))))
+        c=c._replace(trackers=c.trackers._replace(copied_pp_used=_li.put(ledger,r,(side,),old_used+delta)))
     # The child [from] line and preparation-only -singleturn annotation can
     # reveal a move, but neither is an ordinary MOVE header/decision datum.
     header=count_turn
@@ -721,7 +834,7 @@ def white_herb(c,before,after,side,use):
 def knock_off(c,before,after,side,use):
     """One actual Knock Off removal: -enditem|Y|Item|[from] move: Knock Off|[of] X.
 
-    B2: public_items REMOVE (revealed = the removed item, removed, mutated), the
+    B2: public_items KNOCK_OFF (revealed = the removed item, removed, mutated, knocked), the
     public_active ITEM_END clear of the choice/swap flags, and public_damage's
     removal credit on the victim's side (items_removed[victim] += 1). The
     removed item is shown without narrowing: a mutated item no longer narrows
@@ -735,7 +848,7 @@ def knock_off(c,before,after,side,use):
     for name in STINT_ITEM_KEYS:
         if c.trackers.mon_features is not None and name in c.trackers.mon_features:
             c=feature(c,side,p,name,j.zeros_like(p),use)
-    # Fidelity M1: B2's ledger REMOVE marks the item mutated and, for an unmutated mon with no recorded
+    # Fidelity M1: B2's ledger KNOCK_OFF marks the item mutated and, for an unmutated mon with no recorded
     # original, records the removed item as its original assignment (public_items.record own_removal).
     if c.trackers.mon_features is not None and 'item_mutated' in c.trackers.mon_features:
         lost=_get(before,'item',side)
@@ -1185,10 +1298,16 @@ def before_move(c,state,side,result,use,*,loafing=False,sleep_usable=False):
     c=feature(c,side,p,'sleep_turns',j.ones_like(p),asleep,add=True)
     c=feature(c,side,p,'sleep_cant_pending',j.ones_like(p),asleep)
     c=feature(c,side,p,'sleep_usable_pending',j.asarray(sleep_usable,j.int32),asleep)
-    c=opportunity(c,side,use&~result.can_act&~result.confusion_self_hit)
+    # A printed |cant| line. A confusion self-hit alone prints none, but a sleeping user of a sleep-usable move prints
+    # |cant|X|slp first and then reaches confusion (gen3 slp onBeforeMove, priority 10, adds the cant line and returns
+    # for move.sleepUsable: data/mods/gen3/conditions.ts:24-41; confusion's onBeforeMove, priority 3, then self-hits:
+    # data/mods/gen4/conditions.ts:65-85, data/conditions.ts:179). B2 counts that cant line (public_tendency.apply
+    # decision, public_active STALL_BREAK), so the self-hit does not suppress it here either.
+    cant=use&~result.can_act&(~result.confusion_self_hit|asleep)
+    c=opportunity(c,side,cant)
     # B2's STALL_BREAK on a |cant| line (public_active): a turn the active could not act ends its stall chain, as the
     # Python writer's counter does (Showdown's stall volatile lapses without a stalling move).
-    c=feature(c,side,p,'stall_counter',j.zeros_like(p),use&~result.can_act&~result.confusion_self_hit)
+    c=feature(c,side,p,'stall_counter',j.zeros_like(p),cant)
     # B2's EXPIRE_ACTION on the cant line or confusion self-hit (public_active): an aborted action ends a two-turn charge
     # (gen3 twoturnmove.onMoveAborted removes the volatile with no -end line), e.g. a full paralysis on Solar Beam's
     # release turn; the engine's charge has ended, but public_move_state never sees an aborted action.

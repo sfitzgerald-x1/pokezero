@@ -273,6 +273,7 @@ def main() -> int:
                     set_source=source,
                     whitelist=whitelist,
                     config=config,
+                    simulator_revision=env._simulator_revision,
                 )
                 strike_count += len(inference.strikes)
                 eligible_strike_count += sum(1 for strike in inference.strikes if strike.cb_eligible)
@@ -316,6 +317,7 @@ def main() -> int:
                     set_source=truth_source,
                     whitelist=whitelist,
                     config=calibration_config,
+                    simulator_revision=env._simulator_revision,
                 )
                 # Calibration covers EXACTLY the population production ships as
                 # residual_valid: plain and crit strikes (crit-conditioned rolls);
