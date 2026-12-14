@@ -70,6 +70,28 @@ class DeclarationTests(unittest.TestCase):
                     set_source.check(value, context='plan')
                 self.assertIn('plan: set source: no declarable lineage', str(caught.exception))
 
+    def test_a_str_like_name_is_refused_by_type_before_it_is_compared(self):
+        class Hostile(str):
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+
+            def __ne__(self, other):
+                raise RuntimeError('compared')
+
+            __hash__ = str.__hash__
+
+        class Equal(str):
+            pass
+
+        for value in (Hostile(DEC), Hostile('pinned'), Equal(DEC)):
+            for call in (set_source.lineage, set_source.check, set_source.run_declaration):
+                with self.subTest(value=type(value).__name__, text=str.__str__(value), call=call.__name__):
+                    with self.assertRaises(SetSourceError) as caught:
+                        call(value)
+                    self.assertIn(f'no declarable lineage for a {type(value).__name__}', str(caught.exception))
+        with self.assertRaises(SetSourceError):
+            set_source.read_declaration({'set_source': Hostile(DEC), 'set_source_sha256': set_source.LINEAGES[DEC].sha256})
+
     def test_a_declared_pin_writes_its_name_and_lineage_digest(self):
         document = set_source.write_declaration({}, DEC)
         self.assertEqual(document, {'set_source': DEC, 'set_source_sha256': set_source.LINEAGES[DEC].sha256})

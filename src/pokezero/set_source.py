@@ -186,7 +186,10 @@ def describe(name: str | None) -> str:
 
 
 def lineage(name: Any) -> SetSourceLineage:
-    """The registered lineage of a declarable pin. ``pinned`` is refused: absent means it."""
+    """The registered lineage of a declarable pin. ``pinned`` is refused: absent means it. The name's exact type is
+    checked before anything compares it, so a str-like's own ``__eq__`` is never run."""
+    if type(name) is not str:
+        raise _refuse(f'set source: no declarable lineage for a {type(name).__name__} (a pin name is exactly a str)')
     if name == DEFAULT:
         raise _refuse(f"set source: '{DEFAULT}' is never declared; an absent set_source means it")
     registry = _registry()
