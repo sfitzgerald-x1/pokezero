@@ -239,6 +239,7 @@ def new_game_tracker_state() -> dict:
         encore_ended_this_step={0: False, 1: False},
         forecast_after_suppressor={0: False, 1: False},
         grudge_active={0: False, 1: False},
+        pending_spikes_ko_runswitch=False,
     )
 
 
@@ -258,6 +259,9 @@ def detect_step_triggers(
     role_counts: dict[str, int] = {}
 
     game_state['encore_ended_this_step'] = {0: False, 1: False}
+    had_pending_spikes_ko = bool(game_state.get('pending_spikes_ko_runswitch', False))
+    game_state['pending_spikes_ko_runswitch'] = False
+    game_state['spikes_ko_followup_step'] = had_pending_spikes_ko
 
     # Sync pre-step active species & grudge volatiles from Showdown's pre_battle state.
     current_species: dict[int, str] = {}
@@ -334,11 +338,12 @@ def detect_step_triggers(
             rest = '|'.join(parts[3:])
             if target is not None and '0 fnt' in parts[3] and 'spikes' in rest.lower():
                 spikes_ko_sides.add(target)
-                # Cause 6 fires when the FIRST entrant of a simultaneous replacement faints to Spikes
-                # while the other side's switch is still pending (len(pre_move_switches) == 1).
-                if both_switch and not seen_move and len(pre_move_switches) == 1 and not counted_spikes_ko_this_step:
+                # Cause 6 fires whenever either entrant of a simultaneous replacement / double switch
+                # faints to Spikes before moves execute (note |split| emits two |switch| lines per side).
+                if both_switch and not seen_move and not counted_spikes_ko_this_step:
                     triggers['spikes_ko_simultaneous_replacement'] += 1
                     counted_spikes_ko_this_step = True
+                    game_state['pending_spikes_ko_runswitch'] = True
             if target is not None and '0 fnt' in parts[3] and 'recoil' in rest.lower():
                 if last_move_actor == target:
                     recoil_faint_actor.add(target)
@@ -544,6 +549,8 @@ def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state
 
     if last_step_triggers.get('spikes_ko_simultaneous_replacement', 0) > 0:
         return 'spikes_ko_simultaneous_replacement'
+    if game_state.get('spikes_ko_followup_step') and (fields & {'boosts', 'hp', 'weather', 'item', 'active_party_indices'}):
+        return 'spikes_ko_simultaneous_replacement'
     if last_step_triggers.get('forecast_vs_air_lock_double_faint', 0) > 0:
         return 'forecast_vs_air_lock_double_faint'
     if any(game_state.get('forecast_after_suppressor', {}).values()) and (fields & {'types', 'hp'}):
@@ -567,8 +574,15 @@ def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state
     if last_step_triggers.get('equal_speed_switch_in', 0) > 0:
         return 'equal_speed_switch_in'
     if status == 'UNRESOLVED_CHANCE_ROLE' and last_audit:
-        if any(e.get('kind') == 'UNRESOLVED' and e.get('role') in ('TIE_ORDER', 'ENTRY_INSERTION_CONTEXT') for e in last_audit):
-            return 'equal_speed_switch_in'
+        for e in last_audit:
+            if e.get('kind') != 'UNRESOLVED':
+                continue
+            role = e.get('role')
+            detail = str(e.get('detail') or '')
+            if role in ('TIE_ORDER', 'ENTRY_INSERTION_CONTEXT') or (
+                role == 'REPEATED_ROLE' and any(r in detail for r in ('entry_tie', 'run_switch_tie', 'switch_tie', 'drag_entry_tie'))
+            ):
+                return 'equal_speed_switch_in'
     return None
 
 
@@ -954,7 +968,7 @@ def _warmup_compile_cache(pool_path: Path, first_game: int, cache_dir: Path) -> 
     cache_dir.mkdir(parents=True, exist_ok=True)
     os.environ['JAX_ENABLE_COMPILATION_CACHE'] = 'true'
     os.environ['JAX_COMPILATION_CACHE_DIR'] = str(cache_dir)
-    os.environ['JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS'] = '0'
+    os.environ['JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS'] = '5'
     jax.config.update('jax_compilation_cache_dir', str(cache_dir))
 
     with np.load(pool_path, allow_pickle=False) as archive:

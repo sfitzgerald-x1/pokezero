@@ -202,15 +202,21 @@ class TriggerDetectionTests(unittest.TestCase):
         res_neg = gate.detect_step_triggers(pre_single, post, log, {'p1': 4, 'p2': 0}, [], gs)
         self.assertEqual(res_neg['triggers']['spikes_ko_simultaneous_replacement'], 0)
 
-        # Negative control 2: SECOND entrant faints to Spikes (no queued switch skipped).
-        log_second = [
-            '|switch|p2a: Groudon|Groudon, L60|220/220',
+        # Positive: |split| emits two |switch| lines for one side, AND either entrant fainting to Spikes
+        # during simultaneous replacement triggers Cause 6 (plus followup runSwitch carryover).
+        log_split = [
+            '|split|p1',
             '|switch|p1a: Dugtrio|Dugtrio, L30, M|1/76',
+            '|switch|p1a: Dugtrio|Dugtrio, L30, M|1/76',
+            '|split|p1',
+            '|-damage|p1a: Dugtrio|0 fnt|[from] Spikes',
             '|-damage|p1a: Dugtrio|0 fnt|[from] Spikes',
             '|faint|p1a: Dugtrio',
         ]
-        res_second = gate.detect_step_triggers(pre, post, log_second, {'p1': 4, 'p2': 4}, [], gs)
-        self.assertEqual(res_second['triggers']['spikes_ko_simultaneous_replacement'], 0)
+        gs_s = gate.new_game_tracker_state()
+        res_split = gate.detect_step_triggers(pre, post, log_split, {'p1': 4, 'p2': 4}, [], gs_s)
+        self.assertEqual(res_split['triggers']['spikes_ko_simultaneous_replacement'], 1)
+        self.assertTrue(gs_s['pending_spikes_ko_runswitch'])
 
     def test_cause7_knock_off_then_trick_and_switch_in_strip(self):
         gs = gate.new_game_tracker_state()
