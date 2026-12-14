@@ -262,8 +262,8 @@ class SpikesKoReplacementQueue(unittest.TestCase):
         self.assertEqual((APRIL,DECEMBER),replay_rules.DESCRIBED_REVISIONS)
         for revision in replay_rules.DESCRIBED_REVISIONS:
             self.assertIs(tail.replay_rules_of(revision),replay_rules.described_rules(revision))
-        self.assertEqual(tail.replay_rules_of(DECEMBER).spikes_ko_replacement,'queued_replacement')
-        self.assertEqual(tail.replay_rules_of(APRIL).spikes_ko_replacement,'skips_other_entry')
+        self.assertEqual(tail.replay_rules_of(DECEMBER).spikes_ko_replacement,'replacement_queued_behind_entry')
+        self.assertEqual(tail.replay_rules_of(APRIL).spikes_ko_replacement,'other_entry_skipped')
         class Text(str):pass
         for bad in (None,DECEMBER[:8],DECEMBER.upper(),Text(DECEMBER),DECEMBER.encode(),1):
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED'):

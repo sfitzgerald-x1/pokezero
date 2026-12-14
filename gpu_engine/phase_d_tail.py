@@ -8,7 +8,7 @@ from pokezero.dex import normalize_id
 def replay_rules_of(simulator_revision):
     """The one lookup of this module's replay rules: the registry record of the revision the root's ledger replays
     (its actor contract bound it when the root was captured). The Spikes-KO replacement rule is that record's
-    ``spikes_ko_replacement`` field ('queued_replacement' at 24c80eef, 'skips_other_entry' at f76228a1;
+    ``spikes_ko_replacement`` field ('replacement_queued_behind_entry' at 24c80eef, 'other_entry_skipped' at f76228a1;
     src/pokezero/replay_rules.py cites the simulator source). An unregistered or missing revision is refused by name."""
     from pokezero import replay_rules
     try:return replay_rules.described_rules(simulator_revision)
@@ -40,7 +40,7 @@ def _replacement_queue(window,owner,payload,simulator_revision):
     foe_faints=[i for i in rows(foe,('faint',)) if i<entered]
     if not foe_faints:return tuple(queued)
     rules=replay_rules_of(simulator_revision)
-    if rules.spikes_ko_replacement!='queued_replacement':return tuple(queued)
+    if rules.spikes_ko_replacement!='replacement_queued_behind_entry':return tuple(queued)
     installed=[i for i in rows(foe,('switch',)) if i>foe_faints[-1]]
     if not installed:raise ValueError('PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE')
     members=[row for row in payload['sides'][foe]['pokemon'] if row.get('active')is True]
