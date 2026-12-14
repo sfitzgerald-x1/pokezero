@@ -1,10 +1,10 @@
-"""The four device-side request copies agree with the step's own ownership at every kind of boundary.
+"""The device-side request copies agree with the step's own ownership at every kind of boundary.
 
-The request source, the device observation, the lifecycle callbacks and the species diagnostic each take their
-seats from the request law. This test reads each one's own request statements from its source (found by
-assignment target) and evaluates them on boundaries the engine itself stepped to: an ordinary turn, a double
-knock-out, a one-sided knock-out, a Baton Pass pause, a replacement suspended behind a Spikes knock-out, and a
-finished game. Each copy gets its production input: the stepped state, and for the observation the
+The request source, the device observation, the lifecycle callbacks, the species diagnostic and the capture-gap
+census each take their seats from the request law. This test reads each one's own request statements from its
+source (found by assignment target; the census's requested method is called as it is) and evaluates them on
+boundaries the engine itself stepped to: an ordinary turn, a double knock-out, a one-sided knock-out, a Baton Pass
+pause, a replacement suspended behind a Spikes knock-out, and a finished game. Each copy gets its production input: the stepped state, and for the observation the
 table-backed action mask the collectors pass it, unfiltered.
 
 The expected values come from the step's behaviour, not from the request law: a seat is owned when an
@@ -138,6 +138,15 @@ class RequestCopyTests(_Engine):
                 continue
             ns = _run(code, dict(jnp=jnp, state=s, request_law=request_law))
             self.assertEqual(bool(np.asarray(ns['replacing'])[0]), replacement, name)
+
+    def test_capture_gap_census_requested(self):
+        from types import SimpleNamespace
+        from gpu_engine import benchmark_capture_gap_census as census
+        for name, (s, owned, replacement) in self.boundaries.items():
+            if owned is None:
+                continue
+            requested = census._Runtime.requested(SimpleNamespace(engine=s))   # the real method on the stepped state
+            self.assertEqual(np.asarray(requested)[0].tolist(), owned, name)
 
     def test_species_diagnostic_requested(self):
         import jax.numpy as j
