@@ -406,6 +406,11 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
         # The pool's teams must be drawn by the declared pin's own generator (its header's set_generator); its engine
         # metadata stays the mechanics checkout's (compiled_tree above).
         declared_source.check_bank_generator(metadata,set_source,context='constructor pool')
+    else:
+        # An undeclared run: a pool drawn by a declared pin's generator is refused by name (the absent direction).
+        if type(metadata) is dict and (declared_source.BANK_KEY in metadata or declared_source.BANK_SHA_KEY in metadata):
+            raise ValueError("constructor pool: drawn by a declared set source's generator, but this run declares no "
+                             "set source")
     prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'])
     return prepared,pool,None,None
 

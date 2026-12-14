@@ -419,6 +419,20 @@ class PlanAndRuntimeTests(unittest.TestCase):
             loaded = self.authored.load(document, self.declared_runtime(record), self.contract).plan
             self.assertEqual(loaded, on)
 
+    def test_the_plans_calculator_commitment_is_declared_only_beside_a_declaration_and_is_exact(self):
+        """Plan.__post_init__: v5_calc_sha256 needs a declared set source or mechanics revision, and is an exact
+        lowercase sha256 hex str."""
+        from collections import UserString
+        record, patch = self.lineage_patch()
+        with patch:
+            with self.assertRaisesRegex(ValueError, 'plan: v5_calc_sha256 is declared only beside a set source or '
+                                                    'mechanics revision'):
+                replace(self.recipe, v5_calc_sha256='a' * 64)
+            for bad in ('A' * 64, 'a' * 63, b'a' * 64, UserString('a' * 64), 7):
+                with self.subTest(value=bad), self.assertRaisesRegex(ValueError, 'plan: v5_calc_sha256 is a sha256 hex str'):
+                    replace(self.recipe, set_source=DEC, v5_calc_sha256=bad)
+            self.assertEqual(replace(self.recipe, set_source=DEC, v5_calc_sha256='a' * 64).v5_calc_sha256, 'a' * 64)
+
     def test_a_stale_lineage_digest_in_the_plan_is_refused(self):
         record, patch = self.lineage_patch()
         with patch:
@@ -509,6 +523,30 @@ class DeviceRuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 w.prepare_device_runtime(self.inputs())
         self.assertIn(f"constructor pool: drawn by generator None, not by the declared set source '{DEC}'", str(caught.exception))
+
+    def test_an_undeclared_run_refuses_a_pool_drawn_by_a_declared_generator(self):
+        """The absent direction: a pool header recording a declared pin's generator under a run that declares none."""
+        from pokezero import v5_worker as w
+        from pokezero.live_protocol_actor import ActorContract
+        source = NS(metadata=NS(source_hash=ActorContract.champion().belief_set_source_hash))
+        obj = set_source.set_generator(DEC)
+        for header in ({'set_generator': dict(obj), 'set_generator_sha256': set_source.set_generator_sha256(obj)},
+                       {'set_generator': dict(obj)}, {'set_generator_sha256': set_source.set_generator_sha256(obj)}):
+            with self.subTest(keys=sorted(header)):
+                pool = NS(metadata=lambda header=header: dict(compiled_tree=dict(sha256='d' * 64), **header))
+                with (mock.patch.object(w, 'verify_mechanics_checkout', side_effect=_past('checkout verified')),
+                      mock.patch.object(w, 'declared_tables', side_effect=_past('declared tables built')),
+                      mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=source),
+                      mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
+                      mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
+                      mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=object()),
+                      mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
+                      mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64)),
+                      mock.patch('gpu_engine.v5_device_backend.prepare', side_effect=_past('device tables prepared'))):
+                    with self.assertRaises(ValueError) as caught:
+                        w.prepare_device_runtime(self.inputs(plan_source=None, runtime_source=None))
+                self.assertIn("constructor pool: drawn by a declared set source's generator, but this run declares no "
+                              "set source", str(caught.exception))
 
     def test_a_declared_source_that_is_not_the_lineages_is_refused(self):
         from pokezero import v5_worker as w
