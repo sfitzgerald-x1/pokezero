@@ -385,7 +385,8 @@
   "effect"
  ],
  "a2_status": {
-  "simulator_exact": "held receipt 20261214T185146Z (tree 677321df130c), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
+  "simulator_exact": "held receipt 20261214T185146Z (tree 677321df130c), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified",
+  "legality": "held receipt 20261214T205114Z (tree d5ebfb913f76), checker f8076ba1"
  },
  "a2_guard_keys": [
   {
