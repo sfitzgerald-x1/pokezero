@@ -8,13 +8,12 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "c0e917537535d57f3a27b7691b2a8177251d2051ff6dbd7e6b4cf7fcc7686676",
+ "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
  "reasons": {
   "state": [
    "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 149 with its precondition holding",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
-   "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: every scenario still exact",
-   "self-test row .damage_moves.hits .damage_moves.hits[324]: SURVIVED: every scenario still exact",
-   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: every scenario still exact"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -33,6 +32,13 @@
   "volatile": "confusion",
   "boosts": {
    "atk": 2
+  },
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
   }
  },
  "contract": [
@@ -40,10 +46,12 @@
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 149,
    "outcomes": {
     "applied:boost:atk+2": 9,
@@ -57,10 +65,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 86,
    "outcomes": {
     "applied:boost:atk+2": 57,
@@ -74,45 +84,51 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 115,
+   "placeable": true,
+   "encountered": 158,
    "outcomes": {
-    "applied:boost:atk+2": 51,
-    "applied:volatile:confusion": 47,
-    "failed": 42,
-    "hit": 73
+    "applied:boost:atk+2": 69,
+    "applied:volatile:confusion": 62,
+    "failed": 61,
+    "hit": 97
    }
   },
   {
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 165,
+   "placeable": true,
+   "encountered": 163,
    "outcomes": {
-    "applied:boost:atk+2": 50,
-    "applied:volatile:confusion": 33,
-    "failed": 14,
-    "hit": 57,
-    "missed": 94
+    "applied:boost:atk+2": 48,
+    "applied:volatile:confusion": 32,
+    "failed": 17,
+    "hit": 54,
+    "missed": 92
    }
   },
   {
    "id": "ability:owntempo:defender",
    "kind": "ability",
    "name": "Own Tempo",
+   "ref": "owntempo",
    "side": "defender",
    "why": [
     "onHit",
     "onUpdate",
     "onTryAddVolatile(confusion)"
    ],
+   "placeable": true,
    "encountered": 181,
    "outcomes": {
     "applied:boost:atk+2": 76,
@@ -128,10 +144,12 @@
    "id": "item:lumberry:defender",
    "kind": "item",
    "name": "Lum Berry",
+   "ref": "lumberry",
    "side": "defender",
    "why": [
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 31,
    "outcomes": {
     "applied:boost:atk+2": 29,
@@ -145,10 +163,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 149,
    "outcomes": {
     "failed": 139,
@@ -159,52 +179,58 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
-   "encountered": 66,
+   "placeable": true,
+   "encountered": 67,
    "outcomes": {
-    "protected": 66,
-    "witness": 66
+    "protected": 67,
+    "witness": 67
    }
   },
   {
    "id": "state:has-volatile:confusion",
    "kind": "state",
    "name": "target already has confusion",
+   "ref": "confusion",
    "side": "defender",
    "why": [
     "addVolatile fails on an existing confusion"
    ],
-   "encountered": 947,
+   "placeable": true,
+   "encountered": 980,
    "outcomes": {
-    "applied:boost:atk+2": 412,
-    "applied:volatile:confusion": 45,
-    "failed": 416,
-    "hit": 443,
+    "applied:boost:atk+2": 420,
+    "applied:volatile:confusion": 49,
+    "failed": 438,
+    "hit": 454,
     "missed": 64,
     "protected": 24,
-    "witness": 391
+    "witness": 398
    }
   },
   {
    "id": "state:stage-limit:atk",
    "kind": "state",
    "name": "target atk at +6",
+   "ref": "atk",
    "side": "defender",
    "why": [
     "a stage at its limit does not move"
    ],
-   "encountered": 670,
+   "placeable": true,
+   "encountered": 694,
    "outcomes": {
-    "applied:volatile:confusion": 183,
-    "failed": 402,
-    "hit": 212,
+    "applied:volatile:confusion": 186,
+    "failed": 423,
+    "hit": 215,
     "missed": 32,
     "protected": 24,
     "revealed:Own Tempo": 29,
-    "witness": 190
+    "witness": 194
    }
   },
   {
@@ -248,9 +274,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 94,
+   "encountered": 92,
    "outcomes": {
-    "missed": 94
+    "missed": 92
    }
   }
  ],
@@ -258,7 +284,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2489 uses"
+   "detail": "2531 uses"
   },
   {
    "name": "executed in matchups",
@@ -298,22 +324,27 @@
   {
    "name": "executed in boundary_2",
    "met": true,
-   "detail": "39 uses"
+   "detail": "43 uses"
+  },
+  {
+   "name": "executed in boundary_3",
+   "met": true,
+   "detail": "38 uses"
   },
   {
    "name": "hits",
    "met": true,
-   "detail": "1179 successful hits"
+   "detail": "1200 successful hits"
   },
   {
    "name": "applied volatile:confusion",
    "met": true,
-   "detail": "676 applications"
+   "detail": "690 applications"
   },
   {
    "name": "applied boost:atk+2",
    "met": true,
-   "detail": "965 applications"
+   "detail": "981 applications"
   },
   {
    "name": "threshold accuracy<90 (hit)",
@@ -338,12 +369,12 @@
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "attributable mutation detection (1 leaves); encountered 115"
+   "detail": "attributable mutation detection (1 leaves); encountered 158"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "attributable mutation detection (1 leaves); encountered 165"
+   "detail": "attributable mutation detection (1 leaves); encountered 163"
   },
   {
    "name": "contract ability:owntempo:defender",
@@ -363,17 +394,17 @@
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "66 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 66 with its precondition holding"
+   "detail": "67 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 67 with its precondition holding"
   },
   {
    "name": "contract state:has-volatile:confusion",
    "met": true,
-   "detail": "391 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 947 with its precondition holding"
+   "detail": "398 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 980 with its precondition holding"
   },
   {
    "name": "contract state:stage-limit:atk",
    "met": true,
-   "detail": "190 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 670 with its precondition holding"
+   "detail": "194 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 694 with its precondition holding"
   },
   {
    "name": "negative control ability:owntempo:defender+miss",
@@ -399,11 +430,6 @@
    "name": "self-test ability:hustle:attacker .combat.hustle[21]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc72', 'step': 0, 'fields': ['1:0:boosts', '1:0:confusion_counter', '1:0:volatile_set']}"
-  },
-  {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -466,19 +492,14 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
   },
   {
-   "name": "self-test row .damage_moves.hits .damage_moves.hits[324]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "boundary ability:hustle:attacker accuracy",
    "met": true,
    "detail": "threshold 72 (simulator): draw 71 hit x2, draw 72 miss x2"
   },
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
-   "met": false,
-   "detail": "threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "met": true,
+   "detail": "threshold 117 (simulator) is 100 or more: no miss side; discriminating draws 90..99 hit x3"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -487,14 +508,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -503,15 +516,24 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<90",
@@ -568,8 +590,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only on entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and gpu_engine/engine_pressure_callbacks.py; gpu_engine/engine_trace_callbacks.py:32-38 also reads the Pressure mask, because Trace obtaining Pressure is accepted as a supported Trace copy and is not a new Pressure start; no move under proof reads it. Its entry and Trace-copy behavior are covered separately by the named covering test in the nightly light component tier; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -849,8 +871,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -895,20 +917,20 @@
  ],
  "coverage": {
   "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
-  "uses": 2489,
-  "hits": 1179,
-  "misses": 707,
+  "uses": 2531,
+  "hits": 1200,
+  "misses": 705,
   "crits": 0,
   "applied": {
-   "volatile:confusion": 676,
-   "boost:atk+2": 965
+   "volatile:confusion": 690,
+   "boost:atk+2": 981
   },
   "eligible_applied": {
-   "volatile:confusion": 611,
-   "boost:atk+2": 952
+   "volatile:confusion": 621,
+   "boost:atk+2": 968
   },
   "eligible_not_applied": {
-   "boost:atk+2": 2
+   "boost:atk+2": 4
   },
   "unmet_precondition": {}
  },
@@ -1046,7 +1068,23 @@
     "lanes": 8,
     "max_steps": 8,
     "requests_compared": 64,
-    "uses": 39,
+    "uses": 57,
+    "status_counts": {
+     "EXACT": 6,
+     "DEFERRED:TRACE-FAINT": 2
+    },
+    "device": null,
+    "cases": [
+     "ability:compoundeyes:attacker@bndacc90",
+     "ability:compoundeyes:attacker@bndacc99"
+    ]
+   },
+   {
+    "name": "boundary_3",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 38,
     "status_counts": {
      "EXACT": 8
     },
@@ -1057,8 +1095,8 @@
     ]
    }
   ],
-  "battles": 312,
-  "requests_compared": 3264
+  "battles": 320,
+  "requests_compared": 3328
  },
  "comparison": {
   "compared": [
@@ -1098,7 +1136,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1118,21 +1156,22 @@
  },
  "deferred_classes": {
   "TRACE-FAINT": {
-   "lanes": 8,
+   "lanes": 10,
    "description": "a fainted Trace holder keeps its copied ability in the engine state; the simulator restores Trace at the faint (clearVolatile), with no protocol line. Nothing in the transition reads a fainted mon's ability (read from code, unmeasured); what the observations show for it is the Trace tracking work's measurement"
   }
  },
  "seconds": {
-  "proof": 16.7,
-  "self_test": 33.3
+  "proof": 24.2,
+  "self_test": 57.6
  },
- "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
  "scenario_inventory": [
   "ability:compoundeyes:attacker@acc71",
   "ability:compoundeyes:attacker@acc72",
   "ability:compoundeyes:attacker@acc81",
   "ability:compoundeyes:attacker@acc89",
   "ability:compoundeyes:attacker@acc90",
+  "ability:compoundeyes:attacker@bndacc90",
+  "ability:compoundeyes:attacker@bndacc99",
   "ability:hustle:attacker@acc71",
   "ability:hustle:attacker@acc72",
   "ability:hustle:attacker@acc81",
@@ -1168,10 +1207,5 @@
   "state:stage-limit:atk",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

@@ -8,9 +8,11 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "96c07a269207250ff0cc6fd3274d33a43d822d488e5709cc281ab4b2c570fd1b",
+ "contract_digest": "1eaa30ef2a45c27b7418e809a91e3dc6f7984ec6d6bab2426ad437e307f60857",
  "reasons": {
   "state": [
-   "UNRESOLVED: 20 lanes"
+   "UNRESOLVED: 20 lanes (first in contract_3 (item:stick:attacker@crit0) step 0: RANDOM_CHANCE)"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -27,18 +29,27 @@
   "secondaries": [],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy",
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 181,
    "outcomes": {
     "hit": 43,
@@ -50,10 +61,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 52,
    "outcomes": {
     "hit": 51,
@@ -64,10 +77,12 @@
    "id": "ability:colorchange:defender",
    "kind": "ability",
    "name": "Color Change",
+   "ref": "colorchange",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 10,
    "outcomes": {
     "hit": 10,
@@ -79,14 +94,16 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 120,
+   "placeable": true,
+   "encountered": 170,
    "outcomes": {
-    "hit": 110,
-    "protected": 7,
+    "hit": 158,
+    "protected": 9,
     "substitute": 3
    }
   },
@@ -94,13 +111,15 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 176,
+   "placeable": true,
+   "encountered": 178,
    "outcomes": {
-    "hit": 63,
+    "hit": 65,
     "missed": 113
    }
   },
@@ -108,10 +127,12 @@
    "id": "ability:wonderguard:defender",
    "kind": "ability",
    "name": "Wonder Guard",
+   "ref": "wonderguard",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 49,
    "outcomes": {
     "hit": 19,
@@ -123,10 +144,12 @@
    "id": "ability:battlearmor:defender",
    "kind": "ability",
    "name": "Battle Armor",
+   "ref": "battlearmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 38,
    "outcomes": {
     "hit": 38
@@ -136,10 +159,12 @@
    "id": "ability:hugepower:attacker",
    "kind": "ability",
    "name": "Huge Power",
+   "ref": "hugepower",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 28,
    "outcomes": {
     "hit": 27,
@@ -150,10 +175,12 @@
    "id": "ability:marvelscale:defender",
    "kind": "ability",
    "name": "Marvel Scale",
+   "ref": "marvelscale",
    "side": "defender",
    "why": [
     "onModifyDef"
    ],
+   "placeable": true,
    "encountered": 0,
    "outcomes": {}
   },
@@ -161,10 +188,12 @@
    "id": "ability:purepower:attacker",
    "kind": "ability",
    "name": "Pure Power",
+   "ref": "purepower",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 25,
    "outcomes": {
     "hit": 24,
@@ -175,10 +204,12 @@
    "id": "ability:shellarmor:defender",
    "kind": "ability",
    "name": "Shell Armor",
+   "ref": "shellarmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 39,
    "outcomes": {
     "hit": 39
@@ -188,10 +219,12 @@
    "id": "item:choiceband:attacker",
    "kind": "item",
    "name": "Choice Band",
+   "ref": "choiceband",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 22,
    "outcomes": {
     "hit": 19,
@@ -202,10 +235,12 @@
    "id": "item:stick:attacker",
    "kind": "item",
    "name": "Stick",
+   "ref": "stick",
    "side": "attacker",
    "why": [
     "onModifyCritRatio"
    ],
+   "placeable": true,
    "encountered": 0,
    "outcomes": {}
   },
@@ -213,10 +248,12 @@
    "id": "item:thickclub:attacker",
    "kind": "item",
    "name": "Thick Club",
+   "ref": "thickclub",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 26,
    "outcomes": {
     "hit": 23,
@@ -228,10 +265,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 175,
    "outcomes": {
     "missed": 11,
@@ -244,14 +283,16 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
-   "encountered": 137,
+   "placeable": true,
+   "encountered": 139,
    "outcomes": {
-    "protected": 137,
-    "witness": 137
+    "protected": 139,
+    "witness": 139
    }
   },
   {
@@ -307,7 +348,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2615 uses"
+   "detail": "2665 uses"
   },
   {
    "name": "executed in matchups",
@@ -352,12 +393,17 @@
   {
    "name": "executed in boundary_2",
    "met": true,
+   "detail": "50 uses"
+  },
+  {
+   "name": "executed in boundary_3",
+   "met": true,
    "detail": "44 uses"
   },
   {
    "name": "hits",
    "met": true,
-   "detail": "1838 successful hits"
+   "detail": "1886 successful hits"
   },
   {
    "name": "threshold accuracy<95 (hit)",
@@ -392,17 +438,17 @@
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "10 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 10 with its precondition holding, 6 more without it"
+   "detail": "10 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 10 with its precondition holding, 12 more without it"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": false,
-   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 120 with its precondition holding"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 170 with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": false,
-   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 176 with its precondition holding"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 178 with its precondition holding"
   },
   {
    "name": "contract ability:wonderguard:defender",
@@ -457,7 +503,7 @@
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "137 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 137 with its precondition holding"
+   "detail": "139 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 139 with its precondition holding"
   },
   {
    "name": "negative control ability:wonderguard:defender+miss",
@@ -476,8 +522,8 @@
   },
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
-   "met": false,
-   "detail": "threshold 123 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "met": true,
+   "detail": "threshold 123 (simulator) is 100 or more: no miss side; discriminating draws 95..99 hit x3"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -486,14 +532,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -502,15 +540,24 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<95",
@@ -544,8 +591,8 @@
  "self_test": [],
  "coverage": {
   "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
-  "uses": 2615,
-  "hits": 1838,
+  "uses": 2665,
+  "hits": 1886,
   "misses": 477,
   "crits": 238,
   "applied": {},
@@ -555,7 +602,7 @@
    "ability:battlearmor:defender": 73,
    "ability:marvelscale:defender": 63,
    "ability:shellarmor:defender": 62,
-   "ability:colorchange:defender": 6
+   "ability:colorchange:defender": 12
   }
  },
  "compared": {
@@ -724,6 +771,21 @@
     "lanes": 8,
     "max_steps": 8,
     "requests_compared": 64,
+    "uses": 50,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:compoundeyes:attacker@bndacc95",
+     "ability:compoundeyes:attacker@bndacc99"
+    ]
+   },
+   {
+    "name": "boundary_3",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
     "uses": 44,
     "status_counts": {
      "EXACT": 8
@@ -735,8 +797,8 @@
     ]
    }
   ],
-  "battles": 376,
-  "requests_compared": 3617
+  "battles": 384,
+  "requests_compared": 3681
  },
  "comparison": {
   "compared": [
@@ -776,7 +838,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -801,10 +863,9 @@
   }
  },
  "seconds": {
-  "proof": 32.1,
+  "proof": 72.4,
   "self_test": 0.0
  },
- "contract_digest": "1eaa30ef2a45c27b7418e809a91e3dc6f7984ec6d6bab2426ad437e307f60857",
  "scenario_inventory": [
   "ability:battlearmor:defender@crit0",
   "ability:battlearmor:defender@crit1",
@@ -817,6 +878,8 @@
   "ability:compoundeyes:attacker@acc85",
   "ability:compoundeyes:attacker@acc94",
   "ability:compoundeyes:attacker@acc95",
+  "ability:compoundeyes:attacker@bndacc95",
+  "ability:compoundeyes:attacker@bndacc99",
   "ability:hugepower:attacker",
   "ability:hustle:attacker@acc75",
   "ability:hustle:attacker@acc76",
@@ -864,10 +927,5 @@
   "matchup:x4 Heracross",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

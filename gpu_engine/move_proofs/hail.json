@@ -4,14 +4,14 @@
  "move": "hail",
  "name": "Hail",
  "verdict": {
-  "state": "THIN",
+  "state": "PROVEN",
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "da0909e940f881f021183505eccc21def3e15052773324b743fc50223aef0fd9",
+ "contract_digest": "47ad5a76ef064349818170fbc1aab6c7a140efb6291e59dc7d98d7a93b229578",
  "reasons": {
-  "state": [
-   "self-test row .damage_moves.hits .damage_moves.hits[122]: SURVIVED: every scenario still exact"
-  ],
+  "state": [],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
@@ -27,17 +27,27 @@
   "secondaries": [],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "type:ice:hail",
    "kind": "type",
    "name": "Ice",
+   "ref": "Ice",
    "side": "defender",
    "why": [
     "type chart: Ice takes no hail damage"
    ],
+   "placeable": true,
+   "move_type": "Ice",
    "encountered": 473,
    "outcomes": {
     "applied:weather:hail": 197,
@@ -101,22 +111,9 @@
    "name": "self-test row .pressure.targets_foe .pressure.targets_foe[122]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x2 Lugia', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
-  },
-  {
-   "name": "self-test row .damage_moves.hits .damage_moves.hits[122]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -125,15 +122,24 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [],
  "self_test": [
   {
@@ -259,8 +265,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -415,7 +421,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -440,10 +446,9 @@
   }
  },
  "seconds": {
-  "proof": 6.2,
-  "self_test": 21.3
+  "proof": 9.4,
+  "self_test": 69.7
  },
- "contract_digest": "47ad5a76ef064349818170fbc1aab6c7a140efb6291e59dc7d98d7a93b229578",
  "scenario_inventory": [
   "fuzz_holders",
   "fuzz_mirror_substitute",
@@ -454,10 +459,5 @@
   "matchup:x2 Lugia",
   "matchup:x4 Dragonite",
   "type:ice:hail"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }
