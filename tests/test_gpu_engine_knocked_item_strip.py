@@ -114,6 +114,7 @@ class CompiledWireStripTests(unittest.TestCase):
                                                source_binding=catalog.source.device.binding, **bindings):
             state, error = self.folds[revision](state, chunk);self.assertEqual(error.tolist(), [0])
         items, names = state.context.items, catalog.items.names
+        knocked = getattr(items, 'knocked', None)   # read leniently so a tree without the mark reports its possession facts
         species = np.asarray(state.mons.species)[0]
         out = {}
         for side in (0, 1):
@@ -122,7 +123,8 @@ class CompiledWireStripTests(unittest.TestCase):
                 if int(np.asarray(state.mons.encounter)[0, side, k]) <= 0:continue
                 name = catalog.species.names[int(species[side, k])].lower()
                 row[name] = (bool(items.removed[0, side, k]), names[int(items.current[0, side, k])],
-                             names[int(items.revealed[0, side, k])], bool(items.knocked[0, side, k]), bool(items.mutated[0, side, k]))
+                             names[int(items.revealed[0, side, k])], None if knocked is None else bool(knocked[0, side, k]),
+                             bool(items.mutated[0, side, k]))
             out[side] = row
         return out
 
@@ -140,8 +142,10 @@ class CompiledWireStripTests(unittest.TestCase):
     def check(self, lines, revision, side, species, expected):
         """The fold's facts of one mon equal `expected` (removed, current, revealed, knocked, mutated) and the Python ledger's."""
         got = self.fold(lines, revision)[side][species]
-        self.assertEqual(got, expected, (revision, lines[-1]))
+        # Possession first (removed, current, revealed), then the separate mark and the mutation.
+        self.assertEqual(got[:3], expected[:3], ('possession', revision, lines[-1]))
         self.assertEqual(got[:3], self.reference(lines, revision)[side][species], ('python ledger', revision, lines[-1]))
+        self.assertEqual(got[3:], expected[3:], ('knocked mark, mutated', revision, lines[-1]))
 
     def test_knocked_target_strips_at_switch_in_and_drag_in_by_revision(self):
         held = (False, 'choiceband', 'choiceband', True, True)       # the marked-but-holding interval
@@ -351,7 +355,8 @@ class ConstructorKnockedHolderTests(unittest.TestCase):
     def test_december_admits_the_evidenced_holder_and_marks_it_knocked(self):
         from gpu_engine import constructor_worlds as cw
         facts = cw.line_facts(KNOCK_LINES + OUT_LINES, 0)
-        fixed = cw.fix_knocked_items(self.state(2), 0, facts, self.tables(DECEMBER))
+        try:fixed = cw.fix_knocked_items(self.state(2), 0, facts, self.tables(DECEMBER))
+        except cw.KnockedItemUnavailable as error:self.fail(f'a December-legal knocked holder refused: {error}')
         self.assertTrue(bool(np.asarray(fixed.item_knocked)[0, 1, 0]))
         self.assertEqual(int(np.asarray(fixed.item)[0, 1, 0]), 2)                             # possession kept
         self.assertEqual(int(np.asarray(cw.fix_knocked_items(self.state(0), 0, facts, self.tables(DECEMBER)).item)[0, 1, 0]), 0)
