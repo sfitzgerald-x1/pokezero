@@ -884,7 +884,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
             with self.assertRaises(mg.FixtureWorldNotAdmitted):
                 mg.require_admitted_tables(obj, reg_obs, context='neg:row2')
             with self.assertRaises(mg.FixtureWorldNotAdmitted):
-                v2_collector.RefillCollector(obj, reg_obs, None, None, None)
+                v2_collector.RefillCollector(obj, reg_obs, None, None, None, lanes=1)
 
         # Row 3: Valid December contract + RegressionPrepared -> FixtureWorldNotAdmitted
         dec_contract = ActorContract.for_set_source(
@@ -958,13 +958,14 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
         # to EVERY external raw-table collector/search/eval/teacher/benchmark entry -> EngineMechanicsMismatch
         for label, call in (
             ('require_admitted_tables', lambda: mg.require_admitted_tables(reg_engine, reg_obs, context='neg:row6')),
-            ('RefillCollector', lambda: v2_collector.RefillCollector(reg_engine, reg_obs, None, None, None)),
-            ('make_collector', lambda: v5_device_rollout.make_collector(reg_engine, reg_obs, None, None, None)),
-            ('make_batch', lambda: v2_engine_evaluation_device.make_batch(reg_engine, reg_obs, None, None, None)),
-            ('make_executor', lambda: device_public_teacher.make_executor(reg_engine, reg_obs, None, None)),
-            ('make_step', lambda: v2_search_head_to_head.make_step(reg_engine, reg_obs, None, None)),
-            ('make_driver', lambda: benchmark_device_selfplay.make_driver(reg_engine, reg_obs, None)),
-            ('measure_pair', lambda: benchmark_device_selfplay.measure_pair(reg_engine, reg_obs, None, None)),
+            ('RefillCollector', lambda: v2_collector.RefillCollector(reg_engine, reg_obs, None, None, None, lanes=1)),
+            ('make_collector', lambda: v5_device_rollout.make_collector(reg_engine, reg_obs, None, None, None, sampling_seed=1)),
+            ('make_batch', lambda: v2_engine_evaluation_device.make_batch(reg_engine, reg_obs, None, None, max_requests=16)),
+            ('make_executor', lambda: device_public_teacher.make_executor(reg_engine, reg_obs)),
+            ('make_step', lambda: v2_search_head_to_head.make_step(reg_engine, reg_obs, None, sampling_seed=1, max_requests=16)),
+            ('make_driver', lambda: benchmark_device_selfplay.make_driver(None, reg_engine, reg_obs, sampling_seed=1)),
+            ('measure_pair', lambda: benchmark_device_selfplay.measure_pair(
+                None, None, reg_engine, reg_obs, None, None, None, None, None, None, batch=1, sampling_seed=1)),
         ):
             with self.subTest(entry=label):
                 with self.assertRaises(mg.EngineMechanicsMismatch):
