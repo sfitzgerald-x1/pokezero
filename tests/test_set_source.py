@@ -130,7 +130,14 @@ class DeclarationTests(unittest.TestCase):
         base = record.sha256
         for field in record._fields:
             value = getattr(record, field)
-            changed = value + 1 if type(value) is int else value + 'x'
+            # Another VALID value of each field (the record refuses invalid ones): +1 for the size, another lowercase hex
+            # digit first for a digest, a suffix for a name.
+            if type(value) is int:
+                changed = value + 1
+            elif field in set_source.HEX_FIELDS:
+                changed = ('1' if value[0] != '1' else '2') + value[1:]
+            else:
+                changed = value + 'x'
             with self.subTest(field=field):
                 self.assertNotEqual(record._replace(**{field: changed}).sha256, base)
         with mock.patch.object(set_source, 'VOCABULARY_RECIPE', (('oov_buckets', 15), ('include_feature_pack_v4', True))):
@@ -359,6 +366,14 @@ class LineageFileTests(unittest.TestCase):
         for label, k1_tables in cases.items():
             with self.subTest(case=label):
                 self.refused(dataclasses.replace(self.carrier, k1_tables=k1_tables), 'K1 class tables')
+
+    def test_a_record_whose_k1_digest_names_another_sources_tables_is_refused(self):
+        import dataclasses
+        april = _k1_payload('f5a5265143d423af')   # internally consistent K1 tables of another source
+        record = self.record._replace(k1_tables_sha256=april['sha256'])
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record})):
+            carrier = dataclasses.replace(self.carrier, lineage=record, k1_tables=MappingProxyType(dict(april)))
+            self.refused(carrier, "the K1 class tables are not the lineage's")
 
     def test_vocabulary_content_altered_is_refused(self):
         import dataclasses
@@ -995,7 +1010,7 @@ class DecemberLineageTests(unittest.TestCase):
         self.assertEqual(document['category_vocab_sha256'], set_source.LINEAGES[DEC].category_vocabulary_sha256)
 
     def test_the_written_files_are_byte_for_byte_those_of_round_2(self):
-        # The file digests job v2d-5e75a0000e-cpu recorded at b2cd9cda (PR 1 receipt, round 2), written out here.
+        # The file digests a cluster CPU job recorded at b2cd9cda (PR 1 receipt, round 2), written out here.
         import hashlib
         from scripts import set_source_tables
         with tempfile.TemporaryDirectory() as out:
