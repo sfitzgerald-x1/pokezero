@@ -690,6 +690,33 @@ class CorruptedControlTests(unittest.TestCase):
 # ---------------------------------------------------------------------------------------------------------------
 
 class ApplicabilityTests(unittest.TestCase):
+    def test_an_item_lost_earlier_and_tricked_back_later_is_determined(self):
+        """-enditem X in one action and -item X [from] move: Trick in a later action is an ordinary history, not the
+        wire-order pattern, in an incremental and in a whole-log reading alike."""
+        bt = Battle([dict(species='tyranitar', moves=[('knockoff', 32, 32, 'normal')], item='leftovers')],
+                    [dict(species='hypno', moves=[('trick', 16, 16, 'normal')], item='leftovers')])
+        bt.switch(0, 0)
+        bt.switch(1, 0)
+        bs = [bt.boundary()]
+        t, h = bt.name(0, 0), bt.name(1, 0)
+        bt.lines(f'|move|{t}|Knock Off|{h}', f'|-enditem|{h}|Leftovers|[from] move: Knock Off|[of] {t}')
+        bt.m(1, 0)['item'], bt.m(1, 0)['itemKnockedOff'] = '', True
+        bt.lines(f'|move|{h}|Trick|{t}', f'|-activate|{h}|move: Trick|[of] {t}', f'|-item|{h}|Leftovers|[from] move: Trick',
+                 f'|-enditem|{t}|Leftovers|[silent]|[from] move: Trick')
+        bt.m(1, 0)['item'], bt.m(0, 0)['item'] = 'leftovers', ''
+        bs.append(bt.boundary())
+        history = app.History()
+        for b in bs:
+            history.update(b)
+        self.assertIsNone(history.possession_reason(history.mons[1][0]))
+        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK),
+                         [c for c in app.enumerate_cells(bs[-1], NO_MARK)])
+        incremental = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['classification'])
+                       for c in app.cells(history, bs[-1], NO_MARK) if c['classification'] != app.ANCHORED}
+        alone = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['reason'])
+                 for c in app.enumerate_cells(bs[-1], NO_MARK)}
+        self.assertEqual(incremental, alone)
+
     def test_white_herb_received_through_trick_is_wire_order_undetermined(self):
         """The received White Herb is used inside Trick's onHit: its -enditem precedes the delivering -item, so the
         log says Kecleon holds it while the simulator holds nothing (possession excluded, removed still compared)."""

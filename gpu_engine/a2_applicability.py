@@ -16,7 +16,8 @@ Classifications (only these; any other non-ok cell is a failure):
   - `excluded` undetermined_possession: S-ITEM.possession of an opponent Pokemon no item of which was ever named on
     the public log and which carries no knocked-off mark (extension 1 item 5: possession only);
   - `excluded` undetermined_wire_order: S-ITEM.possession of an opponent Pokemon M whose `-enditem|M|X` was followed,
-    in the same step, by `-item|M|X|[from] move: Trick/Thief/Covet` (a received White Herb used inside Trick's onHit
+    within the same action (no `|move|` line between them, so the same in an incremental and a whole-log reading),
+    by `-item|M|X|[from] move: Trick/Thief/Covet` (a received White Herb used inside Trick's onHit
     prints its consumption BEFORE the delivering line, so the public log says M holds X while M holds nothing), from
     that step until M's next public item event (possession only; removed, knocked and revealed stay compared);
   - `UNANCHORED_SIMULATOR` wake_known_candidate_set: WAKE_KNOWN of an opponent asleep from Rest whose ability no
@@ -267,8 +268,10 @@ class History:
             raise ValueError('simulator log shrank between boundaries')
         events = parse_events(step_lines(log[self.cursor:]), mons)
         self.cursor = len(log)
-        ended = set()                # (side, physical, item) with an -enditem earlier in this step
+        ended = set()                # (side, physical, item) with an -enditem earlier in this action
         for ev in events:
+            if ev[0] == 'move':
+                ended.clear()
             m = ev[1] if len(ev) > 1 else None
             if m is None:
                 continue
