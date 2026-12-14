@@ -881,6 +881,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     wants_switch = switches | (live[:,None] & replacement[:,None] & has_queued_sw)
     target = jnp.where(replacement[:,None] & has_queued_sw,state.queued_switch_target,action_target)
     entry_coin = jnp.where(resuming,entry_ties[:,1],draws[:,1,10])
+    ord_ran = jnp.zeros_like(state.done)
     switch_faint = jnp.zeros_like(state.done)
     next_queued_switch_target = jnp.full_like(state.queued_switch_target,-1)
     run_switch_ready = state.queued_run_switch & (live & replacement)[:,None]
@@ -988,9 +989,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # so its runSwitch resolves immediately here.
             ord_survived = survived & ~replacement
             ord_entering = jnp.zeros_like(switches).at[rows,side].set(ord_survived)
+            ord_coin = jnp.where(ord_ran,entry_ties[:,0],entry_coin)
             work,_public_trace = _run_switch_phase(work,table,ord_entering,active_battle=ord_survived,
-                startup=False,include_weather=False,tie_coin=entry_coin,
+                startup=False,include_weather=False,tie_coin=ord_coin,
                 _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
+            ord_ran = ord_ran | ord_survived
             if _lifecycle_trace:work,_public_trace=_lum_update(work,table,ord_survived,_public_trace,_device_public=_device_public)
             else:work = _lum_update(work,table,ord_survived,_device_public=_device_public)
             # Forced instaswitch (order 3) queues runSwitch (order 101) behind any remaining instaswitch.

@@ -53,12 +53,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
   const strictNoRng=options.strictNoRng===true;
   if(strictNoRng&&(!Battle.prototype.setPlayer||!Battle.prototype.getTeam||!PRNG.prototype.setSeed))
     throw Error('strict sealed replay requires original constructor/PRNG APIs');
-  let nonce,used=new Set(),inert=0,insertionEntryNonce=null,runSwitchEntryNonce=null;
+  let nonce,used=new Set(),inert=0,insertionEntryNonce=null,runSwitchEntryNonce=null,runSwitchCount=0;
   let construction=null,coupledGender=null;
   const control=()=>{
     const c=load();if(!c)return null;
     if(!validTape(c))throw Error('invalid chance tape');
-    if(c.nonce!==nonce){nonce=c.nonce;used=new Set();insertionEntryNonce=null;runSwitchEntryNonce=null;}return c;
+    if(c.nonce!==nonce){nonce=c.nonce;used=new Set();insertionEntryNonce=null;runSwitchEntryNonce=null;runSwitchCount=0;}return c;
   };
   function unknown(kind,detail){audit({kind:'UNRESOLVED',role:kind,detail});throw Error('SPIKE_UNRESOLVED:'+kind);}
   if(strictNoRng){
@@ -439,6 +439,7 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     const c=control();if(!c&&!initializing())return speedSort.call(this,list,comparator);
     const fromRunSwitch=caller().includes('BattleActions.runSwitch');
     const fromDrag=fromRunSwitch&&new Error().stack.includes('BattleActions.dragIn');
+    const runSwitchIdx=(c&&fromRunSwitch&&!fromDrag&&!eachEventId&&!fieldEventId&&!runEventId)?runSwitchCount++:0;
     const shuffle=this.prng.shuffle,battle=this;
     this.prng.shuffle=(items,start=0,end=items.length)=>{
       if(end-start<2)return;
@@ -471,13 +472,17 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         let first;
         if(fromDrag){
           first=take(c,'drag_entry_tie',0,c.resuming?c.draws[1][10]:c.entry_ties[1]);
-        }else if(insertionEntryNonce===c.nonce&&runSwitchEntryNonce!==c.nonce){
+        }else if(runSwitchIdx===0&&insertionEntryNonce===c.nonce&&runSwitchEntryNonce!==c.nonce){
           runSwitchEntryNonce=c.nonce;
           first=c.resuming?c.entry_ties[1]:c.draws[1][10];
           audit({kind:'COUPLED',nonce:c.nonce,role:'run_switch_tie',side:0,raw:first});
-        }else{
+        }else if(runSwitchIdx===0){
           runSwitchEntryNonce=c.nonce;
           first=take(c,'entry_tie',0,c.resuming?c.entry_ties[1]:c.draws[1][10]);
+        }else if(runSwitchIdx===1&&!c.resuming){
+          first=take(c,'entry_tie',1,c.entry_ties[0]);
+        }else{
+          return unknown('ENTRY_TIE_OVERFLOW',{runSwitchIdx,resuming:c.resuming});
         }
         group.sort((a,b)=>a.side.n===first?-1:1);items.splice(start,2,...group);return;
       }
