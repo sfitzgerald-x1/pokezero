@@ -100,6 +100,7 @@ def _validate(document):
 
 
 ZERO_KINDS = ('zero', 'unreachable')
+GUARD_PREFIX = 'a2_witnesses/guard/'   # guard runs count for D-only anchor coverage only, never for manifest coverage
 
 
 def _planned_ref(ref):
@@ -289,7 +290,8 @@ def row_zero_on_source(document, recipe, role, kind, column, reader):
 def check_freeze_ready(manifest, recipe=None):
     """Pre-run freeze gate. Every (cell, reader) pair of the recipe (each recipe when None) carries exactly ONE of: a
     planned witness (the reader is registered), a structural zero or unreachable argument, or a source-bound zero whose
-    source_hash is the registered cell's (the reader is not registered). Any 'outstanding' row refuses. Observed writes
+    source_hash is the registered cell's (the reader is not registered). Any 'outstanding' row refuses, and so does a
+    planned witness on a guard run (a2_witnesses/guard/: D-only anchor coverage, never manifest coverage). Observed writes
     are not part of the frozen manifest: the evaluator checks them after the runs (check_observed_coverage)."""
     document = _document(manifest)
     names = document['recipes'] if recipe is None else [recipe]
@@ -313,6 +315,13 @@ def check_freeze_ready(manifest, recipe=None):
                     problems.append((name, key, reader, 'zero_on_source needs its boundary-kind argument on the row'))
                 elif got == {'source_bound_zero'} and entry.get('source_hash') is None:
                     problems.append((name, key, reader, 'a source-bound zero needs the cell source_hash'))
+        for row in document.get('inventory', ()):
+            if row.get('recipe') == name:
+                for ref in row.get('planned_witness') or ():
+                    case = _planned_ref(ref)[0]
+                    if case.startswith(GUARD_PREFIX) or f'/{GUARD_PREFIX}' in case:
+                        problems.append((name, f"{row['role']}|{row['kind']}|{row['columns']}", row['reader'],
+                                         f'planned witness {case} is a guard run (D-only anchor coverage), not a clean witness'))
     if problems:
         raise ManifestError(f'{len(problems)} (recipe, cell, reader) pairs are not freeze-ready, e.g. {problems[:4]}')
     return True

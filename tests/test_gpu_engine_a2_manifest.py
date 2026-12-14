@@ -203,6 +203,8 @@ class ManifestTests(unittest.TestCase):
         for entry in broken['recipes'].values():
             entry['registered_writers'][f'opponent|numeric|{BOUND}'].pop('source_hash')
         cases.append(broken)
+        broken = copy.deepcopy(document); row = broken['inventory'][at(lambda r: r.get('planned_witness'))]
+        row['planned_witness'] = [dict(case='a2_witnesses/guard/pp_anchor/base', step=1)]; cases.append(broken)
         for document_case in cases:
             with self.assertRaises(m.ManifestError):
                 m.check_freeze_ready(document_case)
