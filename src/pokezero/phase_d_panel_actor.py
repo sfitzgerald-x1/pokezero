@@ -12,14 +12,17 @@ from .policy import PolicyDecision
 from .phase_d_search_server import Client
 
 
-def factory(config, *, catalog, client):
+def factory(config, *, catalog, client, contract=None):
     """The unchanged bridge factory type supports the explicit GPU client policy.
 
     No CPU forward is run by this factory. A future winner needs an explicit
     winner contract/evaluator adapter; this prerequisite is bound to9375 only.
     """
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_contract_engine_mechanics
+    refuse_regression_fixture_world(config, catalog, client, contract, context='phase_d_panel_actor.factory')
     validate_encoder_config(config)
-    contract=ActorContract.champion()
+    contract = ActorContract.champion() if contract is None else contract
+    require_contract_engine_mechanics(contract, context='phase_d_panel_actor.factory')
     if config.encoder_kind!='jax-owning' or type(client) is not Client or catalog.checkpoint_sha256!=contract.checkpoint_sha256:
         raise ValueError('original B2 champion catalog and shared GPU client required')
     from .live_protocol_runtime import CompiledEncoderFunctions

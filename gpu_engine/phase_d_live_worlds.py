@@ -6,6 +6,7 @@ status, reveals and belief masks come only from the original B2 public fold.
 Unsupported clocks are named refusals. No true opponent request/state API exists.
 """
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 import hashlib
 import json
 import os
@@ -28,7 +29,8 @@ from pokezero.v5_gumbel import Recipe
 from . import device_public_worlds as original, device_public_world_state as materializer
 from . import engine_device_trackers as trackers, engine_device_public_hooks as hooks
 from . import engine_device_public_port as port, engine_device_damage_history as damage
-from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT
+from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT, TRUANT
+from pokezero.replay_rules import described_rules
 
 SCHEMA = 'pokezero.phase-d.live-public-worlds.v1'
 STATUS = (0, 5, 1, 2, 6, 3, 4)
@@ -126,6 +128,33 @@ def _physical_toxic_counter(upcoming_stage):
     return max(0, min(15, stage - 1))
 
 
+class _SeatView(NamedTuple):
+    hp: object
+    active: object
+    forced_switch: object
+    queued_switch_target: object
+
+
+def _own_forced(member, owner, replacement):
+    """The owner's forced-switch leaf, read from the request law (gpu_engine/request_law.py) for this seat.
+
+    The simulator's own forceSwitch requested this seat, so its replacement is not queued behind another entrant
+    (queued_switch_target -1) and the law forces it exactly when its active has fainted. The other seat is not known
+    here: it stands as a living, unforced active, and phase_d_tail.restore checks the whole world's requests against
+    the boundary. A request the law does not reproduce is refused by name.
+    """
+    from .request_law import seat_requests
+    condition = str(member.get('condition', '')).split()
+    fainted = condition[:1] == ['0'] and 'fnt' in condition
+    hp = np.ones((1, 2, 1), np.int32);hp[0, owner, 0] = 0 if fainted else 1
+    view = _SeatView(hp, np.zeros((1, 2), np.int32), np.zeros((1, 2), bool), np.full((1, 2), -1, np.int32))
+    law = seat_requests(view, done=np.zeros(1, bool), xp=np)
+    forced = bool(law.forced[0, owner])
+    if forced is not bool(replacement) or bool(law.forced[0, 1 - owner]) or law.refused is None or bool(law.refused[0]):
+        raise Refusal('OWN_REQUEST_LAW_DISAGREEMENT')
+    return forced
+
+
 def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=False, protocol_facts=None, transform_base=None):
     """Copy literal request fields, checking static latent IVs against own stats.
 
@@ -153,7 +182,7 @@ def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=
         raise Refusal('OWN_ACTIVE_UNAVAILABLE')
     own['active'][()] = active[0]
     current = {} if replacement else request['active'][0]
-    own['forced_switch'][()] = replacement
+    own['forced_switch'][()] = _own_forced(party[active[0]], owner, replacement)
     # The side-level flag stays False for every request trap. `trapped` (a known trap) and `maybeTrapped` (Showdown's
     # getMoveRequestData shows it for a hidden ability trap and for a merely possible one alike) are both reproduced by
     # the world itself: the device derives an ability trap at every request from that world's abilities and types
@@ -349,6 +378,21 @@ def _law_seed(adapter, species, v, owner, own_fresh):
     return law.Fold(**{name: j.asarray(value) for name, value in seed.items()})
 
 
+def own_truant_phase(known, loaf, traced, simulator_revision):
+    """Our active Truant holder's loaf phase for the world's clock and its TRUANT volatile, from the public port.
+
+    Where the world's Truant is the clock alone (truant_state clock_only, read from the replay-rule registry for the
+    world's revision), the public phase is both. Where the world also keeps a volatile (clock_and_volatile), a Trace
+    copy taken after the residual acts whatever its clock says until the next residual, and the public port's anchors
+    cannot tell that copy from another: a traced holder's public phase is neither, and the world refuses. No revision
+    given keeps the builder as it was.
+    """
+    if not known:raise Refusal('OWN_TRUANT_PHASE_UNAVAILABLE')
+    if traced and simulator_revision is not None and described_rules(simulator_revision).truant_state=='clock_and_volatile':
+        raise Refusal('OWN_TRACED_TRUANT_TWO_STATE_UNAVAILABLE')
+    return bool(loaf)
+
+
 def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, protocol_facts=None, lines=(),
             bind_joint_root=False, encoder_source=None):
     """One original owning fold plus own request; no engine donor accepted."""
@@ -389,7 +433,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         if not lines:raise Refusal('OWN_TRANSFORM_HISTORY_UNAVAILABLE')
         from .phase_d_constructor_rules import own_pp_carry
         maximum={_source_move(n):int(m['pp'])*8//5 for n,m in zip(source.vocabulary['moves'],metadata['moves']) if m and m.get('pp')}
-        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=getattr(adapter,'simulator_revision',None))
+        from pokezero.own_moves import pressure_species
+        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=getattr(adapter,'simulator_revision',None),
+            pressure_species=pressure_species(source.original))
     own, joined = _exact_own(request,state,catalog,source,metadata,owner,defer_sleep=defer_sleep,protocol_facts=protocol_facts,transform_base=saved)
     from . import public_context
     ctx,beliefs,ok=public_context.observation_boundary_copy(state.context,state.beliefs,state.mons,
@@ -509,8 +555,11 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     elif own_last == -1:
         own['last_action_kind'][()]=1;own['last_action_index'][()]=own_slot
     if normalize_id(v['abilities'][int(own['ability'][own_slot])]) == 'truant':
-        if not bool(_host(ctx.active.truant_known)[0,owner]):raise Refusal('OWN_TRUANT_PHASE_UNAVAILABLE')
-        own['truant_loaf'][own_slot]=bool(_host(ctx.active.truant_loaf)[0,owner])
+        loaf=own_truant_phase(bool(_host(ctx.active.truant_known)[0,owner]),bool(_host(ctx.active.truant_loaf)[0,owner]),
+            bool(_host(ctx.active.traced_truant)[0,owner]),getattr(adapter,'simulator_revision',None))
+        # The clock and the TRUANT volatile together: the step's before-move check reads the volatile.
+        own['truant_loaf'][own_slot]=loaf
+        if loaf:own['volatile'][own_slot] |= TRUANT
     field=ctx.field
     if not replacement and (np.any(_host(ctx.damage.current_dealt)) or np.any(_host(ctx.damage.current_taken))):
         raise Refusal('MIDTURN_DAMAGE_WINDOW_NOT_MATERIALIZED')

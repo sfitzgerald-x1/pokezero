@@ -98,13 +98,15 @@ class PublicPpSimulatorRevisionTests(unittest.TestCase):
     def test_rule_is_bound_static_and_outside_the_leaves_and_binding(self):
         import jax
         april, december = (self.catalogs[r].device for r in (APRIL, DECEMBER))
-        self.assertIs(type(april.pressure_rule), self.p.PressureLedgerRule)
-        self.assertEqual(tuple(april.pressure_rule), (APRIL,))
-        self.assertEqual(tuple(december.pressure_rule), (DECEMBER,))
+        from gpu_engine import replay_rules_device
+        from pokezero import replay_rules
+        self.assertIs(type(april.rules), replay_rules_device.CompiledRules)
+        self.assertIs(april.rules, replay_rules_device.compiled(replay_rules.described_rules(APRIL)))
+        self.assertIs(december.rules, replay_rules_device.compiled(replay_rules.described_rules(DECEMBER)))
         self.assertEqual(len(jax.tree.leaves(april)), len(jax.tree.leaves(december)))
         self.assertEqual(self.j.asarray(april.binding).tolist(), self.j.asarray(december.binding).tolist())
         self.assertNotEqual(jax.tree.structure(april), jax.tree.structure(december))
-        self.assertEqual(jax.tree.map(lambda x: x, april).pressure_rule, april.pressure_rule)
+        self.assertIs(jax.tree.map(lambda x: x, april).rules, april.rules)
 
     def assert_refused(self, revision):
         with self.assertRaises(ValueError) as caught:
@@ -133,62 +135,42 @@ class PublicPpSimulatorRevisionTests(unittest.TestCase):
     def test_record_move_rederives_and_refuses_a_forged_rule(self):
         tables = self.catalogs[APRIL].device
         state, beliefs, mons = self.initial(tables)
-        class Forged(tuple):
-            pass
-        class Lookalike(str):
-            pass
-        class Overriding(self.p.PressureLedgerRule):
-            pass
-        rule = self.p.PressureLedgerRule
-        forged_rules = [None, (APRIL,), Forged((APRIL,)), tuple.__new__(rule, (APRIL, True)),
-                        tuple.__new__(rule, ('0' * 40,)), tuple.__new__(rule, ()),
-                        tuple.__new__(rule, (Lookalike(APRIL),)), tuple.__new__(rule, (APRIL.encode(),)),
-                        tuple.__new__(Overriding, (APRIL,))]
+        forged_rules = _forged_rules()
         for index, rule in enumerate(forged_rules):
             with self.subTest(forged=index):
                 with self.assertRaises(ValueError) as caught:
-                    self.p.record_move(state, beliefs, mons, tables._replace(pressure_rule=rule), self.host.device,
+                    self.p.record_move(state, beliefs, mons, tables._replace(rules=rule), self.host.device,
                         side=0, slot=0, encounter=1, move_id=self.catalogs[APRIL].move_id("sleeptalk"))
                 self.assertEqual(type(caught.exception).__name__, 'UnregisteredSimulatorRevision')
 
     def test_immutable_holder_checks_admit_only_an_exact_registered_rule(self):
         from gpu_engine import engine_lifecycle_event_device as lifecycle
-        class Lookalike(str):
-            pass
-        class Overriding(self.p.PressureLedgerRule):
-            pass
-        rule = self.p.PressureLedgerRule
         tables = self.catalogs[APRIL].device
         for revision in (APRIL, DECEMBER):
             with self.subTest(admitted=revision):
-                self.assertIs(self.p.is_pressure_rule(self.catalogs[revision].device.pressure_rule), True)
+                self.assertIs(self.p.is_ledger_rules(self.catalogs[revision].device.rules), True)
                 self.assertIs(lifecycle._immutable(self.catalogs[revision].device), True)
-        forged = [tuple.__new__(rule, (Lookalike(APRIL),)), tuple.__new__(rule, ('0' * 40,)),
-                  tuple.__new__(rule, (APRIL, True)), tuple.__new__(rule, ()), tuple.__new__(Overriding, (APRIL,)),
-                  (APRIL,)]
-        for index, value in enumerate(forged):
+        for index, value in enumerate(_forged_rules()):
+            if value is None:
+                continue   # None is an ordinary immutable leaf for the holder check; record_move refuses it
             with self.subTest(forged=index):
-                self.assertIs(self.p.is_pressure_rule(value), False)
-                self.assertIs(lifecycle._immutable(tables._replace(pressure_rule=value)), False)
+                self.assertIs(self.p.is_ledger_rules(value), False)
+                self.assertIs(lifecycle._immutable(tables._replace(rules=value)), False)
 
-    def test_registered_champion_revision_is_the_actor_contracts(self):
-        self.assertIs(type(self.p.CHAMPION_SHOWDOWN_REVISION), str)
-        self.assertEqual(self.p.CHAMPION_SHOWDOWN_REVISION, CHAMPION_SHOWDOWN_REVISION)
+    def test_registered_revisions_are_the_registrys(self):
+        from pokezero import replay_rules
+        self.assertEqual(self.p.REGISTERED_SIMULATOR_REVISIONS, replay_rules.DESCRIBED_REVISIONS)
         self.assertEqual(self.p.REGISTERED_SIMULATOR_REVISIONS, (APRIL, DECEMBER))
+        self.assertEqual(replay_rules.CHAMPION_REVISION, CHAMPION_SHOWDOWN_REVISION)
+        self.assertFalse(hasattr(self.p, 'CHAMPION_SHOWDOWN_REVISION'))
 
     def test_rule_record_is_immutable(self):
-        rule = self.catalogs[APRIL].device.pressure_rule
-        with self.assertRaises(AttributeError):
-            rule.simulator_revision = DECEMBER
-        with self.assertRaises(AttributeError):
-            object.__setattr__(rule, 'simulator_revision', DECEMBER)
+        rules = self.catalogs[APRIL].device.rules
         with self.assertRaises(TypeError):
-            vars(rule)
-        try:
-            rule.__init__(DECEMBER)
-        except TypeError:
-            pass
-        self.assertEqual(tuple(rule), (APRIL,))
+            rules.pressure_extra_pp = 'charged_to_pp_bearing_caller'
+        with self.assertRaises(TypeError):
+            rules._rules = None
+        self.assertEqual(rules.revision, APRIL)
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"), "requires isolated JAX")
@@ -215,7 +197,7 @@ class EncoderSimulatorRevisionTests(unittest.TestCase):
         for revision in (APRIL, DECEMBER):
             with self.subTest(revision=revision):
                 catalog = self.compile(simulator_revision=revision)
-                self.assertEqual(tuple(getattr(catalog.moves.device, 'pressure_rule', ())), (revision,))
+                self.assertEqual(catalog.moves.device.rules.revision, revision)
 
     def test_missing_and_unknown_revisions_refuse(self):
         with self.assertRaises(TypeError):
@@ -269,15 +251,29 @@ class EncoderSimulatorRevisionTests(unittest.TestCase):
             backend = JaxBackend(contract, catalog=april, battle_id='revision-match', owner='p1', stream_id=1)
             self.assertEqual(backend.adapter.simulator_revision, APRIL)
 
-    def test_device_and_python_ledgers_register_the_same_rules(self):
-        from pokezero import belief
-        from gpu_engine import public_moves
+    def test_device_and_python_ledgers_read_the_same_registry_record(self):
+        from pokezero import belief, replay_rules
+        from gpu_engine import public_moves, replay_rules_device
         self.assertEqual(public_moves.REGISTERED_SIMULATOR_REVISIONS, belief.REGISTERED_SIMULATOR_REVISIONS)
         self.assertEqual(public_moves.REGISTERED_SIMULATOR_REVISIONS, (APRIL, DECEMBER))
-        for rules in belief._SIMULATOR_RULES:
-            self.assertIs(public_moves.sleep_talk_caller_extra(public_moves.pressure_ledger_rule(rules.revision)),
-                          rules.sleep_talk_pressure_charges_caller)
+        for revision in replay_rules.DESCRIBED_REVISIONS:
+            record = belief.replay_rules_of(revision, needed_for='t')
+            self.assertIs(record, replay_rules.described_rules(revision))
+            self.assertIs(public_moves.ledger_rules(revision), replay_rules_device.compiled(record))
+        self.assertFalse(hasattr(belief, '_SIMULATOR_RULES'))
+        self.assertFalse(hasattr(public_moves, 'sleep_talk_caller_extra'))
         self.assertTrue(issubclass(public_moves.UnregisteredSimulatorRevision, belief.SimulatorRevisionError))
+
+
+def _forged_rules():
+    """Values that are not exactly one of the registry's interned compiled records."""
+    from gpu_engine import replay_rules_device
+    from pokezero import replay_rules
+
+    class Lookalike(str):
+        pass
+    forged = object.__new__(replay_rules_device.CompiledRules)   # no record inside
+    return [None, (APRIL,), APRIL, Lookalike(APRIL), replay_rules.described_rules(APRIL), forged]
 
 
 if __name__ == "__main__":

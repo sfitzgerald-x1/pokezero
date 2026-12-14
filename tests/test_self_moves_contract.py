@@ -26,7 +26,7 @@ class ContractIdentityTests(unittest.TestCase):
         champion = ActorContract.champion()
         self.assertIs(champion.self_moves, False)
         # set_posterior_law (K3) is off (None) here and, like self_moves, absent from an off identity
-        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law')}
+        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision')}
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
         on = replace(champion, self_moves=True)
         self.assertNotEqual(on.namespace, champion.namespace)
@@ -81,14 +81,25 @@ class ContractCheckTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
     def test_champion_evaluator_binding_refuses_a_mismatch(self):
         from gpu_engine import champion_evaluator
-        from pokezero.live_protocol_actor import ActorContract, MASK_NAMES
-        contract = ActorContract.champion()
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
+        from pokezero.live_protocol_actor import ActorContract
+        contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
         masks = SimpleNamespace(**{k: v for k, v in contract.feature_masks}, self_moves=True)
-        catalog = SimpleNamespace(checkpoint_sha256=contract.checkpoint_sha256, vocabulary=SimpleNamespace(tokens=(), size=7), masks=masks)
-        for meta, catalog_on, ok in (({}, True, False), ({'self_moves': True}, True, True), ({'self_moves': True}, False, False),
-                                     ({}, False, True)):
+        catalog = SimpleNamespace(
+            checkpoint_sha256=contract.checkpoint_sha256,
+            vocabulary=SimpleNamespace(tokens=(), size=contract.categorical_vocab_size),
+            source=SimpleNamespace(source_hash=contract.belief_set_source_hash),
+            masks=masks,
+        )
+        dec = {}
+        set_source.write_declaration(dec, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec, ENGINE_MECHANICS_REVISION)
+        for meta, catalog_on, ok in ((dict(dec), True, False), (dict(dec, self_moves=True), True, True),
+                                     (dict(dec, self_moves=True), False, False), (dict(dec), False, True)):
             masks.self_moves = catalog_on
-            evaluator = SimpleNamespace(checkpoint_sha256=contract.checkpoint_sha256, config=SimpleNamespace(vocabulary=7), meta=meta)
+            evaluator = SimpleNamespace(checkpoint_sha256=contract.checkpoint_sha256,
+                config=SimpleNamespace(vocabulary=contract.categorical_vocab_size), meta=meta)
             with mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256):
                 if ok:self.assertTrue(champion_evaluator.check_binding(evaluator, catalog))
                 else:
@@ -105,7 +116,7 @@ class ContractCheckTests(unittest.TestCase):
         for on in (False, True):
             catalog = fx.B2SelfMovesTests.catalogs[on]
             contract = ActorContract(catalog.checkpoint_sha256, _vocab_sha(catalog.vocabulary), catalog.source.source_hash, 'b' * 64,
-                tuple((k, getattr(catalog.masks, k)) for k in MASK_NAMES), catalog.moves.device.pressure_rule.simulator_revision,
+                tuple((k, getattr(catalog.masks, k)) for k in MASK_NAMES), catalog.moves.device.rules.revision,
                 categorical_vocab_size=catalog.vocabulary.size,
                 self_moves=on)
             JaxBackend(contract, catalog=catalog, battle_id='ok', owner='p1', stream_id=1)

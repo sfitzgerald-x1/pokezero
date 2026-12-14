@@ -190,20 +190,28 @@ class DeviceTeacherTests(unittest.TestCase):
                 spool.finalize_game(0,games[0],bindings=bank.bindings,loss_config=loss,discount=1.)
 
     def test_configured_provider_compiles_actual_source_once_without_constructor(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         from tests.test_gpu_engine_device_public_worlds import source_fixture
         source,metadata=source_fixture();metadata['moves']=[None,*[{'pp':10}for _ in range(4)]]
-        plan,prepared,_=backend_fixture.inputs()
+        metadata['source_commit_label']=ENGINE_MECHANICS_REVISION
+        set_source.write_declaration(metadata,'sets-24c80eef')
+        mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
+        plan,_,_=backend_fixture.inputs()
         vocabulary=c.LabelVocabulary(c.source_variant_census(source)['source_rows_sha256'],('tackle','surf','rest','protect'),
             tuple((name.lower(),2)for name in metadata['vocabulary']['species'][1:]))
         plan=replace(plan,model=replace(plan.model,arm='D',label_vocabulary=vocabulary),loss=V5LossConfig(arm='D'))
-        prepared=replace(prepared,source=source,metadata_json=json.dumps(metadata))
+        prepared=backend_fixture._admitted_prepared(source=source,metadata=metadata,pool_sha256=plan.pool_sha256,
+            category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=2)
         with patch.object(t.teacher,'make_executor',wraps=t.teacher.make_executor)as factory:
             provider=t.Provider(prepared,plan)
             self.assertEqual(provider.source.vocabulary['types'],('','Normal'))
             self.assertEqual(provider.recipe,g.Recipe(plan.selection_seed));factory.assert_called_once()
         bad=replace(plan,model=replace(plan.model,label_vocabulary=replace(vocabulary,source_binding_sha256='f'*64)))
         with self.assertRaisesRegex(ValueError,'source identity'):t.Provider(prepared,bad)
-        with self.assertRaisesRegex(ValueError,'source/pool/category'):t.Provider(replace(prepared,pool_sha256='f'*64),plan)
+        other_pool=backend_fixture._admitted_prepared(source=source,metadata=metadata,pool_sha256='f'*64,
+            category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=3)
+        with self.assertRaisesRegex(ValueError,'source/pool/category'):t.Provider(other_pool,plan)
 
     def test_backend_collect_uses_actual_pre_context_and_original_cache_path(self):
         from pokezero import v5_run as runs
@@ -220,7 +228,7 @@ class DeviceTeacherTests(unittest.TestCase):
                 snapshots.append(dict(archive=artifact['path'],archive_sha256=artifact['sha256'],checkpoint_sha256=str(index+2)*64,model_sha256=runs._sha(plan.model.metadata())))
             assignments=({'stream_id':101,'learner_side':0,'opponent':snapshots[1]},{'stream_id':202,'learner_side':1,'opponent':snapshots[2]})
             with patch('pokezero.v5_contract.source_variant_census',return_value={'source_rows_sha256':'0'*64}),patch.object(backend.v5_model,'load',
-                    side_effect=lambda path,**kw:({'inert':np.array(0)},plan.model,{'checkpoint_sha256':kw['expected_checkpoint_sha256']})),patch.object(d,'make_collector',return_value=lambda c,p:raw)as collector:
+                    side_effect=lambda path,**kw:({'inert':np.array(0)},plan.model,backend_fixture._december_meta(checkpoint_sha256=kw['expected_checkpoint_sha256']))),patch.object(d,'make_collector',return_value=lambda c,p:raw)as collector:
                 batch=worker.prepare_batch(plan,plan.iterations[0][0],snapshots[0],assignments,store)
             self.assertTrue(collector.call_args.kwargs['retain_teacher_roots'])
             seen=[]

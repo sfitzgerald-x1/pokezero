@@ -12,7 +12,8 @@ from unittest.mock import patch
 import jax.numpy as j
 import numpy as np
 from gpu_engine import v5_device_backend as b,v5_device_rollout as d,public_belief as pb
-from pokezero import v5_run as r,v5_contract as c,v5_phasec as phase,v5_worker as worker
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero import mechanics_revision,set_source,v5_run as r,v5_contract as c,v5_phasec as phase,v5_worker as worker
 from pokezero.randbat import Gen3RandbatSource,Gen3RandbatVariant,Gen3RandbatSpeciesUniverse,RandbatSourceMetadata
 from pokezero.v5_loss import V5LossConfig
 from tests.test_gpu_engine_v5_device_rollout import fixture
@@ -20,13 +21,46 @@ from tests import test_gpu_engine_v5_device_actor_bank as bank_tests
 from tests.test_v5_run import plan as original_plan
 
 
+from typing import NamedTuple
+
+
+class _InertEng(NamedTuple):
+ tag:int
+
+
+class _InertObs(NamedTuple):
+ belief:object
+
+
+def _december_meta(**extra):
+ doc=dict(extra)
+ set_source.write_declaration(doc,'sets-24c80eef')
+ mechanics_revision.write_declaration(doc,ENGINE_MECHANICS_REVISION)
+ return doc
+
+
+def _admitted_prepared(*,source,metadata,pool_sha256,category_sha256='1'*64,category_size=16,
+  source_commit='a'*40,self_moves=False,belief=None,tag=1):
+ source_hash=source.metadata.source_hash
+ catalog=NS(source=NS(source_hash=source_hash),vocabulary=NS(size=category_size),masks=NS(self_moves=self_moves))
+ pool=NS(metadata=lambda:dict(metadata))
+ with (patch.object(b.source_provenance,'_pool',return_value={'pool_sha256':pool_sha256}),
+       patch.object(b.transition,'tables_from_metadata',return_value=_InertEng(tag)),
+       patch.object(b.encoder,'compile_tables',return_value=_InertObs(belief)),
+       patch('pokezero.v5_phasec.category_binding',return_value=category_sha256)):
+  return b.prepare(catalog,source,pool,source_commit=source_commit,mechanics_revision=ENGINE_MECHANICS_REVISION)
+
+
 def inputs():
  _,carry,_,model,_=fixture();model=replace(model,width=512,layers=3,attention_heads=8,expert_width=512)
  games=(r.Game(101,'a',11,(0,1)),r.Game(202,'b',22,(2,3)))
- plan=replace(original_plan(),model=model,loss=V5LossConfig(),iterations=((r.Batch(games,17,7),),),max_requests=3)
- metadata={'vocabulary':{'moves':['_none','tackle','struggle'],'species':['_none','gardevoir','snorlax']}}
- prepared=b.Prepared(NS(source=object()),object(),object(),NS(belief=None),plan.pool_sha256,json.dumps(metadata),
-  json.dumps({'source_commit':'a'*40}),'1'*64,16)
+ plan=replace(original_plan(),model=model,loss=V5LossConfig(),iterations=((r.Batch(games,17,7),),),max_requests=3,
+  set_source='sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
+ metadata=_december_meta(source_commit_label=ENGINE_MECHANICS_REVISION,
+  vocabulary={'moves':['_none','tackle','struggle'],'species':['_none','gardevoir','snorlax']})
+ dec_hash=set_source.lineage('sets-24c80eef').source_hash
+ prepared=_admitted_prepared(source=NS(metadata=NS(source_hash=dec_hash)),metadata=metadata,
+  pool_sha256=plan.pool_sha256,category_sha256='1'*64,category_size=16,source_commit='a'*40,tag=1)
  return plan,prepared,carry
 
 
@@ -48,7 +82,7 @@ class DeviceBackendTests(unittest.TestCase):
     self.assertEqual(hashlib.sha256(Path(path).read_bytes()).hexdigest(),kw['expected_archive_sha256'])
     self.assertEqual(kw['expected_category_vocabulary_sha256'],plan.model.category_vocabulary_sha256)
     self.assertEqual(kw['expected_label_vocabulary_sha256'],plan.model.label_vocabulary.sha256);self.assertIs(kw['enable_v5'],True)
-    params={'inert':j.array(len(calls))};calls.append((params,kw));return params,plan.model,{'checkpoint_sha256':kw['expected_checkpoint_sha256']}
+    params={'inert':j.array(len(calls))};calls.append((params,kw));return params,plan.model,_december_meta(checkpoint_sha256=kw['expected_checkpoint_sha256'])
    with patch('pokezero.v5_contract.source_variant_census',return_value={'source_rows_sha256':'0'*64}),\
     patch.object(b.v5_model,'load',side_effect=load),patch.object(d,'make_collector',return_value='same-bank-collector')as factory:
     first=backend.prepare_batch(plan,plan.iterations[0][0],snapshots[0],assignments,store)
@@ -68,7 +102,7 @@ class DeviceBackendTests(unittest.TestCase):
    typed=tuple(r.Snapshot(i-1,f'checkpoints/{i}.pt',x['checkpoint_sha256'],x['archive'],x['archive_sha256'],x['model_sha256'])for i,x in enumerate(snapshots))
    assignments=tuple(r.assignment(plan,game,i,typed[0],typed[1:])for i,game in enumerate(plan.iterations[0][0].games))
    with patch('pokezero.v5_contract.source_variant_census',return_value={'source_rows_sha256':'0'*64}),\
-    patch.object(b.v5_model,'load',side_effect=lambda path,**kw:({'inert':j.array(0)},plan.model,{'checkpoint_sha256':kw['expected_checkpoint_sha256']})),\
+    patch.object(b.v5_model,'load',side_effect=lambda path,**kw:({'inert':j.array(0)},plan.model,_december_meta(checkpoint_sha256=kw['expected_checkpoint_sha256']))),\
     patch.object(d,'make_collector',return_value=None):
     pending=backend.prepare_batch(plan,plan.iterations[0][0],typed[0],assignments,store)
    self.assertEqual(pending['bank'].assignment_sha256,r._sha(assignments));self.assertEqual(pending['bank'].streams,(101,202))
@@ -80,7 +114,7 @@ class DeviceBackendTests(unittest.TestCase):
   with tempfile.TemporaryDirectory()as root:
    plan,backend,store,snapshots,assignments,carry=self.setup_backend(root)
    with patch('pokezero.v5_contract.source_variant_census',return_value={'source_rows_sha256':'0'*64}),\
-    patch.object(b.v5_model,'load',side_effect=lambda path,**kw:({'inert':j.array(0)},plan.model,{'checkpoint_sha256':kw['expected_checkpoint_sha256']})),\
+    patch.object(b.v5_model,'load',side_effect=lambda path,**kw:({'inert':j.array(0)},plan.model,_december_meta(checkpoint_sha256=kw['expected_checkpoint_sha256']))),\
     patch.object(d,'make_collector',return_value=None):
     pending=backend.prepare_batch(plan,plan.iterations[0][0],snapshots[0],assignments,store)
    # Genuine reviewed collector code, with only inert actor/step seams.
@@ -138,7 +172,7 @@ class DeviceBackendTests(unittest.TestCase):
    with self.subTest(case=case),tempfile.TemporaryDirectory()as root:
     plan,backend,store,snapshots,assignments,carry=self.setup_backend(root)
     with patch('pokezero.v5_contract.source_variant_census',return_value={'source_rows_sha256':'0'*64}),\
-     patch.object(b.v5_model,'load',side_effect=lambda path,**kw:({'inert':j.array(0)},plan.model,{'checkpoint_sha256':kw['expected_checkpoint_sha256']})),\
+     patch.object(b.v5_model,'load',side_effect=lambda path,**kw:({'inert':j.array(0)},plan.model,_december_meta(checkpoint_sha256=kw['expected_checkpoint_sha256']))),\
      patch.object(d,'make_collector',return_value=None):
      pending=backend.prepare_batch(plan,plan.iterations[0][0],snapshots[0],assignments,store)
     raw,_=bank_tests.DeviceActorBankTests().run_inert(pending['bank'],bindings=pending['bindings'])

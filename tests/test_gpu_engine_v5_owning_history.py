@@ -145,23 +145,41 @@ class OwningHistoryTests(unittest.TestCase):
         self.assertEqual(sum(line.startswith('|request|') for line in decoded.lines),2)
 
     def test_actual_process_free_public_root_join_without_invented_start_lines(self):
+        import hashlib
+        from types import MappingProxyType
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import set_source
         from pokezero.local_showdown import LocalShowdownConfig
         from pokezero.observation import ObservationFeatureMasks
         from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
         from pokezero.live_protocol_actor import ActorContract,_vocab_sha
+        from pokezero.v5_phasec import category_binding
         source=self.f.public.source
+        raw_hash=source.metadata.source_hash
+        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
+        if hex16!=raw_hash:
+            source=replace(source,metadata=replace(source.metadata,source_hash=hex16))
         masks=dict(self.f.masks);masks['opponent_tendency_stats_block']=masks.pop('stats_block')
         config=LocalShowdownConfig(showdown_root='/authored-source-only',set_belief_source=True,
             category_vocab=self.catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             feature_masks=ObservationFeatureMasks(**masks))
-        contract=replace(ActorContract.champion(),category_vocab_sha256=_vocab_sha(config.category_vocab),
-            categorical_vocab_size=config.category_vocab.size,belief_set_source_hash=source.metadata.source_hash)
-        session,record,runtime,_=self.runtime(['|switch|p1a: Snorlax|Snorlax, L80, M|120/240',
+        record=set_source.LINEAGES['sets-24c80eef']._replace(
+            source_hash=hex16,
+            category_vocabulary_sha256=_vocab_sha(config.category_vocab),
+            category_vocabulary_binding=category_binding(config.category_vocab),
+            category_vocab_size=config.category_vocab.size,
+        )
+        session,record_s,runtime,_=self.runtime(['|switch|p1a: Snorlax|Snorlax, L80, M|120/240',
             '|switch|p2a: Absol|Absol, L80, F|100/100','|turn|1'])
         with ExitStack() as stack:
-            self.checked(stack,session,record,runtime)
+            stack.enter_context(patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':record})))
+            contract=ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
+            self.checked(stack,session,record_s,runtime)
             stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no simulator')))
             stack.enter_context(patch('subprocess.run',side_effect=AssertionError('no runtime')))
+            # The authored root has no git process; it stands at the contract's revision.
+            stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
+                                      return_value=contract.showdown_revision))
             stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=source))
             stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=self.catalog.dex))
             history=h.capture(session,row=0,owner=0)

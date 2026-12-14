@@ -14,8 +14,8 @@ Covered objects:
 - gpu_engine/pin_gate_receipt: record_digest, and the six registered records (CauseSpec, UnreachableCause,
   DeclaredRandomMismatch, DeclaredDirectedMismatch, DeclaredMismatches, PinnedUnreachable), and the unreachable
   declaration list reader;
-- gpu_engine/public_moves.PressureLedgerRule (a static pytree node inside MoveTables) and the Python ledger's rule
-  rows (pokezero.belief._SimulatorRules) as public_moves reads them;
+- gpu_engine/public_moves' static ledger rules (MoveTables.rules, the registry's compiled record) as record_move
+  requires them;
 - gpu_engine/engine_status_residual_callbacks._exact_decoded (decoded JSON compared with exact keys and types);
 - gpu_engine/engine_request_source.load_source_rules' metadata label check;
 - gpu_engine/pin_gate._both_chose_switch (action indices and strings of exact types).
@@ -309,193 +309,55 @@ class RegisteredRecordEqualityTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# The public PP ledger's static rule (public_moves.PressureLedgerRule)
+# The public PP ledger's static rules (MoveTables.rules: the replay-rule registry's compiled record)
 # ---------------------------------------------------------------------------------------------------------------
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
-class PressureLedgerRuleStaticKeyTests(unittest.TestCase):
+class LedgerRulesStaticKeyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import jax
-        from gpu_engine import public_moves
-        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        cls.jax, cls.p = jax, public_moves
-        cls.april = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
-        cls.december = ENGINE_MECHANICS_REVISION
-        cls.R = public_moves.PressureLedgerRule
+        from gpu_engine import public_moves, replay_rules_device
+        from pokezero import replay_rules
+        cls.jax, cls.p, cls.d, cls.rr = jax, public_moves, replay_rules_device, replay_rules
+        cls.april, cls.december = replay_rules.CHAMPION_REVISION, replay_rules.SUCCESSOR_REVISION
         cls.refusal = public_moves.UnregisteredSimulatorRevision
 
     def malformed(self):
-        R, april = self.R, self.april
+        return [('plain tuple', (self.april,)), ('str', self.april), ('str subclass', _Str(self.april)),
+                ('uncompiled record', self.rr.described_rules(self.april)),
+                ('empty compiled shell', object.__new__(self.d.CompiledRules)), ('list claiming equality', MutableList())]
 
-        class Overriding(R):
-            pass
-        return [('str subclass', tuple.__new__(R, (_Str(april),))),
-                ('mutable list claiming str', tuple.__new__(R, (MutableList(list(april)),))),
-                ('bytes', tuple.__new__(R, (april.encode(),))),
-                ('bool', tuple.__new__(R, (True,))),
-                ('unregistered', tuple.__new__(R, ('0' * 40,))),
-                ('extra element', tuple.__new__(R, (april, True))),
-                ('empty', tuple.__new__(R, ())),
-                ('subclass', tuple.__new__(Overriding, (april,)))]
+    def test_the_constructor_returns_the_interned_compiled_record(self):
+        for revision in (self.april, self.december):
+            with self.subTest(revision=revision[:8]):
+                self.assertIs(self.p.ledger_rules(revision), self.d.compiled(self.rr.described_rules(revision)))
+                self.assertIs(self.p.ledger_rules(revision), self.p.ledger_rules(revision))
+        for bad in (None, _Str(self.april), self.april.upper(), (self.april,)):
+            with self.subTest(bad=repr(bad)), self.assertRaises(self.refusal):
+                self.p.ledger_rules(bad)
 
-    def aux(self, value):
-        return self.jax.tree_util.tree_structure(value).node_data()[1]
-
-    def test_registered_rules_compare_and_hash_by_revision(self):
-        a, a2, d = (self.p.pressure_ledger_rule(r) for r in (self.april, self.april, self.december))
-        self.assertIs(a == a2, True)
-        self.assertIs(a != a2, False)
-        self.assertEqual(hash(a), hash(a2))
-        self.assertIs(a == d, False)
-        self.assertIs(a != d, True)
-        self.assertEqual(tuple(a), (self.april,))
-
-    def test_a_plain_tuple_neither_equals_nor_hashes_like_a_rule(self):
-        rule = self.p.pressure_ledger_rule(self.april)
-        plain = (self.april,)
-        self.assertIs(rule == plain, False)
-        self.assertIs(plain == rule, False)
-        self.assertIs(rule != plain, True)
-        self.assertNotEqual(hash(rule), hash(plain))
-        self.assertNotIn(plain, {rule})
-        self.assertNotIn(rule, {plain})
-
-    def test_a_malformed_rule_is_refused_before_it_is_compared_or_hashed(self):
-        rule = self.p.pressure_ledger_rule(self.april)
+    def test_a_non_registry_value_never_selects_a_ledger_body(self):
         for name, bad in self.malformed():
             with self.subTest(malformed=name):
                 with self.assertRaises(self.refusal):
-                    bad == rule
-                with self.assertRaises(self.refusal):
-                    hash(bad)
-                if type(bad) is self.R:
-                    with self.assertRaises(self.refusal):
-                        rule == bad
-                    with self.assertRaises(self.refusal):
-                        rule != bad
-                else:
-                    self.assertIs(rule.__eq__(bad), False)
+                    self.p.require_ledger_rules(bad)
+                self.assertIs(self.p.is_ledger_rules(bad), False)
 
-    def test_methods_never_dispatch_through_an_unvalidated_receiver(self):
-        R, rule = self.R, self.p.pressure_ledger_rule(self.april)
-        for name, receiver in (('plain tuple', (self.april,)), ('none', None), ('str', self.april)):
-            with self.subTest(receiver=name):
-                with self.assertRaises(self.refusal):
-                    R.__eq__(receiver, rule)
-                with self.assertRaises(self.refusal):
-                    R.__ne__(receiver, rule)
-                with self.assertRaises(self.refusal):
-                    R.__hash__(receiver)
-
-        class Answering(R):
-            def __eq__(self, other):
-                return True
-
-            def __hash__(self):
-                return hash(rule)
-        sub = tuple.__new__(Answering, (self.april,))
-        with self.assertRaises(self.refusal):
-            R.__ne__(sub, rule)
-        with self.assertRaises(self.refusal):
-            R.__eq__(sub, rule)
-        with self.assertRaises(self.refusal):
-            R.__hash__(sub)
-        self.assertIs(rule.__eq__(sub), False)
-        self.assertIs(rule.__ne__(sub), True)
-        with self.assertRaises(self.refusal):
-            self.p.sleep_talk_caller_extra(sub)
-
-    def test_a_derived_instance_is_refused_at_the_caching_boundary(self):
-        rule = self.p.pressure_ledger_rule(self.april)
-        for name, derived in (('replace', rule._replace(simulator_revision=_Str(self.april))),
-                              ('replace unregistered', rule._replace(simulator_revision='0' * 40)),
-                              ('make', self.R._make([_Str(self.april)]))):
-            with self.subTest(derived=name):
-                with self.assertRaises(self.refusal):
-                    hash(derived)
-                with self.assertRaises(self.refusal):
-                    rule == derived
-                with self.assertRaises(self.refusal):
-                    self.jax.tree_util.tree_flatten(derived)
-        self.assertIs(rule._replace(simulator_revision=self.december) == self.p.pressure_ledger_rule(self.december),
-                      True)
-
-    def test_the_pytree_aux_data_is_the_validated_rule(self):
-        rule = self.p.pressure_ledger_rule(self.april)
-        aux = self.aux(rule)
-        self.assertIs(type(aux), self.R)
-        self.assertIs(aux == self.p.pressure_ledger_rule(self.april), True)
-        self.assertEqual(hash(aux), hash(self.p.pressure_ledger_rule(self.april)))
-        self.assertIs(aux == self.aux(self.p.pressure_ledger_rule(self.december)), False)
-        self.assertIs(aux == (self.april,), False)
-        self.assertNotEqual(hash(aux), hash((self.april,)))
-        self.assertEqual(self.jax.tree_util.tree_structure(rule),
-                         self.jax.tree_util.tree_structure(self.p.pressure_ledger_rule(self.april)))
-        self.assertNotEqual(self.jax.tree_util.tree_structure(rule), self.jax.tree_util.tree_structure((self.april,)))
-        self.assertIs(self.jax.tree_util.tree_unflatten(self.jax.tree_util.tree_structure(rule), []) == rule, True)
-
-    def test_a_malformed_rule_never_reaches_a_compile_key(self):
-        for name, bad in self.malformed():
-            if type(bad) is not self.R:
-                continue
-            with self.subTest(malformed=name):
-                with self.assertRaises(self.refusal):
-                    self.jax.tree_util.tree_flatten(bad)
-                with self.assertRaises(self.refusal):
-                    self.jax.tree_util.tree_structure((bad, 1))
-
-    def test_jit_cache_keys_follow_the_registered_revision_only(self):
+    def test_jit_cache_keys_follow_the_revision_only(self):
         jax = self.jax
         traces = []
 
-        def body(rule, x):
-            traces.append(tuple.__getitem__(rule, 0))
+        def body(rules, x):
+            traces.append(rules.revision)
             return x + 1
         f = jax.jit(body)
         x = jax.numpy.int32(1)
-        f(self.p.pressure_ledger_rule(self.april), x)
-        f(self.p.pressure_ledger_rule(self.april), x)
+        f(self.p.ledger_rules(self.april), x)
+        f(self.p.ledger_rules(self.april), x)
         self.assertEqual(traces, [self.april])
-        f(self.p.pressure_ledger_rule(self.december), x)
+        f(self.p.ledger_rules(self.december), x)
         self.assertEqual(traces, [self.april, self.december])
-        for name, bad in self.malformed():
-            if type(bad) is not self.R:
-                continue
-            with self.subTest(malformed=name):
-                with self.assertRaises(self.refusal):
-                    f(bad, x)
-        self.assertEqual(traces, [self.april, self.december])
-
-    def test_python_ledger_rule_rows_are_checked_by_identity(self):
-        from pokezero import belief
-        rows = belief._SIMULATOR_RULES
-        self.assertIs(self.p._simulator_rule_rows(rows), rows)
-        honest = rows[1]
-        values = tuple(tuple.__iter__(honest))
-        Rules = type(honest)
-
-        class SubRules(Rules):
-            pass
-        bad_rows = [
-            ('int for bool', tuple.__new__(Rules, (values[0], 1, values[2]))),
-            ('int for second bool', tuple.__new__(Rules, (values[0], values[1], 1))),
-            ('str subclass revision', tuple.__new__(Rules, (_Str(values[0]), values[1], values[2]))),
-            ('list claiming bool', tuple.__new__(Rules, (values[0], MutableList(), values[2]))),
-            ('extra element', tuple.__new__(Rules, values + (True,))),
-            ('short', tuple.__new__(Rules, values[:2])),
-            ('plain tuple', values),
-            ('subclass', tuple.__new__(SubRules, values)),
-        ]
-        for name, row in bad_rows:
-            with self.subTest(row=name):
-                with self.assertRaises(ImportError):
-                    self.p._simulator_rule_rows((rows[0], row))
-        with self.assertRaises(ImportError):
-            self.p._simulator_rule_rows(list(rows))
-        with self.assertRaises(ImportError):
-            self.p._simulator_rule_rows(MutableTuple(rows))
-
 
 
 # ---------------------------------------------------------------------------------------------------------------

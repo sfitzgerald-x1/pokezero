@@ -8,13 +8,14 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "39de8419c1ab92c163dc111584ccb4ed168bfd42e73879fa6c3e92c4a9fa2b33",
+ "contract_digest": "8ab8b3f031d642deaf0584e3e6aebc7f2f26a3265913991a7842eedd92f6a545",
  "reasons": {
   "state": [
    "contract ability:sandveil:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 76 with its precondition holding",
    "contract type:ground:sandstorm: no attributable mutation detection, and no committed witness definition for this entry kind (encountered 138 times; presence is not evidence)",
    "self-test ability:sandveil:defender .weather.sand_veil[55]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 0, 'fields': ['1:0:hp']}, 'unattributed_lanes': 11}",
-   "self-test type:ground:sandstorm .weather.sand_immune_type[5]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'matchups', 'case': 'matchup:x0.5 Groudon', 'step': 0, 'fields': ['1:0:hp']}, 'unattributed_lanes': 15}",
-   "self-test row .damage_moves.hits .damage_moves.hits[265]: SURVIVED: every scenario still exact"
+   "self-test type:ground:sandstorm .weather.sand_immune_type[5]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'matchups', 'case': 'matchup:x0.5 Groudon', 'step': 0, 'fields': ['1:0:hp']}, 'unattributed_lanes': 15}"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -31,17 +32,26 @@
   "secondaries": [],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onImmunity(sandstorm)"
    ],
+   "placeable": true,
    "encountered": 76,
    "outcomes": {
     "failed": 76
@@ -51,10 +61,13 @@
    "id": "type:ground:sandstorm",
    "kind": "type",
    "name": "Ground",
+   "ref": "Ground",
    "side": "defender",
    "why": [
     "type chart: Ground takes no sandstorm damage"
    ],
+   "placeable": true,
+   "move_type": "Rock",
    "encountered": 138,
    "outcomes": {
     "failed": 138
@@ -64,10 +77,13 @@
    "id": "type:rock:sandstorm",
    "kind": "type",
    "name": "Rock",
+   "ref": "Rock",
    "side": "defender",
    "why": [
     "type chart: Rock takes no sandstorm damage"
    ],
+   "placeable": true,
+   "move_type": "Rock",
    "encountered": 338,
    "outcomes": {
     "applied:weather:Sandstorm": 203,
@@ -79,10 +95,13 @@
    "id": "type:steel:sandstorm",
    "kind": "type",
    "name": "Steel",
+   "ref": "Steel",
    "side": "defender",
    "why": [
     "type chart: Steel takes no sandstorm damage"
    ],
+   "placeable": true,
+   "move_type": "Rock",
    "encountered": 58,
    "outcomes": {
     "applied:weather:Sandstorm": 19,
@@ -176,22 +195,9 @@
    "name": "self-test row .pressure.targets_foe .pressure.targets_foe[265]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x4 Ho-Oh', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
-  },
-  {
-   "name": "self-test row .damage_moves.hits .damage_moves.hits[265]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -200,15 +206,24 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [],
  "self_test": [
   {
@@ -399,8 +414,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -557,7 +572,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -577,10 +592,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 8.8,
-  "self_test": 14.9
+  "proof": 12.4,
+  "self_test": 28.9
  },
- "contract_digest": "8ab8b3f031d642deaf0584e3e6aebc7f2f26a3265913991a7842eedd92f6a545",
  "scenario_inventory": [
   "ability:sandveil:defender",
   "fuzz_holders",
@@ -594,10 +608,5 @@
   "type:ground:sandstorm",
   "type:rock:sandstorm",
   "type:steel:sandstorm"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

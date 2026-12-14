@@ -2,6 +2,9 @@
 // The opt-in joint sampler supplies qualified assignments; legacy paths do not.
 // The caller must derive origins from public chronology, not private simulator
 // state. This module does not infer provenance, timers, abilities or a sampler.
+// The timers it accepts keep a benched sleeper's skippedTime for its next switch-in,
+// the f76228a1 rule; the Python caller admits it only for an f76228a1 server and
+// source world (local_showdown._require_reference_sleep_revisions).
 
 function referenceIdentity(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||

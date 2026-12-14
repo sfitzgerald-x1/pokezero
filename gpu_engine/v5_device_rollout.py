@@ -146,6 +146,7 @@ class Frames(NamedTuple):
     actor_indices:object=None # bank only; [B,2], same original assignment every frame
     learner_mask:object=None  # bank only; [B,2], historical seats never become PPO rows
     raw_policy_logits:object=None # D only: original PRE actor logits, never resampled
+    request_refused:object=None # [B] live boundary the request law refuses (only suspended seats forced)
 
 class Rollout(NamedTuple):
     carry:object
@@ -203,6 +204,9 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
     No weights are broadcast per game. The original B/D .5 historical/
     32-snapshot planner remains authoritative. D never falls back to FULL.
     """
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(engine_tables, observation_tables, model_config, labels, bindings,
+        actor_bank, context='v5_device_rollout.make_collector')
     if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')
     if type(retain_teacher_roots)is not bool or retain_teacher_roots!=(model_config.arm=='D'):
         raise ValueError('device D teacher consumer requires explicit PRE roots; no old FULL fallback')
@@ -213,6 +217,7 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         raise ValueError('finite chunk/request bounds and original sampling seed required')
     if actor_bank is not None and (type(actor_bank)is not ActorBank or actor_bank.bindings!=bindings):
         raise ValueError('same immutable actor bank/bindings required')
+    require_admitted_tables(engine_tables, observation_tables, context='v5_device_rollout.make_collector')
     # Known indices are grouped ONCE before the device loop. Every real
     # (row,seat) appears in exactly one group. No padding or per-game weights.
     groups=() if actor_bank is None else tuple((actor,tuple(2*row+side for row,pair in enumerate(actor_bank.actor_indices)
@@ -225,6 +230,7 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         if actor_bank is not None and b!=len(actor_bank.streams):raise ValueError('same fixed declared actor-bank cohort required')
         live=c.status==RUNNING;state=state._replace(done=state.done|~live)
         requested=sampling.request_seats(state)&live[:,None]
+        request_refused=sampling.refused_boundaries(state)&live
         physical=_physical(c.public)
         masks=transition.action_mask(state,engine_tables)
         observations=[encoder.encode(state,trackers.readout(c.public,j.full(b,s,j.int32)),observation_tables,
@@ -297,7 +303,8 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         stack=lambda name:j.stack([getattr(o,name) for o in observations],axis=1)
         record=Frames(stack('numeric_features'),stack('categorical_ids'),stack('token_type_ids'),stack('attention_mask'),
             legal,c.streams,c.frames,state.turn,requested,trainable,valid,errors,actions,engine_actions,probabilities,values,finite,live&~refused,physical,
-            opponent_targets,opponent_mask,hidden,hs,hm,actor_indices,learner_mask,raw_logits if retain_teacher_roots else None)
+            opponent_targets,opponent_mask,hidden,hs,hm,actor_indices,learner_mask,raw_logits if retain_teacher_roots else None,
+            request_refused)
         return carry,(record,public_root_context(c)) if retain_teacher_roots else record
     def collect(c,params):
         if actor_bank is None and len(params)!=2:
@@ -360,6 +367,13 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
                 if label is not None:
                     targets[row,side,p]=label.probabilities(vocabulary)
                     species[row,side,p]=vocabulary.species.index(label.species);known[row,side,p]=True
+    # A declared set source's teams are drawn by its own generator, every set of which is a source variant: a member that
+    # matches none would train with no hidden-set target, so it is refused (undeclared runs are unchanged).
+    from pokezero.set_source import name_of_source_hash
+    declared=name_of_source_hash(source.metadata.source_hash)
+    if declared is not None and not known.all():
+        raise ValueError(f"set source '{declared}': {int((~known).sum())} constructor team members match no variant of the "
+                         'declared source (a bank drawn by another generator?)')
     return ConstructorTruth(j.asarray(targets),j.asarray(species),j.asarray(known))
 
 
@@ -409,6 +423,7 @@ def training_batch(host_rollouts,bindings,*,battle_ids,seeds,loss_config,discoun
     if len(battle_ids)!=b or len(seeds)!=b or len(set(battle_ids))!=b:raise ValueError('original declared battle/seed rows required')
     if any(not np.array_equal(x.carry.streams,carry.streams) for x in rolls):raise ValueError('same fixed cohort, no refill required')
     f=jax.tree.map(lambda *xs:np.concatenate(xs,axis=0),*(x.frames for x in rolls))
+    if f.request_refused is not None:sampling.raise_refused_boundaries(np.sum(f.request_refused),'v5 rollout batch')
     if actor_bank is None:
         if f.actor_indices is not None or f.learner_mask is not None:raise ValueError('bank rollout requires its exact original assignment binding')
     else:

@@ -21,8 +21,16 @@ table-driven contract entry in the engine and requires the proof to fail. Its ou
   against the public fold of the simulator's protocol) is diagnostic only: its comparisons are kept in the run's own
   output, never promoted into a record. Public certification is a separate step at the target simulator.
 
-No record written by this harness is eligible for the proven-mechanics registry (``registry_eligible`` is always false):
-eligibility needs a public certification that this harness does not perform.
+Registration authenticates the exact reviewed historical record bytes, not the execution or completeness of their
+underlying evidence; all 63 records have public verdict NOT_RUN and none is eligible for the proven-mechanics registry.
+Registered consumers obtain a record strictly by move name via ``load_registered_record(move_name)``, which checks
+``RECORD_MANIFEST_SHA256``, exact move-name membership in ``gpu_engine/move_proof_manifest.json``, hashes and decodes
+the same byte buffer, checks the embedded move identity, runs the defence-in-depth consistency checks behind the pin,
+and returns a deeply immutable view.
+
+The CLI collector is diagnostic-only until the collection-correctness PR: it writes diagnostic outputs under ``--out``,
+issues no promotable verdict, has no promotion workflow, and never writes to ``gpu_engine/move_proofs/`` or updates
+``gpu_engine/move_proof_manifest.json``.
 
 How a battle is played (the effect probe's machinery, ``gpu_engine/effect_probe.py``): authored sets filled by
 ``effect_probe.cjs`` (``team_rows.cjs``'s row builder), so Showdown and the engine start from the same rows; Showdown
@@ -32,16 +40,16 @@ forced coordinates where a scenario needs a roll on one side of a threshold; cho
 the request mask (scripted where an interaction needs Protect or a Substitute first).
 
     python -m gpu_engine.move_proof MOVE [MOVE ...] --team-pool POOL.npz --showdown-root ROOT --node NODE \
-        --out OUT_DIR [--records gpu_engine/move_proofs] [--lanes 64] [--steps 12] [--device] [--require state,public]
+        --out OUT_DIR [--lanes 64] [--steps 12] [--device]
 
-The run refuses to write records unless the simulator is the pinned revision, its compiled tree is the one the team
-pool was built from, and nothing was patched. ``--patch module.NAME[.key]=JSON`` changes an engine table source
-before the tables are built (a negative control); a patched run never writes records.
+``--patch module.NAME[.key]=JSON`` changes an engine table source before the tables are built (a negative control).
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
+import hashlib
 import math
 import importlib
 import json
@@ -52,6 +60,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from types import MappingProxyType, ModuleType
 
 import numpy as np
 
@@ -59,6 +68,7 @@ from gpu_engine import move_proof_contract as mc
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD_SCHEMA = 'pokezero.move_proof.record.v2'
+DIAGNOSTIC_RECORD_SCHEMA = 'pokezero.move_proof.diagnostic_record.v2'
 HARNESS_VERSION = 2
 SEED = 'move-proof-v2'
 FORMAT = 'gen3customgame@@@sleepclausemod'
@@ -80,14 +90,14 @@ FILLER_EXCLUDED = frozenset({'roar', 'whirlwind', 'sleeptalk', 'transform', 'bat
 MIN_FILLER = 4
 
 # A side-1 Substitute raised early and re-raised after a break (Showdown fails a second one while the first stands).
-SUB_SCRIPT = {k: ['', 'move:substitute'] for k in (0, 1, 3, 5)}
+SUB_SCRIPT = MappingProxyType({k: ('', 'move:substitute') for k in (0, 1, 3, 5)})
 # Weather a handler needs (handler source names it) -> the ability that sets it from the attacker's lead.
-WEATHER_SETTERS = {'sandstorm': 'sandstream', 'raindance': 'drizzle', 'sunnyday': 'drought', 'hail': None}
+WEATHER_SETTERS = MappingProxyType({'sandstorm': 'sandstream', 'raindance': 'drizzle', 'sunnyday': 'drought', 'hail': None})
 
 # Forced coordinates (side 0, the user of the move under proof): accuracy hit, secondary applied, no critical hit.
-HIT = {'draws.0.6': 0}
-APPLY = {'secondary.0': 0}
-NO_CRIT = {'draws.0.4': 15}
+HIT = MappingProxyType({'draws.0.6': 0})
+APPLY = MappingProxyType({'secondary.0': 0})
+NO_CRIT = MappingProxyType({'draws.0.4': 15})
 
 
 # ---------------------------------------------------------------------------------------------------- facts (node)
@@ -313,19 +323,19 @@ def effectiveness(facts, move_type, types):
 CRIT_THRESHOLD = (0, 1, 2, 4, 5, 8)
 
 
-def crit_threshold(move):
+def _crit_threshold(move):
     """The [0,16) critical threshold of a damaging move (None for a status or fixed-damage move)."""
     if move['category'] == 'Status' or move['damage'] is not None or move['ohko']:return None
     return CRIT_THRESHOLD[min(5, max(1, int(move['critRatio'])))]
 
 
-def usable_pool(facts, species, exclude=None):
+def _usable_pool(facts, species, exclude=None):
     return [m for m in species['movepool'] if m not in FILLER_EXCLUDED and m != exclude
             and not m.startswith('hiddenpower') and m in facts['moves'] and mc.filler_allowed(facts['moves'][m])]
 
 
-def filler_moves(facts, species, exclude, count=3, avoid=()):
-    pool = [m for m in usable_pool(facts, species, exclude) if m not in avoid]
+def _filler_moves(facts, species, exclude, count=3, avoid=()):
+    pool = [m for m in _usable_pool(facts, species, exclude) if m not in avoid]
     damaging = [m for m in pool if facts['moves'][m]['category'] != 'Status']
     status = [m for m in pool if facts['moves'][m]['category'] == 'Status']
     picked = damaging[:2] + status[:1]
@@ -333,7 +343,7 @@ def filler_moves(facts, species, exclude, count=3, avoid=()):
     return picked[:count]
 
 
-def member(facts, sid, moves, ability=None, item='', **extra):
+def _member(facts, sid, moves, ability=None, item='', **extra):
     """An authored set. Its gender is always explicit (the species' fixed gender, else F for an even and M for an odd
     position in the sorted species list), so Showdown never samples one at battle start."""
     s = facts['species'][sid]
@@ -354,18 +364,18 @@ def _ability_id(facts, name):
     return next((a for a, v in facts['abilities'].items() if v['name'] == name), name.lower().replace(' ', ''))
 
 
-class Builder:
+class _Builder:
     """Team pieces for one move (pure, deterministic in the move id and the simulator's data)."""
     def __init__(self, move_id, facts, contract):
         self.move_id, self.facts, self.move = move_id, facts, facts['moves'][move_id]
         self.species = facts['species']
         self.rng = random.Random(f'{SEED}|{move_id}|teams')
-        self.ids = sorted(sid for sid in self.species if len(usable_pool(facts, self.species[sid], move_id)) >= MIN_FILLER)
+        self.ids = sorted(sid for sid in self.species if len(_usable_pool(facts, self.species[sid], move_id)) >= MIN_FILLER)
         self.contract_abilities = {e['ref'] for e in contract if e['kind'] == 'ability'}
         self.contract_types = {e['ref'] for e in contract if e['kind'] == 'type'}
 
     def with_move(self, sid, extra=()):
-        return [self.move_id] + filler_moves(self.facts, self.species[sid], self.move_id, 3 - len(extra), avoid=extra) + list(extra)
+        return [self.move_id] + _filler_moves(self.facts, self.species[sid], self.move_id, 3 - len(extra), avoid=extra) + list(extra)
 
     def plain_ability(self, sid):
         """A random-battle (else legal) ability of the species outside the move's contract, or None."""
@@ -387,7 +397,7 @@ class Builder:
         for sid in pool:
             if self.species[sid]['base'] in bases:continue
             bases.add(self.species[sid]['base'])
-            out.append(member(self.facts, sid, filler_moves(self.facts, self.species[sid], self.move_id, 4 - len(extra),
+            out.append(_member(self.facts, sid, _filler_moves(self.facts, self.species[sid], self.move_id, 4 - len(extra),
                                                              avoid=extra) + list(extra), self.plain_ability(sid)))
             if len(out) == count:break
         return out
@@ -404,9 +414,9 @@ class Builder:
         """A bulky, neutral, contract-free defender that carries only status moves, so an attacker-side holder lives to
         use the move (a faster foe's super-effective hit would otherwise end the case before it starts)."""
         for sid in self._spread((sid for sid in self.ids if self.eligible(sid)), 'passive'):
-            status = [m for m in usable_pool(self.facts, self.species[sid], self.move_id)
+            status = [m for m in _usable_pool(self.facts, self.species[sid], self.move_id)
                       if self.facts['moves'][m]['category'] == 'Status'][:4]
-            if status:return member(self.facts, sid, status, self.plain_ability(sid))
+            if status:return _member(self.facts, sid, status, self.plain_ability(sid))
         return None
 
     def stab_attacker(self):
@@ -417,14 +427,14 @@ class Builder:
 
     def attack_team(self, lead=None):
         """Lead (the STAB attacker unless given) and five carriers of the move with contract-free abilities."""
-        first = lead or member(self.facts, self.stab_attacker(), self.with_move(self.stab_attacker()),
+        first = lead or _member(self.facts, self.stab_attacker(), self.with_move(self.stab_attacker()),
                                self.plain_ability(self.stab_attacker()))
         team, bases = [first], {self.species[_sid(self.facts, first)]['base']}
         for sid in self._spread(self.ids, 'carriers'):
             if len(team) == 6:break
             if self.species[sid]['base'] in bases or not self.plain_ability(sid):continue
             bases.add(self.species[sid]['base'])
-            team.append(member(self.facts, sid, self.with_move(sid), self.plain_ability(sid)))
+            team.append(_member(self.facts, sid, self.with_move(sid), self.plain_ability(sid)))
         return team
 
     def holders(self, aid):
@@ -441,7 +451,7 @@ class Builder:
 def holders_of(facts, aid, move_id):
     name = _ability_name(facts, aid)
     return sorted(sid for sid, s in facts['species'].items() if name in s['abilities'] + s['legal_abilities']
-                  and usable_pool(facts, s, move_id))
+                  and _usable_pool(facts, s, move_id))
 
 
 def _sid(facts, set_):
@@ -457,7 +467,7 @@ def _with_lead(lead, rest):
     return out[:6]
 
 
-def contract_cases(b, contract, facts):
+def _contract_cases(b, contract, facts):
     """Lane cases that make each contract entry occur: [dict(label, entries, teams, force, script)] (pure)."""
     move, mid = b.move, b.move_id
     attackers = b.attack_team()
@@ -466,7 +476,7 @@ def contract_cases(b, contract, facts):
     cases = []
     def case(label, entries, teams, force=None, script=None):
         cases.append(dict(label=label, entries=list(entries), teams=teams, force=dict(base_force if force is None else force),
-                          script=script or {}))
+                          script=dict(script) if script else {}))
     reveal_controls = []
     for e in contract:
         if not e.get('placeable', True):continue
@@ -477,32 +487,32 @@ def contract_cases(b, contract, facts):
             reach = lambda s: move['category'] == 'Status' or effectiveness(facts, move['type'], b.species[s]['types']) > 0
             sid = sorted(holders, key=lambda s: (e['side'] == 'defender' and not reach(s), -b.species[s]['bulk'], s))[0]
             if e['side'] == 'defender':
-                holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 4), e['name'])
-                for tag, force in roll_variants(move, e, base_force):
-                    case(e['id'] + tag, [e['id']], [weather_lead(b, e, facts, attackers), _with_lead(holder, defenders)], force)
+                holder = _member(facts, sid, _filler_moves(facts, b.species[sid], mid, 4), e['name'])
+                for tag, force in _roll_variants(move, e, base_force):
+                    case(e['id'] + tag, [e['id']], [_weather_lead(b, e, facts, attackers), _with_lead(holder, defenders)], force)
                 src = ' '.join(facts['abilities'][e['ref']]['handlers'].get(k, '') for k in
                                ('onTryHit', 'onHit', 'onSetStatus', 'onTryBoost', 'onTryAddVolatile', 'onImmunity'))
                 if 'this.add(' in src and mc.foe_targeting(move):reveal_controls.append((e, sid))
             else:
-                lead = member(facts, sid, b.with_move(sid), e['name'])
+                lead = _member(facts, sid, b.with_move(sid), e['name'])
                 passive = b.passive_defender()
                 foes = _with_lead(passive, defenders) if passive else defenders
-                other = counterpart(facts, e, b)
+                other = _counterpart(facts, e, b)
                 if other:
                     osid, oaid = other
-                    foes = _with_lead(member(facts, osid, filler_moves(facts, b.species[osid], mid, 4), _ability_name(facts, oaid)), defenders)
-                for tag, force in roll_variants(move, e, base_force):
+                    foes = _with_lead(_member(facts, osid, _filler_moves(facts, b.species[osid], mid, 4), _ability_name(facts, oaid)), defenders)
+                for tag, force in _roll_variants(move, e, base_force):
                     case(e['id'] + tag, [e['id']], [_with_lead(lead, attackers), foes], force)
         elif e['kind'] == 'item':
-            bound = item_species(facts, e['ref'], b)
+            bound = _item_species(facts, e['ref'], b)
             if bound is False:continue                       # bound to a species no usable set can field
-            for tag, force in roll_variants(move, e, base_force):
+            for tag, force in _roll_variants(move, e, base_force):
                 if e['side'] == 'defender':
-                    holder = (member(facts, bound, filler_moves(facts, b.species[bound], mid, 4), b.plain_ability(bound)
+                    holder = (_member(facts, bound, _filler_moves(facts, b.species[bound], mid, 4), b.plain_ability(bound)
                                      or b.species[bound]['abilities'][0], item=e['name']) if bound else dict(defenders[0], item=e['name']))
                     case(e['id'] + tag, [e['id']], [attackers, _with_lead(holder, defenders)], force)
                 else:
-                    lead = (member(facts, bound, b.with_move(bound), b.plain_ability(bound) or b.species[bound]['abilities'][0],
+                    lead = (_member(facts, bound, b.with_move(bound), b.plain_ability(bound) or b.species[bound]['abilities'][0],
                                    item=e['name']) if bound else dict(attackers[0], item=e['name']))
                     passive = b.passive_defender()
                     case(e['id'] + tag, [e['id']], [_with_lead(lead, attackers),
@@ -510,7 +520,7 @@ def contract_cases(b, contract, facts):
         elif e['kind'] == 'type':
             sid = b.of_type(e['ref'])
             if sid is None:continue
-            holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 4), b.plain_ability(sid))
+            holder = _member(facts, sid, _filler_moves(facts, b.species[sid], mid, 4), b.plain_ability(sid))
             case(e['id'], [e['id']], [attackers, _with_lead(holder, defenders)])
             if b.plain_ability(sid) is None:cases[-1]['note'] = 'the type holder also carries a contract ability'
         elif e['id'] == 'volatile:substitute':
@@ -528,9 +538,9 @@ def contract_cases(b, contract, facts):
         for extra, script, tag in ((('protect',), {k: ['', 'move:protect'] for k in (0, 2, 4, 6)}, 'protect'),
                                    (('substitute',), SUB_SCRIPT, 'substitute')):
             if tag == 'substitute' and b.species[sid].get('hp') == 1:continue   # Shedinja cannot raise a Substitute
-            holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 3, avoid=extra) + list(extra), e['name'])
+            holder = _member(facts, sid, _filler_moves(facts, b.species[sid], mid, 3, avoid=extra) + list(extra), e['name'])
             case(f'{e["id"]}+{tag}', [f'{e["id"]}+{tag}'], [attackers, _with_lead(holder, defenders)], script=script)
-        holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 4), e['name'])
+        holder = _member(facts, sid, _filler_moves(facts, b.species[sid], mid, 4), e['name'])
         if move['accuracy'] is not True and move['accuracy'] < 100 and (move['category'] == 'Status'
                 or effectiveness(facts, move['type'], b.species[sid]['types']) > 0):
             case(f'{e["id"]}+miss', [f'{e["id"]}+miss'], [attackers, _with_lead(holder, defenders)],
@@ -562,7 +572,7 @@ def _opposite_leads(case, k):
     return case
 
 
-def roll_variants(move, e, base_force):
+def _roll_variants(move, e, base_force):
     """[(label suffix, forced coordinates)] for one contract entry (pure): an accuracy modifier meets rolls either side
     of the plain and the modified thresholds; a critical-hit modifier meets rolls either side of the raised
     thresholds; a secondary-chance modifier (Serene Grace) meets rolls between the plain and doubled chance."""
@@ -589,7 +599,7 @@ def _quoted(src):
     return out
 
 
-def counterpart(facts, e, b):
+def _counterpart(facts, e, b):
     """A species holding the ability another ability's handler asks the field for (Gen 3 Plus reads any active Minus,
     the foe's included), or None (pure)."""
     if e['kind'] != 'ability':return None
@@ -601,7 +611,7 @@ def counterpart(facts, e, b):
     return None
 
 
-def item_species(facts, iid, b):
+def _item_species(facts, iid, b):
     """The species an item's handlers name (Light Ball: Pikachu; Stick: Farfetch'd), None when it names none, False
     when it names only species no usable set fields (pure)."""
     src = ' '.join(facts['items'].get(iid, {}).get('handlers', {}).values())
@@ -610,11 +620,11 @@ def item_species(facts, iid, b):
     named = [names[q] if q in names else q for q in _quoted(src) if q in names or q in facts['species']]
     named += [nums[int(n)] for n in re.findall(r'num\s*===\s*(\d+)', src) if int(n) in nums]
     if not named:return None
-    usable = [sid for sid in named if usable_pool(facts, facts['species'][sid], b.move_id)]
+    usable = [sid for sid in named if _usable_pool(facts, facts['species'][sid], b.move_id)]
     return usable[0] if usable else False
 
 
-def weather_lead(b, e, facts, attackers):
+def _weather_lead(b, e, facts, attackers):
     """The attack team, led by a weather setter carrying the move when the entry's handlers read a weather (Sand Veil
     reads sandstorm); otherwise unchanged (pure)."""
     src = ' '.join(facts['abilities'].get(e['ref'], {}).get('handlers', {}).values()) if e['kind'] == 'ability' else ''
@@ -623,14 +633,14 @@ def weather_lead(b, e, facts, attackers):
             holders = b.holders(setter)
             if holders:
                 sid = sorted(holders, key=lambda s: (-b.species[s]['bulk'], s))[0]
-                return _with_lead(member(facts, sid, b.with_move(sid), _ability_name(facts, setter)), attackers)
+                return _with_lead(_member(facts, sid, b.with_move(sid), _ability_name(facts, setter)), attackers)
     return attackers
 
 
 def secondary_control(move, facts):
     """A Gen 3 random-battle move whose matching effect is a secondary when the move's own is primary (Swagger's
     confusion: Psybeam's), or None (pure)."""
-    prim = ([('status', move['status'])] if move.get('status') else []) + \
+    prim = ([('status', move['status'])] if move.get('status') else []) +\
            ([('volatileStatus', move['volatileStatus'])] if move.get('volatileStatus') else [])
     if not prim:return None
     pools = sorted({m for s in facts['species'].values() for m in s['movepool']})
@@ -645,7 +655,7 @@ def secondary_control(move, facts):
 def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFAULT_STEPS):
     """The authored scenarios for one move (pure, deterministic in the move id and the Showdown data)."""
     move = facts['moves'][move_id]
-    b = Builder(move_id, facts, contract)
+    b = _Builder(move_id, facts, contract)
     species = b.species
     attackers = b.attack_team()
     out = []
@@ -659,7 +669,7 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
                        key=lambda s: (-species[s]['bulk'], s))
         if cands:
             sid = cands[0];bases.add(species[sid]['base'])
-            matchup.append(member(facts, sid, filler_moves(facts, species[sid], move_id, 4), b.plain_ability(sid)))
+            matchup.append(_member(facts, sid, _filler_moves(facts, species[sid], move_id, 4), b.plain_ability(sid)))
             labels.append(f'x{value:g} {species[sid]["name"]}')
     for m in b.plain_defenders(6, exclude=[_sid(facts, x) for x in matchup]):
         if len(matchup) == 6:break
@@ -669,7 +679,7 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
     out.append(dict(name='matchups', lane_cases=rot, steps=steps, lanes=lanes,
                     policy=dict(prefer=[move_id, None], p_move=[0.8, 0.0], p_switch=[0.1, 0.0])))
     # Thresholds: forced rolls either side of each threshold, against a bulky, neutral, contract-free defender.
-    cases = mc.threshold_cases(move, crit_threshold(move))
+    cases = mc.threshold_cases(move, _crit_threshold(move))
     if cases:
         defenders = b.plain_defenders(6)
         grace = b.holders('serenegrace')
@@ -682,7 +692,7 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
                 chance = int(c['label'].split('<')[-1].split('>=')[-1])
                 if 2 * chance < 100 or (2 * chance == 100 and c['expect'] == 'applied'):
                     sid = sorted(grace)[0]
-                    lead = member(facts, sid, b.with_move(sid), 'Serene Grace')
+                    lead = _member(facts, sid, b.with_move(sid), 'Serene Grace')
                     v = 2 * chance - 1 if c['expect'] == 'applied' else min(99, 2 * chance)
                     g = dict(c, label=c['label'].replace(str(chance), str(2 * chance)) + ' (Serene Grace)', value=v)
                     lc.append(dict(label=g['label'], entries=[], teams=[_with_lead(lead, attackers), defenders],
@@ -695,7 +705,7 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
                             lanes=per * len(part), policy=dict(prefer=[move_id, None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
     # The interaction contract: each entry in its own lanes, CONTRACT_REPEATS lanes per case, at most `lanes` per
     # scenario.
-    cc = contract_cases(b, contract, facts)
+    cc = _contract_cases(b, contract, facts)
     repeats = min(CONTRACT_REPEATS, lanes)
     per_scenario = max(1, lanes // repeats)
     for k in range(0, len(cc), per_scenario):
@@ -710,14 +720,14 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
         if e['kind'] == 'ability' and e['side'] == 'defender' and b.holders(e['ref']):
             sid = sorted(b.holders(e['ref']))[0]
             if species[sid]['base'] in {species[_sid(facts, h)]['base'] for h in holders}:continue
-            holders.append(member(facts, sid, filler_moves(facts, species[sid], move_id, 4), e['name'],
+            holders.append(_member(facts, sid, _filler_moves(facts, species[sid], move_id, 4), e['name'],
                                   item=('Lum Berry', 'White Herb', 'Leftovers')[len(holders) % 3]))
         if len(holders) == 6:break
     holders = (holders + [m for m in b.plain_defenders(6) if m['species'] not in {h['species'] for h in holders}])[:6]
     out.append(dict(name='fuzz_holders', teams=[attackers, holders], steps=steps, lanes=min(FUZZ_LANES, lanes),
                     policy=dict(prefer=[move_id, None], p_move=[0.7, 0.0], p_switch=[0.15, 0.3])))
-    mirror = [member(facts, m and _sid(facts, m), ['substitute', move_id]
-                     + filler_moves(facts, species[_sid(facts, m)], move_id, 2, avoid=('substitute',)), m['ability'])
+    mirror = [_member(facts, m and _sid(facts, m), ['substitute', move_id]
+                     + _filler_moves(facts, species[_sid(facts, m)], move_id, 2, avoid=('substitute',)), m['ability'])
               for m in b.plain_defenders(6)]
     out.append(dict(name='fuzz_mirror_substitute', teams=[attackers, mirror], steps=steps, lanes=min(FUZZ_LANES, lanes),
                     policy=dict(prefer=[move_id, move_id], p_move=[0.7, 0.5], p_switch=[0.1, 0.15]),
@@ -726,19 +736,19 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
     return out
 
 
-def lane_case(scenario, lane):
+def _lane_case(scenario, lane):
     cases = scenario.get('lane_cases')
     return cases[lane % len(cases)] if cases else None
 
 
 def lane_teams(scenario, lane):
-    case = lane_case(scenario, lane)
+    case = _lane_case(scenario, lane)
     return case['teams'] if case else scenario['teams']
 
 
 # ---------------------------------------------------------------------------------------------------- tapes and policy
 
-def random_tape(ep, scenario, lane, step):
+def _random_tape(ep, scenario, lane, step):
     r = random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|{step}')
     body = dict(draws=[[r.randrange(b) for b in ep.DRAW_BOUNDS] for _ in range(2)],
                 secondary=[r.randrange(100) for _ in range(2)], sleep_talk=[r.randrange(60) for _ in range(2)],
@@ -746,7 +756,7 @@ def random_tape(ep, scenario, lane, step):
                 phazing=[r.randrange(60) for _ in range(2)], shed_skin=[r.randrange(100) for _ in range(2)])
     aux = dict(entry_ties=[r.randrange(2), r.randrange(2)],
                initial_tie=random.Random(f'{SEED}|{scenario["move"]}|{scenario["name"]}|{lane}|init').randrange(2))
-    case = lane_case(scenario, lane)
+    case = _lane_case(scenario, lane)
     if case:
         for field, value in case['force'].items():
             ep._set(body if ep._parse_field(field)[0] in body else aux, field, value)
@@ -769,7 +779,7 @@ def policy_choice(scenario, lane, step, side, snap_side, moves):
     legal_moves = [i for i in range(4) if mask[i]]
     legal_switches = [bench[i] for i in range(5) if mask[4 + i]]
     scripted = None
-    case = lane_case(scenario, lane)
+    case = _lane_case(scenario, lane)
     if case and step in case['script']:scripted = case['script'][step][side]
     elif step < len(scenario.get('opening', [])):scripted = scenario['opening'][step][side]
     if scripted:
@@ -800,7 +810,7 @@ def _stall(v, s, k):
 
 
 # Showdown volatile name -> the engine's view of it on mon (side, slot); move_proof_contract.MAPPED_VOLATILES.
-VOLATILE_MAP = {
+VOLATILE_MAP = MappingProxyType({
     'substitute': lambda v, s, k: int(v['substitute_hp'][s, k]) > 0,
     'confusion': lambda v, s, k: int(v['confusion_counter'][s, k]) > 0,
     'flinch': _bit(1), 'flashfire': _bit(2), 'leechseed': _bit(4), 'ingrain': _bit(8), 'destinybond': _bit(64),
@@ -815,12 +825,12 @@ VOLATILE_MAP = {
     # Mean Look / Spider Web / Block (linked_traps): the target's trap_source names its trapper's slot.
     'trapped': lambda v, s, k: int(v['trap_source'][s, k]) >= 0,
     'trapper': lambda v, s, k: int(v['active'][s]) == k and int(v['trap_source'][1 - s, int(v['active'][1 - s])]) == k,
-}
+})
 WEATHER = ('', 'raindance', 'sunnyday', 'sandstorm', 'hail')   # Showdown field.weather ids; weather.NONE..HAIL
 assert set(VOLATILE_MAP) == mc.MAPPED_VOLATILES
 
 
-def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
+def _compare_full(ep, engine, view, snap, vocab, mask, unmapped):
     """The comparison contract (move_proof_contract.COMPARED): effect_probe.compare_lane with the transform fields
     (species, stats, types, ability, moves of every mon), then the volatile state of every living mon on and off the
     field, the side conditions, Wish, the linked trap and the weather."""
@@ -901,11 +911,34 @@ def _slot_of(sets_side, ident):
     return None
 
 
+def _before_state_changes(use):
+    """(ability_changed, type_changed) for the use's target in earlier lines of the same step (pure)."""
+    T = use.get('target') or ''
+    same = lambda ident: not T or (mc._ident_side(ident) == mc._ident_side(T) and mc._ident_name(ident) == mc._ident_name(T))
+    ability_changed = False
+    type_changed = False
+    for line in use.get('before', ()):
+        p = line.split('|')
+        if len(p) < 2:continue
+        kind = p[1]
+        if len(p) > 2 and same(p[2]):
+            if kind in ('-ability', '-endability', '-transform', '-formechange', 'detailschange'):
+                ability_changed = True;type_changed = True
+            elif kind == '-start' and len(p) > 3:
+                tag = p[3].lower()
+                if 'transform' in tag:ability_changed = True;type_changed = True
+                elif 'typechange' in tag:type_changed = True
+        if not T and kind in ('switch', 'drag', 'replace', 'faint'):
+            ability_changed = True;type_changed = True
+    return ability_changed, type_changed
+
+
 def encounters(contract, use, outcome, pre_target, pre_user, control=False, move=None, rolls=None, sec_draw=None):
     """(met, unmet): the contract entries one use meets with their precondition holding, and those whose holder was
     in its role while the precondition did not hold (pure). Preconditions: move_proof_contract.PRECONDITIONS, read
     from the simulator's state before the use (pre_target, pre_user), the use's lines and its audited rolls (rolls:
-    {kind: (raw, threshold)} of the user's seat)."""
+    {kind: (raw, threshold)} of the user's seat). For Color Change in the defender role, any unresolvable target,
+    unknown types, mid-step type/ability change, or dynamic-type move fails closed as UNKNOWN_ENCOUNTER."""
     out, unmet = [], []
     rolls = rolls or {}
     t_ability = (pre_target or {}).get('transform', {}).get('ability', '')
@@ -913,6 +946,7 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
     t_types = [x.capitalize() for x in (pre_target or {}).get('transform', {}).get('types', [])]
     damaged = any(p.split('|')[1:2] == ['-damage'] and '[from]' not in p for p in use['lines'])
     crit = rolls.get('critical')
+    ability_changed, type_changed = _before_state_changes(use)
     def ctx(holder):
         types = [x.capitalize() for x in (holder or {}).get('transform', {}).get('types', [])]
         return dict(holder=holder, hit=outcome['hit'], damaged=damaged, fainted=outcome['fainted'],
@@ -920,9 +954,13 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
                     crit_rolled=crit is not None and crit[1] is not None and crit[0] < crit[1],
                     secondary_would_apply=bool((move or {}).get('secondaries')) and sec_draw is not None
                     and sec_draw < min(x['chance'] for x in move['secondaries']))
-    def credit(eid, ref, holder):
-        held, _ = mc.precondition_held(ref, ctx(holder))
+    def credit(eid, ref, holder, *, live_unknown=False):
+        c = ctx(holder)
+        held, _ = mc.precondition_held(ref, c)
+        if live_unknown:held = False
         (out if held else unmet).append(eid)
+        if live_unknown:out.append(eid + mc.UNKNOWN_ENCOUNTER)
+        elif not held and mc.same_current_type(ref, c):out.append(eid + mc.SAME_TYPE)
         return held
     for e in contract:
         eid = e['id']
@@ -931,6 +969,18 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
             continue
         if e['kind'] == 'ability':
             holder = pre_target if e['side'] == 'defender' else pre_user
+            if e['side'] == 'defender' and e['ref'] == 'colorchange':
+                if pre_target is None or not t_ability or (t_ability != 'colorchange' and ability_changed):
+                    unmet.append(eid);out.append(eid + mc.UNKNOWN_ENCOUNTER)
+                    continue
+                if t_ability == 'colorchange':
+                    live_unknown = (not t_types or move is None or mc.dynamic_type_move(move) or type_changed)
+                    credit(eid, e['ref'], holder, live_unknown=live_unknown)
+                    if outcome['protected']:out.append(f'{eid}+protect')
+                    if outcome['substitute'] or ((pre_target or {}).get('volatiles') or {}).get('substitute'):
+                        out.append(f'{eid}+substitute')
+                    if outcome['missed']:out.append(f'{eid}+miss')
+                continue
             if (t_ability if e['side'] == 'defender' else u_ability) == e['ref']:
                 credit(eid, e['ref'], holder)
                 if e['side'] == 'defender':
@@ -1039,14 +1089,14 @@ def witnessed(contract, use, outcome, pre_target, pre_user, move):
 
 # ---------------------------------------------------------------------------------------------------- one scenario
 
-class Replay:
+class _Replay:
     """Simulator replies recorded on the first run of a scenario and replayed for its self-mutation runs: the
     simulator side is the same battles (same teams, tapes and choices); only the engine is mutated. A mutated run whose
     request differs from the recorded one for a live lane marks that lane MISMATCH (field: request)."""
     def __init__(self):self.calls = {}
 
 
-def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, blockers, device=None, *, replay=None,
+def _run_scenario(ep, engine, showdown, metadata, scenario, move, contract, blockers, device=None, *, replay=None,
                  record=None, stop_on_mismatch=False, control=None):
     """One scenario's lanes through both engines. Returns the scenario result with its coverage."""
     lanes = scenario['lanes']
@@ -1075,7 +1125,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
     rows = _stack_rows(lane_rows, engine.lanes)
     genders = [orders[json.dumps(lane_teams(scenario, l), sort_keys=True)].get('genders') for l in range(lanes)]
     engine.explicit_genders = _stack_rows(genders, engine.lanes)
-    ties = [random_tape(ep, scenario, i, 0)[1]['initial_tie'] for i in range(lanes)]
+    ties = [_random_tape(ep, scenario, i, 0)[1]['initial_tie'] for i in range(lanes)]
     snaps, audits, channels0, bridges = [None] * lanes, [None] * lanes, [None] * lanes, []
     for key, prepared in orders.items():
         members = [l for l in range(lanes) if json.dumps(lane_teams(scenario, l), sort_keys=True) == key]
@@ -1103,8 +1153,8 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
     recs = []
     for i in range(lanes):
         initial_random = [e for e in audits[i] if e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED')]
-        d = compare_full(ep, engine, ep.lane_view(arrays, i), snaps[i], vocab, mask[i], unmapped)
-        case = lane_case(scenario, i)
+        d = _compare_full(ep, engine, ep.lane_view(arrays, i), snaps[i], vocab, mask[i], unmapped)
+        case = _lane_case(scenario, i)
         rec = dict(lane=i, case=case['label'] if case else None, case_id=f"{scenario['name']}:{i}", status=None, steps=0, uses=0, first_divergence=None,
                    live=True, last=None, tail=snaps[i]['log_tail'])
         if initial_random:rec.update(status='UNRESOLVED_INITIAL_CHANCE', live=False, detail=initial_random[:3])
@@ -1121,7 +1171,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
         pending = np.asarray(state.pending_residual);active = np.asarray(state.active)
         tapes, auxes, actions, choices = [], [], [], []
         for i in range(lanes):
-            body, aux = random_tape(ep, scenario, i, step)
+            body, aux = _random_tape(ep, scenario, i, step)
             if pending[i] and recs[i]['last'] is not None:
                 body, aux = recs[i]['last'][0], dict(recs[i]['last'][1], entry_ties=aux['entry_ties'])
             else:recs[i]['last'] = (body, aux)
@@ -1177,7 +1227,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
             sd['_fresh'] = fresh
             rec['tail'] = sd['snapshot']['log_tail']
             pre = snaps[i]
-            case = lane_case(scenario, i)
+            case = _lane_case(scenario, i)
             rec['step_uses'] = []
             for name, is_control in ((move_name, False), (control_name, True)):
                 if name is None:continue
@@ -1216,7 +1266,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                     for k in ('missed', 'protected', 'immune', 'failed', 'substitute', 'hit', 'crit'):
                         outcome_kinds[k] += out[k]
             snaps[i] = sd['snapshot'];rec['steps'] += 1;compared.append(i)
-            d = compare_full(ep, engine, ep.lane_view(arrays, i), sd['snapshot'], vocab, mask[i], unmapped)
+            d = _compare_full(ep, engine, ep.lane_view(arrays, i), sd['snapshot'], vocab, mask[i], unmapped)
             if d and all(x.get('deferred') for x in d):
                 # only a documented difference class: kept, attributed, and the lane goes on being compared
                 rec.setdefault('deferred', dict(cls=d[0]['deferred'], step=step, diffs=d, showdown_lines=fresh));d = []
@@ -1293,29 +1343,36 @@ def _stack_rows(lane_rows, total):
 
 # ---------------------------------------------------------------------------------------------------- self-mutation
 
-def mutation_targets(table, metadata, move_id, contract, policy=None, move=None):
-    """[dict(entry, leaf, leaves: [(path, index, new value)], blocking, exempt)] (numpy only): ONE mutation per table
-    leaf, never a group. Contract entries: an ability's or item's every table leaf whose row differs from the empty
-    row; a type immunity's single type-chart cell (move type attacking the holder's type); a type's status immunity
-    its status x type tables' column; a type's weather immunity its weather tables. The move's own populated row
-    leaves follow. Every mutation BLOCKS unless the committed policy (move_proof_policy.json) exempts that (move,
-    entry) pair or excludes that row with a reason. An entry with no differing leaf is not table-driven: listed with
-    leaves []."""
-    import jax
-    policy = policy or load_policy()
+def _mutation_targets(table, metadata, move_id, contract, policy, move=None):
+    check_policy(policy)
+    if type(move_id) is not str or not move_id.strip():
+        raise ValueError(f'move_id must be a non-empty exact str, got {move_id!r}')
+    if type(metadata) is not dict or type(metadata.get('vocabulary')) is not dict:
+        raise ValueError('metadata must be an exact dict with an exact dict vocabulary')
     vocab = metadata['vocabulary']
+    for vk, vv in vocab.items():
+        if type(vk) is not str or not mc._is_exact_type(vv, list, tuple) or any(type(n) is not str for n in vv):
+            raise ValueError(f'metadata.vocabulary[{vk!r}] must map exact str to list/tuple of exact str')
+    _check_contract_entries(contract, 'mutation_targets.contract')
+    if move is not None:
+        _check_move(move, 'mutation_targets.move')
+        if move['id'] != move_id:
+            raise ValueError(f'move id {move["id"]!r} does not match move_id {move_id!r}')
+    if table is None:
+        raise ValueError('table must not be None')
+    import jax
     sizes = {k: len(vocab[k]) for k in ('moves', 'abilities', 'items', 'types', 'species') if k in vocab}
     unique = {k: n for k, n in sizes.items() if list(sizes.values()).count(n) == 1}
     flat, _ = jax.tree_util.tree_flatten_with_path(table)
     leaves = [(jax.tree_util.keystr(p), np.asarray(x)) for p, x in flat if hasattr(x, 'shape')]
-    exempt = {(x['entry'], x.get('leaf', '*')): x['reason'] for x in policy['exemptions'] if x['move'] == move_id}
+    exempt = {(x.entry, x.leaf): x.reason for x in policy.exemptions if x.move == move_id}
     out = []
     def axis0(kind):return [(p, x) for p, x in leaves if kind in unique and x.ndim >= 1 and x.shape[0] == unique[kind]]
     def emit(eid, ls, note=None):
         if not ls:out.append(dict(entry=eid, leaf=None, leaves=[], note=note or 'no table leaf differs from the empty row: code-driven'));return
         for leaf in ls:
             name = f'{leaf[0]}[{leaf[1]}]'
-            why = exempt.get((eid, name)) or exempt.get((eid, '*'))
+            why = exempt.get((eid, name)) or exempt.get((eid, '*')) or _leaf_excluded(policy, eid, leaf[0])
             out.append(dict(entry=eid, leaf=name, leaves=[leaf], blocking=why is None, exempt=why))
     for e in contract:
         idx_kind = {'ability': 'abilities', 'item': 'items'}.get(e['kind'])
@@ -1344,9 +1401,10 @@ def mutation_targets(table, metadata, move_id, contract, policy=None, move=None)
                 ls += [(p, (slice(None), t), x[:, 0].copy()) for p, x in leaves
                        if x.ndim == 2 and x.shape[1] == nt and x.shape[0] != nt and not np.array_equal(x[:, t], x[:, 0])]
             emit(e['id'], ls)
+    _void_unbacked_leaf_exclusions(out, policy)
     if 'moves' in unique:
         m = vocab['moves'].index(move_id)
-        excluded = row_exclusions(policy, move, contract) if move is not None else {}
+        selected_rows = _effective_row_exclusions(policy, move, contract) if move is not None else MappingProxyType({})
         for p, x in axis0('moves'):
             row = x[m]
             if not np.any(row):continue
@@ -1366,7 +1424,8 @@ def mutation_targets(table, metadata, move_id, contract, policy=None, move=None)
                 others = [v for v in np.unique(x) if v != 0 and not np.array_equal(v + 0 * row, row)]
                 new = np.asarray(others[0], x.dtype) + 0 * row if others else np.zeros_like(row)
             else:new = row * 1.5 + 1
-            why = excluded.get(p)
+            sel = selected_rows.get(p)
+            why = None if sel is None else f'{sel.when}: {sel.reason}'
             out.append(dict(entry=f'row {p}', leaf=f'{p}[{m}]', leaves=[(p, m, new)], blocking=why is None, exempt=why))
     return out
 
@@ -1378,43 +1437,997 @@ def _neutral(chart):
 
 
 POLICY_PATH = Path(__file__).with_name('move_proof_policy.json')
+POLICY_SHA256 = '90f2a8f775e6f2c676aacccbfc28a851a2812118c04e7d57a63f975ad02a6e66'
+POLICY_SCHEMA = 'pokezero.move_proof.policy.v1'
+ROW_EXCLUSION_RESOLUTION = 'first_match_wins'
+POLICY_KEYS = frozenset({'schema', 'note', 'exemptions', 'row_exclusions', 'handled', 'leaf_exclusions',
+                         'conditional_exemptions'})
+EXEMPTION_KEYS = frozenset({'move', 'entry', 'leaf', 'reason', 'scope'})
+ROW_EXCLUSION_KEYS = frozenset({'row', 'when', 'reason'})
+HANDLED_KEYS = frozenset({'move', 'scope', 'handler', 'requires', 'reason'})
+LEAF_EXCLUSION_KEYS = frozenset({'entry_prefix', 'leaf', 'requires_blocking_leaf', 'covered_by', 'reason'})
+CONDITIONAL_EXEMPTION_KEYS = frozenset({'entry_prefix', 'rule', 'reason'})
+CONDITIONAL_RULES = frozenset({'same_current_type'})
+
+# Gen 3 Status moves that invoke another move: never ordinary non-damaging Status moves under status_no_damage.
+CALLER_MOVES = frozenset({'sleeptalk', 'metronome', 'naturepower', 'assist', 'mirrormove'})
+ROW_CONDITION_KEYS = frozenset({'always', 'not_foe_targeting', 'always_hits', 'fixed_damage',
+                                'no_wonder_guard_entry', 'status_no_damage'})
 
 
-def load_policy(path=POLICY_PATH):
-    policy = json.loads(Path(path).read_text())
-    if policy.get('schema') != 'pokezero.move_proof.policy.v1':raise ValueError('unknown move-proof policy schema')
+def _rc_always(move, contract):
+    return True
+
+
+def _rc_not_foe_targeting(move, contract):
+    return not mc.foe_targeting(move)
+
+
+def _rc_always_hits(move, contract):
+    return move['accuracy'] is True
+
+
+def _rc_fixed_damage(move, contract):
+    return move['damage'] is not None or bool(move['ohko'])
+
+
+def _rc_no_wonder_guard_entry(move, contract):
+    return all(e['id'] != 'ability:wonderguard:defender' for e in contract)
+
+
+def _rc_status_no_damage(move, contract):
+    # an ordinary non-damaging Status move: Status category, no base power, no fixed or OHKO damage, not a caller move,
+    # and no simulator handler that computes damage or power (a handler-driven or calling Status move is never covered)
+    return (move['category'] == 'Status' and not move.get('basePower')
+            and move.get('damage') is None and not move.get('ohko')
+            and move.get('id') not in CALLER_MOVES
+            and not any(n in ('damageCallback', 'basePowerCallback', 'onModifyMove')
+                        for ns in (move.get('fns') or {}).values() for n in ns))
+
+
+_ROW_CONDITION_PREDICATES = MappingProxyType({
+    'always': _rc_always,
+    'not_foe_targeting': _rc_not_foe_targeting,
+    'always_hits': _rc_always_hits,
+    'fixed_damage': _rc_fixed_damage,
+    'no_wonder_guard_entry': _rc_no_wonder_guard_entry,
+    'status_no_damage': _rc_status_no_damage,
+})
+
+
+class ExemptionEntry(mc._CheckedTuple):
+    __slots__ = ()
+    _fields = ('move', 'entry', 'leaf', 'reason', 'scope')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_exemption(v)
+
+    @property
+    def move(self):
+        _check_exemption(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def entry(self):
+        _check_exemption(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def leaf(self):
+        _check_exemption(self)
+        return tuple.__getitem__(self, 2)
+
+    @property
+    def reason(self):
+        _check_exemption(self)
+        return tuple.__getitem__(self, 3)
+
+    @property
+    def scope(self):
+        _check_exemption(self)
+        return tuple.__getitem__(self, 4)
+
+
+ExemptionEntry._exact_cls = ExemptionEntry
+
+
+class RowExclusionEntry(mc._CheckedTuple):
+    __slots__ = ()
+    _fields = ('row', 'when', 'reason')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_row_exclusion(v)
+
+    @property
+    def row(self):
+        _check_row_exclusion(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def when(self):
+        _check_row_exclusion(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def reason(self):
+        _check_row_exclusion(self)
+        return tuple.__getitem__(self, 2)
+
+
+RowExclusionEntry._exact_cls = RowExclusionEntry
+
+
+class HandledEntry(mc._CheckedTuple):
+    __slots__ = ()
+    _fields = ('move', 'scope', 'handler', 'requires', 'reason')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_handled(v)
+
+    @property
+    def move(self):
+        _check_handled(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def scope(self):
+        _check_handled(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def handler(self):
+        _check_handled(self)
+        return tuple.__getitem__(self, 2)
+
+    @property
+    def requires(self):
+        _check_handled(self)
+        return tuple.__getitem__(self, 3)
+
+    @property
+    def reason(self):
+        _check_handled(self)
+        return tuple.__getitem__(self, 4)
+
+
+HandledEntry._exact_cls = HandledEntry
+
+
+class LeafExclusionEntry(mc._CheckedTuple):
+    __slots__ = ()
+    _fields = ('entry_prefix', 'leaf', 'requires_blocking_leaf', 'covered_by', 'reason')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_leaf_exclusion_shape(v)
+
+    @property
+    def entry_prefix(self):
+        _check_leaf_exclusion_shape(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def leaf(self):
+        _check_leaf_exclusion_shape(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def requires_blocking_leaf(self):
+        _check_leaf_exclusion_shape(self)
+        return tuple.__getitem__(self, 2)
+
+    @property
+    def covered_by(self):
+        _check_leaf_exclusion_shape(self)
+        return tuple.__getitem__(self, 3)
+
+    @property
+    def reason(self):
+        _check_leaf_exclusion_shape(self)
+        return tuple.__getitem__(self, 4)
+
+
+LeafExclusionEntry._exact_cls = LeafExclusionEntry
+
+
+class ConditionalExemptionEntry(mc._CheckedTuple):
+    __slots__ = ()
+    _fields = ('entry_prefix', 'rule', 'reason')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_conditional_exemption(v)
+
+    @property
+    def entry_prefix(self):
+        _check_conditional_exemption(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def rule(self):
+        _check_conditional_exemption(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def reason(self):
+        _check_conditional_exemption(self)
+        return tuple.__getitem__(self, 2)
+
+
+ConditionalExemptionEntry._exact_cls = ConditionalExemptionEntry
+
+
+class MoveProofPolicy(mc._CheckedTuple):
+    __slots__ = ()
+    _fields = ('schema', 'note', 'exemptions', 'row_exclusions', 'handled', 'leaf_exclusions', 'conditional_exemptions')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_policy_shape(v)
+
+    @property
+    def schema(self):
+        _check_policy_shape(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def note(self):
+        _check_policy_shape(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def exemptions(self):
+        _check_policy_shape(self)
+        return tuple.__getitem__(self, 2)
+
+    @property
+    def row_exclusions(self):
+        _check_policy_shape(self)
+        return tuple.__getitem__(self, 3)
+
+    @property
+    def handled(self):
+        _check_policy_shape(self)
+        return tuple.__getitem__(self, 4)
+
+    @property
+    def leaf_exclusions(self):
+        _check_policy_shape(self)
+        return tuple.__getitem__(self, 5)
+
+    @property
+    def conditional_exemptions(self):
+        _check_policy_shape(self)
+        return tuple.__getitem__(self, 6)
+
+
+MoveProofPolicy._exact_cls = MoveProofPolicy
+
+
+_POLICY_RECORD_TYPES = (MoveProofPolicy, ExemptionEntry, RowExclusionEntry, HandledEntry,
+                        LeafExclusionEntry, ConditionalExemptionEntry)
+
+
+def _check_row_conditions(entries):
+    if type(entries) is not MappingProxyType:
+        raise ValueError(f'ROW_CONDITIONS: expected MappingProxyType, got {type(entries).__name__}')
+    if (len(entries) != len(ROW_CONDITION_KEYS) or any(type(k) is not str for k in entries)
+            or set(entries.keys()) != ROW_CONDITION_KEYS):
+        raise ValueError(f'ROW_CONDITIONS requires exact str keys {sorted(ROW_CONDITION_KEYS)}')
+    for k in sorted(ROW_CONDITION_KEYS):
+        if entries[k] is not _ROW_CONDITION_PREDICATES[k]:
+            raise ValueError(f'ROW_CONDITIONS[{k!r}] must be the closed registered predicate by identity')
+    return entries
+
+
+def _build_row_conditions(entries):
+    if (not mc._is_exact_type(entries, dict, MappingProxyType) or len(entries) != len(ROW_CONDITION_KEYS)
+            or any(type(k) is not str for k in entries) or set(entries.keys()) != ROW_CONDITION_KEYS):
+        raise ValueError(f'ROW_CONDITIONS requires exact str keys {sorted(ROW_CONDITION_KEYS)}')
+    return _check_row_conditions(MappingProxyType({k: entries[k] for k in sorted(ROW_CONDITION_KEYS)}))
+
+
+ROW_CONDITIONS = _build_row_conditions(_ROW_CONDITION_PREDICATES)
+
+
+def _no_duplicate_keys(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:raise ValueError(f'duplicate JSON key {k!r}')
+        out[k] = v
+    return out
+
+
+def _check_exact_keys(obj, expected, label):
+    if (not mc._is_exact_type(obj, dict, MappingProxyType) or len(obj) != len(expected)
+            or any(type(k) is not str for k in obj) or set(obj.keys()) != expected):
+        got = sorted(repr(k) for k in obj.keys()) if mc._is_exact_type(obj, dict, MappingProxyType) else type(obj).__name__
+        raise ValueError(f'{label}: expected exact str keys {sorted(expected)}, got {got}')
+
+
+def _req_str(obj, key, label):
+    if key not in obj:raise ValueError(f'{label}.{key} is required')
+    v = obj[key]
+    if type(v) is not str or not v.strip():raise ValueError(f'{label}.{key} must be a non-empty string')
+    return v
+
+
+def _check_sha256_hex(value, label):
+    if type(value) is not str or len(value) != 64 or any(c not in '0123456789abcdef' for c in value):
+        raise ValueError(f'{label}: expected 64 lowercase hex characters')
+    return value
+
+
+def _strip_yaml_comments(text):
+    return '\n'.join(line.split('#', 1)[0] for line in text.splitlines())
+
+
+def _workflow_selectors(text):
+    return set(re.findall(r'\btests(?:\.[A-Za-z_][A-Za-z0-9_]*)+\b', _strip_yaml_comments(text)))
+
+
+def _has_skip_decorator(node):
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        name = target.attr if isinstance(target, ast.Attribute) else target.id if isinstance(target, ast.Name) else ''
+        if name in ('skip', 'skipIf', 'skipUnless'):return True
+    return False
+
+
+def _in_running_test_tier(selector, *, root=ROOT):
+    """Whether `selector` (tests.<module>.<Class>.<test>) is executed by premerge.yml or ci-nightly.yml (pure)."""
+    root = Path(root)
+    parts = selector.split('.')
+    mod = '.'.join(parts[:-2])
+    cls = '.'.join(parts[:-1])
+    short_mod = parts[-3] if len(parts) == 4 else None
+    premerge = root / '.github/workflows/premerge.yml'
+    if premerge.is_file():
+        sels = _workflow_selectors(premerge.read_text())
+        if mod in sels or cls in sels or selector in sels:return True
+    nightly = root / '.github/workflows/ci-nightly.yml'
+    if not nightly.is_file():return False
+    nightly_text = nightly.read_text()
+    nightly_clean = _strip_yaml_comments(nightly_text)
+    sels = _workflow_selectors(nightly_text)
+    if mod in sels or cls in sels or selector in sels:return True
+    called = re.findall(r'uses:\s*\./\.github/workflows/([A-Za-z0-9_.-]+\.yml)\b', nightly_clean)
+    def _load_manifest_modules(path):
+        data = json.loads(path.read_text())
+        return {entry['module'] for entry in data.get('modules', []) if type(entry) is dict and 'module' in entry}
+    for wf_name in called:
+        wf_path = root / '.github/workflows' / wf_name
+        if not wf_path.is_file():continue
+        wf_text = wf_path.read_text()
+        wf_clean = _strip_yaml_comments(wf_text)
+        wf_sels = _workflow_selectors(wf_text)
+        if mod in wf_sels or cls in wf_sels or selector in wf_sels:return True
+        if short_mod is None:continue
+        if 'run_gpu_component_shard.py' in wf_clean and '--tier light' in wf_clean and short_mod.startswith('test_gpu_engine'):
+            heavy_p = root / 'tests/gpu_component_heavy.json'
+            ext_p = root / 'tests/gpu_component_extended.json'
+            if not (heavy_p.is_file() and ext_p.is_file()):continue
+            heavy = _load_manifest_modules(heavy_p)
+            extended = _load_manifest_modules(ext_p)
+            excluded = set()
+            m_ex = re.search(r'--exclude-modules\s+([^\s\\]+)', wf_clean)
+            if m_ex:
+                ex_p = root / m_ex.group(1)
+                if not ex_p.is_file():continue
+                ex_doc = json.loads(ex_p.read_text())
+                for bucket in ex_doc.values():
+                    if type(bucket) is list:excluded.update(bucket)
+            if short_mod not in heavy and short_mod not in extended and short_mod not in excluded:
+                return True
+        if 'run_gpu_component_shard.py' in wf_clean and '--tier extended' in wf_clean and short_mod.startswith('test_gpu_engine'):
+            ext_p = root / 'tests/gpu_component_extended.json'
+            if ext_p.is_file() and short_mod in _load_manifest_modules(ext_p):
+                return True
+        if 'tests/test_depthn_*.py' in wf_clean and short_mod.startswith('test_depthn_'):
+            if not re.search(rf'==\s*tests/{re.escape(short_mod)}\.py\b', wf_clean):
+                return True
+    return False
+
+
+def _validate_covering_test_syntax(selector):
+    if type(selector) is not str or not selector or '::' in selector or '/' in selector or '.py' in selector:
+        raise ValueError(f'covering test must be a dotted module.Class.test selector, not {selector!r}')
+    parts = selector.split('.')
+    if len(parts) < 3 or parts[0] != 'tests' or not all(p.isidentifier() for p in parts) or not parts[-1].startswith('test_'):
+        raise ValueError(f'covering test must be tests.<module>.<Class>.test_*, not {selector!r}')
+    return parts
+
+
+def _validate_covering_test(selector, *, root=ROOT):
+    """Validate a leaf exclusion's named covering test: exact tests.<module>.<Class>.<test> selector (never a filename
+    or :: selector), present in the AST of its test file without a skip decorator, and selected by ci-nightly.yml or
+    premerge.yml."""
+    parts = _validate_covering_test_syntax(selector)
+    mod_path = Path(root) / Path(*parts[:-2]).with_suffix('.py')
+    if not mod_path.is_file():
+        raise ValueError(f'covering test module file does not exist for {selector}: {mod_path}')
+    try:
+        tree = ast.parse(mod_path.read_text(), filename=str(mod_path))
+    except SyntaxError as error:
+        raise ValueError(f'covering test module {mod_path} failed to parse: {error}') from error
+    cls_node = next((n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == parts[-2]), None)
+    if cls_node is None:
+        raise ValueError(f'covering test class {parts[-2]!r} not found in {mod_path}')
+    if _has_skip_decorator(cls_node):
+        raise ValueError(f'covering test class {parts[-2]!r} is marked skipped')
+    fn_node = next((n for n in cls_node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == parts[-1]), None)
+    if fn_node is None:
+        raise ValueError(f'covering test method {parts[-1]!r} not found on {parts[-2]!r} in {mod_path}')
+    if _has_skip_decorator(fn_node):
+        raise ValueError(f'covering test method {parts[-1]!r} is marked skipped')
+    if not _in_running_test_tier(selector, root=root):
+        raise ValueError(f'covering test {selector} is not selected by any running test tier (ci-nightly.yml or premerge.yml)')
+
+
+def _check_nt_shape(v, cls, field_types, label):
+    """Validator checklist steps 1-3: exact type (no subclass), exact length before any field access, exact primitive
+    type of every field."""
+    if type(v) is not cls:
+        raise ValueError(f'{label}: expected exact {cls.__name__}, got {type(v).__name__}')
+    if tuple.__len__(v) != len(cls._fields):
+        raise ValueError(f'{label}: expected {len(cls._fields)} fields, got {tuple.__len__(v)}')
+    for i, (fname, ftype) in enumerate(zip(cls._fields, field_types)):
+        val = tuple.__getitem__(v, i)
+        if type(val) is not ftype:
+            raise ValueError(f'{label}.{fname}: expected exact {ftype.__name__}, got {type(val).__name__}')
+    return v
+
+
+def _check_exemption(v, label='ExemptionEntry'):
+    _check_nt_shape(v, ExemptionEntry, (str, str, str, str, str), label)
+    for i, fname in enumerate(ExemptionEntry._fields):
+        if not tuple.__getitem__(v, i).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    return v
+
+
+def _check_row_exclusion(v, label='RowExclusionEntry'):
+    _check_nt_shape(v, RowExclusionEntry, (str, str, str), label)
+    for i, fname in enumerate(RowExclusionEntry._fields):
+        if not tuple.__getitem__(v, i).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    when = tuple.__getitem__(v, 1)
+    if when not in _check_row_conditions(ROW_CONDITIONS):
+        raise ValueError(f'{label}: unknown row-exclusion condition {when!r}')
+    return v
+
+
+def _check_handled(v, label='HandledEntry'):
+    _check_nt_shape(v, HandledEntry, (str, str, str, tuple, str), label)
+    for i in (0, 1, 2, 4):
+        if not tuple.__getitem__(v, i).strip():
+            raise ValueError(f'{label}.{HandledEntry._fields[i]} must be non-empty')
+    reqs = tuple.__getitem__(v, 3)
+    if tuple.__len__(reqs) < 1:
+        raise ValueError(f'{label}.requires must be non-empty')
+    for i in range(tuple.__len__(reqs)):
+        tok = tuple.__getitem__(reqs, i)
+        if type(tok) is not str or not tok.strip():
+            raise ValueError(f'{label}.requires[{i}] must be a non-empty str')
+    return v
+
+
+def _check_leaf_exclusion_shape(v, label='LeafExclusionEntry'):
+    _check_nt_shape(v, LeafExclusionEntry, (str, str, str, str, str), label)
+    for i, fname in enumerate(LeafExclusionEntry._fields):
+        if not tuple.__getitem__(v, i).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    _validate_covering_test_syntax(tuple.__getitem__(v, 3))
+    return v
+
+
+def _check_leaf_exclusion(v, label='LeafExclusionEntry', *, root=ROOT):
+    _check_leaf_exclusion_shape(v, label)
+    _validate_covering_test(tuple.__getitem__(v, 3), root=root)
+    return v
+
+
+def _check_conditional_exemption(v, label='ConditionalExemptionEntry'):
+    _check_nt_shape(v, ConditionalExemptionEntry, (str, str, str), label)
+    for i, fname in enumerate(ConditionalExemptionEntry._fields):
+        if not tuple.__getitem__(v, i).strip():raise ValueError(f'{label}.{fname} must be non-empty')
+    rule = tuple.__getitem__(v, 1)
+    if rule not in CONDITIONAL_RULES:
+        raise ValueError(f'{label}: unknown conditional-exemption rule {rule!r}')
+    return v
+
+
+def _check_policy_shape(policy):
+    _check_nt_shape(policy, MoveProofPolicy, (str, str, tuple, tuple, tuple, tuple, tuple), 'policy')
+    schema, note, exemptions, row_exclusions_, handled, leaf_exclusions, conditional_exemptions = (
+        tuple.__getitem__(policy, i) for i in range(7))
+    if schema != POLICY_SCHEMA:
+        raise ValueError(f'unknown move-proof policy schema {schema!r}')
+    if not note.strip():
+        raise ValueError('policy.note must be non-empty')
+    for i in range(tuple.__len__(exemptions)):
+        _check_exemption(tuple.__getitem__(exemptions, i), f'policy.exemptions[{i}]')
+    for i in range(tuple.__len__(row_exclusions_)):
+        _check_row_exclusion(tuple.__getitem__(row_exclusions_, i), f'policy.row_exclusions[{i}]')
+    for i in range(tuple.__len__(handled)):
+        _check_handled(tuple.__getitem__(handled, i), f'policy.handled[{i}]')
+    for i in range(tuple.__len__(leaf_exclusions)):
+        _check_leaf_exclusion_shape(tuple.__getitem__(leaf_exclusions, i), f'policy.leaf_exclusions[{i}]')
+    excluded_leaves = {tuple.__getitem__(tuple.__getitem__(leaf_exclusions, i), 1)
+                       for i in range(tuple.__len__(leaf_exclusions))}
+    for i in range(tuple.__len__(leaf_exclusions)):
+        x = tuple.__getitem__(leaf_exclusions, i)
+        if tuple.__getitem__(x, 2) in excluded_leaves:
+            raise ValueError(f'leaf exclusion {tuple.__getitem__(x, 1)}: the leaf it requires blocking is itself excluded')
+    for i in range(tuple.__len__(conditional_exemptions)):
+        _check_conditional_exemption(tuple.__getitem__(conditional_exemptions, i), f'policy.conditional_exemptions[{i}]')
+    # Authorising a caller move's handler while a .damage_moves.hits row exclusion still matches it is refused.
+    rc = _check_row_conditions(ROW_CONDITIONS)
+    for i in range(tuple.__len__(handled)):
+        h = tuple.__getitem__(handled, i)
+        h_move = tuple.__getitem__(h, 0)
+        if h_move in CALLER_MOVES:
+            probe = dict(id=h_move, category='Status', basePower=0, damage=None, ohko=False,
+                         accuracy=True, target='self', fns=dict(move=[tuple.__getitem__(h, 2)]))
+            for j in range(tuple.__len__(row_exclusions_)):
+                x = tuple.__getitem__(row_exclusions_, j)
+                if tuple.__getitem__(x, 0) == '.damage_moves.hits' and rc[tuple.__getitem__(x, 1)](probe, ()):
+                    raise ValueError(f'caller move {h_move!r} cannot be authorised while row exclusion '
+                                     f'{tuple.__getitem__(x, 1)!r} still excludes .damage_moves.hits for it')
     return policy
 
 
-ROW_CONDITIONS = {
-    'always': lambda move, contract: True,
-    'not_foe_targeting': lambda move, contract: not mc.foe_targeting(move),
-    'always_hits': lambda move, contract: move['accuracy'] is True,
-    'fixed_damage': lambda move, contract: move['damage'] is not None or bool(move['ohko']),
-    'no_wonder_guard_entry': lambda move, contract: all(e['id'] != 'ability:wonderguard:defender' for e in contract),
-}
+mc._bind_checked_methods(ExemptionEntry, _check_exemption)
+mc._bind_checked_methods(RowExclusionEntry, _check_row_exclusion)
+mc._bind_checked_methods(HandledEntry, _check_handled)
+mc._bind_checked_methods(LeafExclusionEntry, _check_leaf_exclusion_shape)
+mc._bind_checked_methods(ConditionalExemptionEntry, _check_conditional_exemption)
+mc._bind_checked_methods(MoveProofPolicy, _check_policy_shape)
 
 
-def row_exclusions(policy, move, contract):
-    """{row path: reason} the committed policy excludes from blocking for this move (pure)."""
-    out = {}
-    for x in policy['row_exclusions']:
-        if ROW_CONDITIONS[x['when']](move, contract):out.setdefault(x['row'], f'{x["when"]}: {x["reason"]}')
+def check_policy(policy, *, root=ROOT):
+    """Full validator checklist on a MoveProofPolicy and every nested record before any field is used or emitted."""
+    _check_policy_shape(policy)
+    leaf_exclusions = tuple.__getitem__(policy, 5)
+    for i in range(tuple.__len__(leaf_exclusions)):
+        _check_leaf_exclusion(tuple.__getitem__(leaf_exclusions, i), f'policy.leaf_exclusions[{i}]', root=root)
+    return policy
+
+
+def _plain_policy(obj):
+    """Private helper: validate an immutable policy value before converting it to plain JSON-serialisable dict/list."""
+    if mc._is_exact_type(obj, *_POLICY_RECORD_TYPES):
+        cls = type(obj)
+        cls._validate(obj)
+        return {k: _plain_policy(tuple.__getitem__(obj, i)) for i, k in enumerate(cls._fields)}
+    if mc._is_exact_type(obj, dict, MappingProxyType):
+        return {k: _plain_policy(v) for k, v in obj.items()}
+    if mc._is_exact_type(obj, list, tuple):
+        return [_plain_policy(x) for x in obj]
+    return obj
+
+
+def _build_policy(raw, *, root=ROOT):
+    """Validating constructor for move_proof_policy.json: exact key sets everywhere, returns an immutable
+    MoveProofPolicy over tuple-valued entry records with no escaping mutable references."""
+    _check_exact_keys(raw, POLICY_KEYS, 'policy')
+    schema = _req_str(raw, 'schema', 'policy')
+    note = _req_str(raw, 'note', 'policy')
+    def _seq(key):
+        v = raw.get(key, ())
+        if not mc._is_exact_type(v, list, tuple):raise ValueError(f'policy.{key} must be a list or tuple')
+        return v
+    exemptions = []
+    for i, x in enumerate(_seq('exemptions')):
+        _check_exact_keys(x, EXEMPTION_KEYS, f'policy.exemptions[{i}]')
+        exemptions.append(ExemptionEntry(move=_req_str(x, 'move', f'policy.exemptions[{i}]'),
+                                         entry=_req_str(x, 'entry', f'policy.exemptions[{i}]'),
+                                         leaf=_req_str(x, 'leaf', f'policy.exemptions[{i}]'),
+                                         reason=_req_str(x, 'reason', f'policy.exemptions[{i}]'),
+                                         scope=_req_str(x, 'scope', f'policy.exemptions[{i}]')))
+    row_excs = []
+    for i, x in enumerate(_seq('row_exclusions')):
+        _check_exact_keys(x, ROW_EXCLUSION_KEYS, f'policy.row_exclusions[{i}]')
+        row_excs.append(RowExclusionEntry(row=_req_str(x, 'row', f'policy.row_exclusions[{i}]'),
+                                          when=_req_str(x, 'when', f'policy.row_exclusions[{i}]'),
+                                          reason=_req_str(x, 'reason', f'policy.row_exclusions[{i}]')))
+    handled = []
+    for i, x in enumerate(_seq('handled')):
+        _check_exact_keys(x, HANDLED_KEYS, f'policy.handled[{i}]')
+        reqs = x['requires']
+        if (not mc._is_exact_type(reqs, list, tuple) or len(reqs) < 1
+                or any(type(t) is not str or not t.strip() for t in reqs)):
+            raise ValueError(f'policy.handled[{i}].requires must be a non-empty list of non-empty strings')
+        handled.append(HandledEntry(move=_req_str(x, 'move', f'policy.handled[{i}]'),
+                                    scope=_req_str(x, 'scope', f'policy.handled[{i}]'),
+                                    handler=_req_str(x, 'handler', f'policy.handled[{i}]'),
+                                    requires=tuple(reqs),
+                                    reason=_req_str(x, 'reason', f'policy.handled[{i}]')))
+    leaf_excs = []
+    for i, x in enumerate(_seq('leaf_exclusions')):
+        _check_exact_keys(x, LEAF_EXCLUSION_KEYS, f'policy.leaf_exclusions[{i}]')
+        leaf_excs.append(LeafExclusionEntry(entry_prefix=_req_str(x, 'entry_prefix', f'policy.leaf_exclusions[{i}]'),
+                                            leaf=_req_str(x, 'leaf', f'policy.leaf_exclusions[{i}]'),
+                                            requires_blocking_leaf=_req_str(x, 'requires_blocking_leaf', f'policy.leaf_exclusions[{i}]'),
+                                            covered_by=_req_str(x, 'covered_by', f'policy.leaf_exclusions[{i}]'),
+                                            reason=_req_str(x, 'reason', f'policy.leaf_exclusions[{i}]')))
+    cond_excs = []
+    for i, x in enumerate(_seq('conditional_exemptions')):
+        _check_exact_keys(x, CONDITIONAL_EXEMPTION_KEYS, f'policy.conditional_exemptions[{i}]')
+        cond_excs.append(ConditionalExemptionEntry(entry_prefix=_req_str(x, 'entry_prefix', f'policy.conditional_exemptions[{i}]'),
+                                                   rule=_req_str(x, 'rule', f'policy.conditional_exemptions[{i}]'),
+                                                   reason=_req_str(x, 'reason', f'policy.conditional_exemptions[{i}]')))
+    return check_policy(MoveProofPolicy(
+        schema=schema,
+        note=note,
+        exemptions=tuple(exemptions),
+        row_exclusions=tuple(row_excs),
+        handled=tuple(handled),
+        leaf_exclusions=tuple(leaf_excs),
+        conditional_exemptions=tuple(cond_excs),
+    ), root=root)
+
+
+def load_policy():
+    """Load the committed registered policy from POLICY_PATH, authenticating its SHA-256 against POLICY_SHA256."""
+    raw_bytes = POLICY_PATH.read_bytes()
+    got = hashlib.sha256(raw_bytes).hexdigest()
+    if got != POLICY_SHA256:
+        raise ValueError(f'move_proof_policy.json sha256 mismatch: expected {POLICY_SHA256}, got {got}')
+    raw = json.loads(raw_bytes.decode('utf-8'), object_pairs_hook=_no_duplicate_keys)
+    return _build_policy(raw, root=ROOT)
+
+
+def diagnostic_build_policy(raw, *, root=ROOT):
+    """DIAGNOSTIC: validate and build an alternative policy from a raw mapping (never accepted on the registered path)."""
+    return _build_policy(raw, root=root)
+
+
+def diagnostic_load_policy(path, *, root=ROOT):
+    """DIAGNOSTIC: load and validate an alternative policy JSON file (never accepted on the registered path)."""
+    raw = json.loads(Path(path).read_text(), object_pairs_hook=_no_duplicate_keys)
+    return _build_policy(raw, root=root)
+
+
+def _leaf_exclusion_of(policy, eid, path):
+    check_policy(policy)
+    for x in policy.leaf_exclusions:
+        if eid.startswith(x.entry_prefix) and path == x.leaf:return x
+    return None
+
+
+def _format_leaf_exclusion(x):
+    return (f'leaf exclusion: {x.reason} (covered by {x.covered_by}; '
+            f'{x.requires_blocking_leaf} stays blocking)')
+
+
+def _leaf_excluded(policy, eid, path):
+    x = _leaf_exclusion_of(policy, eid, path)
+    return None if x is None else _format_leaf_exclusion(x)
+
+
+def _void_unbacked_leaf_exclusions(targets, policy):
+    check_policy(policy)
+    for t in targets:
+        x = t.get('exempt') and t.get('leaf') and _leaf_exclusion_of(policy, t['entry'], t['leaf'].split('[')[0])
+        if x and not any(u['entry'] == t['entry'] and u.get('blocking') and (u.get('leaf') or '').startswith(x.requires_blocking_leaf + '[')
+                         for u in targets):
+            t.update(blocking=True, exempt=None, note=f'leaf exclusion void: no blocking {x.requires_blocking_leaf} mutation')
+    return targets
+
+
+RECORDS_DIR = Path(__file__).with_name('move_proofs')
+RECORD_MANIFEST_PATH = Path(__file__).with_name('move_proof_manifest.json')
+RECORD_MANIFEST_SCHEMA = 'pokezero.move_proof.record_manifest.v1'
+RECORD_MANIFEST_SHA256 = 'c8a551f2d48cf12fd4ac13921e11c6a044315f82a3242959dd03641989fcce2c'
+_RECORD_MANIFEST_KEYS = frozenset({'schema', 'note', 'records'})
+_CONTRACT_REQUIRED_KEYS = frozenset({'id', 'kind', 'name', 'ref', 'side', 'why', 'placeable'})
+_CONTRACT_OPTIONAL_KEYS = frozenset({'move_type', 'unplaced'})
+_CONTRACT_KINDS = frozenset({'ability', 'item', 'type', 'volatile', 'state'})
+_CONTRACT_SIDES = frozenset({'attacker', 'defender'})
+_NEG_CONTROL_KEYS = frozenset({'id', 'kind', 'encountered', 'outcomes'})
+_STORED_CONTRACT_EXTRA_KEYS = frozenset({'encountered', 'outcomes'})
+
+
+_SECONDARY_KEYS = frozenset({'chance', 'status', 'volatileStatus', 'boosts', 'self'})
+_SECONDARY_SELF_KEYS = frozenset({'boosts', 'volatileStatus'})
+
+
+def _check_boosts_map(b, label):
+    if b is None:
+        return None
+    if type(b) is not dict:
+        raise ValueError(f'{label}: expected None or exact dict, got {type(b).__name__}')
+    for bk, bv in b.items():
+        if type(bk) is not str or not bk.strip() or type(bv) is not int:
+            raise ValueError(f'{label}: must map non-empty exact str to exact int')
+    return b
+
+
+def _check_move(move, label='move'):
+    if type(move) is not dict:
+        raise ValueError(f'{label}: expected exact dict, got {type(move).__name__}')
+    if any(type(k) is not str for k in move):
+        raise ValueError(f'{label}: all keys must be exact str')
+    for k in ('id', 'type', 'category', 'target'):
+        if k not in move or type(move[k]) is not str or not move[k].strip():
+            raise ValueError(f'{label}.{k} must be a non-empty exact str')
+    if 'basePower' not in move or type(move['basePower']) is not int:
+        raise ValueError(f'{label}.basePower must be exact int')
+    if 'accuracy' not in move or not (move['accuracy'] is True or type(move['accuracy']) is int):
+        raise ValueError(f'{label}.accuracy must be True or exact int')
+    dmg = move.get('damage')
+    if dmg is not None and not mc._is_exact_type(dmg, int, str):
+        raise ValueError(f'{label}.damage must be None, exact int, or exact str')
+    ohko = move.get('ohko', False)
+    if type(ohko) is not bool:
+        raise ValueError(f'{label}.ohko must be exact bool')
+    if move.get('status') is not None and type(move['status']) is not str:
+        raise ValueError(f'{label}.status must be None or exact str')
+    if move.get('volatileStatus') is not None and type(move['volatileStatus']) is not str:
+        raise ValueError(f'{label}.volatileStatus must be None or exact str')
+    _check_boosts_map(move.get('boosts'), f'{label}.boosts')
+    secs = move.get('secondaries')
+    if secs is not None:
+        if not mc._is_exact_type(secs, list, tuple):
+            raise ValueError(f'{label}.secondaries must be exact list or tuple')
+        for i, s in enumerate(secs):
+            _check_exact_keys(s, _SECONDARY_KEYS, f'{label}.secondaries[{i}]')
+            if type(s['chance']) is not int:
+                raise ValueError(f'{label}.secondaries[{i}].chance must be exact int')
+            if s['status'] is not None and type(s['status']) is not str:
+                raise ValueError(f'{label}.secondaries[{i}].status must be None or exact str')
+            if s['volatileStatus'] is not None and type(s['volatileStatus']) is not str:
+                raise ValueError(f'{label}.secondaries[{i}].volatileStatus must be None or exact str')
+            _check_boosts_map(s['boosts'], f'{label}.secondaries[{i}].boosts')
+            s_self = s['self']
+            if s_self is not None:
+                if type(s_self) is not dict or any(type(k) is not str for k in s_self) or not set(s_self) <= _SECONDARY_SELF_KEYS:
+                    raise ValueError(f'{label}.secondaries[{i}].self malformed')
+                _check_boosts_map(s_self.get('boosts'), f'{label}.secondaries[{i}].self.boosts')
+                if s_self.get('volatileStatus') is not None and type(s_self['volatileStatus']) is not str:
+                    raise ValueError(f'{label}.secondaries[{i}].self.volatileStatus must be None or exact str')
+    fns = move.get('fns')
+    if fns is not None:
+        if type(fns) is not dict:
+            raise ValueError(f'{label}.fns must be exact dict')
+        for fk, fv in fns.items():
+            if type(fk) is not str or not mc._is_exact_type(fv, list, tuple) or any(type(n) is not str for n in fv):
+                raise ValueError(f'{label}.fns must map exact str to list/tuple of exact str')
+    return move
+
+
+def _check_contract_entry(e, label='contract_entry'):
+    if type(e) is not dict:
+        raise ValueError(f'{label}: expected exact dict, got {type(e).__name__}')
+    if any(type(k) is not str for k in e):
+        raise ValueError(f'{label}: all keys must be exact str')
+    keys = set(e.keys())
+    if not (_CONTRACT_REQUIRED_KEYS <= keys <= (_CONTRACT_REQUIRED_KEYS | _CONTRACT_OPTIONAL_KEYS)):
+        raise ValueError(f'{label}: unexpected or missing keys {sorted(keys)}')
+    for k in ('id', 'kind', 'name', 'ref', 'side'):
+        if type(e[k]) is not str or not e[k].strip():
+            raise ValueError(f'{label}.{k} must be a non-empty exact str')
+    if e['kind'] not in _CONTRACT_KINDS:
+        raise ValueError(f'{label}.kind must be one of {sorted(_CONTRACT_KINDS)}')
+    if e['side'] not in _CONTRACT_SIDES:
+        raise ValueError(f'{label}.side must be one of {sorted(_CONTRACT_SIDES)}')
+    why = e['why']
+    if type(why) is not list or len(why) < 1 or any(type(w) is not str or not w.strip() for w in why):
+        raise ValueError(f'{label}.why must be a non-empty exact list of non-empty exact str')
+    if type(e['placeable']) is not bool:
+        raise ValueError(f'{label}.placeable must be exact bool')
+    for opt in _CONTRACT_OPTIONAL_KEYS:
+        if opt in e and (type(e[opt]) is not str or not e[opt].strip()):
+            raise ValueError(f'{label}.{opt} must be a non-empty exact str')
+    return e
+
+
+def _check_contract_entries(contract, label='contract'):
+    if not mc._is_exact_type(contract, list, tuple):
+        raise ValueError(f'{label}: expected exact list or tuple, got {type(contract).__name__}')
+    for i in range(len(contract)):
+        _check_contract_entry(contract[i], f'{label}[{i}]')
+    return contract
+
+
+def _contract_spec(e):
+    out = dict(id=e['id'], kind=e['kind'], name=e['name'], ref=e['ref'], side=e['side'],
+               why=list(e['why']), placeable=e['placeable'])
+    if 'move_type' in e:
+        out['move_type'] = e['move_type']
+    if 'unplaced' in e:
+        out['unplaced'] = e['unplaced']
     return out
+
+
+def _effective_row_exclusions(policy, move, contract):
+    """Single source of truth for effective row exclusions: stated first-match-wins order in policy.row_exclusions.
+    Used by mutation target exclusion, policy fingerprinting, and record authentication."""
+    check_policy(policy)
+    _check_move(move)
+    _check_contract_entries(contract)
+    rc = _check_row_conditions(ROW_CONDITIONS)
+    selected = {}
+    for x in policy.row_exclusions:
+        if x.row not in selected and rc[x.when](move, contract):
+            selected[x.row] = x
+    return MappingProxyType(selected)
+
+
+def _move_and_contract_from_record(rec):
+    md = rec['move_data']
+    move_from_rec = dict(
+        id=rec['move'], type=md['type'], category=md['category'], basePower=md['base_power'], accuracy=md['accuracy'],
+        target=md['target'], secondaries=md['secondaries'], status=md['status'], volatileStatus=md['volatile'],
+        boosts=md['boosts'], damage=md['damage'], ohko=md['ohko'], fns=md['fns'],
+    )
+    contract_entries = [_contract_spec(e) for e in rec['contract'] if e['kind'] != 'negative-control']
+    return move_from_rec, contract_entries
+
+
+def _check_move_name(move_name, label='move_name'):
+    if (type(move_name) is not str or not move_name or not move_name.isascii()
+            or not move_name.isalnum() or move_name != move_name.lower()):
+        raise ValueError(f'{label} must be a lowercase alphanumeric exact str, got {move_name!r}')
+    return move_name
+
+
+def _freeze_json(v):
+    """Deeply freeze a JSON-decoded structure into immutable containers (MappingProxyType / tuple)."""
+    if v is None or mc._is_exact_type(v, bool, int, float, str):
+        return v
+    if type(v) is dict:
+        return MappingProxyType({k: _freeze_json(val) for k, val in v.items()})
+    if type(v) is list:
+        return tuple(_freeze_json(x) for x in v)
+    raise ValueError(f'cannot freeze unsupported type {type(v).__name__}')
+
+
+def _load_record_manifest():
+    """Load and authenticate the pinned historical record manifest from RECORD_MANIFEST_PATH.
+    Checks the raw bytes against the literal RECORD_MANIFEST_SHA256 before decoding the same byte buffer."""
+    raw_bytes = RECORD_MANIFEST_PATH.read_bytes()
+    actual = hashlib.sha256(raw_bytes).hexdigest()
+    if actual != RECORD_MANIFEST_SHA256:
+        raise ValueError(
+            f'record manifest sha256 mismatch at {RECORD_MANIFEST_PATH}: '
+            f'expected {RECORD_MANIFEST_SHA256}, got {actual}'
+        )
+    raw = json.loads(raw_bytes.decode('utf-8'), object_pairs_hook=_no_duplicate_keys)
+    _check_exact_keys(raw, _RECORD_MANIFEST_KEYS, 'record_manifest')
+    if type(raw['schema']) is not str or raw['schema'] != RECORD_MANIFEST_SCHEMA:
+        raise ValueError(f'record_manifest.schema: expected {RECORD_MANIFEST_SCHEMA!r}, got {raw["schema"]!r}')
+    if type(raw['note']) is not str or not raw['note'].strip():
+        raise ValueError('record_manifest.note must be a non-empty exact str')
+    recs = raw['records']
+    if type(recs) is not dict or not recs:
+        raise ValueError('record_manifest.records must be a non-empty exact dict')
+    keys = list(recs.keys())
+    for k, sha in recs.items():
+        _check_move_name(k, f'record_manifest.records key {k!r}')
+        _check_sha256_hex(sha, f'record_manifest.records[{k!r}]')
+    if keys != sorted(keys):
+        raise ValueError('record_manifest.records keys must be sorted')
+    return MappingProxyType(recs)
+
+
+def registered_moves():
+    """Immutable sorted tuple of move names pinned in the committed historical record manifest."""
+    return tuple(_load_record_manifest().keys())
+
+
+def _load_committed_record(move_name):
+    """Single internal admission gate for registered historical move-proof records:
+    1. Validates exact lowercase alphanumeric move_name;
+    2. Authenticates RECORD_MANIFEST_PATH against literal RECORD_MANIFEST_SHA256 and checks exact membership;
+    3. Reads ONE byte buffer from RECORDS_DIR / f'{move_name}.json', verifies its SHA-256 against the manifest,
+       and decodes THE SAME byte buffer with strict duplicate-key refusal;
+    4. Runs defence-in-depth consistency checks (_verify_record) behind the pin and checks embedded move identity."""
+    _check_move_name(move_name)
+    manifest = _load_record_manifest()
+    if move_name not in manifest:
+        raise ValueError(f'no pinned move-proof record for {move_name!r}')
+    path = RECORDS_DIR / f'{move_name}.json'
+    if not path.is_file():
+        raise ValueError(f'pinned move-proof record file missing for {move_name!r}')
+    raw_bytes = path.read_bytes()
+    expected_sha = manifest[move_name]
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    if actual_sha != expected_sha:
+        raise ValueError(
+            f'move-proof record sha256 mismatch for {move_name!r}: expected {expected_sha}, got {actual_sha}'
+        )
+    rec = json.loads(raw_bytes.decode('utf-8'), object_pairs_hook=_no_duplicate_keys)
+    _verify_record(rec)
+    if rec['move'] != move_name:
+        raise ValueError(f'record move {rec["move"]!r} does not match requested {move_name!r}')
+    return rec
+
+
+def load_registered_record(move_name):
+    """Load an authenticated historical move-proof record by move name only.
+    Returns a deeply immutable view (MappingProxyType / tuple); never accepts a path, dict, or record object."""
+    return _freeze_json(_load_committed_record(move_name))
+
+
+def effective_row_exclusions(move_name):
+    """{row path: RowExclusionEntry} selected by the registered policy for a committed move (names in, records out)."""
+    rec = _load_committed_record(move_name)
+    move_from_rec, contract_entries = _move_and_contract_from_record(rec)
+    return _effective_row_exclusions(load_policy(), move_from_rec, contract_entries)
+
+
+def diagnostic_effective_row_exclusions(policy, move, contract):
+    """DIAGNOSTIC: {row path: RowExclusionEntry} selected by an alternative policy (first match wins)."""
+    return _effective_row_exclusions(policy, move, contract)
+
+
+def _effective_policy(policy, move, contract):
+    check_policy(policy)
+    _check_move(move)
+    _check_contract_entries(contract)
+    _check_row_conditions(ROW_CONDITIONS)
+    mins = mc.check_minimums(mc.MINIMUMS)
+    precs = mc.check_preconditions(mc.PRECONDITIONS)
+    wits = mc.check_witnesses(mc.WITNESSES)
+    mid = move['id']
+    selected_rows = _effective_row_exclusions(policy, move, contract)
+    return dict(
+        schema=policy.schema,
+        row_exclusion_order=ROW_EXCLUSION_RESOLUTION,
+        exemptions=[_plain_policy(x) for x in policy.exemptions if x.move == mid],
+        row_exclusions={row: dict(when=x.when, reason=x.reason) for row, x in selected_rows.items()},
+        handled=[_plain_policy(x) for x in policy.handled if x.move == mid],
+        leaf_exclusions=[_plain_policy(x) for x in policy.leaf_exclusions
+                         if any(e['id'].startswith(x.entry_prefix) for e in contract)],
+        conditional_exemptions=[_plain_policy(x) for x in policy.conditional_exemptions
+                                if any(e['id'].startswith(x.entry_prefix) for e in contract)],
+        minimums={k: dict(value=v.value, basis=v.basis) for k, v in mins.items()},
+        preconditions={k: v.description for k, v in precs.items()
+                       if any(e['ref'] == k for e in contract)},
+        witnesses={k: wits[k] for k in sorted({mc.witness_kind(e) for e in contract} - {None})},
+        discriminating_rule=({'ability:compoundeyes:attacker': 'accuracy>=100'}
+                             if any(e['id'] == 'ability:compoundeyes:attacker' for e in contract) else {}),
+    )
+
+
+def effective_policy(move_name):
+    """The effective registered acceptance policy for a committed move (names in, deeply immutable view out)."""
+    rec = _load_committed_record(move_name)
+    move_from_rec, contract_entries = _move_and_contract_from_record(rec)
+    return _freeze_json(_effective_policy(load_policy(), move_from_rec, contract_entries))
+
+
+def policy_digest(move_name):
+    """SHA-256 of the effective registered acceptance policy for a committed move (names in, hex digest out)."""
+    rec = _load_committed_record(move_name)
+    move_from_rec, contract_entries = _move_and_contract_from_record(rec)
+    return digest(_effective_policy(load_policy(), move_from_rec, contract_entries))
+
+
+def diagnostic_effective_policy(move, contract, policy):
+    """DIAGNOSTIC: effective acceptance policy for an explicit alternative policy (never accepted on the registered path)."""
+    return _effective_policy(policy, move, contract)
+
+
+def diagnostic_policy_digest(move, contract, policy):
+    """DIAGNOSTIC: SHA-256 of the effective acceptance policy for an explicit alternative policy."""
+    return digest(_effective_policy(policy, move, contract))
 
 
 # Documented difference classes: a lane whose only differences are of one class is attributed to it, neither proving
 # nor failing, and contributes no coverage (move_proof_contract.new_coverage). Simulator fidelity for CC-FAINT would
 # have to change three places together (the engine's faint path, the public fold's type overlay and the device's shown
 # types): a note for the next input version.
-DEFERRED_CLASSES = {'CC-FAINT': "the engine defers a fainted Pokemon's type reset to the replacement's arrival, as the "
-                                "play-time tracker does; the simulator resets at the faint with no protocol line; nothing "
-                                "reads the value in between except the observation, which is identical in training and "
-                                "play (measured on 4,000 recorded games: 93 such faints, 0 of 49 raw actions change)",
-                    'TRACE-FAINT': "a fainted Trace holder keeps its copied ability in the engine state; the simulator "
-                                   "restores Trace at the faint (clearVolatile), with no protocol line. Nothing in the "
-                                   "transition reads a fainted mon's ability (read from code, unmeasured); what the "
-                                   "observations show for it is the Trace tracking work's measurement"}
+DEFERRED_CLASSES = MappingProxyType({'CC-FAINT': "the engine defers a fainted Pokemon's type reset to the replacement's arrival, as the "
+                                                 "play-time tracker does; the simulator resets at the faint with no protocol line; nothing "
+                                                 "reads the value in between except the observation, which is identical in training and "
+                                                 "play (measured on 4,000 recorded games: 93 such faints, 0 of 49 raw actions change)",
+                                     'TRACE-FAINT': "a fainted Trace holder keeps its copied ability in the engine state; the simulator "
+                                                    "restores Trace at the faint (clearVolatile), with no protocol line. Nothing in the "
+                                                    "transition reads a fainted mon's ability (read from code, unmeasured); what the "
+                                                    "observations show for it is the Trace tracking work's measurement"})
 
 
 # Every record's public part. Public certification (a device confirmation) is not performed by this harness; it returns as
@@ -1422,7 +2435,7 @@ DEFERRED_CLASSES = {'CC-FAINT': "the engine defers a fainted Pokemon's type rese
 PUBLIC_VERDICT = 'NOT_RUN'
 
 
-def mutate(table, leaves):
+def _mutate(table, leaves):
     import jax
     import jax.numpy as jnp
     by_path = defaultdict(list)
@@ -1438,36 +2451,370 @@ def mutate(table, leaves):
 
 # ---------------------------------------------------------------------------------------------------- record
 
-def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations, provenance, cases):
-    m = facts['moves'][move]
+def lane_details(results):
+    """{status: concise first-divergence or first-error detail} across scenario results (pure)."""
+    out = {}
+    for sc in results:
+        for x in sc.get('not_exact') or ():
+            st = x.get('status')
+            if not st or st in out or st == 'EXACT' or st.startswith('DEFERRED:'):continue
+            where = sc['name'] + (f' ({x["case"]})' if x.get('case') else '')
+            if st in ('MISMATCH', 'INITIAL_MISMATCH'):
+                fd = x.get('first_divergence') or {}
+                fields = [d['field'] for d in fd.get('diffs') or () if isinstance(d, dict) and 'field' in d][:4]
+                step = fd.get('step')
+                at = f' step {step}' if step is not None else ''
+                out[st] = f'first divergence in {where}{at}: fields {", ".join(fields)}' if fields else f'first divergence in {where}{at}'
+            elif st == 'UNRESOLVED':
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                unres = det.get('unresolved') or ()
+                first = unres[0] if unres else None
+                if isinstance(first, dict):
+                    desc = first.get('reason') or first.get('role') or first.get('caller') or json.dumps(first, sort_keys=True)[:120]
+                else:
+                    desc = str(first)[:120] if first is not None else ''
+                out[st] = f'first in {where}{at}: {desc}' if desc else f'first in {where}{at}'
+            elif st == 'SHOWDOWN_ERROR':
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                err = (det.get('error') or '').splitlines()[0][:120]
+                out[st] = f'first in {where}{at}: {err}' if err else f'first in {where}{at}'
+            elif st == 'UNRESOLVED_INITIAL_CHANCE':
+                det = x.get('detail') or ()
+                first = det[0] if isinstance(det, (list, tuple)) and det else det
+                out[st] = f'first in {where}: {str(first)[:120]}' if first else f'first in {where}'
+            elif st == 'ENGINE_INVALID_ACTION':
+                det = x.get('detail') or {}
+                at = f' step {det["step"]}' if 'step' in det else ''
+                out[st] = f'first in {where}{at}: choices {det.get("choices")}'
+    return out
+
+
+_MOVE_DATA_KEYS = frozenset({'type', 'category', 'base_power', 'accuracy', 'target', 'secondaries', 'status',
+                               'volatile', 'boosts', 'damage', 'ohko', 'fns'})
+_MINIMUM_ENTRY_KEYS = frozenset({'value', 'basis'})
+_SELF_TEST_KEYS = frozenset({'entry', 'leaf', 'leaves', 'detected', 'attributed', 'result', 'blocking', 'exempt', 'detail'})
+_COVERAGE_KEYS = frozenset({'basis', 'uses', 'hits', 'misses', 'crits', 'applied', 'eligible_applied',
+                            'eligible_not_applied', 'unmet_precondition'})
+_COMPARED_KEYS = frozenset({'scenarios', 'battles', 'requests_compared'})
+_STORED_SCENARIO_KEYS = frozenset({'name', 'lanes', 'max_steps', 'requests_compared', 'uses', 'status_counts',
+                                   'device', 'cases'})
+_REQUIREMENT_KEYS = frozenset({'name', 'met', 'detail'})
+_VERDICT_KEYS = frozenset({'state', 'public'})
+_REASONS_KEYS = frozenset({'state', 'public'})
+_DEFINING_STATE_KEYS = frozenset({'state', 'compared'})
+_DEFERRED_ENTRY_KEYS = frozenset({'lanes', 'description'})
+_VALID_STATES = frozenset({'PROVEN', 'THIN', 'HARNESS_GAP', 'FAILED'})
+
+
+def _exact_json_equal(got, expected, label):
+    """Rule 2b: validate exact nested container types, exact keys, and exact primitive types (bool != int, float != int,
+    UserString != str) BEFORE any value equality."""
+    if type(got) is not type(expected):
+        raise ValueError(f'{label}: expected exact {type(expected).__name__}, got {type(got).__name__}')
+    if type(expected) is dict:
+        if len(got) != len(expected) or any(type(k) is not str for k in got) or set(got.keys()) != set(expected.keys()):
+            raise ValueError(f'{label}: keys mismatch: got {sorted(map(str, got))}, expected {sorted(expected)}')
+        for k in expected:
+            _exact_json_equal(got[k], expected[k], f'{label}.{k}')
+        return True
+    if type(expected) is list:
+        if len(got) != len(expected):
+            raise ValueError(f'{label}: expected list of length {len(expected)}, got {len(got)}')
+        for i in range(len(expected)):
+            _exact_json_equal(got[i], expected[i], f'{label}[{i}]')
+        return True
+    if not mc._is_exact_type(expected, str, int, bool, type(None)):
+        raise ValueError(f'{label}: unsupported expected primitive type {type(expected).__name__}')
+    if got != expected:
+        raise ValueError(f'{label}: value mismatch: got {got!r}, expected {expected!r}')
+    return True
+
+
+def _check_json_value(v, label):
+    """Validate arbitrary decoded JSON detail values for exact primitive/container types (no bool-for-int in known int
+    fields, no subclasses, no floats where ints belong)."""
+    if v is None or mc._is_exact_type(v, str, int, bool):
+        return v
+    if type(v) is list:
+        for i, item in enumerate(v):
+            _check_json_value(item, f'{label}[{i}]')
+        return v
+    if type(v) is dict:
+        for k, val in v.items():
+            if type(k) is not str:
+                raise ValueError(f'{label}: keys must be exact str, got {type(k).__name__}')
+            _check_json_value(val, f'{label}.{k}')
+        return v
+    raise ValueError(f'{label}: disallowed type {type(v).__name__}')
+
+
+def _check_int_map(obj, label, *, non_negative=True):
+    if type(obj) is not dict:
+        raise ValueError(f'{label}: expected exact dict, got {type(obj).__name__}')
+    for k, v in obj.items():
+        if type(k) is not str or type(v) is not int or (non_negative and v < 0):
+            raise ValueError(f'{label}: must map exact str to {"non-negative " if non_negative else ""}exact int')
+    return obj
+
+
+def _check_stored_minimums(mins, expected_mins, label='record.minimums'):
+    """Rule 2b: validate exact nested keys and exact primitive types (int value, str basis) BEFORE equality."""
+    if type(mins) is not dict:
+        raise ValueError(f'{label}: expected exact dict, got {type(mins).__name__}')
+    if len(mins) != len(expected_mins) or any(type(k) is not str for k in mins) or set(mins.keys()) != set(expected_mins.keys()):
+        raise ValueError(f'{label}: keys do not match registered policy')
+    for k, exp in expected_mins.items():
+        entry = mins[k]
+        if (type(entry) is not dict or len(entry) != len(_MINIMUM_ENTRY_KEYS)
+                or any(type(ek) is not str for ek in entry) or set(entry.keys()) != _MINIMUM_ENTRY_KEYS):
+            raise ValueError(f'{label}.{k}: expected exact keys {sorted(_MINIMUM_ENTRY_KEYS)}')
+        if type(entry['value']) is not int:
+            raise ValueError(f'{label}.{k}.value must be exact int, got {type(entry["value"]).__name__}')
+        if type(entry['basis']) is not str:
+            raise ValueError(f'{label}.{k}.basis must be exact str, got {type(entry["basis"]).__name__}')
+    _exact_json_equal(mins, expected_mins, label)
+    return mins
+
+
+def _check_stored_handler_gaps(gaps, expected_gaps, label='record.handler_gaps'):
+    """Rule 2b: validate exact list of exact str BEFORE equality."""
+    if type(gaps) is not list or any(type(g) is not str for g in gaps):
+        raise ValueError(f'{label}: must be exact list of exact str')
+    _exact_json_equal(gaps, expected_gaps, label)
+    return gaps
+
+
+def _check_self_test_policy(pol, move, contract_specs, mutations, *, label='self_test', stored=False):
+    """Single source of truth authenticating self_test / mutations entries (exact keys, exact primitive types, exact
+    mutation_class, and policy-derived blocking & exempt) on both construction and read."""
+    if stored:
+        if type(mutations) is not list:
+            raise ValueError(f'{label} must be exact list')
+    elif not mc._is_exact_type(mutations, list, tuple):
+        raise ValueError(f'{label} must be exact list or tuple')
+    mid = move['id']
+    for i, x in enumerate(mutations):
+        if type(x) is not dict or any(type(k) is not str for k in x):
+            raise ValueError(f'{label}[{i}] must be exact dict with exact str keys')
+        if stored:
+            if len(x) != len(_SELF_TEST_KEYS) or set(x.keys()) != _SELF_TEST_KEYS:
+                raise ValueError(f'{label}[{i}]: expected exact keys {sorted(_SELF_TEST_KEYS)}')
+        if type(x.get('entry')) is not str or not x['entry'].strip():
+            raise ValueError(f'{label}[{i}].entry must be non-empty exact str')
+        leaf = x.get('leaf')
+        if leaf is not None and (type(leaf) is not str or not leaf.strip()):
+            raise ValueError(f'{label}[{i}].leaf must be None or non-empty exact str')
+        if 'blocking' not in x or type(x['blocking']) is not bool:
+            raise ValueError(f'{label}[{i}].blocking must be exact bool')
+        exempt = x.get('exempt')
+        if exempt is not None and type(exempt) is not str:
+            raise ValueError(f'{label}[{i}].exempt must be None or exact str')
+        if 'detected' not in x or not (x['detected'] is None or mc._is_exact_type(x['detected'], bool, str)):
+            raise ValueError(f'{label}[{i}].detected must be None, exact bool, or exact str')
+        attr = x.get('attributed')
+        if attr is not None and type(attr) is not bool:
+            raise ValueError(f'{label}[{i}].attributed must be None or exact bool')
+        want_cls = mc.mutation_class(x)
+        if stored:
+            if type(x['leaves']) is not list or any(type(lv) is not str for lv in x['leaves']):
+                raise ValueError(f'{label}[{i}].leaves must be exact list of exact str')
+            want_leaves = [] if leaf is None else [leaf]
+            _exact_json_equal(x['leaves'], want_leaves, f'{label}[{i}].leaves')
+            if type(x['result']) is not str or x['result'] not in mc.MUTATION_CLASSES or x['result'] != want_cls:
+                raise ValueError(f'{label}[{i}].result {x.get("result")!r} does not match derived class {want_cls!r}')
+            _check_json_value(x['detail'], f'{label}[{i}].detail')
+        else:
+            if 'leaves_named' in x:
+                if type(x['leaves_named']) is not list or any(type(lv) is not str for lv in x['leaves_named']):
+                    raise ValueError(f'{label}[{i}].leaves_named must be exact list of exact str')
+            if 'class' in x and (type(x['class']) is not str or x['class'] != want_cls):
+                raise ValueError(f'{label}[{i}].class does not match derived class {want_cls!r}')
+            if 'result' in x and (type(x['result']) is not str or x['result'] != want_cls):
+                raise ValueError(f'{label}[{i}].result does not match derived class {want_cls!r}')
+    selected_rows = _effective_row_exclusions(pol, move, contract_specs)
+    exempt_map = {(ex.entry, ex.leaf): ex.reason for ex in pol.exemptions if ex.move == mid}
+    for i, x in enumerate(mutations):
+        eid, leaf = x['entry'], x.get('leaf')
+        if eid.startswith('row '):
+            sel = selected_rows.get(eid[4:])
+            want_exempt = None if sel is None else f'{sel.when}: {sel.reason}'
+            want_blocking = sel is None
+        elif leaf is None:
+            want_exempt = None
+            want_blocking = False
+        else:
+            leaf_path = leaf.split('[')[0]
+            direct = exempt_map.get((eid, leaf)) or exempt_map.get((eid, '*'))
+            if direct is not None:
+                want_exempt = direct
+            else:
+                lx = _leaf_exclusion_of(pol, eid, leaf_path)
+                if lx is None:
+                    want_exempt = None
+                else:
+                    has_backing = any(
+                        u['entry'] == eid and u.get('leaf') is not None
+                        and u['leaf'].startswith(lx.requires_blocking_leaf + '[')
+                        and (exempt_map.get((u['entry'], u['leaf'])) or exempt_map.get((u['entry'], '*'))) is None
+                        for u in mutations
+                    )
+                    want_exempt = _format_leaf_exclusion(lx) if has_backing else None
+            want_blocking = want_exempt is None
+        if x.get('exempt') is None:
+            exempt_ok = want_exempt is None
+        else:
+            exempt_ok = (type(want_exempt) is str and type(x['exempt']) is str and x['exempt'] == want_exempt)
+        if not exempt_ok or x['blocking'] is not want_blocking:
+            raise ValueError(f'{label}[{i}] ({eid} {leaf}) does not match policy for {mid}')
+    return mutations
+
+
+def _check_scenario_results(scenarios, label='scenarios'):
+    if not mc._is_exact_type(scenarios, list, tuple):
+        raise ValueError(f'{label}: expected exact list or tuple, got {type(scenarios).__name__}')
+    for i, sc in enumerate(scenarios):
+        if type(sc) is not dict or any(type(k) is not str for k in sc):
+            raise ValueError(f'{label}[{i}] must be exact dict with exact str keys')
+        if type(sc.get('name')) is not str or not sc['name'].strip():
+            raise ValueError(f'{label}[{i}].name must be non-empty exact str')
+        for ik in ('lanes', 'steps', 'requests_compared', 'uses'):
+            if ik not in sc or type(sc[ik]) is not int or sc[ik] < 0:
+                raise ValueError(f'{label}[{i}].{ik} must be non-negative exact int')
+        _check_int_map(sc.get('status_counts'), f'{label}[{i}].status_counts')
+        _check_int_map(sc.get('unmapped_volatiles'), f'{label}[{i}].unmapped_volatiles')
+        sc_cov = sc.get('coverage')
+        if type(sc_cov) is not dict or 'uses' not in sc_cov or type(sc_cov['uses']) is not int or sc_cov['uses'] < 0:
+            raise ValueError(f'{label}[{i}].coverage.uses must be non-negative exact int')
+        sc_cases = sc.get('cases')
+        if type(sc_cases) is not list:
+            raise ValueError(f'{label}[{i}].cases must be exact list')
+        for j, c in enumerate(sc_cases):
+            if type(c) is not dict or type(c.get('label')) is not str:
+                raise ValueError(f'{label}[{i}].cases[{j}].label must be exact str')
+    return scenarios
+
+
+def _check_threshold_cases(cases, label='cases'):
+    if not mc._is_exact_type(cases, list, tuple):
+        raise ValueError(f'{label}: expected exact list or tuple, got {type(cases).__name__}')
+    for i, c in enumerate(cases):
+        if type(c) is not dict or any(type(k) is not str for k in c):
+            raise ValueError(f'{label}[{i}] must be exact dict with exact str keys')
+        for sk in ('label', 'field', 'expect'):
+            if type(c.get(sk)) is not str or not c[sk].strip():
+                raise ValueError(f'{label}[{i}].{sk} must be non-empty exact str')
+        if 'value' not in c or type(c['value']) is not int:
+            raise ValueError(f'{label}[{i}].value must be exact int')
+        if 'effect' in c and (type(c['effect']) is not str or not c['effect'].strip()):
+            raise ValueError(f'{label}[{i}].effect must be non-empty exact str')
+    return cases
+
+
+def _derive_outcome(move, contract, scenarios, cov, mutations, cases, *, policy, controls=(), boundaries=(),
+                    no_self_test=False):
+    """Centralized derivation of policy-dependent effective policy, handler gaps, requirements, state verdict, and
+    state reasons from validated evidence and an authenticated policy (Rule 8d). Neither the registered constructor nor
+    the registered verdict evaluator accepts pre-derived requirements, verdicts, or policy exemptions from callers."""
+    check_policy(policy)
+    m = _check_move(move, 'move')
+    _check_contract_entries(contract, 'contract')
+    _check_scenario_results(scenarios, 'scenarios')
+    _check_threshold_cases(cases, 'cases')
+    if type(no_self_test) is not bool:
+        raise ValueError(f'no_self_test must be exact bool, got {type(no_self_test).__name__}')
+    if not mc._is_exact_type(controls, list, tuple) or any(type(c) is not str or '+' not in c for c in controls):
+        raise ValueError('controls must be exact list/tuple of exact str containing "+"')
+    if not mc._is_exact_type(boundaries, list, tuple):
+        raise ValueError('boundaries must be exact list or tuple')
+    for i, b in enumerate(boundaries):
+        if type(b) is not tuple or len(b) != 3 or type(b[0]) is not str or not b[0].startswith('boundary ') or type(b[2]) is not str:
+            raise ValueError(f'boundaries[{i}] must be exact 3-tuple (boundary name str, met, detail str)')
+    specs = [_contract_spec(e) for e in contract]
+    _check_self_test_policy(policy, m, specs, mutations, label='mutations', stored=False)
+    eff = _effective_policy(policy, m, specs)
+    gaps, requires = mc._handler_gaps(m, eff['handled'])
+    reqs = mc._requirements(
+        m, specs, cov, scenario_uses(scenarios), cases=cases, mutations=mutations, controls=controls,
+        exemptions=eff['exemptions'], requires=requires, conditional=eff['conditional_exemptions'],
+        boundaries=boundaries,
+    )
+    lane_counts = sum((Counter(s['status_counts']) for s in scenarios), Counter())
     unmapped = sum((Counter(s['unmapped_volatiles']) for s in scenarios), Counter())
-    device_counts = sum((Counter(s.get('device') or {}) for s in scenarios), Counter())
+    defining = mc.defining_state(m)
+    state, state_reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps,
+                                            lane_details=lane_details(scenarios))
+    if state == 'PROVEN' and no_self_test:
+        state, state_reasons = 'THIN', ['self-test not run']
+    return eff, gaps, reqs, state, state_reasons
+
+
+def diagnostic_derive_verdict(move, contract, scenarios, cov, mutations, cases, *, policy, controls=(), boundaries=(),
+                              no_self_test=False):
+    """DIAGNOSTIC: derive (requirements, state, state_reasons) under an explicit validated policy.
+    Diagnostic-only; never produces a registered or promotable verdict."""
+    _, _, reqs, state, state_reasons = _derive_outcome(
+        move, contract, scenarios, cov, mutations, cases, policy=policy,
+        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
+    )
+    return reqs, state, state_reasons
+
+
+def _build_diagnostic_record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, controls=(),
+                             boundaries=(), no_self_test=False, pol):
+    """Internal builder for diagnostic-only records (never produces RECORD_SCHEMA or a promotable record)."""
+    check_policy(pol)
+    if type(move) is not str or not move.strip():
+        raise ValueError(f'move must be a non-empty exact str, got {move!r}')
+    if type(facts) is not dict or type(facts.get('moves')) is not dict or move not in facts['moves']:
+        raise ValueError(f'facts.moves must contain exact move dict for {move!r}')
+    m = _check_move(facts['moves'][move], f'facts.moves[{move!r}]')
+    if m['id'] != move:
+        raise ValueError(f'move id {m["id"]!r} does not match requested {move!r}')
+    eff, gaps, reqs, state, state_reasons = _derive_outcome(
+        m, contract, scenarios, cov, mutations, cases, policy=pol,
+        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
+    )
+    unmapped = sum((Counter(s['unmapped_volatiles']) for s in scenarios), Counter())
+    specs = [_contract_spec(e) for e in contract]
     entries = []
-    for e in contract:
-        got = cov['entries'].get(e['id'], Counter())
-        entries.append(dict(id=e['id'], kind=e['kind'], name=e['name'], side=e['side'], why=e['why'],
-                            encountered=got['encountered'], outcomes={k: v for k, v in sorted(got.items()) if k != 'encountered'}))
+    for spec in specs:
+        got = cov['entries'].get(spec['id'], Counter())
+        item = dict(spec, encountered=int(got['encountered']),
+                    outcomes={k: int(v) for k, v in sorted(got.items()) if k != 'encountered'})
+        entries.append(item)
     for eid, got in sorted(cov['entries'].items()):
-        if '+' in eid:entries.append(dict(id=eid, kind='negative-control', encountered=got['encountered'],
-                                          outcomes={k: v for k, v in sorted(got.items()) if k != 'encountered'}))
-    return dict(schema=RECORD_SCHEMA, harness_version=HARNESS_VERSION, move=move, name=m['name'],
+        if '+' in eid or eid.endswith((mc.SAME_TYPE, mc.UNKNOWN_ENCOUNTER)):
+            entries.append(dict(id=eid, kind='negative-control', encountered=int(got['encountered']),
+                                outcomes={k: int(v) for k, v in sorted(got.items()) if k != 'encountered'}))
+    fns_clean = {k: list(v) for k, v in sorted((m.get('fns') or {}).items())}
+    return dict(schema=DIAGNOSTIC_RECORD_SCHEMA,
+        diagnostic=True, promotable=False,
+        harness_version=HARNESS_VERSION, move=move, name=m['name'],
         verdict=dict(state=state, public=PUBLIC_VERDICT),
         registry_eligible=False,
+        policy_digest=digest(eff),
+        contract_digest=digest(specs),
         reasons=dict(state=state_reasons, public='not certified by this harness; a --device run is diagnostic only'),
         backend=dict(state=provenance['backend'] + ' (transition.step_with_chance)',
                      public='not run' if provenance['device_leg'] == 'not run' else 'diagnostic only: ' + provenance['device_leg']),
         move_data=dict(type=m['type'], category=m['category'], base_power=m['basePower'], accuracy=m['accuracy'],
                        target=m['target'], secondaries=m['secondaries'], status=m['status'],
-                       volatile=m['volatileStatus'], boosts=m['boosts']),
+                       volatile=m['volatileStatus'], boosts=m['boosts'],
+                       damage=m.get('damage'), ohko=bool(m.get('ohko')), fns=fns_clean),
         contract=entries,
         requirements=[dict(name=n, met=ok, detail=d) for n, ok, d in reqs],
-        minimums={k: dict(value=v, basis=b) for k, (v, b) in mc.MINIMUMS.items()},
+        minimums=eff['minimums'],
+        handler_gaps=gaps,
         thresholds=[dict(c, note=None) for c in cases] + [
             dict(label=f'{e["id"]} at 100%', note='a 100% effect has no not-applied side') for e in mc.effects(m)
             if e['chance'] >= 100 and e['kind'] != 'weather'],
-        self_test=[dict(entry=x['entry'], leaf=x.get('leaf'), leaves=x['leaves_named'], detected=x['detected'],
+        self_test=[dict(entry=x['entry'], leaf=x.get('leaf'),
+                        leaves=list(x['leaves_named']) if 'leaves_named' in x else ([] if x.get('leaf') is None else [x['leaf']]),
+                        detected=x['detected'],
                         attributed=x.get('attributed'), result=x.get('class') or mc.mutation_class(x),
-                        blocking=x.get('blocking', True), exempt=x.get('exempt'), detail=x.get('detail')) for x in mutations],
+                        blocking=x['blocking'], exempt=x.get('exempt'), detail=x.get('detail')) for x in mutations],
         coverage=dict(basis='lanes compared exactly to their end only (documented-class, unresolved and failed lanes '
                             'contribute nothing)',
                       uses=cov['uses'], hits=cov['hits'], misses=cov['misses'], crits=cov['crits'],
@@ -1482,7 +2829,7 @@ def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, pu
                       requests_compared=sum(s['requests_compared'] for s in scenarios)),
         comparison=dict(compared=list(mc.COMPARED), not_compared=list(mc.NOT_COMPARED),
                         defining_state=[dict(state=s, compared=ok) for s, ok in mc.defining_state(m)],
-                        turn_local_volatiles=mc.TURN_LOCAL,
+                        turn_local_volatiles=dict(mc.TURN_LOCAL),
                         harness_limits=['one forme per base species per side (Custom Game names a forme by its base '
                                         'species on the protocol)', 'teams are authored; levels are the random-battle '
                                         'levels; filler moves come from the Gen 3 random-battle pools']),
@@ -1492,26 +2839,466 @@ def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, pu
                           if k.startswith('DEFERRED:')})
 
 
+def diagnostic_record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, policy, controls=(),
+                      boundaries=(), no_self_test=False):
+    """DIAGNOSTIC: build a diagnostic-only record under a validated policy. Marked diagnostic=True, promotable=False,
+    DIAGNOSTIC_RECORD_SCHEMA; never accepted on the registered path and never promoted."""
+    check_policy(policy)
+    return _build_diagnostic_record(move, facts, contract, scenarios, cov, mutations, provenance, cases,
+                                    controls=controls, boundaries=boundaries, no_self_test=no_self_test, pol=policy)
+
+
+def _verify_derived_obligations_and_verdict(rec, pol, move_from_rec, expected_policy, expected_gaps):
+    """Rule 8d + Rule 2b: validate stored evidence structures by exact keys & primitive types, re-derive the complete
+    required policy-dependent obligation inventory (including static exemptions, conditional same_current_type
+    exemptions, blocking/errored self-test rows, and handler requirements), and enforce the verdict it implies."""
+    mid = rec['move']
+    mins = mc.check_minimums(mc.MINIMUMS)
+    # 1. Validate coverage (exact keys and exact non-negative ints — no bool/float)
+    cov = rec.get('coverage')
+    _check_exact_keys(cov, _COVERAGE_KEYS, 'record.coverage')
+    if type(cov['basis']) is not str:
+        raise ValueError('record.coverage.basis must be exact str')
+    for ik in ('uses', 'hits', 'misses', 'crits'):
+        if type(cov[ik]) is not int or cov[ik] < 0:
+            raise ValueError(f'record.coverage.{ik} must be non-negative exact int')
+    for mk in ('applied', 'eligible_applied', 'eligible_not_applied', 'unmet_precondition'):
+        _check_int_map(cov[mk], f'record.coverage.{mk}')
+    # 2. Validate compared scenarios and aggregate counts
+    comp = rec.get('compared')
+    _check_exact_keys(comp, _COMPARED_KEYS, 'record.compared')
+    if type(comp['battles']) is not int or comp['battles'] < 0:
+        raise ValueError('record.compared.battles must be non-negative exact int')
+    if type(comp['requests_compared']) is not int or comp['requests_compared'] < 0:
+        raise ValueError('record.compared.requests_compared must be non-negative exact int')
+    scs = comp['scenarios']
+    if type(scs) is not list:
+        raise ValueError('record.compared.scenarios must be exact list')
+    lane_counts = Counter()
+    total_lanes, total_reqs = 0, 0
+    scenario_names = []
+    scenario_uses_all = {}
+    for i, s in enumerate(scs):
+        _check_exact_keys(s, _STORED_SCENARIO_KEYS, f'record.compared.scenarios[{i}]')
+        if type(s['name']) is not str or not s['name'].strip():
+            raise ValueError(f'record.compared.scenarios[{i}].name must be non-empty exact str')
+        for ik in ('lanes', 'max_steps', 'requests_compared', 'uses'):
+            if type(s[ik]) is not int or s[ik] < 0:
+                raise ValueError(f'record.compared.scenarios[{i}].{ik} must be non-negative exact int')
+        _check_int_map(s['status_counts'], f'record.compared.scenarios[{i}].status_counts')
+        if s['device'] is not None:
+            _check_json_value(s['device'], f'record.compared.scenarios[{i}].device')
+        if type(s['cases']) is not list or any(type(c) is not str for c in s['cases']):
+            raise ValueError(f'record.compared.scenarios[{i}].cases must be exact list of exact str')
+        lane_counts.update(s['status_counts'])
+        total_lanes += s['lanes']
+        total_reqs += s['requests_compared']
+        scenario_names.append(s['name'])
+        scenario_uses_all[s['name']] = s['uses']
+    if comp['battles'] != total_lanes or comp['requests_compared'] != total_reqs:
+        raise ValueError('record.compared totals do not match scenario sums')
+    # 3. Validate unmapped_volatiles, deferred_classes, comparison.defining_state, thresholds
+    unmapped = _check_int_map(rec.get('unmapped_volatiles'), 'record.unmapped_volatiles')
+    expected_deferred = {k[len('DEFERRED:'):]: dict(lanes=v, description=DEFERRED_CLASSES.get(k[len('DEFERRED:'):]))
+                         for k, v in lane_counts.items() if k.startswith('DEFERRED:')}
+    if 'deferred_classes' in rec:
+        _exact_json_equal(rec['deferred_classes'], expected_deferred, 'record.deferred_classes')
+    cmp_sec = rec.get('comparison')
+    if type(cmp_sec) is not dict or type(cmp_sec.get('defining_state')) is not list:
+        raise ValueError('record.comparison.defining_state must be exact list')
+    stored_defining = []
+    for i, d in enumerate(cmp_sec['defining_state']):
+        _check_exact_keys(d, _DEFINING_STATE_KEYS, f'record.comparison.defining_state[{i}]')
+        if type(d['state']) is not str or type(d['compared']) is not bool:
+            raise ValueError(f'record.comparison.defining_state[{i}] malformed')
+        stored_defining.append((d['state'], d['compared']))
+    for ds_name, ds_ok in mc.defining_state(move_from_rec):
+        if (ds_name, ds_ok) not in stored_defining:
+            raise ValueError(f'record.comparison.defining_state missing required {(ds_name, ds_ok)!r}')
+    thresholds = rec.get('thresholds')
+    if type(thresholds) is not list:
+        raise ValueError('record.thresholds must be exact list')
+    expected_threshold_reqs = set()
+    for i, t in enumerate(thresholds):
+        if type(t) is not dict or any(type(k) is not str for k in t):
+            raise ValueError(f'record.thresholds[{i}] must be exact dict with exact str keys')
+        if t.get('note') is None:
+            for sk in ('label', 'field', 'expect'):
+                if type(t.get(sk)) is not str or not t[sk].strip():
+                    raise ValueError(f'record.thresholds[{i}].{sk} must be non-empty exact str')
+            if 'value' not in t or type(t['value']) is not int:
+                raise ValueError(f'record.thresholds[{i}].value must be exact int')
+            if 'effect' in t and (type(t['effect']) is not str or not t['effect'].strip()):
+                raise ValueError(f'record.thresholds[{i}].effect must be non-empty exact str')
+            expected_threshold_reqs.add(f'threshold {t["label"]} ({t["expect"]})')
+        else:
+            if type(t.get('label')) is not str or type(t['note']) is not str:
+                raise ValueError(f'record.thresholds[{i}] note entry malformed')
+    # 4. Validate requirements list (exact keys, exact primitive types, no duplicates)
+    raw_reqs = rec.get('requirements')
+    if type(raw_reqs) is not list:
+        raise ValueError('record.requirements must be exact list')
+    req_by_name = {}
+    reqs_tuples = []
+    for i, r in enumerate(raw_reqs):
+        _check_exact_keys(r, _REQUIREMENT_KEYS, f'record.requirements[{i}]')
+        if type(r['name']) is not str or not r['name'].strip() or type(r['met']) is not bool or type(r['detail']) is not str:
+            raise ValueError(f'record.requirements[{i}] malformed')
+        if r['name'] in req_by_name:
+            raise ValueError(f'record.requirements[{i}]: duplicate requirement {r["name"]!r}')
+        req_by_name[r['name']] = r
+        reqs_tuples.append((r['name'], r['met'], r['detail']))
+    # 5. Enforce complete required obligation inventory from registered policy + stored evidence
+    def _require_met(name, want_met):
+        if name not in req_by_name:
+            raise ValueError(f'record.requirements missing required obligation {name!r} for {mid}')
+        if req_by_name[name]['met'] is not want_met:
+            raise ValueError(f'record.requirements[{name!r}].met is {req_by_name[name]["met"]!r}, expected {want_met!r} for {mid}')
+    _require_met('uses', cov['uses'] >= mins['uses'].value)
+    expected_exec_reqs = {f'executed in {sn}' for sn in scenario_names}
+    got_exec_reqs = {n for n in req_by_name if n.startswith('executed in ')}
+    if got_exec_reqs != expected_exec_reqs:
+        raise ValueError(f'record.requirements scenario execution inventory mismatch for {mid}')
+    for sn in scenario_names:
+        if scenario_uses_all[sn] == 0 and req_by_name[f'executed in {sn}']['met'] is not False:
+            raise ValueError(f'record.requirements[executed in {sn}] cannot be met with 0 uses')
+    want_hits = mc.foe_targeting(move_from_rec) or move_from_rec['target'] != 'self'
+    if want_hits:
+        _require_met('hits', cov['hits'] >= mins['hits'].value)
+    elif 'hits' in req_by_name:
+        raise ValueError(f'record.requirements has unexpected hits requirement for self move {mid}')
+    for e in mc.effects(move_from_rec):
+        _require_met(f'applied {e["id"]}', cov['applied'].get(e['id'], 0) >= mins['applied'].value)
+        if e['chance'] < 100:
+            _require_met(f'eligible non-application {e["id"]}',
+                         cov['eligible_not_applied'].get(e['id'], 0) >= mins['eligible_not_applied'].value)
+    for rname, r in req_by_name.items():
+        if rname.startswith('applied '):
+            eid = rname[len('applied '):]
+            if r['met'] is not (cov['applied'].get(eid, 0) >= mins['applied'].value):
+                raise ValueError(f'record.requirements[{rname!r}].met contradicts coverage.applied for {mid}')
+        elif rname.startswith('eligible non-application '):
+            eid = rname[len('eligible non-application '):]
+            if r['met'] is not (cov['eligible_not_applied'].get(eid, 0) >= mins['eligible_not_applied'].value):
+                raise ValueError(f'record.requirements[{rname!r}].met contradicts coverage.eligible_not_applied for {mid}')
+    got_threshold_reqs = {n for n in req_by_name if n.startswith('threshold ')}
+    if got_threshold_reqs != expected_threshold_reqs:
+        raise ValueError(f'record.requirements threshold inventory mismatch for {mid}')
+    # Contract obligations + independently derived conditional exemptions (ruled)
+    exempt_star = {ex.entry: ex.reason for ex in pol.exemptions if ex.move == mid and ex.leaf == '*'}
+    neg_controls = {e['id']: e['encountered'] for e in rec['contract'] if e['kind'] == 'negative-control'}
+    st = rec['self_test']
+    ruled = set()
+    expected_contract_reqs = {}
+    for e in rec['contract']:
+        if e['kind'] == 'negative-control':
+            continue
+        eid = e['id']
+        rn = f'contract {eid}'
+        if eid in exempt_star:
+            expected_contract_reqs[rn] = True
+            continue
+        cond = next((x for x in pol.conditional_exemptions if eid.startswith(x.entry_prefix)), None)
+        if cond is not None and cond.rule == 'same_current_type':
+            got_enc = e['encountered']
+            same = neg_controls.get(eid + mc.SAME_TYPE, 0)
+            unmet_n = cov['unmet_precondition'].get(eid, 0)
+            unknown = neg_controls.get(eid + mc.UNKNOWN_ENCOUNTER, 0)
+            total = got_enc + unmet_n
+            if (not mc.dynamic_type_move(move_from_rec)
+                    and got_enc == 0
+                    and unknown == 0
+                    and same >= mins['entry'].value
+                    and total == same):
+                expected_contract_reqs[rn] = True
+                ruled.add(eid)
+                continue
+        if not e['placeable']:
+            expected_contract_reqs[rn] = False
+            continue
+        det = [mt for mt in st if mt['entry'] == eid and mc.mutation_class(mt) == 'DETECTED']
+        kind = mc.witness_kind(e)
+        if det:
+            expected_contract_reqs[rn] = True
+        elif kind is None:
+            expected_contract_reqs[rn] = False
+        else:
+            expected_contract_reqs[rn] = e['outcomes'].get('witness', 0) >= mins['entry'].value
+    got_contract_reqs = {n: r['met'] for n, r in req_by_name.items() if n.startswith('contract ')}
+    if got_contract_reqs != expected_contract_reqs:
+        raise ValueError(f'record.requirements contract obligations do not match registered policy for {mid}')
+    for rname, r in req_by_name.items():
+        if rname.startswith('negative control '):
+            nid = rname[len('negative control '):]
+            if r['met'] is not (neg_controls.get(nid, 0) >= mins['entry'].value):
+                raise ValueError(f'record.requirements[{rname!r}].met contradicts negative-control count for {mid}')
+    # Self-test mutation obligations: every blocking or ERRORED mutation not in independently derived `ruled` MUST appear!
+    expected_st_reqs = {}
+    for mt in st:
+        cls = mc.mutation_class(mt)
+        rn = f'self-test {mt["entry"]} {mt.get("leaf") or ""}'.rstrip()
+        if cls == 'ERRORED':
+            expected_st_reqs[rn] = False
+        elif mt['detected'] is None or not mt['blocking']:
+            continue
+        elif mt['entry'] in ruled and cls == 'SURVIVED':
+            continue
+        else:
+            expected_st_reqs[rn] = (cls == 'DETECTED')
+    got_st_reqs = {n: r['met'] for n, r in req_by_name.items() if n.startswith('self-test ')}
+    if got_st_reqs != expected_st_reqs:
+        raise ValueError(f'record.requirements self-test obligations do not match registered policy for {mid}')
+    # Handler obligations from registered policy
+    _, expected_requires = mc._handler_gaps(move_from_rec, expected_policy['handled'])
+    expected_handler_names = {f'handler {h} ({tok})' for h, tok in expected_requires}
+    got_handler_names = {n for n in req_by_name if n.startswith('handler ')}
+    if got_handler_names != expected_handler_names:
+        raise ValueError(f'record.requirements handler obligations do not match registered policy for {mid}')
+    for h, tok in expected_requires:
+        rn = f'handler {h} ({tok})'
+        kind, _, arg = tok.partition(':')
+        if kind == 'applied':
+            _require_met(rn, cov['applied'].get(arg, 0) >= mins['applied'].value)
+        elif kind == 'contract':
+            _require_met(rn, expected_contract_reqs.get(f'contract {arg}') is True)
+        elif kind not in ('outcome', 'role'):
+            _require_met(rn, False)
+    # Refuse unknown requirement categories
+    for rname in req_by_name:
+        if rname in ('uses', 'hits'):
+            continue
+        if not rname.startswith(('executed in ', 'applied ', 'eligible non-application ', 'threshold ',
+                                 'contract ', 'negative control ', 'self-test ', 'handler ', 'boundary ')):
+            raise ValueError(f'record.requirements has unrecognized obligation {rname!r} for {mid}')
+    # 6. Validate verdict, reasons, and registry_eligible against re-derived state_verdict
+    if rec.get('registry_eligible') is not False:
+        raise ValueError(f'record.registry_eligible must be exact False, got {rec.get("registry_eligible")!r}')
+    verdict = rec.get('verdict')
+    _check_exact_keys(verdict, _VERDICT_KEYS, 'record.verdict')
+    if type(verdict['state']) is not str or verdict['state'] not in _VALID_STATES:
+        raise ValueError(f'record.verdict.state invalid: {verdict["state"]!r}')
+    if type(verdict['public']) is not str or verdict['public'] != PUBLIC_VERDICT:
+        raise ValueError(f'record.verdict.public must be {PUBLIC_VERDICT!r}, got {verdict["public"]!r}')
+    reasons = rec.get('reasons')
+    _check_exact_keys(reasons, _REASONS_KEYS, 'record.reasons')
+    if type(reasons['state']) is not list or any(type(x) is not str for x in reasons['state']):
+        raise ValueError('record.reasons.state must be exact list of exact str')
+    if type(reasons['public']) is not str:
+        raise ValueError('record.reasons.public must be exact str')
+    want_state, want_reasons = mc.state_verdict(
+        lane_counts, reqs_tuples, unmapped, stored_defining, handler_gaps=expected_gaps,
+    )
+    # Explicit --no-self-test downgrade: only weakens PROVEN -> THIN when self_test is empty
+    is_no_self_test = (want_state == 'PROVEN' and not st
+                       and verdict['state'] == 'THIN' and reasons['state'] == ['self-test not run'])
+    if not is_no_self_test:
+        if verdict['state'] != want_state:
+            raise ValueError(f'record.verdict.state is {verdict["state"]!r}, but derived verdict is {want_state!r} for {mid}')
+        got_reasons = reasons['state']
+        if len(got_reasons) != len(want_reasons):
+            raise ValueError(f'record.reasons.state does not match derived reasons for {mid}')
+        for gr, wr in zip(got_reasons, want_reasons):
+            if gr == wr:
+                continue
+            if re.fullmatch(r'[A-Z_]+: \d+ lanes', wr) and gr.startswith(wr + ' (') and gr.endswith(')'):
+                continue
+            raise ValueError(f'record.reasons.state entry {gr!r} does not match derived {wr!r} for {mid}')
+
+
+def _verify_record(rec):
+    """Private defence-in-depth consistency check run strictly behind the manifest byte-pin inside
+    _load_committed_record(move_name). Never a public admission route."""
+    if type(rec) is not dict or any(type(k) is not str for k in rec):
+        raise ValueError(f'record: expected exact dict with exact str keys, got {type(rec).__name__}')
+    if 'diagnostic' in rec or 'promotable' in rec:
+        raise ValueError('record: diagnostic or candidate record cannot be used as a registered record')
+    if 'policy' in rec:
+        raise ValueError('record: partial policy summary is not allowed in a registered record')
+    schema = rec.get('schema')
+    if type(schema) is not str or schema != RECORD_SCHEMA:
+        raise ValueError(f'record: expected schema {RECORD_SCHEMA!r}, got {schema!r}')
+    if 'policy_digest' not in rec:
+        raise ValueError('record: missing mandatory policy_digest')
+    stored_digest = _check_sha256_hex(rec['policy_digest'], 'record.policy_digest')
+    if 'contract_digest' not in rec:
+        raise ValueError('record: missing mandatory contract_digest')
+    stored_contract_digest = _check_sha256_hex(rec['contract_digest'], 'record.contract_digest')
+    prov = rec.get('provenance')
+    if type(prov) is dict:
+        sim = prov.get('simulator')
+        if type(sim) is dict and sim.get('compiled_tree') is not None:
+            _check_sha256_hex(sim['compiled_tree'], 'record.provenance.simulator.compiled_tree')
+    mid = rec.get('move')
+    if type(mid) is not str or not mid.strip():
+        raise ValueError('record.move must be a non-empty exact str')
+    md = rec.get('move_data')
+    _check_exact_keys(md, _MOVE_DATA_KEYS, 'record.move_data')
+    if type(md['type']) is not str or type(md['category']) is not str or type(md['target']) is not str:
+        raise ValueError('record.move_data: type, category, and target must be exact str')
+    if type(md['base_power']) is not int:
+        raise ValueError('record.move_data.base_power must be exact int')
+    if not (md['accuracy'] is True or type(md['accuracy']) is int):
+        raise ValueError('record.move_data.accuracy must be True or exact int')
+    if md['damage'] is not None and not mc._is_exact_type(md['damage'], int, str):
+        raise ValueError('record.move_data.damage must be None, exact int, or exact str')
+    if type(md['ohko']) is not bool:
+        raise ValueError('record.move_data.ohko must be exact bool')
+    fns = md['fns']
+    if type(fns) is not dict:
+        raise ValueError('record.move_data.fns must be exact dict')
+    for fk, fv in fns.items():
+        if type(fk) is not str or type(fv) is not list or any(type(n) is not str for n in fv):
+            raise ValueError('record.move_data.fns must map exact str to list of exact str')
+    raw_contract = rec.get('contract')
+    if type(raw_contract) is not list:
+        raise ValueError('record.contract must be exact list')
+    contract_specs = []
+    for i, e in enumerate(raw_contract):
+        if type(e) is not dict or any(type(k) is not str for k in e):
+            raise ValueError(f'record.contract[{i}] must be exact dict with exact str keys')
+        if e.get('kind') == 'negative-control':
+            if set(e.keys()) != _NEG_CONTROL_KEYS:
+                raise ValueError(f'record.contract[{i}]: negative-control requires exact keys {sorted(_NEG_CONTROL_KEYS)}')
+            if type(e['id']) is not str or not ('+' in e['id'] or e['id'].endswith((mc.SAME_TYPE, mc.UNKNOWN_ENCOUNTER))):
+                raise ValueError(f'record.contract[{i}].id must be exact str containing "+" or conditional suffix')
+            if type(e['encountered']) is not int or e['encountered'] < 0:
+                raise ValueError(f'record.contract[{i}].encountered must be non-negative exact int')
+            _check_int_map(e['outcomes'], f'record.contract[{i}].outcomes')
+            continue
+        keys = set(e.keys())
+        req = _CONTRACT_REQUIRED_KEYS | _STORED_CONTRACT_EXTRA_KEYS
+        if not (req <= keys <= (req | _CONTRACT_OPTIONAL_KEYS)):
+            raise ValueError(f'record.contract[{i}]: unexpected or missing keys {sorted(keys)}')
+        if type(e['encountered']) is not int or e['encountered'] < 0:
+            raise ValueError(f'record.contract[{i}].encountered must be non-negative exact int')
+        _check_int_map(e['outcomes'], f'record.contract[{i}].outcomes')
+        spec = {k: e[k] for k in e if k not in _STORED_CONTRACT_EXTRA_KEYS}
+        _check_contract_entry(spec, f'record.contract[{i}]')
+        contract_specs.append(_contract_spec(spec))
+    expected_contract_digest = digest(contract_specs)
+    if stored_contract_digest != expected_contract_digest:
+        raise ValueError(f'record.contract_digest mismatch for {mid}: stored {stored_contract_digest}, expected {expected_contract_digest}')
+    move_from_rec = _check_move(dict(
+        id=mid, type=md['type'], category=md['category'], basePower=md['base_power'], accuracy=md['accuracy'],
+        target=md['target'], secondaries=md['secondaries'], status=md['status'], volatileStatus=md['volatile'],
+        boosts=md['boosts'], damage=md['damage'], ohko=md['ohko'], fns=fns,
+    ), 'record.move_data')
+    pol = load_policy()
+    expected_policy = _effective_policy(pol, move_from_rec, contract_specs)
+    expected_digest = digest(expected_policy)
+    if stored_digest != expected_digest:
+        raise ValueError(f'record.policy_digest mismatch for {mid}: stored {stored_digest}, expected {expected_digest}')
+    _check_stored_minimums(rec.get('minimums'), expected_policy['minimums'])
+    expected_gaps, _ = mc._handler_gaps(move_from_rec, expected_policy['handled'])
+    _check_stored_handler_gaps(rec.get('handler_gaps'), expected_gaps)
+    _check_self_test_policy(pol, move_from_rec, contract_specs, rec.get('self_test'), label='record.self_test', stored=True)
+    _verify_derived_obligations_and_verdict(rec, pol, move_from_rec, expected_policy, expected_gaps)
+    return rec
+
+
 # ---------------------------------------------------------------------------------------------------- engine and bridge
 
+# Explicit immutable allow-list of diagnostic engine-table patch targets (enumerated from actual negative-control
+# callers: tests/test_gpu_engine_move_proof.py and the negative-control runs). Proof-authority and policy modules
+# (move_proof, move_proof_contract, etc.) are excluded outright.
+_PATCH_ALLOWLIST_MODULES = MappingProxyType({
+    'secondary': 'gpu_engine.secondary',
+    'effects': 'gpu_engine.effects',
+})
+_PATCH_ALLOWLIST_SPEC = MappingProxyType({
+    ('secondary', 'EXTRA_CHANCES'): 'item',
+    ('secondary', 'CONFUSION_MOVES'): 'attr',
+    ('effects', 'DROP_BLOCK'): 'item',
+})
+PATCH_ALLOWLIST = _PATCH_ALLOWLIST_SPEC
+
+
+def _check_patch_allowlist(allowlist):
+    if type(allowlist) is not MappingProxyType:
+        raise ValueError(f'PATCH_ALLOWLIST: expected MappingProxyType, got {type(allowlist).__name__}')
+    if len(allowlist) != len(_PATCH_ALLOWLIST_SPEC) or set(allowlist.keys()) != set(_PATCH_ALLOWLIST_SPEC.keys()):
+        raise ValueError('PATCH_ALLOWLIST: unexpected or modified allow-list keys')
+    for k, want_mode in _PATCH_ALLOWLIST_SPEC.items():
+        if type(k) is not tuple or len(k) != 2 or type(k[0]) is not str or type(k[1]) is not str:
+            raise ValueError(f'PATCH_ALLOWLIST: malformed key {k!r}')
+        if k[0] in ('move_proof', 'move_proof_contract') or k[0] not in _PATCH_ALLOWLIST_MODULES:
+            raise ValueError(f'PATCH_ALLOWLIST: forbidden module {k[0]!r}')
+        got_mode = allowlist[k]
+        if type(got_mode) is not str or got_mode != want_mode:
+            raise ValueError(f'PATCH_ALLOWLIST[{k!r}]: expected {want_mode!r}, got {got_mode!r}')
+    return allowlist
+
+
 def apply_patches(patches):
-    applied = []
-    for text in patches:
-        target, value = text.split('=', 1)
-        value = json.loads(value)
+    """DIAGNOSTIC: patch an allow-listed engine-table source before tables are built (negative controls only).
+    Refuses any target outside PATCH_ALLOWLIST by exact module identity and exact attribute name, validating exact
+    primitive types before any conversion (Rule 2b). Proof-authority and policy modules are excluded outright."""
+    allowlist = _check_patch_allowlist(PATCH_ALLOWLIST)
+    if not mc._is_exact_type(patches, list, tuple):
+        raise ValueError(f'patches must be exact list or tuple, got {type(patches).__name__}')
+    parsed = []
+    for i, text in enumerate(patches):
+        if type(text) is not str or '=' not in text:
+            raise ValueError(f'patches[{i}] must be exact str containing "="')
+        target, raw_value = text.split('=', 1)
         parts = target.split('.')
-        module = importlib.import_module(f'gpu_engine.{parts[0]}')
-        if len(parts) == 2:
-            old = getattr(module, parts[1])
-            setattr(module, parts[1], tuple(value) if isinstance(old, tuple) else value)
-        elif len(parts) == 3:
-            getattr(module, parts[1])[parts[2]] = tuple(value) if isinstance(getattr(module, parts[1]).get(parts[2]), tuple) else value
-        else:raise ValueError(f'bad patch {text}')
+        if len(parts) not in (2, 3) or any(type(p) is not str or not p or not p.isascii() for p in parts):
+            raise ValueError(f'bad patch target {target!r}')
+        mod_short, attr = parts[0], parts[1]
+        if mod_short not in _PATCH_ALLOWLIST_MODULES:
+            raise ValueError(f'patch module {mod_short!r} is not in the engine-table PATCH_ALLOWLIST')
+        spec_key = (mod_short, attr)
+        if spec_key not in allowlist:
+            raise ValueError(f'patch target {mod_short}.{attr} is not in the engine-table PATCH_ALLOWLIST')
+        mode = allowlist[spec_key]
+        if mode == 'attr' and len(parts) != 2:
+            raise ValueError(f'patch target {mod_short}.{attr} requires module.ATTR=JSON form')
+        if mode == 'item' and len(parts) != 3:
+            raise ValueError(f'patch target {mod_short}.{attr} requires module.ATTR.key=JSON form')
+        key = _check_move_name(parts[2], f'patches[{i}] key') if mode == 'item' else None
+        try:
+            value = json.loads(raw_value, object_pairs_hook=_no_duplicate_keys)
+        except ValueError as exc:
+            raise ValueError(f'bad patch JSON in {text!r}: {exc}') from exc
+        if spec_key == ('secondary', 'EXTRA_CHANCES'):
+            if type(value) is not int or not (0 <= value <= 100):
+                raise ValueError(f'secondary.EXTRA_CHANCES.{key} requires exact int in 0..100')
+        elif spec_key == ('secondary', 'CONFUSION_MOVES'):
+            if type(value) is not list or any(
+                type(x) is not str or not x or not x.isascii() or not x.isalnum() or x != x.lower()
+                for x in value
+            ):
+                raise ValueError('secondary.CONFUSION_MOVES requires exact list of lowercase alphanumeric exact str')
+        elif spec_key == ('effects', 'DROP_BLOCK'):
+            if type(value) is not list or len(value) != 7 or any(type(x) is not bool for x in value):
+                raise ValueError(f'effects.DROP_BLOCK.{key} requires exact 7-element list of exact bool')
+        parsed.append((text, _PATCH_ALLOWLIST_MODULES[mod_short], attr, mode, key, value))
+    applied = []
+    self_mod = sys.modules.get(__name__)
+    for text, full_mod, attr, mode, key, value in parsed:
+        module = importlib.import_module(full_mod)
+        if (type(module) is not ModuleType
+                or module is not sys.modules.get(full_mod)
+                or getattr(module, '__name__', None) != full_mod
+                or module is self_mod
+                or module is mc):
+            raise ValueError(f'refused unexpected module identity for {full_mod!r}')
+        if attr not in module.__dict__:
+            raise ValueError(f'module {full_mod!r} has no attribute {attr!r}')
+        if mode == 'attr':
+            if type(module.__dict__[attr]) is not tuple:
+                raise ValueError(f'{full_mod}.{attr} is not an exact tuple')
+            setattr(module, attr, tuple(value))
+        else:
+            table_dict = module.__dict__[attr]
+            if type(table_dict) is not dict:
+                raise ValueError(f'{full_mod}.{attr} is not an exact dict')
+            table_dict[key] = value
         applied.append(text)
     return applied
 
 
-class Engine:
+class _Engine:
     """effect_probe.Engine with per-lane rows, and its tables as a step ARGUMENT: one compile serves the proof and every
     self-mutation of its tables (array leaves are arguments; any non-array leaf stays a constant)."""
     def __init__(self, ep, metadata, lanes):
@@ -1572,14 +3359,14 @@ class Engine:
     def views(self, state):return self.inner.views(state)
 
 
-class Bridge:
+class _Bridge:
     """effect_probe.Showdown, plus independent extra bridges for scenarios whose lanes use several set orders."""
     def __init__(self, node, root):
         from gpu_engine import effect_probe as ep
         self.node, self.root, self.inner = node, root, ep.Showdown(node, root)
 
     def ask(self, **command):return self.inner.ask(**command)
-    def spawn(self):return Bridge(self.node, self.root)
+    def spawn(self):return _Bridge(self.node, self.root)
     def close(self):
         try:self.inner.close()
         except Exception:pass
@@ -1587,7 +3374,7 @@ class Bridge:
 
 # ---------------------------------------------------------------------------------------------------- identity
 
-def simulator_identity(node, showdown_root, metadata):
+def _simulator_identity(node, showdown_root, metadata):
     """The pinned revision (engine_request_source.SHOWDOWN), the checkout's HEAD, and the compiled tree against the
     pool's (gender_policy.cjs compiledTree, as the v5 backend verifies it). certified only when all three agree."""
     from gpu_engine.engine_request_source import SHOWDOWN
@@ -1684,14 +3471,30 @@ def boundary_requirements(move, contract, scenarios, cov):
                 if not mod:out.append((name, False, f'the modifier did not act: every audited threshold is the plain {plain[kind]}'));continue
                 if len(mod) > 1:out.append((name, False, f'several modified thresholds {mod} in one entry\'s lanes'));continue
                 t = mod[0]
-                if t >= 100:out.append((name, False, f'threshold {t:g} (simulator) is 100 or more: no draw can miss, '
-                                                     'so the modifier has no observable boundary (unmet; never credited)'));continue
+                if t >= 100 and not _discriminating_rule(case['label'], kind):
+                    out.append((name, False, f'threshold {t:g} (simulator) is 100 or more: no draw can miss, so the '
+                                             'modifier has no observable boundary (unmet; never credited)'));continue
+                if t >= 100:
+                    # the reviewer's Compound Eyes ruling, and only it: no draw can miss at this threshold, so the modifier
+                    # is shown only by a DISCRIMINATING roll, a draw at or above the plain threshold (a miss without the
+                    # modifier) that the simulator hits with it
+                    lo = math.ceil(plain[kind])
+                    disc = sum(1 for o in obs if lo <= int(o[2]) < 100 and float(o[3]) == t and o[4] == want[kind][0])
+                    out.append((name, disc >= 1, f'threshold {t:g} (simulator) is 100 or more: no miss side; discriminating '
+                                                 f'draws {lo}..99 {want[kind][0]} x{disc}'))
+                    continue
                 c = math.ceil(t)
                 below = sum(1 for o in obs if int(o[2]) == c - 1 and float(o[3]) == t and o[4] == want[kind][0])
                 at = sum(1 for o in obs if int(o[2]) == c and float(o[3]) == t and o[4] == want[kind][1])
                 out.append((name, below >= 1 and at >= 1, f'threshold {t:g} (simulator): draw {c - 1} {want[kind][0]} x{below}, '
                                                           f'draw {c} {want[kind][1]} x{at}'))
     return out
+
+
+def _discriminating_rule(label, kind):
+    """The discriminating-draw rule for a modified threshold of 100 or more applies to Compound Eyes' accuracy only
+    (the reviewer's ruling); every other modifier at 100 or more stays unmet (pure)."""
+    return kind == 'accuracy' and label.split('@')[0] == 'ability:compoundeyes:attacker'
 
 
 def boundary_scenarios(move, scenarios, cov, lanes, steps):
@@ -1706,10 +3509,15 @@ def boundary_scenarios(move, scenarios, cov, lanes, steps):
                 obs = [k.split('|') for k in cov['rolls'] if k.split('|')[0] == case['label'] and k.split('|')[1] == kind]
                 plain = move['accuracy'] if kind == 'accuracy' else min((x['chance'] for x in move['secondaries']), default=None)
                 thr = sorted({float(o[3]) for o in obs} - {plain})
-                if len(thr) != 1 or not 0 < thr[0] < 100:continue
+                if len(thr) != 1 or not 0 < thr[0] or plain is None:continue
                 t = math.ceil(thr[0]);base = case['label'].split('@')[0]
                 if any(c['label'].startswith(base + '@bnd') for x in out for c in x['lane_cases']):continue
-                cases = [dict(case, label=f'{base}@bnd{kind[:3]}{r}', force=dict(case['force'], **{field: r})) for r in (t - 1, t)]
+                # below 100: the pair straddling the threshold; at 100 or more (no miss side): discriminating draws, the
+                # plain threshold and 99, each a miss without the modifier and a hit with it
+                draws = ((t - 1, t) if t < 100 else (math.ceil(plain), 99)
+                         if _discriminating_rule(case['label'], kind) and math.ceil(plain) < 100 else ())
+                if not draws:continue
+                cases = [dict(case, label=f'{base}@bnd{kind[:3]}{r}', force=dict(case['force'], **{field: r})) for r in draws]
                 out.append(dict(name=f'boundary_{len(out) + 1}', lane_cases=cases, steps=CONTRACT_STEPS,
                                 lanes=len(cases) * min(CONTRACT_REPEATS, lanes), move=sc['move'],
                                 policy=dict(prefer=[sc['move'], None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
@@ -1721,14 +3529,14 @@ def digest(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def scenario_inventory(scenarios):
+def _scenario_inventory(scenarios):
     """The proof's scenario inventory independent of the lane count (case labels, and the names of case-less
     scenarios): what a device run must match before its public verdict can be merged."""
     return sorted({c['label'] for sc in scenarios for c in sc.get('lane_cases', [])}
                   | {sc['name'] for sc in scenarios if not sc.get('lane_cases')})
 
 
-def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenance, out, run=None):
+def _prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenance, out, run=None):
     t0 = time.time()
     move = facts['moves'][move_id]
     vocab = metadata['vocabulary']
@@ -1738,20 +3546,18 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
                                        items=set(vocab['items']) & set(facts['formatItems']), holders=holders)
     for e in contract:
         if e['kind'] == 'type':e['move_type'] = move['type']
-    exemptions = [x for x in policy['exemptions'] if x['move'] == move_id]
-    gaps, requires = mc.handler_gaps(move, policy['handled'])
     blockers = mc.blockers_from_contract(contract, facts)
     scenarios = build_scenarios(move_id, facts, contract, lanes=args.lanes, steps=args.steps)
     if args.scenarios:
         scenarios = [sc for sc in scenarios if sc['name'] in args.scenarios.split(',')]
     control_id = secondary_control(move, facts)
     control = facts['moves'][control_id] if control_id else None
-    replay = Replay()
+    replay = _Replay()
     results = []
     def run_all(scs):
         nonlocal showdown
         for scenario in scs:
-            try:results.append(run_scenario(ep, engine, showdown, metadata, scenario, move, contract, blockers, device,
+            try:results.append(_run_scenario(ep, engine, showdown, metadata, scenario, move, contract, blockers, device,
                                             record=replay, control=control))
             except Exception:
                 import traceback
@@ -1759,7 +3565,7 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
                     status_counts={'HARNESS_ERROR': scenario['lanes']}, requests_compared=0, uses=0, outcome_kinds={},
                     coverage=mc.new_coverage(), coupled_roles={}, unmapped_volatiles={}, not_exact=[], device=None,
                     device_not_exact=[], error=traceback.format_exc()[-3000:]))
-                showdown.close();showdown = Bridge(args.node, args.showdown_root)
+                showdown.close();showdown = _Bridge(args.node, args.showdown_root)
     run_all(scenarios)
     # Modified thresholds: force the simulator's own threshold from both sides where the first run did not.
     extra = [] if args.scenarios else boundary_scenarios(move, scenarios, mc.merge_coverage([r['coverage'] for r in results]),
@@ -1769,8 +3575,6 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     cov = mc.merge_coverage([r['coverage'] for r in results])
     baseline_exact = exact_lanes(results)
     lane_counts = sum((Counter(r['status_counts']) for r in results), Counter())
-    unmapped = sum((Counter(r['unmapped_volatiles']) for r in results), Counter())
-    defining = mc.defining_state(move)
     cases = [c['threshold'] for s in scenarios for c in s.get('lane_cases', []) if c.get('threshold')]
     t_proof = time.time() - t0
     # Self-mutation, ONE leaf at a time: only when every lane is exact (a failing proof needs no self-test to fail).
@@ -1778,17 +3582,17 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     # ERRORED (the proof is incomplete); nothing is excused by inference (move_proof_policy.json alone exempts).
     mutations = []
     if all(k == 'EXACT' or k.startswith('DEFERRED:') for k in lane_counts) and not args.no_self_test:
-        for target in mutation_targets(engine.base_table, metadata, move_id, contract, policy, move):
+        for target in _mutation_targets(engine.base_table, metadata, move_id, contract, policy, move):
             if not target['leaves']:
                 mutations.append(dict(entry=target['entry'], leaf=None, leaves_named=[], detected=None, attributed=None,
                                       blocking=False, detail=target.get('note')))
                 continue
-            engine.set_table(mutate(engine.base_table, target['leaves']))
+            engine.set_table(_mutate(engine.base_table, target['leaves']))
             detected, attributed_, where, unattributed = False, False, None, []
             try:
                 for scenario in scenarios:
                     try:
-                        r = run_scenario(ep, engine, None, metadata, scenario, move, contract, blockers, None, replay=replay,
+                        r = _run_scenario(ep, engine, None, metadata, scenario, move, contract, blockers, None, replay=replay,
                                          stop_on_mismatch=True, control=control)
                     except Exception as error:
                         detected, where = 'errored', dict(scenario=scenario['name'], error=repr(error)[:300])
@@ -1818,21 +3622,17 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
             mutations.append(m)
     t_self = time.time() - t0 - t_proof
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
-    reqs = mc.requirements(move, contract, cov, scenario_uses(results), cases=cases,
-                           mutations=mutations, controls=controls, exemptions=exemptions, requires=requires,
-                           boundaries=boundary_requirements(move, contract, scenarios, cov))
-    state, reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps)
-    if state == 'PROVEN' and args.no_self_test:state, reasons = 'THIN', ['self-test not run']
-    public = PUBLIC_VERDICT      # a device run's comparisons stay in the run's output (diagnostic only)
-    rec = record(move_id, facts, contract, results, cov, reqs, state, reasons, public, mutations, provenance, cases)
+    rec = diagnostic_record(move_id, facts, contract, results, cov, mutations, provenance, cases,
+                            policy=policy, controls=controls,
+                            boundaries=boundary_requirements(move, contract, scenarios, cov),
+                            no_self_test=args.no_self_test)
     rec['seconds'] = dict(proof=round(t_proof, 1), self_test=round(t_self, 1))
     rec['comparison']['out_of_format'] = mc.out_of_format(move, facts,
         abilities=set(vocab['abilities']) & set(facts['formatAbilities']), items=set(vocab['items']) & set(facts['formatItems']))
-    rec['contract_digest'] = digest(contract)
-    rec['scenario_inventory'] = scenario_inventory(scenarios)
-    rec['policy'] = dict(exemptions=exemptions, handler_gaps=gaps, handled=[f'{h} ({t})' for h, t in requires])
+    rec['scenario_inventory'] = _scenario_inventory(scenarios)
     for r in results:r['coverage'] = dict(r['coverage'], cases={k: dict(v) for k, v in r['coverage']['cases'].items()})
-    (out / f'{move_id}.json').write_text(json.dumps(dict(record=rec, scenarios=results, run=run or {}), indent=1,
+    (out / f'{move_id}.json').write_text(json.dumps(dict(diagnostic=True, promotable=False, record=rec,
+                                                          scenarios=results, run=run or {}), indent=1,
                                                      default=str) + '\n')
     return rec, showdown
 
@@ -1844,33 +3644,27 @@ def main(argv=None):
     parser.add_argument('--showdown-root')
     parser.add_argument('--node', default='node')
     parser.add_argument('--out')
-    parser.add_argument('--records', default=None, help='write the per-move records here (never with --patch)')
     parser.add_argument('--lanes', type=int, default=DEFAULT_LANES)
     parser.add_argument('--steps', type=int, default=DEFAULT_STEPS)
     parser.add_argument('--patch', action='append', default=[])
-    parser.add_argument('--no-self-test', action='store_true', help='skip the self-mutation leg (state cannot be PROVEN)')
-    parser.add_argument('--require', default=None, help='verdict parts that must hold for exit 0: state only (public '
-                        'certification is not performed by this harness)')
+    parser.add_argument('--no-self-test', action='store_true', help='skip the self-mutation leg')
     parser.add_argument('--source-commit', default=None, help='the engine source commit (default: git rev-parse HEAD)')
     parser.add_argument('--device', action='store_true', help='DIAGNOSTIC: also run the device public step (step_with_public) '
-                        'on every lane and keep its comparisons in --out; never written into a record\'s verdict')
+                        'on every lane and keep its comparisons in --out; never written into a registered record')
     parser.add_argument('--device-low-optimization', action='store_true', help='compile step_with_public with LOW_OPTIMIZATION')
     parser.add_argument('--device-eager', action='store_true', help='run step_with_public op by op (no compile): a CPU check '
                         'of a device job before it is allocated')
     parser.add_argument('--scenarios', default=None, help='comma-separated scenario names to run (a check run)')
     args = parser.parse_args(argv)
     if not (args.team_pool and args.showdown_root and args.out):parser.error('--team-pool, --showdown-root and --out are required')
-    if args.patch and args.records:parser.error('a patched run never writes records')
-    require = set((args.require or 'state').split(','))
-    if require != {'state'}:parser.error(f'--require takes state only (public certification is not performed here), not {args.require!r}')
     out = Path(args.out);out.mkdir(parents=True, exist_ok=False)
     patched = apply_patches(args.patch)
     from gpu_engine import effect_probe as ep
     metadata, _ = ep.load_pool(args.team_pool, None)
-    identity = simulator_identity(args.node, args.showdown_root, metadata)
+    identity = _simulator_identity(args.node, args.showdown_root, metadata)
     facts = load_facts(args.node, args.showdown_root, args.moves)
-    engine = Engine(ep, metadata, args.lanes)
-    showdown = Bridge(args.node, args.showdown_root)
+    engine = _Engine(ep, metadata, args.lanes)
+    showdown = _Bridge(args.node, args.showdown_root)
     device = None
     if args.device:
         plans = []
@@ -1891,18 +3685,18 @@ def main(argv=None):
                                   + (' (low-optimisation compile)' if args.device_low_optimization else '')
                                   if args.device else 'not run'),
                       lanes=args.lanes, patched=patched)
-    certified = identity['certified'] and not patched and not args.scenarios and not args.device_eager
-    summary = dict(provenance=provenance, certified=certified, moves={})
-    run = dict(certified=certified, patched=patched, scenarios_filter=args.scenarios, eager=args.device_eager,
+    simulator_certified = identity['certified'] and not patched and not args.scenarios and not args.device_eager
+    summary = dict(diagnostic=True, promotable=False, provenance=provenance,
+                   simulator_certified=simulator_certified, moves={})
+    run = dict(diagnostic=True, promotable=False, simulator_certified=simulator_certified, patched=patched,
+               scenarios_filter=args.scenarios, eager=args.device_eager,
                device=args.device, backend=jax.default_backend(), lanes=args.lanes)
     try:
         for move in args.moves:
             if move not in facts['moves']:raise KeyError(f'not a Gen 3 move: {move}')
-            rec, showdown = prove(move, facts, metadata, ep, engine, showdown, args, device, provenance, out, run=run)
-            if args.records and certified:
-                Path(args.records).mkdir(parents=True, exist_ok=True)
-                (Path(args.records) / f'{move}.json').write_text(json.dumps(rec, indent=1, default=str) + '\n')
-            summary['moves'][move] = dict(state=rec['verdict']['state'], public=rec['verdict']['public'],
+            rec, showdown = _prove(move, facts, metadata, ep, engine, showdown, args, device, provenance, out, run=run)
+            summary['moves'][move] = dict(diagnostic=True, promotable=False,
+                state=rec['verdict']['state'], public=rec['verdict']['public'],
                 reasons=rec['reasons']['state'][:6], seconds=rec['seconds'], battles=rec['compared']['battles'],
                 requests=rec['compared']['requests_compared'], uses=rec['coverage']['uses'],
                 self_test=dict(Counter(x['result'] for x in rec['self_test'])))
@@ -1911,11 +3705,15 @@ def main(argv=None):
             (out / 'summary.json').write_text(json.dumps(summary, indent=1, default=str) + '\n')
     finally:
         showdown.close()
-    if not certified:
-        print(json.dumps(dict(error='not certified: no records written', identity=identity, patched=patched)), flush=True)
+    if not simulator_certified:
+        print(json.dumps(dict(diagnostic=True, promotable=False,
+                              note='diagnostic run only (not simulator-certified); no registered records written',
+                              identity=identity, patched=patched)), flush=True)
         return 2
-    ok = all(v['state'] == 'PROVEN' for v in summary['moves'].values())
-    return 0 if ok else 1
+    print(json.dumps(dict(diagnostic=True, promotable=False,
+                          note='diagnostic-only collector: no registered records or manifest updated',
+                          moves=len(summary['moves']))), flush=True)
+    return 0
 
 
 if __name__ == '__main__':

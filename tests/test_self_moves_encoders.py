@@ -141,14 +141,15 @@ def fixture():
 def python_state(*, spite=False, self_moves=True, stop=None):
     from dataclasses import replace
     from pokezero import showdown as s
-    from pokezero.own_moves import own_move_states
+    from pokezero.own_moves import own_move_states, pressure_species
     f = fixture()
     lines, final = history(spite=spite, stop=stop)
+    # The fixture's dex and wire are the default (champion) simulator's, so its replay is bound to that revision.
     state = s.normalize_for_player(s.parse_showdown_replay(list(lines), battle_id='self-moves-fixture'), player_id='p1',
         configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'], simulator_revision=APRIL)
     if self_moves:
         state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp,
-                                                                simulator_revision=APRIL))
+                                                                pressure_species=pressure_species(f['source']), simulator_revision=APRIL))
     return state
 
 
@@ -368,10 +369,13 @@ class B2SelfMovesTests(unittest.TestCase):
         import numpy as np
         from types import SimpleNamespace as NS
         from gpu_engine import phase_d_protocol_constructor as module
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.live_protocol_actor import ActorContract
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter, literal_history
         catalog = self.catalogs[True]
+        dec_contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
         constructor = module.ProtocolConstructor(catalog=catalog, source=NS(binding_sha256='binding'),
-            metadata={}, owning_config=object(), count=16, saved_root_admission=False)
+            metadata={}, owning_config=object(), count=16, saved_root_admission=False, actor_contract=dec_contract)
         adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
         reference = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
         reference.reset(stream_id=1, battle_id='self-moves-fixture')  # pre-merge #1972 reset ordering

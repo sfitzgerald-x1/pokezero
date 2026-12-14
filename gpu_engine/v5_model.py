@@ -128,7 +128,7 @@ def _calc_export(metadata, payload, arrays, config):
 
 
 def _v5_calc_export(metadata, payload, arrays, config):
-    """(declaration, archive arrays) of a checkpoint's v5 calculator layer, popping its state; None when off."""
+    """(declaration, archive arrays, tables) of a checkpoint's v5 calculator layer, popping its state; None when off."""
     from pokezero import v5_calc_model as v5_layer
     declared = metadata.get(v5_layer.METADATA_KEY)
     keys = v5_layer.layer_keys(config.width)
@@ -142,7 +142,7 @@ def _v5_calc_export(metadata, payload, arrays, config):
     tables = v5_layer.tables_from_payload(payload)
     v5_layer.check_declaration(declared, tables)
     layer = {k: arrays.pop(k) for k in keys}
-    return dict(declared), v5_layer.archive_arrays(tables, layer)
+    return dict(declared), v5_layer.archive_arrays(tables, layer), tables   # the tables: for the run's commitment
 
 
 def _config(metadata):
@@ -152,12 +152,57 @@ def _config(metadata):
     return config
 
 
-def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self_moves=None, off_provenance=None):
+def _declared_expectations(metadata, *, expected_set_source, expected_mechanics_revision, expected_v5_calc_sha256,
+                           config, tables, context, calculator_absent_ok=False):
+    """A DECLARED checkpoint or archive against the RUN's expectations (never its own declaration): its set source and
+    mechanics revision equal the expected ones (omission compared too: absent on one side and present on the other
+    refuses, naming both); a declared set source's model binds that lineage's category binding, size and label
+    vocabulary (the registry by name); and a declared calculator equals the run's commitment
+    (pokezero.declared_binding.check_calculator) -- without an expected commitment, calculator use is refused. An
+    undeclared artifact with no expectations passes unchanged."""
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
+    from pokezero import v5_calc_model as v5_layer
+    name = declared_source.read_declaration(metadata, context=context)[0]
+    revision = declared_mechanics.read_declaration(metadata, context=context)
+    declared_source.require_equal(name, expected_set_source, context=context)
+    declared_mechanics.require_equal(revision, expected_mechanics_revision, context=context)
+    declared = name is not None or revision is not None
+    if not declared:
+        if expected_v5_calc_sha256 is not None:
+            raise ValueError(f'{context}: a calculator commitment was given for an undeclared artifact')
+        # the absent direction: a model whose labels are a registered lineage's was trained on that set source, and an
+        # artifact with its declarations removed is refused rather than served undeclared
+        if declared_source.name_of_label_vocabulary(config.label_vocabulary.sha256) is not None:
+            raise ValueError(f"{context}: the model's label vocabulary is set source "
+                             f"'{declared_source.name_of_label_vocabulary(config.label_vocabulary.sha256)}''s, which the "
+                             f'artifact does not declare')
+        return
+    if name is not None:
+        record = declared_source.lineage(name)
+        if (config.category_vocabulary_sha256, config.category_vocab_size, config.label_vocabulary.sha256) != (
+                record.category_vocabulary_binding, record.category_vocab_size, record.label_vocabulary_sha256):
+            raise ValueError(f"{context}: the model's vocabularies are not set source '{name}''s lineage's")
+    layer = metadata.get(v5_layer.METADATA_KEY)
+    if layer is not None:
+        from pokezero.declared_binding import check_calculator
+        check_calculator(tables, layer, expected_v5_calc_sha256, context=context)
+    elif expected_v5_calc_sha256 is not None and not calculator_absent_ok:
+        # (calculator_absent_ok: the fused actor's pre-layer archives, padded with a ZERO layer over the RUN's own
+        # admitted tables, never the archive's)
+        raise ValueError(f'{context}: the run commits a calculator but the artifact carries none')
+
+
+def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self_moves=None, off_provenance=None,
+           expected_set_source=None, expected_mechanics_revision=None, expected_v5_calc_sha256=None,
+           calculator_absent_ok=False):
     """Export an explicit v5 checkpoint snapshot; Torch is imported only here.
 
     ``self_moves`` is an optional expectation of the digest-bound checkpoint
     declaration. Legacy OFF requires retained checkpoint-bound provenance;
-    callers cannot relabel weights. OFF archive bytes remain unchanged."""
+    callers cannot relabel weights. OFF archive bytes remain unchanged.
+    ``calculator_absent_ok``: as for ``load``; a run committing a calculator may export its pre-layer scratch
+    initializer, which carries no layer (the fused start adds exactly the layer). A checkpoint that carries a layer
+    is still checked against the commitment."""
     if self_moves is not None and type(self_moves) is not bool:
         raise ValueError('explicit bool self_moves required')
     if enable_v5 is not True:
@@ -197,6 +242,13 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
         params.update(calc[1])
     if v5calc is not None:
         params.update(v5calc[1])
+    # A declared checkpoint is exported only against the run's expectations (the admitted run's declaration), never
+    # its own: set source, mechanics revision, the lineage's vocabularies and the run's calculator commitment.
+    _declared_expectations(metadata, expected_set_source=expected_set_source,
+                           expected_mechanics_revision=expected_mechanics_revision,
+                           expected_v5_calc_sha256=expected_v5_calc_sha256, config=config,
+                           tables=None if v5calc is None else v5calc[2], context='v5 checkpoint export',
+                           calculator_absent_ok=calculator_absent_ok)
     result = dict(schema=ARCHIVE_SCHEMA, model=config.metadata(), checkpoint_sha256=digest,
         checkpoint_metadata_sha256=payload['metadata_sha256'],
         source_contract_sha256=metadata['source_contract_sha256'],
@@ -213,6 +265,11 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     # Workstream P's law: the checkpoint's declaration, copied only when present (law-off archive bytes are unchanged).
     from pokezero.posterior_law_flag import read_declaration, write_declaration
     write_declaration(result, *read_declaration(metadata, context='checkpoint'))
+    # A declared set source: copied from the checkpoint only when present (undeclared archive bytes are unchanged).
+    from pokezero import set_source as declared_source
+    declared_source.write_declaration(result, declared_source.read_declaration(metadata, context='checkpoint')[0])
+    from pokezero import mechanics_revision as declared_mechanics   # likewise a declared mechanics revision
+    declared_mechanics.write_declaration(result, declared_mechanics.read_declaration(metadata, context='checkpoint'))
     encoded = np.frombuffer(json.dumps(result, sort_keys=True, allow_nan=False).encode(), np.uint8)
     archive = io.BytesIO()
     np.savez_compressed(archive, metadata_json=encoded, **params)
@@ -224,8 +281,14 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
 
 
 def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256, enable_v5=False):
-    """Load an opt-in actor archive with explicit caller-selected namespaces."""
+        expected_label_vocabulary_sha256, enable_v5=False, expected_set_source=None, expected_mechanics_revision=None,
+        expected_v5_calc_sha256=None, calculator_absent_ok=False):
+    """Load an opt-in actor archive with explicit caller-selected namespaces.
+
+    ``expected_set_source``: the set source (pokezero.set_source) the caller's tables are built from, None = the
+    default. An archive whose declared set source differs is refused, naming both: every loader not adapted to a
+    declared set source passes nothing and so refuses a declared archive by name. ``expected_mechanics_revision``
+    (pokezero.mechanics_revision) likewise, None = the champion's."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 actor enablement required')
     for value in (expected_archive_sha256, expected_checkpoint_sha256,
@@ -240,6 +303,12 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
         archive_self_moves(metadata)
         from pokezero.posterior_law_flag import read_declaration
         read_declaration(metadata, context='actor archive')
+        from pokezero import set_source as declared_source
+        declared_source.require_equal(declared_source.read_declaration(metadata, context='actor archive')[0],
+                                      expected_set_source, context='v5 actor archive')
+        from pokezero import mechanics_revision as declared_mechanics
+        declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context='actor archive'),
+                                         expected_mechanics_revision, context='v5 actor archive')
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
     from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
     params, calc = calc_model.split_params(params)
@@ -262,6 +331,11 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
             or config.label_vocabulary.sha256 != expected_label_vocabulary_sha256):
         raise ValueError('v5 actor category/label namespace differs')
     validate_weights(params, config)
+    # A declared archive: the caller's expectations (its own admitted run), never the archive's own declaration.
+    _declared_expectations(metadata, expected_set_source=expected_set_source,
+                           expected_mechanics_revision=expected_mechanics_revision,
+                           expected_v5_calc_sha256=expected_v5_calc_sha256, config=config, tables=v5_tables,
+                           context='v5 actor archive', calculator_absent_ok=calculator_absent_ok)
     if calc is not None:
         calc_model.check_archive_arrays(calc, config.width, metadata['damage_calc'])
         params = dict(params, **calc)

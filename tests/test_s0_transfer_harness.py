@@ -209,9 +209,43 @@ def test_evaluation_draw_uses_exact_engine_key_and_masked_law():
         EvaluationDraw(1, 2, 3, 0).choose(logits.at[1].set(jnp.nan), legal)
 
 
-def test_control_reloads_final_actor_with_the_same_policy(tmp_path):
+def test_control_reloads_final_actor_with_the_same_policy(monkeypatch, tmp_path):
     pytest.importorskip("jax")
     pytest.importorskip("torch")
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source, v5_training
+    from pokezero.s0_transfer_control import shadow, write_actor
+    from pokezero.s0_transfer_harness import fixed_fixture
+    from pokezero.v5_loss import V5LossConfig
+    from pokezero.v5_model import V5ModelConfig
+    from test_v5_contract import vocabulary
+
+    original_metadata = v5_training._metadata
+
+    def declared_metadata(runtime):
+        doc = original_metadata(runtime)
+        set_source.write_declaration(doc, "sets-24c80eef")
+        mechanics_revision.write_declaration(doc, ENGINE_MECHANICS_REVISION)
+        return doc
+
+    monkeypatch.setattr(v5_training, "_metadata", declared_metadata)
+    model = V5ModelConfig(128, "b"*64, vocabulary(), width=8, layers=1, attention_heads=2,
+                          expert_width=8, value_hidden=(8, 8), value_bins=5)
+    initial = v5_training.create(model, V5LossConfig(), v5_training.TrainConfig(71), enable_v5=True)
+    baseline = write_actor(tmp_path / "B", initial)
+    dec_fixture = lambda actor, cfg: fixed_fixture(dict(actor, set_source="sets-24c80eef"), cfg)
+    control = shadow(tmp_path / "C", baseline, 2, fixture=dec_fixture)
+    assert baseline["tensor_sha256"] == control["tensor_sha256"]
+    assert baseline["archive"] != control["archive"]
+    assert set(path.name for path in (tmp_path / "C").iterdir()) == {"checkpoint.pt", "actor.npz", "checkpoint.pt.encoding.json"}
+
+
+def test_control_of_an_undeclared_v5_actor_is_refused_by_name(tmp_path):
+    """The no-update control saves through the v5 trainer's checkpoint, which declares no set source or mechanics
+    revision. The GPU-engine load refuses such an actor by name before any forward pass, rather than serving it."""
+    pytest.importorskip("jax")
+    pytest.importorskip("torch")
+    from gpu_engine.mechanics_guard import EngineMechanicsMismatch
     from pokezero import v5_training
     from pokezero.s0_transfer_control import shadow, write_actor
     from pokezero.s0_transfer_harness import fixed_fixture
@@ -223,11 +257,9 @@ def test_control_reloads_final_actor_with_the_same_policy(tmp_path):
                           expert_width=8, value_hidden=(8, 8), value_bins=5)
     initial = v5_training.create(model, V5LossConfig(), v5_training.TrainConfig(71), enable_v5=True)
     baseline = write_actor(tmp_path / "B", initial)
-    control = shadow(tmp_path / "C", baseline, 2, fixture=fixed_fixture)
-    assert baseline["tensor_sha256"] == control["tensor_sha256"]
-    assert baseline["archive"] != control["archive"]
-    assert set(path.name for path in (tmp_path / "C").iterdir()) == {"checkpoint.pt", "actor.npz", "checkpoint.pt.encoding.json"}
-
+    with pytest.raises(EngineMechanicsMismatch, match="s0_transfer_harness.load_actor"):
+        shadow(tmp_path / "C", baseline, 2, fixture=fixed_fixture)
+    assert not (tmp_path / "C").exists()
 
 def test_sampled_showdown_keeps_playing_until_its_terminal(monkeypatch):
     from gpu_engine import v5_live_protocol
@@ -371,7 +403,17 @@ def test_supervisor_scores_durable_rows_after_timeouts(monkeypatch, tmp_path):
 
 def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     pytest.importorskip("jax")
-    from gpu_engine import s0_transfer_engine as engine
+    from typing import NamedTuple
+    from unittest.mock import patch
+    from gpu_engine import s0_transfer_engine as engine, v5_device_backend
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
+
+    class _Eng(NamedTuple):
+        tag: int
+
+    class _Obs(NamedTuple):
+        belief: object
 
     compiled = []
     played = []
@@ -392,8 +434,21 @@ def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     monkeypatch.setattr(engine, "make_roster", lambda init, pool, bindings, cells, *rest: (cells, None))
     monkeypatch.setattr(engine, "play_batch", lambda collector, *args, **kwargs: played.append(collector.count))
     groups = [[dict(role="T", seat=0) for _ in range(n)] for n in (20, 19, 20, 1)]
-    engine.evaluate(SimpleNamespace(engine_tables=None, observation_tables=None, source_sha256="src"),
-                    SimpleNamespace(metadata=lambda: {}), SimpleNamespace(category_vocabulary_sha256="labels",
+    dec_meta = {"source_commit_label": ENGINE_MECHANICS_REVISION}
+    set_source.write_declaration(dec_meta, "sets-24c80eef")
+    mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+    dec_hash = set_source.lineage("sets-24c80eef").source_hash
+    src_obj = SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
+    cat_obj = SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash), vocabulary=SimpleNamespace(size=16),
+                              masks=SimpleNamespace(self_moves=False))
+    with (patch.object(v5_device_backend.source_provenance, "_pool", return_value={"pool_sha256": "p" * 64}),
+          patch.object(v5_device_backend.transition, "tables_from_metadata", return_value=_Eng(1)),
+          patch.object(v5_device_backend.encoder, "compile_tables", return_value=_Obs(None)),
+          patch("pokezero.v5_phasec.category_binding", return_value="c" * 64)):
+        prepared = v5_device_backend.prepare(cat_obj, src_obj, SimpleNamespace(metadata=lambda: dict(dec_meta)),
+                                             source_commit="a" * 40, mechanics_revision=ENGINE_MECHANICS_REVISION)
+    engine.evaluate(prepared,
+                    SimpleNamespace(metadata=lambda: dict(dec_meta)), SimpleNamespace(category_vocabulary_sha256="labels",
                     label_vocabulary=None), groups, {}, {"T": ("t", object()), "B": ("b", object())},
                     run_sha="run", lanes=20, max_requests=100, publish=None)
     assert compiled == [20, 19, 1] and played == [20, 19, 20, 1]

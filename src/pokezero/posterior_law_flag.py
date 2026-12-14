@@ -102,13 +102,13 @@ def require_equal_declaration(recorded, expected, *, context):
                          f'{tuple(expected)!r}')
 
 
-def run_declaration(version):
-    """A run's (version, law hash), derived (never stored): the law over the frozen K1 prior
-    (set_posterior_tables.K1_PRIOR_SHA256) and the belief set source every collector encodes with (the champion
-    contract's ``belief_set_source_hash``, which v5_worker checks against the loaded source). (None, None) when off."""
+def run_declaration(version, set_source=None):
+    """A run's (version, law hash), derived (never stored): the law over the run's K1 prior and the belief set source
+    every collector encodes with. Undeclared set source: the frozen K1 prior (set_posterior_tables.K1_PRIOR_SHA256) and
+    the champion contract's ``belief_set_source_hash``, which v5_worker checks against the loaded source. A declared
+    set source (pokezero.set_source): its lineage's prior and source. (None, None) when the law is off."""
     if check(version) is None:
         return None, None
-    from .live_protocol_actor import ActorContract
-    from .set_posterior_tables import K1_PRIOR_SHA256
-    return declaration(version, prior_sha256=K1_PRIOR_SHA256,
-                       source_binding=ActorContract.champion().belief_set_source_hash)
+    from .set_source import law_inputs
+    prior_sha256, source_binding = law_inputs(set_source)
+    return declaration(version, prior_sha256=prior_sha256, source_binding=source_binding)
