@@ -2524,7 +2524,9 @@ def main(argv=None):
             # The K1 prior the declared segment's readers actually consumed (W's fold; D's law tables equal its tables).
             declared = [rec for rec in segments.values() if rec['mode'] == 'declared']
             prior = (declared[0]['items'].get('prior.w_fold') or {}).get('sha256') if declared else None
+            modes = sorted({rec['mode'] for rec in segments.values()})
             record = dict(schema=CC.SCHEMA, registration_sha256=consumed['registration'].sha256, segments=segments,
+                          mode=modes[0] if len(modes) == 1 else ('mixed' if modes else None),
                           law_prior_consumed_sha256=prior, refusal=consumed['refusal'], reasons=reasons,
                           complete=not reasons)
         consumed['record'] = record

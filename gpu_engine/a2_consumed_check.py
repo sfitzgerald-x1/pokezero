@@ -655,7 +655,7 @@ def _check_declared_prior(seal, c):
         except Exception as error:
             seal._fail('prior.w_fold', f'W\'s host fold cannot resolve its prior: {type(error).__name__}: {error}')
         seal._require('prior.w_fold', digest == L['k1_prior_sha256'], f'W\'s fold prior is {digest}', sha256=digest)
-        seal.copies['prior'] = copy.deepcopy(prior)
+        seal.copies['prior'] = {key: tuple(row) for key, row in prior.items()}   # Fractions are immutable
         expected = EDB.law_source_tables(c.compiled_source, prior=prior)
         got = c.belief_tables
         ok = got is not None and got.law_valid is not None and all(
