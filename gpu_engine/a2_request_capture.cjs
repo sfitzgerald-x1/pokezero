@@ -14,6 +14,9 @@ function take(battle) {
 
 Module._load = function (request, parent, isMain) {
   const out = load.apply(this, arguments);
+  // Only the probe's own top-level requires: by then the simulator module is fully initialised (an export read during
+  // the simulator's internal circular requires would throw).
+  if (!parent || !String(parent.filename || '').endsWith('effect_probe.cjs')) return out;
   if (out && out.Side && out.Side.prototype && out.Side.prototype.emitRequest && !out.Side.prototype.pzCapture) {
     const emit = out.Side.prototype.emitRequest;
     out.Side.prototype.emitRequest = function (update, ...rest) {
