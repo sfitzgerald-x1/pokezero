@@ -72,6 +72,11 @@ def _lineage_of(model):
                                                label_vocabulary_sha256=model.label_vocabulary.sha256)
     return mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record}))
 
+def _hex_or_none(value):
+    """True for an absent calculator commitment or an exact sha256 hex str (the fixtures that build a run declaration)."""
+    return value is None or (type(value) is str and len(value) == 64 and all(c in '0123456789abcdef' for c in value))
+
+
 class _Stop(Exception):
     pass
 
@@ -1313,8 +1318,36 @@ class EvaluatorBindingTests(unittest.TestCase):
 
     @staticmethod
     def request(archive_path='/unit/a.npz'):
-        return NS(archive_path=archive_path,
-                  snapshot=NS(checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256='a' * 64))
+        from pokezero import v5_run
+        return v5_run.EvaluationRequest(
+            declared_games=1_000_000, declaration_sha256='d' * 64, protocol_sha256='0' * 64,
+            snapshot=NS(checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256='a' * 64),
+            run_directory=Path('/unit/run'), checkpoint_path=Path('/unit/c.pt'), archive_path=Path(archive_path))
+
+    @staticmethod
+    def declaration(runtime, protocol):
+        """The run declaration that agrees with ``runtime`` and ``protocol``: what a correct declared run records."""
+        from pokezero import mechanics_revision
+        value = set_source.write_declaration({}, set_source.runtime_declaration(runtime)[0])
+        mechanics_revision.write_declaration(value, runtime.get('mechanics_revision'))
+        if 'v5_calc_sha256' in protocol:
+            value['v5_calc_sha256'] = protocol['v5_calc_sha256']
+        return value
+
+    @staticmethod
+    def agreeing(declaration, archive=None, *, calc=None):
+        """Patches under which the run declaration is ``declaration`` and, when ``archive`` = (name, mechanics) is
+        given, the archive's metadata declares exactly that (and carries a layer whose commitment is ``calc``)."""
+        from pokezero import mechanics_revision
+        patches = [mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value=declaration)]
+        if archive is not None:
+            metadata = set_source.write_declaration({}, archive[0])
+            mechanics_revision.write_declaration(metadata, archive[1])
+            if calc is not None:
+                metadata['v5_calc'] = {'layer': 'unit'}
+                patches.append(mock.patch('pokezero.declared_binding.calculator_commitment', return_value=calc))
+            patches.append(mock.patch('pokezero.v5_evaluation._archive_metadata', return_value=metadata))
+        return patches
 
     def run_factory(self, runtime, protocol, *, archive, cpu_only=False, environ=None):
         """_factory up to load_factory (which stops it); returns (the order of every checkout step, load_factory's
@@ -1362,7 +1395,9 @@ class EvaluatorBindingTests(unittest.TestCase):
                           mock.patch('gpu_engine.v5_live_protocol.archive_law', return_value=None),
                           mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=name),
                           mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=mechanics),
-                          mock.patch('gpu_engine.v5_live_protocol.load_factory', side_effect=load_factory)):
+                          mock.patch('gpu_engine.v5_live_protocol.load_factory', side_effect=load_factory),
+                          *self.agreeing(self.declaration(runtime, protocol), archive,
+                                         calc=protocol.get('v5_calc_sha256'))):
                 stack.enter_context(patch)
             with self.assertRaises(_Stop):
                 evaluation._factory(protocol, self.request(), cpu_only=cpu_only)
@@ -1379,10 +1414,14 @@ class EvaluatorBindingTests(unittest.TestCase):
                                                return_value=set_source.runtime_declaration(runtime)[0]))
                 stack.enter_context(mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision',
                                                return_value=runtime.get('mechanics_revision')))
+            agreeing = (self.agreeing(self.declaration(runtime, protocol),
+                                      None if archive_path else (set_source.runtime_declaration(runtime)[0],
+                                                                 runtime.get('mechanics_revision')))
+                        if _hex_or_none(protocol.get('v5_calc_sha256')) else [])
             for patch in (mock.patch.object(evaluation.Artifact, 'document', return_value=runtime),
                           mock.patch('pokezero.v5_worker._source', side_effect=_past('source checked')),
                           mock.patch('pokezero.declared_binding.verify_mechanics_checkout',
-                                     side_effect=_past('checkout verified'))):
+                                     side_effect=_past('checkout verified')), *agreeing):
                 stack.enter_context(patch)
             with self.assertRaises(ValueError) as caught:
                 evaluation._factory(protocol, self.request(archive_path or '/unit/a.npz'))
@@ -1451,6 +1490,25 @@ class EvaluatorBindingTests(unittest.TestCase):
                         self.assertIs(mocks.tables.call_args.kwargs.get('checkout'), mocks.checkout)
                         self.assertIs(mocks.check.call_args.args[0], mocks.checkout)
                         self.assertEqual(dex, 'VERIFIED_DEX')
+
+    def test_a_declared_factory_takes_its_expectations_from_the_run(self):
+        """_factory on a declared runtime reads the RUN's declaration (bound by the request) and refuses a run that does
+        not declare what the runtime does; a request that carries no run is refused outright."""
+        from pokezero import v5_evaluation as evaluation
+        with _registered(REV):
+            runtime = self.runtime(REV)
+            with mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value={}), \
+                    mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=DEC), \
+                    mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=REV), \
+                    mock.patch.object(evaluation.Artifact, 'document', return_value=runtime), \
+                    mock.patch('pokezero.v5_worker._source', side_effect=_past('source checked')):
+                _preload()
+                with self.assertRaises(ValueError) as caught:
+                    evaluation._factory(self.protocol(), self.request())
+                self.assertIn(f"the run declares set source None, but its runtime carries '{DEC}'", str(caught.exception))
+                with self.assertRaises(ValueError) as caught:
+                    evaluation._factory(self.protocol(), NS(archive_path='/unit/a.npz'))
+                self.assertIn('a declared evaluation needs a request bound to its run declaration', str(caught.exception))
 
     def test_the_expected_label_vocabulary_is_the_lineages(self):
         with _registered(REV):
@@ -1564,6 +1622,94 @@ class LineageCoverageTests(unittest.TestCase):
         self.assertEqual(sorted(set(missing)), [])
         for move in ('psybeam', 'hiddenpowerwater'):   # December's own two names, written out here
             self.assertIn(vocabulary.encode(f'belief:possible_move:{move}'), enumerated)
+
+
+
+@unittest.skipUnless(importlib.util.find_spec('numpy') is not None, 'requires numpy (the archives)')
+class RunAgreementTests(unittest.TestCase):
+    """The staged evaluator's request check (v5_evaluation._check_request, through _run_agreement): the RUN's declaration
+    (bound by its digest) against the runtime, the protocol and the archive (bound by its digest), in BOTH directions.
+    Each side declares ALONE, with every other side absent, and each is refused by name; undeclared everywhere and
+    declared consistently everywhere pass."""
+
+    CALC = '9' * 64
+
+    def check(self, *, run=None, runtime=None, protocol=None, archive=None):
+        from pokezero import v5_evaluation as evaluation
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'a.npz'
+            _archive(path, archive or {})
+            request = NS(archive_path=path)
+            runtime_document = dict(showdown=dict(root='/unit/showdown'), **(runtime or {}))
+            protocol_document = dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64), model_sha256='e' * 64,
+                                     **(protocol or {}))
+            with mock.patch.object(evaluation, '_check_request_binding', return_value=dict(run or {})), \
+                    mock.patch.object(evaluation.Artifact, 'document', return_value=runtime_document), \
+                    mock.patch('pokezero.declared_binding.calculator_commitment', return_value=self.CALC):
+                evaluation._check_request(request, protocol_document, NS(sha256='0' * 64), 'd' * 64)
+
+    def refused(self, needle, **sides):
+        with self.assertRaises(ValueError) as caught:
+            self.check(**sides)
+        self.assertIn(needle, str(caught.exception))
+
+    def test_undeclared_everywhere_and_declared_consistently_pass(self):
+        from pokezero import mechanics_revision
+        self.check()
+        with _registered(REV):
+            run = mechanics_revision.write_declaration(set_source.write_declaration({}, DEC), REV)
+            run['v5_calc_sha256'] = self.CALC
+            self.check(run=run, runtime=dict(set_source=dict(name=DEC, root='/unit/december'), mechanics_revision=REV),
+                       protocol=dict(v5_calc_sha256=self.CALC),
+                       archive=dict(mechanics_revision.write_declaration(set_source.write_declaration({}, DEC), REV),
+                                    v5_calc={'layer': 'unit'}))
+
+    def test_the_run_alone_declares(self):
+        from pokezero import mechanics_revision
+        self.refused(f"the run declares set source '{DEC}', but its runtime carries None",
+                     run=set_source.write_declaration({}, DEC))
+        with _registered(REV):
+            self.refused(f"the run declares mechanics revision '{REV}', but its runtime carries None",
+                         run=mechanics_revision.write_declaration({}, REV))
+        self.refused(f"the run declares calculator commitment '{self.CALC}', but its protocol carries None",
+                     run=dict(v5_calc_sha256=self.CALC))
+        # an orphan lineage digest (no name) is refused by the declaration reader
+        with self.assertRaises(SetSourceError):
+            self.check(run=dict(set_source_sha256=set_source.LINEAGES[DEC].sha256))
+
+    def test_the_runtime_alone_declares(self):
+        self.refused(f"the run declares set source None, but its runtime carries '{DEC}'",
+                     runtime=dict(set_source=dict(name=DEC, root='/unit/december')))
+        with _registered(REV):
+            self.refused(f"the run declares mechanics revision None, but its runtime carries '{REV}'",
+                         runtime=dict(mechanics_revision=REV))
+
+    def test_the_protocol_alone_declares(self):
+        self.refused('v5_calc_sha256 is accepted only beside a runtime that declares',
+                     protocol=dict(v5_calc_sha256=self.CALC))
+
+    def test_the_archive_alone_declares(self):
+        from pokezero import mechanics_revision
+        self.refused(f"the run declares set source None, but its archive carries '{DEC}'",
+                     archive=set_source.write_declaration({}, DEC))
+        with _registered(REV):
+            self.refused(f"the run declares mechanics revision None, but its archive carries '{REV}'",
+                         archive=mechanics_revision.write_declaration({}, REV))
+        self.refused(f"the run declares calculator commitment None, but its archive carries '{self.CALC}'",
+                     archive=dict(v5_calc={'layer': 'unit'}))
+
+    def test_the_law_is_the_runs_recomputed_and_the_archive_must_carry_it(self):
+        from pokezero import posterior_law_flag as law
+        run = law.write_declaration({}, *law.run_declaration(3))
+        self.check(run=run, archive=dict(run))
+        self.refused('the run declares set-posterior law', run=run)                       # archive without it
+        self.refused('the run declares set-posterior law (None, None), but its archive carries', archive=dict(run))
+        other = law.write_declaration({}, *law.run_declaration(2))
+        self.refused('the run declares set-posterior law', run=run, archive=other)
+        # a run whose recorded law hash is not the law over its own inputs
+        forged = law.write_declaration({}, 3, 'f' * 64)
+        self.refused("set_posterior_law hash is not the law over its own set source's inputs", run=forged,
+                     archive=dict(forged))
 
 
 if __name__ == '__main__':
