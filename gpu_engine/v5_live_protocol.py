@@ -149,6 +149,9 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.
     contract,catalog=take_declaration(metadata,contract=contract,catalog=catalog)
+    # The catalog's move ledger must replay the contract's own world: refuse rules of another revision.
+    from .public_moves import require_simulator_revision
+    require_simulator_revision(catalog.moves.device.rules,contract.showdown_revision,world="the serving contract's Showdown checkout")
     encoder=CompiledEncoderFunctions(catalog)
     if (contract.checkpoint_sha256!=expected_checkpoint_sha256
             or contract.model_config_sha256!=c._sha(config.metadata())

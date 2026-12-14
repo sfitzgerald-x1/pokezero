@@ -90,6 +90,7 @@ jobs:
               tests.test_belief_running_ability_effects
               tests.test_fullgame_phase_progress
               tests.test_live_protocol_runtime_replay_rules
+              tests.test_live_protocol_runtime.CatalogGuardTests
 
     env:
       JAX_PLATFORMS: cpu
