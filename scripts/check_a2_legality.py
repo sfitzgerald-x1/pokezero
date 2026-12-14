@@ -1,0 +1,93 @@
+"""The one legality check for A2 legal witnesses: every member is exactly one variant of the recipe-bound set source.
+
+For each scenario, every team member must match a variant of the pinned set source sets-24c80eef, whose source hash
+must be c77b19b6990ed2e5: the same four moves, ability, item and level, with distinct species on each side. The
+recorded variant id must be among the matches. It is read from the scenario's top-level "randbat_variants"
+([side][team index]), or else from its expectation file under gpu_engine/a2_expect/<dir>/. EVs and IVs are not part
+of a variant, so they are not checked here.
+
+usage: python scripts/check_a2_legality.py --set-root ROOT [--out receipt.json] SCENARIO.json [...]
+
+ROOT is the verified December checkout. The loader executes the generator, so a Node must be on PATH; a root
+whose .git cannot be read refuses, so on a pod without git pass a view of the root without .git. Exit status is 0
+only when every member of every scenario is an exact, correctly recorded variant.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+PIN = 'sets-24c80eef'
+SOURCE_HASH = 'c77b19b6990ed2e5'
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _recorded(path: Path, scenario: dict):
+    if 'randbat_variants' in scenario:
+        return scenario['randbat_variants']
+    for expect in sorted((ROOT / 'gpu_engine' / 'a2_expect' / path.parent.name).glob(f'{path.stem}*.a2_expect.json')):
+        doc = json.loads(expect.read_text())
+        if 'randbat_variants' in doc:
+            return doc['randbat_variants']
+    return None
+
+
+def check(paths, set_root):
+    from pokezero import set_source
+    if set_source.lineage(PIN).source_hash != SOURCE_HASH:
+        raise SystemExit(f'the registered lineage of {PIN} is not {SOURCE_HASH}')
+    source = set_source.load_source(PIN, set_root)
+    if source.metadata.source_hash != SOURCE_HASH:
+        raise SystemExit(f'{set_root} gives source hash {source.metadata.source_hash}, not {SOURCE_HASH}')
+    report = []
+    for raw in paths:
+        path = Path(raw)
+        scenario = json.loads(path.read_text())
+        recorded = _recorded(path, scenario)
+        entry = dict(scenario=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest(), members=[], problems=[])
+        if recorded is None:
+            entry['problems'].append('no randbat_variants recorded')
+        for side, team in enumerate(scenario['teams']):
+            if len({m['species'] for m in team}) != len(team):
+                entry['problems'].append(f'side {side} repeats a species')
+            for index, member in enumerate(team):
+                key = member['species'].lower().replace(' ', '').replace('-', '').replace('.', '')
+                universe = source.universes.get(key)
+                hits = [] if universe is None or len(member['moves']) != 4 else [
+                    v.variant_id for v in universe.filter_variants(revealed_moves=member['moves'],
+                        revealed_ability=member['ability'], revealed_item=member['item']) if v.level == member.get('level')]
+                claimed = recorded[side][index] if recorded else None
+                entry['members'].append(dict(side=side, index=index, species=member['species'], claimed=claimed, matches=hits))
+                if not hits:
+                    entry['problems'].append(f'{side}:{index} {member["species"]} is no variant of {PIN}')
+                elif recorded and claimed not in hits:
+                    entry['problems'].append(f'{side}:{index} recorded {claimed}, matches {hits}')
+        report.append(entry)
+    return dict(schema='pokezero.a2.legality_receipt.v1', pin=PIN, source_hash=source.metadata.source_hash,
+                checker_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), scenarios=report)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--set-root', required=True)
+    parser.add_argument('--out', default=None)
+    parser.add_argument('scenarios', nargs='+')
+    args = parser.parse_args(argv)
+    receipt = check(args.scenarios, args.set_root)
+    text = json.dumps(receipt, indent=1) + '\n'
+    if args.out:
+        Path(args.out).write_text(text)
+    bad = [s for s in receipt['scenarios'] if s['problems']]
+    members = sum(len(s['members']) for s in receipt['scenarios'])
+    print(f"{receipt['source_hash']} checker {receipt['checker_sha256'][:12]}: {len(receipt['scenarios'])} scenarios, "
+          f"{members} members, {len(bad)} with problems")
+    for s in bad:
+        print(s['scenario'], s['problems'][:3])
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
