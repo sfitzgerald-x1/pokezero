@@ -1227,6 +1227,10 @@ def main(argv=None):
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
     p.add_argument('--family', default=None, choices=('pp', 'item', 'sleep', 'seat'))
     a = p.parse_args(argv)
+    import jax
+    # The live encoder pin (live_protocol_runtime refuses anything else): float32 and highest matmul precision.
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
     if a.execution == 'eager':
         # CPU runs never compile the engine step or the collector tick (one CPU compile of step_with_public does not
         # fit in 80 GiB): every jitted function runs op by op, the same program, as the effect-probe light tier does.
