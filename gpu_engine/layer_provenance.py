@@ -116,7 +116,9 @@ def pre_layers(declaration, *, context):
 def _absent_layers(payload):
     """The layers a checkpoint payload carries neither the declaration nor the tables of."""
     from pokezero import posterior_law_flag as law, v5_calc_model as v5_layer
-    metadata = payload.get('metadata', {})
+    metadata = payload.get('metadata', {}) if type(payload) is dict else None
+    if type(metadata) is not dict:
+        raise ValueError('layer provenance: a checkpoint payload and its metadata are exactly dicts')
     layers = set()
     if v5_layer.METADATA_KEY not in metadata and v5_layer.TABLES_KEY not in payload:
         layers.add(CALCULATOR)

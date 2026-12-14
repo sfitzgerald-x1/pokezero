@@ -353,6 +353,8 @@ def declared_tables(runtime,vocabulary,*,checkout=None):
     # executed generator build, its resolved dex metadata) runs the verifier's Node executable, never PATH node
     tables=declared_source.load(name,set_source_root=root,mechanics_root=checkout.root,
         dex=checked_dex(checkout,context='declared tables'),node=checked_node(checkout,context='declared tables'))
+    # ...and the executable that just ran is still the verified one: its identity and bytes again, after the build
+    checked_node(checkout,context='declared tables, after the build')
     built=tables.category_vocabulary
     if (tuple(vocabulary['tokens']),vocabulary['oov_buckets'],dict(vocabulary['aliases']))!=(tuple(built.tokens),built.oov_buckets,dict(built.aliases)):
         raise ValueError(f"set source '{name}': the runtime's category vocabulary is not the one its lineage builds")

@@ -606,6 +606,25 @@ class DeviceRuntimeTests(unittest.TestCase):
                       str(caught.exception))
         self.assertIsNone(w.declared_tables(dict(showdown=dict(root='/x')), {}))
 
+    def test_the_node_that_ran_the_build_is_checked_again_after_it(self):
+        """declared_tables re-checks the verified Node executable after the build that ran it: an executable replaced
+        between the check before the run and the run is refused there."""
+        from pokezero import v5_worker as w
+        from pokezero.declared_binding import DeclaredBindingError
+        built = NS(tokens=('a',), oov_buckets=1, aliases={})
+        runtime = dict(showdown=dict(root='/unit/showdown'), set_source=dict(name=DEC, root='/unit/december'))
+        checkout = NS(root=str(Path('/unit/showdown').resolve()), dex=object())
+        replaced = DeclaredBindingError('the declared Node executable changed since the checkout was verified')
+        with mock.patch.object(set_source, 'load', return_value=NS(category_vocabulary=built, world=NS(source=None))), \
+                mock.patch('pokezero.declared_binding.check_association', side_effect=lambda c, r, **_: c), \
+                mock.patch('pokezero.declared_binding.checked_dex', return_value=object()), \
+                mock.patch('pokezero.declared_binding.checked_node', side_effect=['/verified/node', replaced]) as node, \
+                mock.patch('gpu_engine.device_set_posterior.register_source', side_effect=_past('tables registered')):
+            with self.assertRaises(DeclaredBindingError) as caught:
+                w.declared_tables(runtime, dict(tokens=['a'], oov_buckets=1, aliases={}), checkout=checkout)
+        self.assertIn('changed since the checkout was verified', str(caught.exception))
+        self.assertEqual(node.call_count, 2)
+
 
 def _archive(path, metadata):
     import numpy as np
