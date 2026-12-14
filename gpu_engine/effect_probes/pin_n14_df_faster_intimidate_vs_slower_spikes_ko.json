@@ -1,0 +1,203 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko",
+ "note": "Double faint via Explosion with 3 layers of Spikes on P2 (sim/battle-actions.ts:195-213,227-247; sim/battle.ts:2918-2926 at 24c80eef). Faster P1 sends Gyarados (Intimidate); slower P2 sends 8-HP Pineco (faints to Spikes) + bench Snorlax. Target 24c80eef suspends Gyarados runSwitch until Snorlax replaces Pineco, so Intimidate drops Snorlax Atk to -1.",
+ "teams": [
+  [
+   {
+    "species": "Forretress",
+    "level": 52,
+    "nature": "Hardy",
+    "ability": "Sturdy",
+    "item": "",
+    "moves": [
+     "spikes",
+     "seismictoss",
+     "explosion",
+     "splash"
+    ]
+   },
+   {
+    "species": "Gyarados",
+    "level": 85,
+    "nature": "Hardy",
+    "ability": "Intimidate",
+    "item": "",
+    "moves": [
+     "bodyslam",
+     "splash",
+     "protect",
+     "dragondance"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Pineco",
+    "level": 20,
+    "nature": "Hardy",
+    "ability": "Sturdy",
+    "item": "",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "tackle"
+    ]
+   },
+   {
+    "species": "Smeargle",
+    "level": 15,
+    "nature": "Hardy",
+    "ability": "Own Tempo",
+    "item": "",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "tackle"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Immunity",
+    "item": "",
+    "moves": [
+     "bodyslam",
+     "splash",
+     "protect",
+     "rest"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "switch 1"
+  ],
+  [
+   "",
+   "switch 3"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}
