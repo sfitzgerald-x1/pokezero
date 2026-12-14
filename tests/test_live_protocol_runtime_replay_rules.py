@@ -149,14 +149,55 @@ class RealServingConstructorsTests(unittest.TestCase):
                                   expected_label_vocabulary_sha256=self.config.label_vocabulary.sha256, enable_v5=True)
 
     def test_load_factory_and_its_jax_backend_build_on_the_december_catalog(self):
+        """On the integrated tree December is declarable, so the December serving path is the DECLARED one: the contract
+        is ActorContract.for_set_source('sets-24c80eef', December), the catalog is compiled by the serving module itself
+        (compile_declared_catalog, the production compile_encoder at December) over the real December set source and
+        its verified mechanics checkout, and the fake model is sized to that source's own vocabularies. Only model.load
+        and model.forward are faked; load_factory, its CompiledEncoderFunctions holder, create_actor and the JaxBackend
+        begin_game builds are real."""
+        import os
         import jax
-        catalog = self.catalogs[DECEMBER]
-        factory = self.factory(self.contract(DECEMBER, catalog), catalog)
-        self.assertIs(factory.catalog.moves.device.rules, catalog.moves.device.rules)
-        with jax.default_matmul_precision('highest'), jax.enable_x64(False):
-            actor = factory.create_actor()
-            actor.begin_game(battle_id='rules-guard', owner='p1', seed=42, stream_id=1)
-            actor.close_game()
+        import jax.numpy as j
+        import numpy as np
+        from unittest.mock import patch
+        from gpu_engine import v5_live_protocol as p
+        from gpu_engine.private_team import vocabulary_binding
+        from pokezero import mechanics_revision, set_source, v5_contract
+        from pokezero.v5_model import V5ModelConfig
+        root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+        if not root:
+            self.skipTest('needs the verified December checkout (POKEZERO_ENGINE_SHOWDOWN_ROOT)')
+        import test_set_source_python_reader as reader
+        tables = set_source.load('sets-24c80eef', set_source_root=root, mechanics_root=root)
+        vocabulary = tables.category_vocabulary
+        config = V5ModelConfig(vocabulary.size, np.asarray(vocabulary_binding(vocabulary), dtype='>u4').tobytes().hex(),
+                               tables.label_vocabulary, width=8, layers=1, attention_heads=2, expert_width=8,
+                               value_hidden=(8, 8))
+        contract = replace(self.live.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=DECEMBER),
+                           checkpoint_sha256='c' * 64, model_config_sha256=v5_contract._sha(config.metadata()))
+        checkout = reader._verified(root, contract)
+        catalog = p.compile_declared_catalog(contract, checkout=checkout, source=tables.world.source, vocabulary=vocabulary,
+                                             checkpoint_sha256=contract.checkpoint_sha256)
+        self.assertEqual(catalog.moves.device.rules.revision, DECEMBER)
+        metadata = {'weights_archive_sha256': 'b' * 64}
+        set_source.write_declaration(metadata, 'sets-24c80eef')
+        mechanics_revision.write_declaration(metadata, DECEMBER)
+
+        def forward(params, inputs, config, **kwargs):
+            count = inputs['history_mask'].shape[0]
+            return p.model.Output(j.zeros((count, 9), j.float32), j.full(count, .2, j.float32), None, inputs['history_mask'][:, 0])
+        with patch.object(p.model, 'load', return_value=({}, config, metadata)), \
+                patch.object(p.model, 'forward', side_effect=forward), jax.default_matmul_precision('highest'):
+            factory = p.load_factory('/synthetic-only', catalog=catalog, contract=contract, expected_archive_sha256='b' * 64,
+                                     expected_checkpoint_sha256=contract.checkpoint_sha256,
+                                     expected_category_vocabulary_sha256=config.category_vocabulary_sha256,
+                                     expected_label_vocabulary_sha256=config.label_vocabulary.sha256, enable_v5=True,
+                                     expected_set_source='sets-24c80eef', expected_mechanics_revision=DECEMBER)
+            self.assertIs(factory.catalog.moves.device.rules, catalog.moves.device.rules)
+            with jax.enable_x64(False):
+                actor = factory.create_actor()
+                actor.begin_game(battle_id='rules-guard', owner='p1', seed=42, stream_id=1)
+                actor.close_game()
 
     def test_a_catalog_replaying_another_revision_than_the_contract_is_refused(self):
         catalog = self.catalogs[DECEMBER]
