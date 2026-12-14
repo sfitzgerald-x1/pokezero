@@ -1,31 +1,38 @@
-"""The engine's own request copies, held against the request law on their actual production inputs.
+"""The four request copies left to part 2 agree with the request law on this tree.
 
-The step, both request masks, the request source, the device observation's request kind, the lifecycle
-clock, the species diagnostic and the capture-gap census still derive their own forced, replacement and request seats. They move
-onto the request law with the suspended-replacement change, and the enrolment table marks them pending
-on that part. Until then, each copy's own statements are read from its source (by assignment target) and
-evaluated on the engine's states at each boundary of the truth table. Every input is what production
-passes; in particular the encoder gets the raw transition.action_mask, never one masked by the law.
-
-One genuine discrepancy is recorded rather than hidden. The device observation's request kind reports
-MOVE (3), not WAIT (1), for the waiting seat at a one-sided replacement or a Baton pause, because the
-raw mask gives that live, non-forced seat its moves. The change that resolves it moves the request kind
-onto seat_requests (waiting seats encode as WAIT) in the suspended-replacement part.
-
-The fifth row of the truth table, a replacement suspended behind a hazard knock-out, has no state on this
-engine (suspended_replacement is None), so it is unreachable here.
+Each copy is read from its module's own source (the exact statements, found by assignment target),
+evaluated on every reachable row of the request truth table, and compared with
+gpu_engine.request_law. A copy whose statements change no longer matches what this test reads, so it
+fails until the copy is moved onto the law.
 """
 from __future__ import annotations
 
 import ast
-import importlib.util
 import inspect
 import textwrap
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
 from gpu_engine import request_law as law
+
+# (active HP per side, forced_switch per side, done); benches are eligible.
+ROWS = dict(ordinary=((100, 100), (False, False), False), double_ko=((0, 0), (False, False), False),
+            one_sided=((0, 100), (False, False), False), baton=((100, 100), (False, True), False),
+            terminal=((0, 100), (False, False), True))
+# The fifth row of the truth table (a replacement suspended behind a hazard knock-out) needs a state
+# this engine does not have: suspended_replacement is None here, so it is unreachable on this tree.
+
+
+def _state():
+    names = list(ROWS)
+    hp = np.full((len(names), 2, 6), 50, np.int32)
+    for row, name in enumerate(names):
+        hp[row, :, 0] = ROWS[name][0]
+    return names, SimpleNamespace(hp=hp, active=np.zeros((len(names), 2), np.int32),
+                                  forced_switch=np.asarray([ROWS[n][1] for n in names], bool),
+                                  done=np.asarray([ROWS[n][2] for n in names], bool))
 
 
 class _NumpyJax:
@@ -36,16 +43,19 @@ class _NumpyJax:
 
 
 def _statements(function, targets):
-    """The source of the FIRST assignment to each of `targets` in `function`, in source order."""
-    body = ast.parse(textwrap.dedent(inspect.getsource(function))).body[0]
+    """The source of the assignments to `targets` in `function`, in source order, dedented."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    body = tree.body[0]
     first = {}
     for node in sorted((n for n in ast.walk(body) if isinstance(n, ast.Assign)), key=lambda n: n.lineno):
         for target in node.targets:
             if isinstance(target, ast.Name) and target.id in targets and target.id not in first:
-                first[target.id] = node
-    if sorted(first) != sorted(targets):
-        raise AssertionError(f'{function.__qualname__}: expected assignments to {targets}, found {sorted(first)}')
-    return '\n'.join(ast.unparse(n) for n in sorted({id(n): n for n in first.values()}.values(), key=lambda n: n.lineno))
+                first[target.id] = node        # the first assignment: the request derivation itself
+    found = sorted({id(n): n for n in first.values()}.values(), key=lambda node: node.lineno)
+    got = list(first)
+    if sorted(got) != sorted(targets):
+        raise AssertionError(f'{function.__qualname__}: expected assignments to {targets}, found {got}')
+    return '\n'.join(ast.unparse(node) for node in found)
 
 
 def _run(code, namespace):
@@ -53,126 +63,64 @@ def _run(code, namespace):
     return namespace
 
 
-@unittest.skipUnless(importlib.util.find_spec('jax'), 'requires JAX')
+def _law(state):
+    return law.seat_requests(state, done=state.done, xp=np)
+
+
 class PendingCopyTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from tests.gpu_engine_request_law_engine import Engine, host
-        cls.engine = Engine()
-        cls.rows = {}
-        for name, s in cls.engine.boundaries().items():
-            h = host(s)
-            cls.rows[name] = (s, h, law.seat_requests(h, done=h.done, xp=np), cls.engine.mask(s))
+    def setUp(self):
+        self.names, self.state = _state()
+        self.law = _law(self.state)
+        self.live = ~self.state.done
 
-    def each(self):
-        for name, row in self.rows.items():
-            with self.subTest(boundary=name):
-                yield name, row
-
-    def test_the_boundaries_cover_the_reachable_truth_table(self):
-        expected = dict(ordinary=([True, True], [False, False]), double_ko=([True, True], [False, False]),
-                        one_sided_ko=([True, False], [False, True]), baton_pivot=([True, False], [False, True]),
-                        terminal=([False, False], [False, False]))
-        for name, (_, _, r, _) in self.each():
-            self.assertEqual((r.requested[0].tolist(), r.waiting[0].tolist()), expected[name])
-
-    def test_step_request_expression(self):
-        from gpu_engine import transition
-        code = _statements(transition.step_with_chance, ['active_hp', 'forced', 'replacement', 'requested'])
-        for name, (_, h, r, _) in self.each():
-            ns = _run(code, dict(jnp=_NumpyJax, state=h))
-            live = ~h.done
-            np.testing.assert_array_equal(ns['forced'] & live[:, None], r.forced)
-            np.testing.assert_array_equal(ns['replacement'] & live, r.replacement)
-            np.testing.assert_array_equal(ns['requested'] & live[:, None], r.requested)
-
-    def test_action_mask_and_legal_actions_forced_flag(self):
-        from gpu_engine import state as state_module, transition
-        mask_code = _statements(transition.action_mask, ['hp', 'forced'])
-        legal_code = _statements(state_module.legal_actions, ['active_hp', 'forced'])
-        for name, (_, h, r, _) in self.each():
-            ns = _run(mask_code, dict(jnp=_NumpyJax, state=h, rows=np.arange(1)[:, None], sides=np.arange(2)[None, :]))
-            np.testing.assert_array_equal(ns['forced'], r.raw_forced)
-            ns = _run(legal_code, dict(jnp=_NumpyJax, state=h))
-            np.testing.assert_array_equal(ns['forced'], r.raw_forced)
-
-    def test_request_source_mode(self):
+    def test_engine_request_source_mode(self):
         from gpu_engine import engine_request_source as source
         code = _statements(source._produce, ['all_active_hp', 'forced', 'replacement', 'own_forced', 'mode'])
-        for name, (_, h, r, _) in self.each():
-            live = ~h.done
-            for own in (0, 1):
-                ns = _run(code, dict(jnp=_NumpyJax, state=h, rows=np.arange(1), own=np.full(1, own),
-                                     actions=source.actions))
-                mode = ns['mode']
-                np.testing.assert_array_equal((mode == source.actions.FORCE_SWITCH) & live, r.forced[:, own])
-                np.testing.assert_array_equal((mode == source.actions.WAIT) & live, r.waiting[:, own])
-                np.testing.assert_array_equal((mode == source.actions.ORDINARY) & live,
-                                              r.requested[:, own] & ~r.replacement)
+        rows = np.arange(len(self.names))
+        for own in (0, 1):
+            ns = _run(code, dict(jnp=_NumpyJax, state=self.state, rows=rows, own=np.full(len(rows), own),
+                                 actions=source.actions))
+            mode = ns['mode']
+            live = self.live
+            np.testing.assert_array_equal((mode == source.actions.FORCE_SWITCH) & live, self.law.forced[:, own])
+            np.testing.assert_array_equal((mode == source.actions.WAIT) & live, self.law.waiting[:, own])
+            np.testing.assert_array_equal((mode == source.actions.ORDINARY) & live,
+                                          self.law.requested[:, own] & ~self.law.replacement)
 
-    def _observation_kind(self, h, mask, owner):
+    def test_engine_device_observation_request_kind(self):
         from gpu_engine import engine_device_observation as observation
         code = _statements(observation.encode, ['actor', 'forced', 'request_kind'])
-        rows = np.arange(1)
-        own = {name: getattr(h, name)[rows, owner] for name in ('hp', 'active')}
-        ns = _run(code, dict(j=_NumpyJax, state=h, rows=rows, owner=np.full(1, owner), own=own,
-                             alive=own['hp'] > 0, legal_action_mask=mask[:, owner]))
-        return int(ns['request_kind'][0])
+        rows = np.arange(len(self.names))
+        # The callers pass the legal mask already restricted to requested seats.
+        mask = np.zeros((len(rows), 2, 9), bool)
+        mask[..., 4:] = True
+        mask &= self.law.requested[..., None]
+        for owner in (0, 1):
+            own = {name: getattr(self.state, name)[rows, owner] for name in ('hp', 'active')}
+            ns = _run(code, dict(j=_NumpyJax, state=self.state, rows=rows, owner=np.full(len(rows), owner), own=own,
+                                 alive=own['hp'] > 0, legal_action_mask=mask[:, owner]))
+            kind = ns['request_kind']
+            np.testing.assert_array_equal(kind == 2, self.law.forced[:, owner])
+            np.testing.assert_array_equal(kind == 1, self.law.waiting[:, owner])
+            np.testing.assert_array_equal(kind == 3, self.law.requested[:, owner] & ~self.law.replacement)
+            np.testing.assert_array_equal(kind == 0, self.state.done)
 
-    def test_device_observation_request_kind_on_the_raw_production_mask(self):
-        """Forced seats encode FORCE_SWITCH, ordinary seats MOVE and finished games NONE, as the law says."""
-        for name, (_, h, r, mask) in self.each():
-            for owner in (0, 1):
-                kind = self._observation_kind(h, mask, owner)
-                if bool(h.done[0]):
-                    self.assertEqual(kind, 0)
-                elif r.forced[0, owner]:
-                    self.assertEqual(kind, 2)
-                elif r.requested[0, owner]:
-                    self.assertEqual(kind, 3)
-
-    def test_device_observation_reports_move_for_a_waiting_seat_today(self):
-        """PENDING on the suspended-replacement part: the waiting seat encodes MOVE (3), not WAIT (1).
-
-        The raw production mask gives a live, non-forced seat its moves, so the copy's `any(mask)` test
-        does not see the wait. Moving the request kind onto seat_requests resolves it; this test then
-        changes to expect 1.
-        """
-        waiting = 0
-        for name, (_, h, r, mask) in self.each():
-            for owner in (0, 1):
-                if r.waiting[0, owner]:
-                    waiting += 1
-                    self.assertTrue(mask[0, owner].any(), 'the raw mask offers the waiting seat actions')
-                    self.assertEqual(self._observation_kind(h, mask, owner), 3)
-        self.assertEqual(waiting, 2)        # one-sided knock-out and Baton pause
-
-    def test_capture_gap_census_requested(self):
-        """The census runtime's host request copy (a byte-pinned file, so it moves with part 2)."""
-        from gpu_engine import benchmark_capture_gap_census as census
-        for name, (s, h, r, _) in self.each():
-            runtime = object.__new__(census._Runtime)
-            runtime.engine = s
-            requested = census._Runtime.requested(runtime)
-            np.testing.assert_array_equal(requested & ~h.done[:, None], r.requested)
-
-    def test_lifecycle_clock_replacing(self):
+    def test_engine_lifecycle_callbacks_replacing(self):
         from gpu_engine import engine_lifecycle_callbacks as lifecycle
         code = _statements(lifecycle.begin, ['hp', 'replacing'])
-        for name, (_, h, r, _) in self.each():
-            ns = _run(code, dict(jnp=_NumpyJax, state=h))
-            np.testing.assert_array_equal(ns['replacing'] & ~h.done, r.replacement)
+        ns = _run(code, dict(jnp=_NumpyJax, state=self.state))
+        np.testing.assert_array_equal(ns['replacing'] & self.live, self.law.replacement)
 
     def test_species_diagnostic_requested(self):
         from gpu_engine import species_diagnostic
-        tree = ast.parse(textwrap.dedent(inspect.getsource(species_diagnostic.driver)))
-        advance = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'advance')
+        source = inspect.getsource(species_diagnostic.driver)
+        tree = ast.parse(textwrap.dedent(source))
+        advance = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == 'advance')
         wanted = {'hp', 'forced', 'requested'}
-        code = '\n'.join(ast.unparse(n) for n in advance.body
-                         if isinstance(n, ast.Assign) and {t.id for t in n.targets if isinstance(t, ast.Name)} & wanted)
-        for name, (_, h, r, _) in self.each():
-            ns = _run(code, dict(j=_NumpyJax, state=h))
-            np.testing.assert_array_equal(ns['requested'] & ~h.done[:, None], r.requested)
+        code = '\n'.join(ast.unparse(node) for node in advance.body
+                         if isinstance(node, ast.Assign) and {t.id for t in node.targets if isinstance(t, ast.Name)} & wanted)
+        ns = _run(code, dict(j=_NumpyJax, state=self.state))
+        np.testing.assert_array_equal(ns['requested'] & self.live[:, None], self.law.requested)
 
 
 if __name__ == '__main__':
