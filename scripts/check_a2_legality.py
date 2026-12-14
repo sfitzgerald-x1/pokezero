@@ -6,9 +6,10 @@ recorded variant id must be among the matches. It is read from the scenario's to
 ([side][team index]), or else from its expectation file under gpu_engine/a2_expect/<dir>/. EVs and IVs are not part
 of a variant, so they are not checked here.
 
-usage: python scripts/check_a2_legality.py --set-root ROOT [--out receipt.json] SCENARIO.json [...]
+usage: python scripts/check_a2_legality.py --set-root ROOT --node /abs/path/to/node [--out receipt.json] SCENARIO.json [...]
 
-ROOT is the verified December checkout. The loader executes the generator, so a Node must be on PATH; a root
+ROOT is the verified December checkout. The loader executes the generator with the given Node (the registered A2
+Node, by absolute path), whose path, sha256 and version the receipt records; a root
 whose .git cannot be read refuses, so on a pod without git pass a view of the root without .git. Exit status is 0
 only when every member of every scenario is an exact, correctly recorded variant.
 """
@@ -17,7 +18,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 
 PIN = 'sets-24c80eef'
@@ -35,7 +38,18 @@ def _recorded(path: Path, scenario: dict):
     return None
 
 
-def check(paths, set_root):
+def node_identity(node):
+    path = Path(node)
+    if not path.is_absolute() or not path.is_file():
+        raise SystemExit(f'--node must be an absolute path to a Node binary, got {node}')
+    version = subprocess.run([str(path), '--version'], capture_output=True, text=True, check=True).stdout.strip()
+    return dict(node_path=str(path), node_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), node_version=version)
+
+
+def check(paths, set_root, node):
+    identity = node_identity(node)
+    # the set source's loader runs the generator with the first node on PATH: make it this one
+    os.environ['PATH'] = str(Path(node).parent) + os.pathsep + os.environ.get('PATH', '')
     from pokezero import set_source
     if set_source.lineage(PIN).source_hash != SOURCE_HASH:
         raise SystemExit(f'the registered lineage of {PIN} is not {SOURCE_HASH}')
@@ -67,22 +81,24 @@ def check(paths, set_root):
                     entry['problems'].append(f'{side}:{index} recorded {claimed}, matches {hits}')
         report.append(entry)
     return dict(schema='pokezero.a2.legality_receipt.v1', pin=PIN, source_hash=source.metadata.source_hash,
+                set_root=str(set_root), **identity,
                 checker_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), scenarios=report)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--set-root', required=True)
+    parser.add_argument('--node', required=True, help='absolute path of the registered A2 Node')
     parser.add_argument('--out', default=None)
     parser.add_argument('scenarios', nargs='+')
     args = parser.parse_args(argv)
-    receipt = check(args.scenarios, args.set_root)
+    receipt = check(args.scenarios, args.set_root, args.node)
     text = json.dumps(receipt, indent=1) + '\n'
     if args.out:
         Path(args.out).write_text(text)
     bad = [s for s in receipt['scenarios'] if s['problems']]
     members = sum(len(s['members']) for s in receipt['scenarios'])
-    print(f"{receipt['source_hash']} checker {receipt['checker_sha256'][:12]}: {len(receipt['scenarios'])} scenarios, "
+    print(f"{receipt['source_hash']} node {receipt['node_version']} checker {receipt['checker_sha256'][:12]}: {len(receipt['scenarios'])} scenarios, "
           f"{members} members, {len(bad)} with problems")
     for s in bad:
         print(s['scenario'], s['problems'][:3])
