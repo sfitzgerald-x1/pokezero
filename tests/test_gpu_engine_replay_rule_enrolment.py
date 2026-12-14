@@ -88,12 +88,45 @@ def hand_problems(row):
     elif kind == READS:
         if len(row) != 3 or not _test_exists(row[2]):
             return ['a migrated reader names an existing test']
+    elif kind == WIRE and len(row) == 3:
+        if type(row[2]) is not str or not row[2].endswith(('.py', '.js', '.mjs', '.cjs')):
+            return ['a wire fold names its upstream module by path']
     elif len(row) != 2:
         return ['a hand row gives one reason']
-    reason = row[-2] if kind == READS else row[-1]
+    reason = row[1] if kind in (READS, WIRE) else row[-1]
     if type(reason) is not str or len(reason.strip()) < 12:
         return ['a hand row needs a reason']
     return []
+
+
+def landed_site_problem(pair, row, hand, enrolled, read):
+    """Why a required site whose part has landed is not acceptable, or None.
+
+    Accepted: 'reads the registry or the law' naming an existing witness test; or a wire fold that
+    (i) names, as its third element, the upstream module whose decision it folds;
+    (ii) has no revision branch, no rule-value comparison and no rule value constant of its own (structural guard);
+    (iii) folds a module that is itself enrolled under the same key as 'reads the registry or the law' with an
+         existing witness test, so a wire fold never points at another wire fold or at nothing.
+    `enrolled` is the set of enrolled pairs; `read(path)` returns a module's source text."""
+    if row is not None and row[0] == READS:
+        return None if (len(row) == 3 and _test_exists(row[2])) else 'reads the law but names no existing witness test'
+    if row is None or row[0] != WIRE:
+        return 'the site must read the registry or the law, or be a wire fold of a module that does'
+    if len(row) != 3 or type(row[2]) is not str or not row[2]:
+        return 'a wire fold names nothing: it must name the upstream module whose decision it folds'
+    upstream = row[2]
+    if (pair[0], upstream) not in enrolled:
+        return f'a wire fold names {upstream}, which is not an enrolled {pair[0]} module'
+    up = hand.get((pair[0], upstream))
+    if up is None or up[0] != READS or len(up) != 3 or not _test_exists(up[2]):
+        kind = None if up is None else up[0]
+        return f'a wire fold names {upstream}, whose row is {kind!r}, not one that reads the law with a witness test'
+    text = read(pair[1])
+    findings = rs.guard(text) if pair[1].endswith('.py') else []
+    constants = rs.rule_constants(text) if pair[1].endswith('.py') else []
+    if findings or constants:
+        return f'a wire fold has a rule of its own: {findings[:2] or constants[:2]}'
+    return None
 
 
 def _test_exists(test_id):
@@ -178,9 +211,11 @@ class EnrolmentTests(unittest.TestCase):
                 continue
             row = hand.get(pair)
             if need.get('part') in landed:
-                # The part that owned the site has landed: the site must now read the registry, named with its test.
-                if row is None or row[0] != READS:
-                    problems[pair] = f'{need["part"]} has landed; the site must read the registry or the law'
+                # The part that owned the site has landed: the site reads the law (naming its witness test) or is a
+                # wire fold of a module that does (landed_site_problem lists the conditions).
+                problem = landed_site_problem(pair, row, hand, result().pairs, lambda path: result().texts[path])
+                if problem:
+                    problems[pair] = f'{need["part"]} has landed: {problem}'
                 continue
             if row is None or row[0] != need['kind'] or (need.get('part') and row[1] != need['part']):
                 problems[pair] = f'needs a hand row {need}'
@@ -234,6 +269,45 @@ def fold(line, rules):
         raise ValueError('wrong world')
     return 0
 '''
+
+
+class LandedSiteTests(unittest.TestCase):
+    """The conditions on a landed required site, each refused by name."""
+    LAW = 'tests.test_gpu_engine_request_law.TruthTableTests'
+    SITE = ('pressure_extra_pp', 'gpu_engine/site.py')
+    UP = ('pressure_extra_pp', 'gpu_engine/upstream.py')
+    CLEAN = 'def fold(view):\n    return view.charge\n'
+
+    def _problem(self, row, hand=None, enrolled=None, text=None):
+        hand = dict({self.UP: (READS, 'reads the registry for the charge', self.LAW)} if hand is None else hand)
+        hand[self.SITE] = row
+        enrolled = {self.SITE, self.UP} if enrolled is None else enrolled
+        return landed_site_problem(self.SITE, row, hand, enrolled, lambda path: self.CLEAN if text is None else text)
+
+    def test_a_site_reading_the_law_with_its_test_is_accepted(self):
+        self.assertIsNone(self._problem((READS, 'reads the registry for the charge', self.LAW)))
+
+    def test_a_wire_fold_of_a_law_reading_module_is_accepted(self):
+        self.assertIsNone(self._problem((WIRE, 'encodes the charge the upstream decided', self.UP[1])))
+
+    def test_a_wire_fold_naming_nothing_is_refused(self):
+        self.assertIn('names nothing', self._problem((WIRE, 'encodes the charge the upstream decided')))
+
+    def test_a_wire_fold_naming_another_wire_fold_is_refused(self):
+        hand = {self.UP: (WIRE, 'folds something else entirely', 'gpu_engine/other.py')}
+        self.assertIn("'wire fold, no rule of its own'", self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), hand=hand))
+
+    def test_a_wire_fold_naming_a_module_that_is_not_enrolled_is_refused(self):
+        self.assertIn('not an enrolled', self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), enrolled={self.SITE}))
+
+    def test_a_wire_fold_with_a_rule_of_its_own_is_refused(self):
+        text = "def fold(view, rules):\n    return 1 if rules.pressure_extra_pp == 'charged_to_called_move' else 0\n"
+        self.assertIn('rule of its own', self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), text=text))
+        text = "CHOICE = 'charged_to_called_move'\n"
+        self.assertIn('rule of its own', self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), text=text))
+
+    def test_any_other_kind_is_refused(self):
+        self.assertIn('must read the registry', self._problem((AUDIT, 'an audit of the charge stream')))
 
 
 class GuardTests(unittest.TestCase):
