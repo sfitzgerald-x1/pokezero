@@ -33,10 +33,18 @@ class ArchiveDeclarationTests(unittest.TestCase):
                     expected_checkpoint_sha256=saved['sha256'],expected_category_vocabulary_sha256=runtime.model_config.category_vocabulary_sha256,
                     expected_label_vocabulary_sha256=runtime.model_config.label_vocabulary.sha256)[2]
         else:
+            from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+            from pokezero import mechanics_revision,set_source
             from test_champion_checkpoint_provenance import ChampionWriterTests
             _,_,model,result=ChampionWriterTests().fixture(self_moves=on)
             reference=enc.save_champion_transformer(root/'checkpoint.pt',model,result=result)
             receipt=champion.export(root/'checkpoint.pt',root/'actor.npz',off_provenance=None if on else enc.off_from_receipt(reference))
+            with np.load(root/'actor.npz',allow_pickle=False) as source:
+                declared_arrays={k:source[k] for k in source.files}
+            declared_meta=json.loads(declared_arrays['metadata_json'].tobytes())
+            set_source.write_declaration(declared_meta,'sets-24c80eef')
+            mechanics_revision.write_declaration(declared_meta,ENGINE_MECHANICS_REVISION)
+            self.write(root/'actor.npz',declared_arrays,declared_meta)
             def load(path,digest):
                 return champion_evaluator.load(path,expected_archive_sha256=digest,
                     expected_checkpoint_sha256=receipt['checkpoint_sha256'],precision='float32').meta
@@ -74,11 +82,15 @@ class ArchiveDeclarationTests(unittest.TestCase):
                         self.assertIs(load(path,digest)['self_moves'],False)
 
     def test_admission_helpers_and_collection_refuse_before_adapter_or_forward(self):
+        from pokezero import mechanics_revision,set_source
         from pokezero.checkpoint_self_moves import archive_self_moves
         from gpu_engine import private_self_moves as declarations,v5_collection,v5_model,champion_evaluator
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         record=dict(catalog=SimpleNamespace(masks=SimpleNamespace(self_moves=False)))
         for value in (None,0,1,'','false',[],{}):
             metadata=dict(self_moves=value)
+            set_source.write_declaration(metadata,'sets-24c80eef')
+            mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):declarations.refuse_unthreaded(metadata,context='unit')
                 with self.assertRaises(ValueError):declarations.refuse_search_serving(meta=metadata,context='unit')
