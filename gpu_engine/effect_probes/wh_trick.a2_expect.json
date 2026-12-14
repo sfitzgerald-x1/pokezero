@@ -12,7 +12,8 @@
    "family": "item",
    "field": "item.possession",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line. Line order: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log)",
+   "possession_public": "undetermined_wire_order"
   },
   {
    "step": 3,
@@ -21,8 +22,8 @@
    "physical": 0,
    "family": "item",
    "field": "item.removed",
-   "value": true,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "value": false,
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 3,
@@ -32,7 +33,7 @@
    "family": "item",
    "field": "item.knocked",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913; data/mods/gen4/moves.ts:718-731 (only Knock Off sets the mark)"
   },
   {
    "step": 3,
@@ -42,7 +43,7 @@
    "family": "item",
    "field": "item.revealed",
    "value": "whiteherb",
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 3,
@@ -52,7 +53,8 @@
    "family": "item",
    "field": "item.possession",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line. Line order: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log)",
+   "possession_public": "undetermined_wire_order"
   },
   {
    "step": 3,
@@ -61,8 +63,8 @@
    "physical": 0,
    "family": "item",
    "field": "item.removed",
-   "value": true,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "value": false,
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 3,
@@ -72,7 +74,7 @@
    "family": "item",
    "field": "item.knocked",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913; data/mods/gen4/moves.ts:718-731 (only Knock Off sets the mark)"
   },
   {
    "step": 3,
@@ -82,7 +84,7 @@
    "family": "item",
    "field": "item.revealed",
    "value": "whiteherb",
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 3,
@@ -172,7 +174,8 @@
    "family": "item",
    "field": "item.possession",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line. Line order: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log)",
+   "possession_public": "undetermined_wire_order"
   },
   {
    "step": 4,
@@ -181,8 +184,8 @@
    "physical": 0,
    "family": "item",
    "field": "item.removed",
-   "value": true,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "value": false,
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 4,
@@ -192,7 +195,7 @@
    "family": "item",
    "field": "item.knocked",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913; data/mods/gen4/moves.ts:718-731 (only Knock Off sets the mark)"
   },
   {
    "step": 4,
@@ -202,7 +205,7 @@
    "family": "item",
    "field": "item.revealed",
    "value": "whiteherb",
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 4,
@@ -212,7 +215,8 @@
    "family": "item",
    "field": "item.possession",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line. Line order: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log)",
+   "possession_public": "undetermined_wire_order"
   },
   {
    "step": 4,
@@ -221,8 +225,8 @@
    "physical": 0,
    "family": "item",
    "field": "item.removed",
-   "value": true,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "value": false,
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 4,
@@ -232,7 +236,7 @@
    "family": "item",
    "field": "item.knocked",
    "value": false,
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913; data/mods/gen4/moves.ts:718-731 (only Knock Off sets the mark)"
   },
   {
    "step": 4,
@@ -242,7 +246,7 @@
    "family": "item",
    "field": "item.revealed",
    "value": "whiteherb",
-   "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
+   "citation": "public knowledge from the lines in their order: the consumption lines precede the user's own -item line, so the last word is that it holds White Herb: |-item|p2a: Deoxys|Leftovers|[from] move: Trick / |-enditem|p1a: Kecleon|White Herb / |-clearnegativeboost|p1a: Kecleon|[silent] / |-item|p1a: Kecleon|White Herb|[from] move: Trick (expected from data/moves.ts:19905-19913 with sim/pokemon.ts:1891-1910; to be confirmed against the run's log); data/moves.ts:19905-19913"
   },
   {
    "step": 4,
