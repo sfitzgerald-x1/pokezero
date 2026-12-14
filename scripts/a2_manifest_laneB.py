@@ -93,6 +93,8 @@ REFS = {
     'pin_knockoff_trick_hypno/dmg=0/4': (WIT, 0, 'side 1 item.removed true, item.possession false (Knock Off)'),
     'a2_pp_pressure_clamp/base/1': (WIT, 1, 'side 0 Kangaskhan declares Encore: first revealed move; lexical rank 0 of its single literal variant {encore, protect, seismictoss, splash}'),
     'a2_pp_pressure_clamp/base/3': (WIT, 1, 'side 0 Kangaskhan declares Splash: lexical rank 3 of its single literal variant'),
+    'a2_rb_pp_pressure_sleeptalk/base/1': (WIT + ' @ d3d06a53', 0, 'side 1 Suicune Calm Mind: |-boost| spa +1 and spd +1 each turn, steps 1-4 (+4 by step 5)'),
+    'a2_trapper_alive/base/2': (WIT + ' @ d3d06a53', 0, 'side 1 Wobbuffet (Shadow Tag, its only Gen 3 ability: publicly certain) benched and alive; active at steps 0-1 and 3-4'),
     'pin_n1_speed_tie_ordinary_switch/run_switch_tie=0/1': (SECOND, None,
         'switched_before_attack side 0 = 1, stayed_and_attacked side 1 = 1, turns_active_total, matchup cells'),
     'a2_belief_strike/base/0': (SECOND, 0, 'literal belief universe: opponent Vaporeon lead, 3 variants (lanes 0-2), 6-move union, items {leftovers, mysticwater}'),
@@ -313,9 +315,7 @@ def opponent_numeric(column, recipe, reader):
                     evidence=witness('pin_whiteherb_intimidate_lead/dmg=0/0', 'transform_basic/base/1'), set_source=[])
     if names & {'BOOST_' + s for s in ('ATK', 'DEF', 'SPA', 'SPD', 'SPE')}:
         stat = next(iter(names))[6:]
-        ev = (witness('transform_boosts/base/2') if stat in ('ATK', 'DEF', 'SPE') else
-              outstanding(f'needs an opponent {stat} stage change at a compared boundary (no authored witness moves '
-                          f'the opponent {stat} stage; transform_boosts moves atk/def/spe only)'))
+        ev = witness('transform_boosts/base/2') if stat in ('ATK', 'DEF', 'SPE') else witness('a2_rb_pp_pressure_sleeptalk/base/1')
         return dict(family='opp_boost', writers=BOOST_WRITERS[reader] + {'D': D_OPP, 'W': W_OPP, 'P': P_OPP}[reader],
                     evidence=ev, set_source=[])
     if names & {'ACTUAL_' + s for s in ('HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE')}:
@@ -368,10 +368,7 @@ def opponent_numeric(column, recipe, reader):
                    'W': [c(W_ENC, '617-624'), c(W_EX, '139-158'), c(W_EX, '163-167')],
                    'P': [c(P_SD, '6820-6829'), c(P_SD, '6947-6958'), c(P_SD, '6961-6977')]}[reader]
         src = {'D': SRC_D_BELIEF + [c(D_BEL, '356'), c(D_BEL, '361')], 'W': [c(W_EX, '142-147')], 'P': SRC_P_BELIEF}[reader]
-        ev = outstanding(P_REAL_SOURCE if reader == 'P' else
-                         'no directed witness shows a revealed, benched, unfainted opponent whose ability is certain '
-                         'Arena Trap / Shadow Tag / Magnet Pull (e.g. a Wobbuffet, Dugtrio or Magneton that switches '
-                         'out alive)')
+        ev = outstanding(P_REAL_SOURCE) if reader == 'P' else witness('a2_trapper_alive/base/2')
         return dict(family='opp_trapper', writers=writers + {'D': D_OPP, 'W': W_OPP, 'P': P_OPP}[reader], evidence=ev,
                     set_source=src, note='certain-ability rule differs by reader: W and P subtract the ruled-out '
                     'ledger (public_exact.py:139-149, showdown.py:6961-6977); D takes the effective set\'s possible '
