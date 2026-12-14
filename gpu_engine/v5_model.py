@@ -108,6 +108,39 @@ def validate_weights(params, config, *, include_auxiliary=False):
         raise ValueError('original v5 value-bin centers required')
 
 
+UNSTATED = object()   # a law expectation the caller did not state: allowed only for an undeclared artifact
+
+
+def _law_expectation(metadata, expected_set_posterior_law, expected_set_source, *, context, pre_law_ok=False):
+    """An artifact's set-posterior law against the RUN's: the expected (version, law hash) is recomputed here from the
+    run's own law version and set source (posterior_law_flag.run_declaration), never read from the artifact; presence
+    is compared both ways. An artifact declaring a set source or a mechanics revision refuses an unstated expectation;
+    an undeclared artifact with none stated is not compared (exactly as before). ``pre_law_ok``: the archive is proven
+    to predate the law (gpu_engine.layer_provenance) and may carry none."""
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
+    from pokezero.posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
+    if expected_set_posterior_law is UNSTATED:
+        if (declared_source.read_declaration(metadata, context=context)[0] is None
+                and declared_mechanics.read_declaration(metadata, context=context) is None):
+            return
+        raise ValueError(f"{context}: a declared artifact is read only against the run's set-posterior law; "
+                         f'none was stated')
+    expected = run_declaration(expected_set_posterior_law, expected_set_source)
+    recorded = read_declaration(metadata, context=context)
+    if pre_law_ok and recorded == (None, None):
+        return
+    require_equal_declaration(recorded, expected, context=context)
+
+
+def _proven(pre_layer, digest, layer, *, kind='archive', context='v5 actor archive'):
+    """Whether a proof from gpu_engine.layer_provenance proves the archive (or checkpoint) with this digest, computed
+    from the bytes read here, predates ``layer``."""
+    if pre_layer is None:
+        return False
+    from gpu_engine import layer_provenance
+    return layer_provenance.admits(pre_layer, digest, layer, kind=kind, context=context)
+
+
 def _calc_export(metadata, payload, arrays, config):
     """(declaration, archive arrays) of a checkpoint's damage-calculator layer, popping its state; None when off."""
     from pokezero import damage_calc_model as calc_model
@@ -211,8 +244,17 @@ def _declared_expectations(metadata, *, expected_set_source, expected_mechanics_
 
 
 def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self_moves=None, off_provenance=None,
-           expected_set_source=None, expected_mechanics_revision=None, expected_v5_calc_sha256=None):
+           expected_set_source=None, expected_mechanics_revision=None, expected_v5_calc_sha256=None,
+           expected_set_posterior_law=UNSTATED, pre_layer=None):
     """Export an explicit v5 checkpoint snapshot; Torch is imported only here.
+
+    ``pre_layer``: a proof from gpu_engine.layer_provenance (a run's own verified untrained iteration -1 initializer,
+    ``of_initializer_checkpoint``): only a checkpoint whose bytes hash to one it proves may lack the committed
+    calculator layer, or the stated law. The archive carries the checkpoint's own content: nothing is padded.
+
+    ``expected_set_posterior_law``: the run's law version (None = off). A checkpoint declaring a set source or a
+    mechanics revision is exported only with it stated: its (version, law hash) must be the one recomputed from it
+    and ``expected_set_source``, both ways. Unstated, an undeclared checkpoint is exported exactly as before.
 
     ``self_moves`` is an optional expectation of the digest-bound checkpoint
     declaration. Legacy OFF requires retained checkpoint-bound provenance;
@@ -222,6 +264,9 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     if enable_v5 is not True:
         raise ValueError('explicit v5 actor enablement required')
     contract._binding(expected_checkpoint_sha256); _sources()
+    if pre_layer is not None:
+        from gpu_engine import layer_provenance
+        layer_provenance.check(pre_layer, context='v5 checkpoint export')
     from pokezero.checkpoint_self_moves import checked_checkpoint, resolve_self_moves
     checked = checked_checkpoint(checkpoint, expected_checkpoint_sha256=expected_checkpoint_sha256)
     self_moves = resolve_self_moves(checked, expected_self_moves=self_moves, off_provenance=off_provenance)
@@ -262,7 +307,11 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     _declared_expectations(metadata, expected_set_source=expected_set_source,
                            expected_mechanics_revision=expected_mechanics_revision,
                            expected_v5_calc_sha256=expected_v5_calc_sha256, config=config,
-                           tables=None if v5calc is None else v5calc[2], context='v5 checkpoint export')
+                           tables=None if v5calc is None else v5calc[2], context='v5 checkpoint export',
+                           calculator_absent_ok=_proven(pre_layer, digest, 'calculator', kind='checkpoint',
+                                                        context='v5 checkpoint export'))
+    _law_expectation(metadata, expected_set_posterior_law, expected_set_source, context='v5 checkpoint export',
+                     pre_law_ok=_proven(pre_layer, digest, 'law', kind='checkpoint', context='v5 checkpoint export'))
     result = dict(schema=ARCHIVE_SCHEMA, model=config.metadata(), checkpoint_sha256=digest,
         checkpoint_metadata_sha256=payload['metadata_sha256'],
         source_contract_sha256=metadata['source_contract_sha256'],
@@ -296,18 +345,26 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
 
 def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256, enable_v5=False, expected_set_source=None, expected_mechanics_revision=None,
-        expected_v5_calc_sha256=None, calculator_absent_ok=False):
+        expected_v5_calc_sha256=None, pre_layer=None, expected_set_posterior_law=UNSTATED):
     """Load an opt-in actor archive with explicit caller-selected namespaces.
 
     ``expected_set_source``: the set source (pokezero.set_source) the caller's tables are built from, None = the
     default. An archive whose declared set source differs is refused, naming both: every loader not adapted to a
     declared set source passes nothing and so refuses a declared archive by name. ``expected_mechanics_revision``
-    (pokezero.mechanics_revision) likewise, None = the champion's."""
+    (pokezero.mechanics_revision) likewise, None = the champion's.
+
+    ``expected_set_posterior_law``: the run's law version (None = off), when stated: the archive's (version, law hash)
+    must be the one recomputed from it and ``expected_set_source``. ``pre_layer``: a proof of pre-layer provenance built
+    by gpu_engine.layer_provenance from run declarations (never a caller's list): only an archive whose bytes hash to
+    one it proves may lack the committed calculator layer, or the stated law. None (the default) admits none."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 actor enablement required')
     for value in (expected_archive_sha256, expected_checkpoint_sha256,
             expected_category_vocabulary_sha256, expected_label_vocabulary_sha256):
         contract._binding(value)
+    if pre_layer is not None:
+        from gpu_engine import layer_provenance
+        layer_provenance.check(pre_layer, context='v5 actor archive')
     _sources(); blob, digest = _snapshot(path)
     if digest != expected_archive_sha256:
         raise ValueError('caller-trusted v5 actor archive SHA256 differs')
@@ -350,7 +407,9 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
     _declared_expectations(metadata, expected_set_source=expected_set_source,
                            expected_mechanics_revision=expected_mechanics_revision,
                            expected_v5_calc_sha256=expected_v5_calc_sha256, config=config, tables=v5_tables,
-                           context='v5 actor archive', calculator_absent_ok=calculator_absent_ok)
+                           context='v5 actor archive', calculator_absent_ok=_proven(pre_layer, digest, 'calculator'))
+    _law_expectation(metadata, expected_set_posterior_law, expected_set_source, context='v5 actor archive',
+                     pre_law_ok=_proven(pre_layer, digest, 'law'))
     if calc is not None:
         calc_model.check_archive_arrays(calc, config.width, metadata['damage_calc'])
         params = dict(params, **calc)

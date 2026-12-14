@@ -842,7 +842,9 @@ class TrainerTests(unittest.TestCase):
                                   f"'{other or 'pinned'}'", str(caught.exception))
                 out = Path(directory) / f'{name}.npz'
                 with lineage(name):
-                    v2.export_actor(paths[name], out, expected_self_moves=True, expected_set_source=name)
+                    # a declared checkpoint is exported only against the run's law too (here: off)
+                    v2.export_actor(paths[name], out, expected_self_moves=True, expected_set_source=name,
+                                    **({} if name is None else dict(expected_set_posterior_law=None)))
                 with np.load(out) as archive:
                     metadata = json.loads(archive['metadata_json'].tobytes())
                 with self.subTest(exported=name), lineage(name):

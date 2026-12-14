@@ -1419,12 +1419,16 @@ class CheckpointWriteError(RuntimeError):
     """The rank-zero checkpoint writer reported a common terminal failure."""
 
 
-def save_checkpoint(path, runtime):
+def save_checkpoint(path, runtime, *, run_declaration=None):
     """Write a v5-format checkpoint with a ``v2`` resume section; never overwrite.
 
     ``gpu_engine.v5_model.export`` reads it directly. ``metadata.progress`` is
     None because the V2 cursor lives in ``v2``. Under DDP every rank calls this;
     rank 0 writes the file, with each rank's RNG state.
+
+    ``run_declaration``: a declared run's (set source, mechanics revision, law version, calculator commitment) from
+    its ADMITTED PLAN, never from the runtime: what is written is compared with it (``_check_saved_declaration``).
+    Absent: exactly as before.
     """
     if type(runtime) is not Runtime:
         raise ValueError('V2 runtime required')
@@ -1439,12 +1443,12 @@ def save_checkpoint(path, runtime):
         dist.all_gather_object(rng_by_rank, runtime.rng, group=runtime.process_group)
     path = Path(path)
     if runtime.world_size == 1:
-        return _write_checkpoint(path, runtime, rng_by_rank)
+        return _write_checkpoint(path, runtime, rng_by_rank, run_declaration)
     receipt = None
     error = None
     if runtime.rank == 0:
         try:
-            receipt = _write_checkpoint(path, runtime, rng_by_rank)
+            receipt = _write_checkpoint(path, runtime, rng_by_rank, run_declaration)
         except Exception as exc:
             error = exc
     outcome = [None if error is None else f'{type(error).__name__}: {error}']
@@ -1456,7 +1460,40 @@ def save_checkpoint(path, runtime):
     return receipt
 
 
-def _write_checkpoint(path, runtime, rng_by_rank):
+def _check_saved_declaration(payload, runtime, run_declaration, *, context='checkpoint save'):
+    """What a declared run's checkpoint actually holds against its ADMITTED PLAN's declarations (passed in by the run,
+    never read back from the runtime): the metadata's set source, mechanics revision and set-posterior law (version and
+    hash, recomputed from the plan's law and set source), and, presence and equality, the calculator: the layer
+    declaration and tables written hash to the plan's ``v5_calc_sha256``, and the runtime's own commitment is the
+    plan's. A plan without a calculator: none written."""
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics, v5_calc_model as v5_layer
+    from .posterior_law_flag import read_declaration, require_equal_declaration, run_declaration as law_of
+    if type(run_declaration) is not tuple or len(run_declaration) != 4:
+        raise ValueError(f'{context}: the run declaration is (set source, mechanics revision, law, v5_calc_sha256)')
+    set_source, revision, law, commitment = run_declaration
+    if declared_source.check(set_source, context=context) is None and declared_mechanics.check(revision, context=context) is None:
+        raise ValueError(f'{context}: a run declaration names a set source or a mechanics revision')
+    metadata = payload['metadata']
+    declared_source.require_equal(declared_source.read_declaration(metadata, context=context)[0], set_source,
+                                  context=context)
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context=context), revision,
+                                     context=context)
+    require_equal_declaration(read_declaration(metadata, context=context), law_of(law, set_source), context=context)
+    layer = metadata.get(v5_layer.METADATA_KEY)
+    held = runtime.v5_calc_sha256
+    if commitment is None:
+        if layer is not None or v5_layer.TABLES_KEY in payload or held is not None:
+            raise ValueError(f'{context}: the run commits no calculator, but the checkpoint carries one')
+        return
+    if layer is None or v5_layer.TABLES_KEY not in payload:
+        raise ValueError(f'{context}: the run commits calculator {commitment}, but the checkpoint carries none')
+    from .declared_binding import check_calculator
+    check_calculator(v5_layer.tables_from_payload(payload), layer, commitment, context=context)
+    if type(held) is not str or held != commitment:
+        raise ValueError(f"{context}: the runtime's calculator commitment {held!r} is not the run's {commitment}")
+
+
+def _write_checkpoint(path, runtime, rng_by_rank, run_declaration=None):
     if path.exists():
         raise FileExistsError(path)
     torch = _torch()
@@ -1472,6 +1509,8 @@ def _write_checkpoint(path, runtime, rng_by_rank):
     if runtime.v5_calc is not None:
         from . import v5_calc_model as v5_layer
         payload[v5_layer.TABLES_KEY] = v5_layer.payload_tables(runtime.v5_calc_tables)
+    if run_declaration is not None:   # first: what is written, against the admitted plan's declarations
+        _check_saved_declaration(payload, runtime, run_declaration)
     # A declared run saves only the tables it actually retains, re-hashed against the run's commitment.
     _check_run_calculator(None if runtime.v5_calc is None else (runtime.v5_calc_tables, runtime.v5_calc),
                           runtime.set_source, runtime.mechanics_revision, runtime.v5_calc_sha256, context='checkpoint save')
@@ -1779,13 +1818,19 @@ def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_ga
     return runtime
 
 
+_UNSTATED = object()   # export_actor: no law expectation stated (a declared checkpoint then refuses)
+
+
 def export_actor(checkpoint, out, *, expected_self_moves=None, off_provenance=None, expected_set_source=None,
-                 expected_mechanics_revision=None, expected_v5_calc_sha256=None):
+                 expected_mechanics_revision=None, expected_v5_calc_sha256=None, expected_set_posterior_law=_UNSTATED):
     """JAX actor archive from a V2 checkpoint, through ``gpu_engine.v5_model.export``. A declared checkpoint needs the
-    admitted run's declarations as its expectations (``expected_*``); its own are only compared with them."""
+    admitted run's declarations as its expectations (``expected_*``); its own are only compared with them, the
+    set-posterior law (the run's version, None = off) included."""
     from gpu_engine import v5_model as actor
     expect = {k: v for k, v in dict(expected_set_source=expected_set_source,
                                     expected_mechanics_revision=expected_mechanics_revision,
                                     expected_v5_calc_sha256=expected_v5_calc_sha256).items() if v is not None}
+    if expected_set_posterior_law is not _UNSTATED:
+        expect['expected_set_posterior_law'] = expected_set_posterior_law
     return actor.export(checkpoint, out, expected_checkpoint_sha256=v5_data._file_sha(checkpoint), enable_v5=True,
         self_moves=expected_self_moves, off_provenance=off_provenance, **expect)
