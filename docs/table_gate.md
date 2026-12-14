@@ -197,9 +197,11 @@ nothing about itself (`gpu_engine/table_gate_job.py`).
     every encoding is of that recording (kind, logical digest, decision count, ordered coordinates);
   - R4: base, then head-1, then head-2 ran one after another, and the head's two runs were on one physical GPU with
     equal runtimes;
-  - R5: head-2 requested head-1's compile keys in order with the same module digests (the same lowered programs) and
-    every one was a persistent-cache hit (the same compiled programs); a miss refuses, as a qualification failure, not a
-    numerical difference;
+  - R5: head-2 requested head-1's compile keys in order with the same module digests (the same lowered programs), every
+    key a real persistent-cache key and every digest a real module digest (a failed identity measurement is refused
+    when the manifest is made), every head-1 compile was observed in the job cache (a hit or a miss) and every head-2
+    compile was a persistent-cache hit (the same compiled programs); a miss or an unobserved compile refuses, as a
+    qualification failure, not a numerical difference;
   - R6: head-1 against head-2 is byte-identical over the complete recording, every channel;
   - R7: base ran on head-1's device and runtime.
 

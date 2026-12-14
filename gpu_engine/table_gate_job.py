@@ -42,6 +42,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import stat
 import subprocess
@@ -61,7 +62,8 @@ KINDS = dict(replay='replay', fixture='fixture')   # the encoding header's kind 
 EVIDENCE = ('cpu-fixture', 'cpu-replay', 'gpu-fixture', 'gpu-replay')
 QUALIFYING = 'gpu-replay'                   # the only evidence class that qualifies
 VERDICTS = ('identical', 'different')
-OUTCOMES = ('hit', 'miss', 'uncached')
+OUTCOMES = ('hit', 'miss', 'uncached')         # 'unmeasured' (a failed identity measurement) is never admitted
+CACHE_KEY = re.compile(r'[^\s]+-[0-9a-f]{64}')  # JAX's persistent-cache key: the module name, '-', a sha256
 CACHE_REUSE = ('shown', 'not observable on cpu')
 NONCE_HEX = 32                              # 128 bits
 HEX = frozenset('0123456789abcdef')
@@ -274,8 +276,9 @@ def _checked_child(v, what='child'):
         raise Refused(f'{what}: the child computed on {v.runtime.backend!r}, not the device it was given')
     _triples(v.compiles, f'{what}.compiles', (str, str, str))
     for index, (key, module, outcome) in enumerate(v.compiles):
-        if not key or not _hex(module) or outcome not in OUTCOMES:
-            raise Refused(f'{what}.compiles[{index}]: a cache key, a module sha256 and one of {", ".join(OUTCOMES)}')
+        if CACHE_KEY.fullmatch(key) is None or not _hex(module) or module == '0' * 64 or outcome not in OUTCOMES:
+            raise Refused(f'{what}.compiles[{index}]: not a measured compile identity (a real persistent-cache key, a '
+                          f'real module sha256 and one of {", ".join(OUTCOMES)}); a failed measurement never qualifies')
     return v
 
 
@@ -694,15 +697,16 @@ def begin_measurement() -> None:
     real = compiler.compile_or_get_cached
 
     def recorded(backend, computation, devices, compile_options, *rest, **kw):
+        measured = True
         try:
             ignore = config.remove_custom_partitioning_ptr_from_cache_key.value
             module = hashlib.sha256(keys._canonicalize_ir(computation, ignore)).hexdigest()
             key = compilation_cache.get_cache_key(computation, devices, compile_options, backend, ignore)
-        except Exception as error:  # noqa: BLE001 - recorded, and refused by the verdict
-            module, key = '0' * 64, f'unkeyed: {type(error).__name__}'
+        except Exception as error:  # noqa: BLE001 - a failed measurement is recorded as such and refused by the supervisor
+            module, key, measured = '', f'unkeyed: {type(error).__name__}', False
         _OUTCOME[-1] = 'uncached'
         out = real(backend, computation, devices, compile_options, *rest, **kw)
-        _COMPILES.append((key, module, _OUTCOME[-1]))
+        _COMPILES.append((key, module, _OUTCOME[-1] if measured else 'unmeasured'))
         return out
     compiler.compile_or_get_cached = recorded
 
@@ -1034,9 +1038,11 @@ def verdict(m: Manifest, files: dict, *, examples: int = 5):
     R4. the launches are ordered (base, then head-1, then head-2, none overlapping), and head-1 and head-2 ran on the
         same physical GPU and CUDA_VISIBLE_DEVICES with equal runtimes;
     R5. head-2 ran the compiled programs head-1 ran: the same requested cache keys in order with the same module
-        digests ("identical lowered program"), and every one a persistent-cache hit ("cache hit"); where the
-        persistent cache is not observable (no hit and no miss recorded) this is refused for GPU evidence and recorded
-        as not shown for CPU evidence;
+        digests ("identical lowered program"; every key a real persistent-cache key and every digest a real module
+        sha256, a failed measurement being refused when the manifest is made), every head-1 compile observed in the
+        job cache (a hit or a miss) and every head-2 compile a persistent-cache hit ("cache hit"); where the
+        persistent cache is not observable at all (no hit and no miss recorded anywhere) this is refused for GPU
+        evidence and recorded as not shown, non-qualifying, for CPU evidence;
     R6. head-1 against head-2 is byte-identical over the complete recording (every channel, states and bytes);
     R7. base ran on head-1's GPU and CUDA_VISIBLE_DEVICES with an equal runtime (one device, one runtime).
     Only then is base compared with head-1 (the same decision states and actor parameters, else refused)."""
@@ -1107,6 +1113,10 @@ def verdict(m: Manifest, files: dict, *, examples: int = 5):
         raise Refused("head-2's lowered programs are not head-1's (module digests differ under the same keys)")
     hits = sum(c[2] == 'hit' for c in h2.compiles)
     if observed or m.evidence[:3] == 'gpu':
+        unobserved = sum(c[2] not in ('hit', 'miss') for c in h1.compiles)
+        if unobserved:
+            raise Refused(f"head-1's compiles were not observed in the job cache ({unobserved} of {len(h1.compiles)} "
+                          'neither hit nor miss): the same-compiled-program qualification fails')
         if hits != len(h2.compiles):
             raise Refused(f'head-2 missed the job cache ({len(h2.compiles) - hits} of {len(h2.compiles)} compiles not '
                           'hits): the same-compiled-program qualification fails')

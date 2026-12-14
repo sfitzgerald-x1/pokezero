@@ -1896,9 +1896,10 @@ BASE_TREE, HEAD_TREE, GATE, RECORDING_FILE, RECORDING = 'b' * 64, 'c' * 64, 'e' 
 NONCE = '0123456789abcdef' * 2
 ROLES = ('base', 'head-1', 'head-2')
 MODULES = ('1' * 64, '2' * 64)
-COMPILES = {'base': (('key-1', MODULES[0], 'miss'), ('key-2', MODULES[1], 'miss')),
-            'head-1': (('key-1', MODULES[0], 'hit'), ('key-2', MODULES[1], 'hit')),
-            'head-2': (('key-1', MODULES[0], 'hit'), ('key-2', MODULES[1], 'hit'))}
+KEYS = ('jit_step-' + '3' * 64, 'jit_observe-' + '4' * 64)     # persistent-cache keys as JAX forms them
+COMPILES = {'base': ((KEYS[0], MODULES[0], 'miss'), (KEYS[1], MODULES[1], 'miss')),
+            'head-1': ((KEYS[0], MODULES[0], 'hit'), (KEYS[1], MODULES[1], 'hit')),
+            'head-2': ((KEYS[0], MODULES[0], 'hit'), (KEYS[1], MODULES[1], 'hit'))}
 SEATS = np.asarray([0, 1, 0], np.int32)
 
 
@@ -2162,11 +2163,41 @@ class VerdictTests(JobCase):
                 (dict(compiles=()), 'head-2 requested no compile'),
                 (dict(compiles=hits[:1]), "did not request head-1's compile keys"),
                 (dict(compiles=(hits[1], hits[0])), "did not request head-1's compile keys"),
-                (dict(compiles=(('key-1', MODULES[1], 'hit'), hits[1])), 'lowered programs are not head-1'),
-                (dict(compiles=(hits[0], ('key-2', MODULES[1], 'miss'))), 'head-2 missed the job cache (1 of 2')):
+                (dict(compiles=((KEYS[0], MODULES[1], 'hit'), hits[1])), 'lowered programs are not head-1'),
+                (dict(compiles=(hits[0], (KEYS[1], MODULES[1], 'miss'))), 'head-2 missed the job cache (1 of 2')):
             with self.subTest(changes):
                 m, files = self.job(children={'head-2': changes})
                 self.refuses(message, J.verdict, m, files)
+
+    def test_r5_a_failed_compile_identity_measurement_never_qualifies(self):
+        """A recorder whose key or module measurement failed (its fallback identity, matching on both heads, even with
+        cache hits) is refused when the manifest is made: only real persistent-cache keys and module digests qualify."""
+        for label, entry in (('the recorder fallback', ('unkeyed: RuntimeError', '0' * 64, 'hit')),
+                             ('a failed measurement', ('unkeyed: RuntimeError', '', 'unmeasured')),
+                             ('a key without its hash', ('jit_step', MODULES[0], 'hit')),
+                             ('an all-zero module digest', (KEYS[0], '0' * 64, 'hit')),
+                             ('an unmeasured outcome', (KEYS[0], MODULES[0], 'unmeasured'))):
+            with self.subTest(label):
+                fallback = (entry,) + COMPILES['head-1'][1:]
+                self.refuses('not a measured compile identity', self.job,
+                             children={'head-1': dict(compiles=fallback), 'head-2': dict(compiles=fallback)})
+
+    def test_r5_an_unobserved_first_head_refuses(self):
+        """Head-1's compiles must each be observed in the job cache (a hit or a miss) whenever the cache is observable
+        (always on GPU): an uncached head-1 beside head-2's hits does not show that head-1 ran the cached programs."""
+        uncached = tuple((k, s, 'uncached') for k, s, _ in COMPILES['head-1'])
+        m, files = self.job(children={'head-1': dict(compiles=uncached)})          # CPU, observable (base misses)
+        self.refuses("head-1's compiles were not observed in the job cache (2 of 2", J.verdict, m, files)
+        partial = (COMPILES['head-1'][0], uncached[1])
+        m, files = self.job(children={'head-1': dict(compiles=partial)})
+        self.refuses("head-1's compiles were not observed in the job cache (1 of 2", J.verdict, m, files)
+        uuid = 'GPU-00000000-0000-0000-0000-000000000000'
+        gpu = J.runtime(**dict(RUNTIME, backend='gpu', device_kind='a gpu', device_uuid=uuid, visible_devices=uuid))
+        kids = {role: dict(gpu_uuid=uuid, visible_devices=uuid, runtime=gpu) for role in ROLES}
+        kids['head-1']['compiles'] = uncached
+        environment = tuple(sorted(dict(ENVIRONMENT, CUDA_VISIBLE_DEVICES=uuid, JAX_PLATFORMS='cuda').items()))
+        m, files = self.job(children=kids, environment=environment, evidence='gpu-replay')
+        self.refuses("head-1's compiles were not observed in the job cache (2 of 2", J.verdict, m, files)
 
     def test_r5_cache_reuse_not_observable_on_cpu_is_recorded_not_shown_and_refused_on_gpu(self):
         none = {role: dict(compiles=tuple((k, s, 'uncached') for k, s, _ in COMPILES[role])) for role in ROLES}
@@ -2181,7 +2212,7 @@ class VerdictTests(JobCase):
         kids = {role: dict(none[role], gpu_uuid=uuid, visible_devices=uuid, runtime=gpu) for role in ROLES}
         environment = tuple(sorted(dict(ENVIRONMENT, CUDA_VISIBLE_DEVICES=uuid, JAX_PLATFORMS='cuda').items()))
         m, files = self.job(children=kids, environment=environment, evidence='gpu-replay')
-        self.refuses('head-2 missed the job cache (2 of 2', J.verdict, m, files)
+        self.refuses("head-1's compiles were not observed in the job cache (2 of 2", J.verdict, m, files)
         kids = {role: dict(kids[role], compiles=COMPILES[role]) for role in ROLES}
         m, files = self.job(children=kids, environment=environment, evidence='gpu-replay')
         _, receipt = J.verdict(m, files)
@@ -2426,7 +2457,7 @@ class VerdictTests(JobCase):
             for bad in ('A' * 32, 'a' * 31, 'a' * 64):
                 with self.subTest(field=name, value=bad[:3]):
                     self.refuses('128 bits of lower-case hex', constructor, **dict(fields, **{name: bad}))
-        compile_ = (('key-1', 'A' * 64, 'hit'),) + COMPILES['head-1'][1:]
+        compile_ = ((KEYS[0], 'A' * 64, 'hit'),) + COMPILES['head-1'][1:]
         self.refuses('a module sha256', J.child, **dict(m.children[1]._asdict(), compiles=compile_))
 
     def test_equality_and_hashing_check_both_records_first(self):
@@ -2769,7 +2800,7 @@ if behaviour == 'measure':
 elif behaviour != 'silent':
     runtime = dict(config['runtime'], compile_cache=os.environ.get('JAX_COMPILATION_CACHE_DIR', 'absent'))
     pid = os.getppid() if behaviour == 'wrong-pid' else os.getpid()
-    compiles = [['key-1', '1' * 64, 'miss' if role == 'base' else 'hit']]
+    compiles = [['jit_stub-' + '5' * 64, '1' * 64, 'miss' if role == 'base' else 'hit']]
     recomputed = config['recording'] if argv[0] != 'encode' else %(snapshot)r
     with open(os.environ[table_gate_job.REPORT_ENV], 'x') as stream:
         json.dump(dict(pid=pid, runtime=runtime, compiles=compiles, recording=recomputed), stream)
