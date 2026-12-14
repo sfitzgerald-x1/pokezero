@@ -114,21 +114,53 @@ class DeviceActivityTests(unittest.TestCase):
             device_activity_summary([SimpleNamespace(device_type='cuda')], 'cuda', 1)
 
 
+def refuses(test, pattern, call):
+    """call() must raise ValueError matching pattern; any other outcome fails the test (it does not error it)."""
+    try:
+        call()
+    except ValueError as error:
+        test.assertRegex(str(error), pattern)
+    except Exception as error:  # noqa: BLE001
+        test.fail(f'expected a ValueError matching {pattern!r}, got {type(error).__name__}: {error}')
+    else:
+        test.fail(f'expected a ValueError matching {pattern!r}; nothing was raised')
+
+
 class ProfileShapeTests(unittest.TestCase):
     def test_profiled_checkpoint_must_have_a_declared_run_shape(self):
         from gpu_engine.v2_profile_learner import check_profile_model
 
         def model(**changes):
-            return SimpleNamespace(**dict(dict(width=512, layers=3, attention_heads=8, expert_width=512, dropout=.1),
-                                          **changes))
+            return SimpleNamespace(**dict(dict(width=512, layers=3, attention_heads=8, expert_width=512, dropout=.1,
+                                               value_hidden=(512, 512), value_bins=101), **changes))
 
         check_profile_model(model())
         check_profile_model(model(layers=6, expert_width=2048))
         for change in (dict(layers=6), dict(expert_width=2048), dict(width=256), dict(attention_heads=4),
-                       dict(dropout=0.)):
+                       dict(dropout=0.), dict(value_hidden=(256, 256)), dict(value_bins=51), dict(layers=True),
+                       dict(width=512.0)):
             with self.subTest(change=change):
-                with self.assertRaisesRegex(ValueError, 'declared run shape'):
-                    check_profile_model(model(**change))
+                refuses(self, 'declared run shape', lambda: check_profile_model(model(**change)))
+
+        class Int(int):
+            pass
+
+        class Pair(tuple):
+            pass
+
+        class Real(float):
+            pass
+
+        for change in (dict(value_hidden=[512, 512]), dict(value_hidden=Pair((512, 512))), dict(value_hidden=(512,)),
+                       dict(value_hidden=(512, 512, 512)), dict(value_hidden=(512.0, 512)), dict(value_hidden=(Int(512), 512)),
+                       dict(value_bins=True), dict(value_bins=101.0), dict(value_bins=Int(101)), dict(dropout=Int(0)),
+                       dict(dropout='0.1'), dict(dropout=None), dict(dropout=Real(.1))):
+            with self.subTest(change=change):
+                refuses(self, 'declared run shape', lambda: check_profile_model(model(**change)))
+        for omitted in ('expert_width', 'value_hidden', 'value_bins', 'dropout', 'width'):
+            with self.subTest(omitted=omitted):
+                value = model(); delattr(value, omitted)
+                refuses(self, 'declared run shape', lambda: check_profile_model(value))
 
     def test_the_profiler_entry_checks_the_loaded_model(self):
         import ast
