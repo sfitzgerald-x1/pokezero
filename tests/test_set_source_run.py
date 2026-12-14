@@ -655,15 +655,20 @@ class TrainerTests(unittest.TestCase):
         model, loss, train = tt.configurations()
         with tempfile.TemporaryDirectory() as directory:
             paths = {}
+            # The declared checkpoint is made and exported under one December record carrying the unit model's vocabulary
+            # bindings (the digest it records is that record's); the undeclared one under the real registry.
+            lineage = lambda name: _lineage_of(model) if name is not None else contextlib.nullcontext()
             for name in (None, DEC):
-                runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, set_source=name)
-                metadata = v2._v5_metadata(runtime)
-                self.assertEqual(set_source.read_declaration(metadata), set_source.run_declaration(name))
+                with lineage(name):
+                    runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, set_source=name)
+                    metadata = v2._v5_metadata(runtime)
+                    self.assertEqual(set_source.read_declaration(metadata), set_source.run_declaration(name))
                 if name is None:
                     self.assertFalse({'set_source', 'set_source_sha256'} & set(metadata))
                 paths[name] = Path(directory) / f'{name}.pt'
                 v2.save_checkpoint(paths[name], runtime)
-            self.assertEqual(v2.load_checkpoint(paths[DEC], enable_v5=True, set_source=DEC).set_source, DEC)
+            with lineage(DEC):
+                self.assertEqual(v2.load_checkpoint(paths[DEC], enable_v5=True, set_source=DEC).set_source, DEC)
             self.assertIsNone(v2.load_checkpoint(paths[None], enable_v5=True).set_source)
             for path, name, recorded in ((paths[DEC], None, DEC), (paths[None], DEC, None)):
                 with self.subTest(name=name):
@@ -674,19 +679,17 @@ class TrainerTests(unittest.TestCase):
             # admitted run's declaration as the expectation; any other expectation (including none for a declared
             # checkpoint) is refused, naming both.
             import numpy as np
-            lineage_patch = _lineage_of(model)
-            lineage_patch.start()
-            self.addCleanup(lineage_patch.stop)
             for name in (None, DEC):
                 other = DEC if name is None else None
                 with self.subTest(expected=other, checkpoint=name):
-                    with self.assertRaises(ValueError) as caught:
+                    with lineage(name), self.assertRaises(ValueError) as caught:
                         v2.export_actor(paths[name], Path(directory) / 'refused.npz', expected_self_moves=True,
                                         expected_set_source=other)
                     self.assertIn(f"v5 checkpoint export: built on set source '{name or 'pinned'}', but this consumer is built on "
                                   f"'{other or 'pinned'}'", str(caught.exception))
                 out = Path(directory) / f'{name}.npz'
-                v2.export_actor(paths[name], out, expected_self_moves=True, expected_set_source=name)
+                with lineage(name):
+                    v2.export_actor(paths[name], out, expected_self_moves=True, expected_set_source=name)
                 with np.load(out) as archive:
                     metadata = json.loads(archive['metadata_json'].tobytes())
                 with self.subTest(exported=name):
@@ -1172,7 +1175,7 @@ class MechanicsTrainerTests(unittest.TestCase):
         import numpy as np
         from pokezero import v2_trainer as v2, mechanics_revision as m
         model, loss, train = tt.configurations()
-        with tempfile.TemporaryDirectory() as directory, _registered(REV):
+        with tempfile.TemporaryDirectory() as directory, _registered(REV), _lineage_of(model):
             paths = {}
             for revision in (None, REV):
                 runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, set_source=DEC,
@@ -1193,9 +1196,8 @@ class MechanicsTrainerTests(unittest.TestCase):
                 v2.create(model, loss, train, enable_v5=True, self_moves=True, mechanics_revision=REV)
             for revision in (None, REV):
                 out = Path(directory) / f'{revision}.npz'
-                with _lineage_of(model):
-                    v2.export_actor(paths[revision], out, expected_self_moves=True, expected_set_source=DEC,
-                                    expected_mechanics_revision=revision)
+                v2.export_actor(paths[revision], out, expected_self_moves=True, expected_set_source=DEC,
+                                expected_mechanics_revision=revision)
                 with np.load(out) as archive:
                     metadata = json.loads(archive['metadata_json'].tobytes())
                 with self.subTest(exported=revision):
