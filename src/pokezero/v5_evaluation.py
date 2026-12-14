@@ -565,8 +565,8 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     from .category_vocab import CategoryVocabulary
     from .live_protocol_actor import ActorContract,_vocab_sha
     from gpu_engine import v4_encoder,public_belief
-    from gpu_engine.v5_live_protocol import archive_law,archive_set_source,load_factory
-    from . import set_source as declared_source
+    from gpu_engine.v5_live_protocol import archive_law,archive_mechanics_revision,archive_set_source,load_factory
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
     script=Path(__file__).resolve().parents[2]/'gpu_engine'/'gender_policy.cjs'
     code="const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
     compiled=json.loads(subprocess.check_output([runtime['showdown']['node']['path'],'-e',code,str(script),
@@ -576,7 +576,15 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     # on the same one, and every table and vocabulary is rebuilt from the pin and checked against its lineage.
     set_source=archive_set_source(request.archive_path)
     declared_source.require_equal(set_source,declared_source.runtime_declaration(runtime)[0],context='evaluation runtime')
-    vocabulary=Artifact(**runtime['category_vocabulary']).document();original=ActorContract.for_set_source(set_source)
+    # A declared mechanics revision likewise: the archive names it, the runtime declares the same one, and the runtime's
+    # mechanics checkout is at it (an undeclared archive and runtime are evaluated exactly as before).
+    mechanics=archive_mechanics_revision(request.archive_path)
+    declared_mechanics.require_equal(mechanics,declared_mechanics.read_declaration(runtime,context='runtime'),
+        context='evaluation runtime')
+    vocabulary=Artifact(**runtime['category_vocabulary']).document();original=ActorContract.for_set_source(set_source,mechanics)
+    if mechanics is not None and runtime['showdown']['commit']!=original.showdown_revision:
+        raise ValueError(f"evaluation runtime: the mechanics checkout is at {runtime['showdown']['commit']!r}, but the "
+                         f"archive is built on mechanics revision {mechanics}")
     v=CategoryVocabulary(tuple(vocabulary['tokens']),vocabulary['oov_buckets'],vocabulary['aliases'])
     if _vocab_sha(v)!=original.category_vocab_sha256:raise ValueError('original categorical row order required')
     if set_source is None:
@@ -596,7 +604,8 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
         expected_category_vocabulary_sha256=category_binding(v),
         expected_label_vocabulary_sha256=protocol['label_vocabulary_sha256'],compute_dtype=compute_dtype,learner_seconds=60.,
         deterministic=protocol['deterministic'],enable_v5=True,
-        allow_maybe_trapped_switches=allow_maybe_trapped_switches,expected_set_source=set_source)
+        allow_maybe_trapped_switches=allow_maybe_trapped_switches,expected_set_source=set_source,
+        expected_mechanics_revision=mechanics)
     if run._sha(factory.config.metadata())!=protocol['model_sha256']:raise ValueError('exact frozen evaluation model configuration differs')
     return factory
 

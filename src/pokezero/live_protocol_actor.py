@@ -161,6 +161,10 @@ class ActorContract:
     # from, None = the default. In the identity only when declared, so every existing contract hash is unchanged; a
     # declared contract's source, vocabulary and size are its lineage's (for_set_source).
     set_source: str | None = None
+    # A declared mechanics revision (pokezero.mechanics_revision): the Showdown commit the served checkpoint's engine
+    # mechanics follow when it is not the champion's, None = the champion's. In the identity only when declared; a
+    # declared contract's showdown_revision is exactly this revision (for_set_source).
+    mechanics_revision: str | None = None
 
     def __post_init__(self):
         _require(all(_hex(v) for v in (self.checkpoint_sha256,
@@ -201,6 +205,11 @@ class ActorContract:
             _require(tuple(type(v) for v in fields) == (str, str, int)
                      and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
                      f"actor contract: set source '{self.set_source}' needs its lineage's source, vocabulary and size")
+        if self.mechanics_revision is not None:
+            from .mechanics_revision import check as check_mechanics
+            revision = check_mechanics(self.mechanics_revision, context='actor contract')   # exactly a registered str
+            _require(type(self.showdown_revision) is str and self.showdown_revision == revision,
+                     f'actor contract: mechanics revision {revision} needs it as its showdown_revision')
 
     def _field_values(self):
         return tuple(getattr(self, f.name) for f in _dataclass_fields(self))
@@ -223,18 +232,23 @@ class ActorContract:
         return hash(self._field_values())
 
     @classmethod
-    def for_set_source(cls, name):
-        """The champion contract with a declared set source's source, vocabulary and size (and the set_source field);
-        None gives the champion contract itself. Mechanics (showdown_revision), masks and the model binding are the
-        champion's: callers replace checkpoint and model bindings as before."""
-        champion = cls.champion()
-        if name is None:
-            return champion
-        from .set_source import lineage
-        record = lineage(name)
-        return replace(champion, belief_set_source_hash=record.source_hash,
-                       category_vocab_sha256=record.category_vocabulary_sha256,
-                       categorical_vocab_size=record.category_vocab_size, set_source=record.pin)
+    def for_set_source(cls, name, mechanics_revision=None):
+        """The champion contract with a declared set source's source, vocabulary and size (and the set_source field),
+        and a declared mechanics revision as its showdown_revision (and the mechanics_revision field); None for both gives
+        the champion contract itself. Masks and the model binding are the champion's: callers replace checkpoint and model
+        bindings as before."""
+        from .mechanics_revision import check as check_mechanics
+        revision = check_mechanics(mechanics_revision, context='actor contract')
+        contract = cls.champion()
+        if name is not None:
+            from .set_source import lineage
+            record = lineage(name)
+            contract = replace(contract, belief_set_source_hash=record.source_hash,
+                               category_vocab_sha256=record.category_vocabulary_sha256,
+                               categorical_vocab_size=record.category_vocab_size, set_source=record.pin)
+        if revision is not None:
+            contract = replace(contract, showdown_revision=revision, mechanics_revision=revision)
+        return contract
 
     @classmethod
     def champion(cls):
@@ -254,6 +268,7 @@ class ActorContract:
         if not identity['self_moves']:del identity['self_moves']
         if identity['set_posterior_law'] is None:del identity['set_posterior_law']
         if identity['set_source'] is None:del identity['set_source']
+        if identity['mechanics_revision'] is None:del identity['mechanics_revision']
         return identity
 
     @property

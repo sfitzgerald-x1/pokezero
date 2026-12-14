@@ -118,6 +118,15 @@ def archive_set_source(path):
     return read_declaration(metadata,context='v5 archive')[0]
 
 
+def archive_mechanics_revision(path):
+    """The mechanics revision an actor archive's metadata declares (None = the champion's), read like archive_set_source:
+    it only chooses the contract; load_factory binds the digest and refuses any difference."""
+    from pokezero.mechanics_revision import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    return read_declaration(metadata,context='v5 archive')
+
+
 def take_declaration(metadata,*,contract,catalog):
     """V2 self_moves: the serving contract and B2 catalog for an archive with this metadata. Its declared self_moves
     (v5_model.export writes metadata['self_moves'] only when on; absent = off) is TAKEN, never refused: an on archive is
@@ -137,6 +146,9 @@ def take_declaration(metadata,*,contract,catalog):
         context='v5 serving contract')
     if getattr(contract,'set_source',None) is not None and catalog.source.source_hash!=contract.belief_set_source_hash:
         raise ValueError(f"v5 serving catalog: its source is not set source '{contract.set_source}''s")
+    from pokezero import mechanics_revision as declared_mechanics   # likewise refused, never taken
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata,context='v5 archive'),
+        getattr(contract,'mechanics_revision',None),context='v5 serving contract')
     if contract.set_posterior_law!=getattr(catalog.masks,'set_posterior_law',None):
         raise ValueError('serving contract and catalog set_posterior_law differ')
     require_equal_declaration(read_declaration(metadata,context='v5 archive'),catalog_law_declaration(catalog),
@@ -152,9 +164,11 @@ def take_declaration(metadata,*,contract,catalog):
 
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
         expected_category_vocabulary_sha256,expected_label_vocabulary_sha256,compute_dtype='float32',
-        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None):
+        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None,
+        expected_mechanics_revision=None):
     """Load only the externally digest-bound explicit v5 archive, never legacy. ``expected_set_source``: the declared set
-    source the catalog and contract are built on (None = the default); the archive must declare exactly it."""
+    source the catalog and contract are built on (None = the default); the archive must declare exactly it.
+    ``expected_mechanics_revision`` likewise (None = the champion's)."""
     _host()
     if enable_v5 is not True:raise ValueError('explicit v5 protocol enablement required')
     if (type(contract) is not live.ActorContract or type(deterministic) is not bool or compute_dtype not in ('float32','bfloat16')
@@ -165,12 +179,18 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     params,config,metadata=model.load(archive,enable_v5=True,
         expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source)
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source,
+        expected_mechanics_revision=expected_mechanics_revision)
     # Duck-typed contracts of existing callers and tests carry no set_source: they are undeclared, exactly as before.
     declared=getattr(contract,'set_source',None)
     if declared!=expected_set_source:
         raise ValueError(f"v5 factory: the contract's set source {declared!r} is not the expected {expected_set_source!r}")
-    if declared is not None:contract.require_set_source_fields()   # a contract changed after construction is refused here
+    mechanics=getattr(contract,'mechanics_revision',None)
+    if mechanics!=expected_mechanics_revision:
+        raise ValueError(f"v5 factory: the contract's mechanics revision {mechanics!r} is not the expected "
+                         f"{expected_mechanics_revision!r}")
+    if declared is not None or mechanics is not None:
+        contract.require_set_source_fields()   # a contract changed after construction is refused here
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.

@@ -84,9 +84,11 @@ def prepare(args):
         # V2 self_moves: the config's optional declaration (absent = off); Plan refuses a non-bool value.
         plan = smoke.build_plan(config['bank'], profile, labels, category, arm=args.arm, iterations=args.iterations,
             self_moves=config.get('self_moves', False), set_posterior_law=config.get('set_posterior_law'),
-            set_source=config.get('set_source'))
-        from pokezero import set_source as declared_source
+            set_source=config.get('set_source'), mechanics_revision=config.get('mechanics_revision'))
+        from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
         declared_source.require_equal(declared_source.runtime_declaration(runtime)[0], plan.set_source, context='runtime')
+        declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime, context='runtime'),
+                                         plan.mechanics_revision, context='runtime')
         inputs = worker.Inputs(plan, profile, json.dumps(runtime), json.dumps(vocabulary), json.dumps(gender), runs._sha(plan.manifest()))
         declared = dict(config_sha256=hashlib.sha256(blob).hexdigest())
     else:
@@ -131,7 +133,8 @@ def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None):
     params, config, meta = v5_model.load(Path(root, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
-        expected_set_source=getattr(plan, 'set_source', None))
+        expected_set_source=getattr(plan, 'set_source', None),
+        expected_mechanics_revision=getattr(plan, 'mechanics_revision', None))
     if config != plan.model:raise ValueError('loaded actor configuration differs from plan')
     from gpu_engine.private_self_moves import check_run_actor,checked_actor_initializer
     initializer=checked_actor_initializer(meta,plan_self_moves=plan.self_moves,snapshot=snapshot,root=root)
@@ -1243,7 +1246,8 @@ def main(argv=None, *, distribution=None):
             # A branch's first load reads the SOURCE checkpoint: it may predate the layer and use another rank count.
             calc_warm_start=not own_checkpoint, allow_world_size_change=branch is not None and not own_checkpoint,
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=branch is not None and not own_checkpoint,
-            set_source=getattr(plan, 'set_source', None), **placement)
+            set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
+            **placement)
         if lr_start is not None:
             _validated_on_all_ranks(distribution, lambda: _validate_lr_start_reports(
                 runtime, reports, plan, lr_start_policy, origin=origin,
@@ -1264,7 +1268,8 @@ def main(argv=None, *, distribution=None):
             expected_model_config=plan.model, expected_loss_config=plan.loss, expected_train_config=plan.train,
             device='cuda', expected_self_moves=plan.self_moves, off_provenance=proof, rewarm=rewarm,
             damage_calc=damage_calc, calc_warm_start=True, set_posterior_law=getattr(plan, 'set_posterior_law', None),
-            v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None), **placement)
+            v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
+            mechanics_revision=getattr(plan, 'mechanics_revision', None), **placement)
 
         def check_parent_origin():
             if (runtime.steps, runtime.rows, runtime.window.end_game) != origin:
@@ -1285,7 +1290,8 @@ def main(argv=None, *, distribution=None):
         if model != plan.model or loss != plan.loss or train != initial_train:raise ValueError('initial checkpoint recipe differs from plan')
         runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, device='cuda',
             self_moves=plan.self_moves, damage_calc=damage_calc, set_posterior_law=getattr(plan, 'set_posterior_law', None),
-            v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None), **placement)
+            v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
+            mechanics_revision=getattr(plan, 'mechanics_revision', None), **placement)
         if v5_calc is not None:
             from pokezero import v5_calc_model as v5_layer
             missing, unexpected = runtime.model.load_state_dict(weights, strict=False)
