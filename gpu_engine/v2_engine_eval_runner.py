@@ -8,6 +8,7 @@ attempts per match; see the section header below."""
 import argparse
 from dataclasses import asdict, dataclass, replace
 from functools import partial
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -264,10 +265,11 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
 # ---------------------------------------------------------------------------------------------------- declared path
 # A DECLARED run (its declaration names a set source and a mechanics revision) is evaluated here and only here, one
 # match (candidate milestone, opponent, bank) per call:
-# - its world (set source and vocabulary through set_source.load, the contract through ActorContract.for_set_source,
-#   the verified checkout and identities through declared_binding.effective_binding) is compared, binding by binding
-#   and in both directions, with the caller's DeclaredExpectations (the frozen plan, the run declaration and the
-#   verified runtime), never with archive metadata;
+# - its world is the run's rule set: pokezero.rulesets.of on the run's and each archive's own pair must give the
+#   expected rule set by name. Set source and vocabulary come through set_source.load, the contract through
+#   ActorContract.for_set_source, the verified checkout and identities through declared_binding.effective_binding;
+#   each binding is compared, in both directions, with the caller's DeclaredExpectations (the frozen plan, the run
+#   declaration and the verified runtime), never with archive metadata;
 # - no champion is loaded;
 # - device tables are reused only when every binding of the world AND the encoder masks are equal (_TableCache);
 # - make_batch runs only after both sides are verified to carry the same world (_declared_batch);
@@ -313,7 +315,7 @@ def _refuse_declared_run(request):
                                       f'evaluate_declared, never by the original panels')
 
 
-_EXPECTATION_FIELDS = ('set_source', 'mechanics_revision', 'compiled_tree_sha256', 'dex_sha256',
+_EXPECTATION_FIELDS = ('ruleset', 'set_source', 'mechanics_revision', 'compiled_tree_sha256', 'dex_sha256',
                        'category_vocabulary_binding', 'category_vocab_size', 'label_vocabulary_sha256',
                        'set_posterior_law', 'set_posterior_law_sha256', 'self_moves', 'v5_calc_sha256')
 
@@ -322,7 +324,10 @@ _EXPECTATION_FIELDS = ('set_source', 'mechanics_revision', 'compiled_tree_sha256
 class DeclaredExpectations:
     """What a declared match must find, from the frozen plan, the run declaration and the verified runtime (never from
     an archive). Every field is required and exactly typed. Consumers never read these attributes: ``_expected`` reads
-    the instance's own values once, checks them, and returns the plain dict every consumer of one call uses."""
+    the instance's own values once, checks them, and returns the plain dict every consumer of one call uses. The rule
+    set (pokezero.rulesets, by name) must be the record of exactly this set source, mechanics revision and compiled
+    simulator tree."""
+    ruleset: str
     set_source: str
     mechanics_revision: str
     compiled_tree_sha256: str
@@ -344,7 +349,7 @@ class DeclaredExpectations:
         if type(world) is not dict or type(model_bindings) is not dict:
             raise DeclaredEvaluationError('declared expectations: the plan blocks are dicts')
         b = model_bindings
-        return cls(world['set_source'], world['mechanics_revision'], world['simulator_compiled_tree_sha256'],
+        return cls(world['ruleset'], world['set_source'], world['mechanics_revision'], world['simulator_compiled_tree_sha256'],
                    dex_sha256, b['category_vocabulary_binding'], b['category_vocab_size'], b['label_vocabulary_sha256'],
                    b['set_posterior_law'], b['set_posterior_law_sha256'], b['self_moves'], b['v5_calc_sha256'])
 
@@ -352,7 +357,7 @@ class DeclaredExpectations:
 def _expected(expectations):
     """The expectations' own values (the instance ``__dict__``, after an exact-type check), checked with exact types
     before any comparison, as a fresh plain dict: what every consumer of the call reads."""
-    from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law
+    from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law, rulesets
     from pokezero import set_source as declared_source
     context = 'declared expectations'
     if type(expectations) is not DeclaredExpectations:
@@ -361,23 +366,31 @@ def _expected(expectations):
     if type(values) is not dict or set(values) != set(_EXPECTATION_FIELDS):
         raise DeclaredEvaluationError(f'{context}: the expectations do not carry exactly their fields')
     e = {name: values[name] for name in _EXPECTATION_FIELDS}
-    if type(e['set_source']) is not str or type(e['mechanics_revision']) is not str:
-        raise DeclaredEvaluationError(f'{context}: a set source and a mechanics revision are both required, as strs')
+    if type(e['ruleset']) is not str or type(e['set_source']) is not str or type(e['mechanics_revision']) is not str:
+        raise DeclaredEvaluationError(f'{context}: a rule set, a set source and a mechanics revision are all required, '
+                                      f'as strs')
     if not all(_hex(e[name]) for name in _DIGESTS):
         raise DeclaredEvaluationError(f'{context}: every digest is an exact sha256 hex str')
     if (type(e['category_vocab_size']) is not int or e['category_vocab_size'] <= 0 or type(e['self_moves']) is not bool
             or type(e['set_posterior_law']) is not int):
         raise DeclaredEvaluationError(f'{context}: a positive int vocabulary size, a bool self_moves and an int '
                                       f'posterior law are required')
+    # The rule set by name: its record (read once, as its checked identity) names exactly this world.
+    record = rulesets.get(e['ruleset']).identity()   # refused by name while not usable on this tree
+    if (record['set_source'], record['mechanics_revision'], record['simulator_compiled_tree_sha256']) != (
+            e['set_source'], e['mechanics_revision'], e['compiled_tree_sha256']):
+        raise DeclaredEvaluationError(f"{context}: rule set '{e['ruleset']}' is not this set source, mechanics revision "
+                                      f"and compiled simulator tree")
+    e['ruleset_sha256'] = hashlib.sha256(_canon(record).encode()).hexdigest()
     declared_source.check(e['set_source'], context=context)
     declared_mechanics.check(e['mechanics_revision'], context=context)
     law.check(e['set_posterior_law'], context=context)
     if law.run_declaration(e['set_posterior_law'], e['set_source']) != (e['set_posterior_law'],
                                                                         e['set_posterior_law_sha256']):
         raise DeclaredEvaluationError(f'{context}: the posterior law hash is not the one its law and set source give')
-    record = declared_source.lineage(e['set_source'])
+    lineage = declared_source.lineage(e['set_source'])
     if (e['category_vocabulary_binding'], e['category_vocab_size'], e['label_vocabulary_sha256']) != (
-            record.category_vocabulary_binding, record.category_vocab_size, record.label_vocabulary_sha256):
+            lineage.category_vocabulary_binding, lineage.category_vocab_size, lineage.label_vocabulary_sha256):
         raise DeclaredEvaluationError(f"{context}: the vocabularies are not set source '{e['set_source']}''s lineage's")
     return e
 
@@ -403,7 +416,7 @@ def _verify_world(expected, declaration, runtime, checkout):
     them against the registries."""
     from types import SimpleNamespace
     from pokezero import declared_binding, mechanics_revision as declared_mechanics, posterior_law_flag as law
-    from pokezero import set_source as declared_source
+    from pokezero import rulesets, set_source as declared_source
     from pokezero.v5_model import V5ModelConfig
     e = expected   # the dict _expected returned, in this call
     if type(e) is not dict:
@@ -432,6 +445,8 @@ def _verify_world(expected, declaration, runtime, checkout):
         ('verified checkout', 'compiled_tree_sha256', checkout.compiled_tree_sha256, e['compiled_tree_sha256']),
         ('verified checkout', 'dex_sha256', checkout.dex_sha256, e['dex_sha256']),
     ])
+    # the run's own pair names the expected rule set (read once, as the record's checked identity)
+    _require_equal([('run declaration', 'rule set', rulesets.of(source, revision).identity()['name'], e['ruleset'])])
     binding = declared_binding.effective_binding(run, checkout, context='declared evaluation')
     identity = binding.identity()
     _require_equal([('effective binding', name, identity[name], getattr(e, attr)) for name, attr in (
@@ -448,7 +463,8 @@ def _verify_world(expected, declaration, runtime, checkout):
 def _world_identity(binding, expected, *, belief_source_hash, constructor_tree_sha256):
     """Every binding of one declared world: the effective binding's identity plus the law hash, the belief source and
     the constructor metadata's compiled tree."""
-    return dict(binding.identity(), set_posterior_law_sha256=expected['set_posterior_law_sha256'],
+    return dict(binding.identity(), ruleset=expected['ruleset'], ruleset_sha256=expected['ruleset_sha256'],
+                set_posterior_law_sha256=expected['set_posterior_law_sha256'],
                 belief_source_hash=belief_source_hash, constructor_compiled_tree_sha256=constructor_tree_sha256)
 
 
@@ -566,7 +582,7 @@ def _v5_opponent(model_config, tables):
 def _declared_actor(request, world, cache, *, role):
     """A declared archive of the run (candidate or anchor) against the world's expectations, never its own metadata."""
     from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law
-    from pokezero import set_source as declared_source, v5_run
+    from pokezero import rulesets, set_source as declared_source, v5_run
     from pokezero.checkpoint_self_moves import archive_self_moves
     from . import v5_model
     from .v5_live_protocol import archive_mechanics_revision, archive_set_source
@@ -574,9 +590,10 @@ def _declared_actor(request, world, cache, *, role):
     context = f'declared {role} archive'
     # The archive's own declarations, read unbound only to refuse a difference by name before anything is loaded; the
     # bound comparison (digest, lineage vocabularies, calculator commitment) is v5_model.load's.
-    declared_source.require_equal(archive_set_source(request.archive_path), e['set_source'], context=context)
-    declared_mechanics.require_equal(archive_mechanics_revision(request.archive_path), e['mechanics_revision'],
-                                     context=context)
+    pair = archive_set_source(request.archive_path), archive_mechanics_revision(request.archive_path)
+    declared_source.require_equal(pair[0], e['set_source'], context=context)
+    declared_mechanics.require_equal(pair[1], e['mechanics_revision'], context=context)
+    _require_equal([(role + ' archive', 'rule set', rulesets.of(*pair).identity()['name'], e['ruleset'])])
     params, model_config, actor = v5_model.load(request.archive_path,
         expected_archive_sha256=request.snapshot.archive_sha256,
         expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,

@@ -2,9 +2,10 @@
 directions, expectations compared binding by binding, table reuse only on every binding plus the encoder masks (T1),
 no batch across two worlds (T2), and immutable numbered match attempts.
 
-No real archive, checkpoint or device run is used. The mechanics registry is empty until the engine's revision lands,
-so registered revisions here are stand-ins patched into ``mechanics_revision.DECLARABLE`` for the test only, as the
-set-source tests do; the set source is the registered lineage."""
+No real archive, checkpoint or device run is used. The world is the registered December rule set (pokezero.rulesets)
+and its set-source lineage. Its mechanics revision is not declarable on this tree yet, so tests register it, and a
+stand-in revision with no rule set, by patching ``mechanics_revision.DECLARABLE`` for the test only, as the set-source
+and rule-set tests do; the checkout's git state is stubbed at that revision."""
 
 import ast
 from dataclasses import replace
@@ -13,7 +14,6 @@ import json
 import os
 from pathlib import Path
 import stat
-import subprocess
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
@@ -22,13 +22,14 @@ from unittest import mock
 import numpy as np
 
 from gpu_engine import v2_engine_eval_runner as runner
-from pokezero import mechanics_revision, posterior_law_flag as law, set_source
+from pokezero import mechanics_revision, posterior_law_flag as law, rulesets, set_source
 
 
 DEC = 'sets-24c80eef'
-REV = '0123456789abcdef0123456789abcdef01234567'
-OTHER_REV = 'fedcba9876543210fedcba9876543210fedcba98'
-TREE = 'c' * 64
+RULESET = 'gen3rb-2026-12'
+REV = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'   # the December rule set's mechanics revision
+OTHER_REV = 'fedcba9876543210fedcba9876543210fedcba98'   # a stand-in revision with no rule set
+TREE = '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059'   # the December rule set's compiled tree
 CALC = 'e' * 64
 BLOCK = dict(bootstrap_draws=200, bootstrap_generator='python_random.Random', bootstrap_seed=7, cap=0.0,
              cluster_score='mean_of_two_seats', interval='percentile_bootstrap_whole_cluster', interval_level=.9,
@@ -41,7 +42,7 @@ def _registered(*revisions):
 
 def _expectations(revision=REV, **overrides):
     record = set_source.LINEAGES[DEC]
-    values = dict(set_source=DEC, mechanics_revision=revision, compiled_tree_sha256=TREE, dex_sha256='d' * 64,
+    values = dict(ruleset=RULESET, set_source=DEC, mechanics_revision=revision, compiled_tree_sha256=TREE, dex_sha256='d' * 64,
                   category_vocabulary_binding=record.category_vocabulary_binding,
                   category_vocab_size=record.category_vocab_size,
                   label_vocabulary_sha256=record.label_vocabulary_sha256, set_posterior_law=3,
@@ -71,74 +72,61 @@ def _archive(directory, name, metadata):
     return path
 
 
-def _git_repo(root, text):
-    run = lambda *a: subprocess.run(['git', '-C', str(root), *a], check=True, capture_output=True, text=True)
-    run('init', '-q')
-    run('config', 'user.email', 'unit@example.invalid'); run('config', 'user.name', 'unit')
-    (root / 'dist').mkdir()
-    (root / 'tracked.txt').write_text(text)
-    run('add', '-A'); run('commit', '-q', '-m', 'unit')
-    return run('rev-parse', 'HEAD').stdout.strip()
-
-
 class _Checkouts(unittest.TestCase):
-    """Real verified checkouts on throwaway git repositories (Node's compiled tree and the dex load are stubbed)."""
+    """Verified checkouts of the December mechanics revision on two folders that differ only in their dex (git state,
+    Node's compiled tree and the dex load are stubbed): two worlds of one rule set whose contracts have equal masks."""
 
     def setUp(self):
         from pokezero.dex import ShowdownDex
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
-        self.heads = {}
-        for label in ('a', 'b'):
-            root = self.base / label
-            root.mkdir()
-            self.heads[label] = _git_repo(root, label + '\n')
-        registered = _registered(*self.heads.values())
-        registered.start()
-        self.addCleanup(registered.stop)
-        patch = mock.patch('pokezero.v5_worker._record', return_value=None)
-        patch.start()
-        self.addCleanup(patch.stop)
-        self.dex = ShowdownDex(moves={}, species={}, type_chart={'fire': {'water': 1}})
+        self.dexes = {'a': ShowdownDex(moves={}, species={}, type_chart={'fire': {'water': 1}}),
+                      'b': ShowdownDex(moves={}, species={}, type_chart={'fire': {'grass': 3}})}
+        for label in self.dexes:
+            (self.base / label).mkdir()
+        for patch in (_registered(REV, OTHER_REV), mock.patch('pokezero.v5_worker._record', return_value=None),
+                      mock.patch('pokezero.declared_binding._git_state', return_value=(REV, ''))):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def runtime(self, label):
-        head = self.heads[label]
-        return dict(showdown=dict(root=str(self.base / label), commit=head, compiled_tree_sha256=TREE,
+        return dict(showdown=dict(root=str(self.base / label), commit=REV, compiled_tree_sha256=TREE,
                                   node=dict(path='/unit/node', sha256='9' * 64)),
-                    set_source=dict(name=DEC, root='/unit/sets'), mechanics_revision=head)
+                    set_source=dict(name=DEC, root='/unit/sets'), mechanics_revision=REV)
 
     def checkout(self, label):
         from pokezero import declared_binding
         from pokezero.live_protocol_actor import ActorContract
         tree = json.dumps(dict(sha256=TREE, files=1))
         with mock.patch('subprocess.check_output', side_effect=[tree, tree]), \
-                mock.patch('pokezero.dex.load_showdown_dex', side_effect=lambda root: self.dex):
+                mock.patch('pokezero.dex.load_showdown_dex', side_effect=lambda root: self.dexes[label]):
             return declared_binding.verify_mechanics_checkout(
-                self.runtime(label), ActorContract.for_set_source(DEC, self.heads[label]), context='unit')
+                self.runtime(label), ActorContract.for_set_source(DEC, REV), context='unit')
 
     def expectations(self, label, **overrides):
         from pokezero import declared_binding
-        return _expectations(self.heads[label], dex_sha256=declared_binding.dex_sha256(self.dex), **overrides)
+        return _expectations(**dict(dict(dex_sha256=declared_binding.dex_sha256(self.dexes[label])), **overrides))
 
     def verify(self, label, *, declaration=None, runtime=None, expectations=None):
         with mock.patch('pokezero.v5_model.V5ModelConfig.from_metadata', return_value=_model()):
             return runner._verify_world(runner._expected(expectations or self.expectations(label)),
-                                        declaration or _declaration(self.heads[label]),
-                                        runtime or self.runtime(label), self.checkout(label))
+                                        declaration or _declaration(REV), runtime or self.runtime(label),
+                                        self.checkout(label))
 
     def world(self, label):
         binding, _ = self.verify(label)
         identity = runner._world_identity(binding, runner._expected(self.expectations(label)),
                                           belief_source_hash=set_source.LINEAGES[DEC].source_hash,
                                           constructor_tree_sha256=TREE)
-        return NS(identity=identity, engine=NS(struggle=0), metadata={'vocabulary': {'moves': []}}, dex=self.dex)
+        return NS(identity=identity, engine=NS(struggle=0), metadata={'vocabulary': {'moves': []}},
+                  dex=self.dexes[label])
 
     def contract(self, label, **overrides):
         from pokezero.live_protocol_actor import ActorContract
         values = dict(checkpoint_sha256='1' * 64, model_config_sha256='2' * 64, self_moves=True, set_posterior_law=3)
         values.update(overrides)
-        return replace(ActorContract.for_set_source(DEC, self.heads[label]), **values)
+        return replace(ActorContract.for_set_source(DEC, REV), **values)
 
 
 class ExpectationTests(unittest.TestCase):
@@ -155,10 +143,19 @@ class ExpectationTests(unittest.TestCase):
                 'no law hash': dict(set_posterior_law_sha256=None), 'another law hash': dict(set_posterior_law_sha256='7' * 64),
                 'the other law version': dict(set_posterior_law=2), 'self_moves as int': dict(self_moves=1),
                 'no calculator commitment': dict(v5_calc_sha256=None), 'upper-case calculator': dict(v5_calc_sha256='E' * 64),
+                'no rule set': dict(ruleset=None), 'an unknown rule set': dict(ruleset='gen3rb-2099-01'),
+                "the April rule set": dict(ruleset='gen3rb-2026-04'),
+                "a tree other than the rule set's": dict(compiled_tree_sha256='f' * 64),
             }
             for label, overrides in bad.items():
                 with self.subTest(label=label), self.assertRaises(ValueError):
                     _expectations(**overrides)
+        with _registered(REV, OTHER_REV), self.assertRaisesRegex(ValueError, f"rule set '{RULESET}' is not this"):
+            _expectations(revision=OTHER_REV)
+
+    def test_the_december_rule_set_is_refused_by_name_until_its_revision_is_declarable(self):
+        with _registered(), self.assertRaisesRegex(ValueError, f"rule set '{RULESET}' is registered but not usable"):
+            _expectations()
 
     def test_consumers_read_the_checked_values_not_the_attributes(self):
         class Name(str):
@@ -192,7 +189,7 @@ class ExpectationTests(unittest.TestCase):
     def test_expectations_from_the_plan_blocks(self):
         with _registered(REV):
             expected = _expectations()
-            world = dict(set_source=DEC, mechanics_revision=REV, simulator_compiled_tree_sha256=TREE)
+            world = dict(ruleset=RULESET, set_source=DEC, mechanics_revision=REV, simulator_compiled_tree_sha256=TREE)
             bindings = {k: getattr(expected, k) for k in ('category_vocabulary_binding', 'category_vocab_size',
                         'label_vocabulary_sha256', 'set_posterior_law', 'set_posterior_law_sha256', 'self_moves',
                         'v5_calc_sha256')}
@@ -206,12 +203,14 @@ class WorldVerificationTests(_Checkouts):
         binding, model = self.verify('a')
         identity = binding.identity()
         self.assertEqual((identity['set_source'], identity['mechanics_revision'], identity['v5_calc_sha256'],
-                          identity['set_posterior_law']), (DEC, self.heads['a'], CALC, 3))
+                          identity['set_posterior_law']), (DEC, REV, CALC, 3))
+        world = self.world('a')
+        self.assertEqual((world.identity['ruleset'], world.identity['ruleset_sha256']),
+                         (RULESET, rulesets.get(RULESET).sha256))
         self.assertEqual(identity['checkout']['dex_sha256'], self.expectations('a').dex_sha256)
 
     def test_each_binding_is_compared_in_both_directions(self):
-        head = self.heads['a']
-        decl = _declaration(head)
+        decl = _declaration(REV)
         rt = self.runtime('a')
         without = lambda doc, *keys: {k: v for k, v in doc.items() if k not in keys}
         cases = {
@@ -226,12 +225,17 @@ class WorldVerificationTests(_Checkouts):
             'another runtime tree': (dict(runtime=dict(rt, showdown=dict(rt['showdown'], compiled_tree_sha256='f' * 64))), 'runtime has compiled_tree_sha256'),
             'another expected tree': (dict(expectations=self.expectations('a', compiled_tree_sha256='f' * 64)), 'runtime has compiled_tree_sha256'),
             'another expected dex': (dict(expectations=self.expectations('a', dex_sha256='f' * 64)), 'verified checkout has dex_sha256'),
-            'another expected revision': (dict(expectations=self.expectations('b')), 'run declaration has mechanics_revision'),
+            "the other checkout's dex": (dict(expectations=self.expectations('b')), 'verified checkout has dex_sha256'),
+            'a run on a pair with no rule set': (dict(declaration=_declaration(OTHER_REV)), 'run declaration has mechanics_revision'),
         }
         for label, (overrides, message) in cases.items():
             with self.subTest(label=label), self.assertRaises(ValueError) as caught:
                 self.verify('a', **overrides)
             self.assertIn(message, str(caught.exception))
+        with mock.patch.object(rulesets, 'of', return_value=rulesets.get('gen3rb-2026-04')):
+            with self.assertRaisesRegex(ValueError, f"run declaration has rule set 'gen3rb-2026-04', but the "
+                                                    f"expectation is '{RULESET}'"):
+                self.verify('a')
         with mock.patch('pokezero.v5_model.V5ModelConfig.from_metadata',
                         return_value=NS(**dict(vars(_model()), category_vocab_size=916))):
             with self.assertRaisesRegex(ValueError, 'run declaration has category_vocab_size 916'):
