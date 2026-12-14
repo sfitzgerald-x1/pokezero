@@ -17,7 +17,8 @@ BANK_FIELDS=('run_id','pool_sha256','games','batch_rows','model_seed','stream_st
     'constructor_seed_start','sampling_seed_start','gender_seed','gender_root_start','gender_domain','selection_seed','max_requests')
 
 
-def build_plan(bank,profile,labels,category,*,arm='B',iterations=1,self_moves=False,set_posterior_law=None):
+def build_plan(bank,profile,labels,category,*,arm='B',iterations=1,self_moves=False,set_posterior_law=None,set_source=None,
+               mechanics_revision=None):
     """Use genuine Plan types and the original B model/loss/optimizer recipe. `self_moves` (V2) and `set_posterior_law`
     (workstream P's law, 2 or 3; None = off): the plan's declarations; its collectors, exports and actor loads follow them."""
     from . import v5_run as runs,v5_training as training
@@ -29,7 +30,8 @@ def build_plan(bank,profile,labels,category,*,arm='B',iterations=1,self_moves=Fa
             runs._seed(bank[name])
     if bank['model_seed']in (0,1):raise ValueError('smoke initialization must differ from fixed production seeds')
     if arm not in ('A','B','D'):raise ValueError('explicit A/B/D model shape required')
-    config=profile.configurations(labels,category_vocabulary=category,arm=arm,replicate=0)
+    config=profile.configurations(labels,category_vocabulary=category,arm=arm,replicate=0,
+        **({} if set_source is None else dict(set_source=set_source)))
     train=training.TrainConfig(**dict(config['training'],seed=bank['model_seed']))
     if type(iterations)is not int or iterations not in (1,2):raise ValueError('one iteration or fixed two-iteration pipeline required')
     declared=[];batch_index=0
@@ -45,7 +47,7 @@ def build_plan(bank,profile,labels,category,*,arm='B',iterations=1,self_moves=Fa
     return runs.Plan(bank['run_id'],config['model'],config['loss'],train,tuple(declared),bank['pool_sha256'],
         bank['selection_seed'],config['historical_fraction'],config['historical_window'],bank['max_requests'],
         runs.Watchdog(21600 if arm=='D' else 1800),checkpoint_updates=32,discount=config['discount'],self_moves=self_moves,
-        set_posterior_law=set_posterior_law)
+        set_posterior_law=set_posterior_law,set_source=set_source,mechanics_revision=mechanics_revision)
 
 
 
@@ -75,6 +77,9 @@ def teacher_table(store,run_root):
 
 def execute(config,run_root,*,enable_smoke=False,cache_workers=0,model_arm='B',teacher_frame_batch=False,raw_retention_every=1,transient_raw_root=None,teacher_queue_chunks=0,iteration_policy_lag=0):
     """Actual collect -> cache -> original train/checkpoint/export -> JAX load."""
+    from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(config, run_root, context='v5_device_smoke.execute')
     if enable_smoke is not True:raise ValueError('explicit finite smoke execution required')
     if type(raw_retention_every)is not int or raw_retention_every<=0:raise ValueError('positive fixed raw retention interval required')
     if set(config)!=set(('schema','runtime','labels','bank','persistent_cache'))or config['schema']!=SCHEMA:
@@ -86,10 +91,14 @@ def execute(config,run_root,*,enable_smoke=False,cache_workers=0,model_arm='B',t
     from . import v5_worker as worker,v5_run as runs,v5_contract as contract
     runtime=worker._record(config['runtime']);labels=contract.LabelVocabulary(**worker._record(config['labels']))
     profile,vocabulary,gender,category=worker._runtime_metadata(runtime,expected_pool_sha256=config['bank']['pool_sha256'])
+    mechanics=require_metadata_engine_mechanics(runtime,context='v5_device_smoke.execute')
+    from . import set_source as declared_source
+    set_source=declared_source.runtime_declaration(runtime)[0]
     if gender is None:raise ValueError('original gender metadata for declared smoke pool required')
     if type(iteration_policy_lag)is not int or iteration_policy_lag not in (0,1):raise ValueError('explicit zero or one iteration lag required')
     iterations=2 if iteration_policy_lag else 1
-    plan=build_plan(config['bank'],profile,labels,category,arm=model_arm,iterations=iterations)
+    plan=build_plan(config['bank'],profile,labels,category,arm=model_arm,iterations=iterations,
+        set_source=set_source,mechanics_revision=mechanics)
     if (type(teacher_queue_chunks)is not int or not 0<=teacher_queue_chunks<=4
             or teacher_queue_chunks and not teacher_frame_batch):raise ValueError('queue requires explicit D frame batching')
     if type(teacher_frame_batch)is not bool or teacher_frame_batch and model_arm!='D':raise ValueError('frame teacher batching is D-only')
@@ -148,9 +157,11 @@ def execute(config,run_root,*,enable_smoke=False,cache_workers=0,model_arm='B',t
             for name in sorted(set(x['scope']for x in store.matching('RUNTIME_PHASE')))}
         report['training_wall_scope']='TRAIN_CACHES_INCLUSIVE includes original reader/data I/O and training; no pure GPU-training decomposition claimed'
         final=snapshot[0];path=store.resolve(final['archive'],final['archive_sha256'])
-        begin=time.perf_counter();params,actual,metadata=v5_model.load(path,expected_archive_sha256=final['archive_sha256'],
+        begin=time.perf_counter();params,actual,metadata=load_engine_v5_model(path,expected_archive_sha256=final['archive_sha256'],
             expected_checkpoint_sha256=final['checkpoint_sha256'],expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
-            expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256,enable_v5=True)
+            expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256,enable_v5=True,
+            expected_set_source=plan.set_source,expected_mechanics_revision=plan.mechanics_revision,
+            context='v5_device_smoke.execute')
         import jax
         jax.block_until_ready(params)
         if actual!=plan.model:raise ValueError('actual reloaded final B model differs')

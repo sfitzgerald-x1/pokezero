@@ -83,6 +83,7 @@ class PerishCountTests(unittest.TestCase):
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'phase_d_held_volatiles'
 TOLERANCE = 0.10   # pre-stated: each value of a uniform support within 10% of its expected count
+APRIL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'   # the simulator these Encore counts were measured on (December's: test_gpu_engine_sleep_talk_encore_revision)
 
 
 class EncorePosteriorTests(unittest.TestCase):
@@ -101,10 +102,10 @@ class EncorePosteriorTests(unittest.TestCase):
         cells = 0
         for b in (0, 1):
             table = self.sim[f'b{b}']
-            self.assert_uniform({int(v): n for v, n in table['residuals_held'].items()}, protocol.encore_support(0, b))
+            self.assert_uniform({int(v): n for v, n in table['residuals_held'].items()}, protocol.encore_support(0, b, simulator_revision=APRIL))
             for k, counts in table['remaining_after_k_residuals'].items():
-                self.assert_uniform({int(v): n for v, n in counts.items()}, protocol.encore_support(int(k), b));cells += 1
-            self.assertEqual(protocol.encore_support(len(table['remaining_after_k_residuals']) + 1, b), ())   # nobody outlasts 6 + b
+                self.assert_uniform({int(v): n for v, n in counts.items()}, protocol.encore_support(int(k), b, simulator_revision=APRIL));cells += 1
+            self.assertEqual(protocol.encore_support(len(table['remaining_after_k_residuals']) + 1, b, simulator_revision=APRIL), ())   # nobody outlasts 6 + b
         self.assertEqual(cells, 11)
 
     def test_facts_on_real_lines_and_mutants(self):
@@ -152,11 +153,11 @@ class EncorePosteriorTests(unittest.TestCase):
             with self.subTest(facts=facts):
                 counts = {}
                 for seed in range(4000):
-                    out = protocol._write_encores(s, encored, (None, facts), seed, replacement=False, owner=0)
+                    out = protocol._write_encores(s, encored, (None, facts), seed, replacement=False, owner=0, simulator_revision=APRIL)
                     n = int(out.encore_counter[0, 1, 2]);counts[n] = counts.get(n, 0) + 1
                     self.assertEqual(int(out.encore_move[0, 1, 2]), 12)
-                self.assert_uniform(counts, protocol.encore_support(*facts))
-        once = lambda seed: int(protocol._write_encores(s, encored, (None, (1, 1)), seed, replacement=False, owner=0).encore_counter[0, 1, 2])
+                self.assert_uniform(counts, protocol.encore_support(*facts, simulator_revision=APRIL))
+        once = lambda seed: int(protocol._write_encores(s, encored, (None, (1, 1)), seed, replacement=False, owner=0, simulator_revision=APRIL).encore_counter[0, 1, 2])
         self.assertEqual([once(7)] * 3, [once(7), once(7), once(7)])
 
     def test_refusals(self):
@@ -168,9 +169,9 @@ class EncorePosteriorTests(unittest.TestCase):
                                    ((None, (1, 0)), self.world(kind=1), 'PUBLIC_ENCORE_LOCK_DISAGREEMENT'),
                                    ((None, (1, 0)), self.world(pp=0), 'PUBLIC_ENCORE_ZERO_PP')):
             with self.subTest(kind):
-                with self.assertRaisesRegex(ValueError, kind):protocol._write_encores(world, encored, facts, 3, replacement=False, owner=0)
-        out = protocol._write_encores(self.world(pp=0), encored, (None, (1, 0)), 3, replacement=True, owner=0)
-        self.assertIn(int(out.encore_counter[0, 1, 2]), protocol.encore_support(1, 0))
+                with self.assertRaisesRegex(ValueError, kind):protocol._write_encores(world, encored, facts, 3, replacement=False, owner=0, simulator_revision=APRIL)
+        out = protocol._write_encores(self.world(pp=0), encored, (None, (1, 0)), 3, replacement=True, owner=0, simulator_revision=APRIL)
+        self.assertIn(int(out.encore_counter[0, 1, 2]), protocol.encore_support(1, 0, simulator_revision=APRIL))
 
     def test_our_own_encored_active_keeps_no_request_disable_flags(self):
         """Our own request marks every move but the lock disabled (Encore's onDisableMove); with exactly that pattern the
@@ -178,15 +179,15 @@ class EncorePosteriorTests(unittest.TestCase):
         pattern refuses."""
         s = self.world();s = s._replace(disabled=s.disabled.at[0, 1, 2].set(self.j.asarray([True, False, True, False])))
         encored = protocol._mapped_encores(s)
-        out = protocol._write_encores(s, encored, (None, (1, 0)), 3, replacement=False, owner=1)
-        self.assertFalse(bool(self.j.any(out.disabled[0, 1, 2])));self.assertIn(int(out.encore_counter[0, 1, 2]), protocol.encore_support(1, 0))
-        foe = protocol._write_encores(s, encored, (None, (1, 0)), 3, replacement=False, owner=0)   # the opponent's: untouched
+        out = protocol._write_encores(s, encored, (None, (1, 0)), 3, replacement=False, owner=1, simulator_revision=APRIL)
+        self.assertFalse(bool(self.j.any(out.disabled[0, 1, 2])));self.assertIn(int(out.encore_counter[0, 1, 2]), protocol.encore_support(1, 0, simulator_revision=APRIL))
+        foe = protocol._write_encores(s, encored, (None, (1, 0)), 3, replacement=False, owner=0, simulator_revision=APRIL)   # the opponent's: untouched
         self.assertTrue(bool(self.j.array_equal(foe.disabled, s.disabled)))
         for flags in ([False, False, True, False], [True, True, True, False]):
             with self.subTest(flags=flags):
                 bad = s._replace(disabled=s.disabled.at[0, 1, 2].set(self.j.asarray(flags)))
                 with self.assertRaisesRegex(ValueError, 'PUBLIC_ENCORE_REQUEST_DISAGREEMENT'):
-                    protocol._write_encores(bad, encored, (None, (1, 0)), 3, replacement=False, owner=1)
+                    protocol._write_encores(bad, encored, (None, (1, 0)), 3, replacement=False, owner=1, simulator_revision=APRIL)
 
 
 class OwnHeldVolatileAdmissionTests(unittest.TestCase):

@@ -1,0 +1,612 @@
+"""Readers of Truant's state and of an infatuation's source, witnessed against both simulator revisions.
+
+Each reader reads the world's rule from the replay-rule registry (``truant_state``) or holds no rule of its own
+(``hazard_ko_source_cleanup``). The witness, tests/truant_two_state_witness.cjs, runs authored Gen 3 Custom Game
+battles (tests/fixtures/truant_two_state/scenarios.json) at the April checkout (POKEZERO_SHOWDOWN_ROOT, f76228a1) and
+the December checkout (POKEZERO_ENGINE_SHOWDOWN_ROOT, 24c80eef). It records the spectator protocol and the
+simulator's own state after every choice. Every expected value below is the simulator's: the protocol line that
+shows whether a Truant holder's next move attempt loafed, or the state it held. Nothing here derives a phase.
+
+A reader BINDS where its value equals the simulator's, and REFUSES by name where it cannot know it. At December a
+Trace copy taken after the residual holds Truant's clock and no volatile: it acts whatever its clock says, and the
+public lines cannot show the clock its next residual flips (truant_repeat_residual_faint).
+"""
+from __future__ import annotations
+
+import ast
+import functools
+import json
+import os
+from pathlib import Path
+import subprocess
+import unittest
+
+from pokezero import replay_rules as rr
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+SCENARIOS = HERE / 'fixtures' / 'truant_two_state' / 'scenarios.json'
+WITNESS = HERE / 'truant_two_state_witness.cjs'
+APRIL, DECEMBER = rr.CHAMPION_REVISION, rr.SUCCESSOR_REVISION
+REVISIONS = (APRIL, DECEMBER)
+SLOTS = ('p1', 'p2')
+
+
+def _root(revision):
+    raw = os.environ.get('POKEZERO_SHOWDOWN_ROOT' if revision == APRIL else 'POKEZERO_ENGINE_SHOWDOWN_ROOT', '').strip()
+    return Path(raw) if raw else None
+
+
+def _have(revision):
+    root = _root(revision)
+    return root is not None and (root / 'dist' / 'sim' / 'battle.js').is_file()
+
+
+@functools.lru_cache(maxsize=None)
+def witness(revision):
+    """{scenario name: run} at that checkout; the checkout must be exactly that revision."""
+    from pokezero.local_showdown import checkout_simulator_revision
+    root = _root(revision)
+    if checkout_simulator_revision(root) != revision:
+        raise AssertionError(f'the checkout at {root} is not {revision[:8]}')
+    out = subprocess.run(['node', str(WITNESS), str(root), str(SCENARIOS)], capture_output=True, text=True,
+                         check=True, timeout=600)
+    runs = {run['name']: run for run in json.loads(out.stdout)['scenarios']}
+    for run in runs.values():
+        errors = [b['error'] for b in run['boundaries'] if b['error']]
+        if errors:
+            raise AssertionError(f"{run['name']} at {revision[:8]}: {errors}")
+    return runs
+
+
+def family(revision, name):
+    kinds = {row['name']: row['family'] for row in json.loads(SCENARIOS.read_text())}
+    return [run for key, run in witness(revision).items() if kinds[key] == name]
+
+
+def active(boundary, side):
+    index = boundary['sides'][side]['active']
+    return boundary['sides'][side]['mons'][index] if index >= 0 else None
+
+
+def next_truant_check(run, i, side):
+    """True: the holder's next move attempt after boundary i loafed (Truant's cant); False: it moved; None: no attempt
+    by this active before the next boundary, or one stopped earlier (sleep, flinch...)."""
+    boundary = run['boundaries'][i]
+    request = boundary['sides'][side]['request']
+    if i + 1 >= len(run['boundaries']) or request is None or request['wait'] or request['force_switch']:
+        return None
+    mon = active(boundary, side)
+    if mon is None or mon['ability'] != 'truant':
+        return None
+    tag = f'p{side + 1}a: '
+    for line in run['spectator'][boundary['lines']:run['boundaries'][i + 1]['lines']]:
+        parts = line.split('|')
+        if len(parts) < 3 or not parts[2].startswith(tag):
+            continue
+        if parts[1] in ('switch', 'drag', 'faint'):
+            return None
+        if parts[1] == 'cant':
+            return True if 'ability: Truant' in line else None
+        if parts[1] == 'move' and not any(p.startswith('[from]') for p in parts[4:]):
+            return False
+    return None
+
+
+def _revision_keyword(world):
+    return {} if world is None else {'simulator_revision': world}
+
+
+def parser_phases(run, simulator_revision):
+    """The production parser fed the spectator stream, snapshotted at every boundary."""
+    from pokezero.showdown import _ReplayParser
+    # Without a revision the parser is built exactly as a caller that names none builds it.
+    parser = _ReplayParser('witness', complete_prefix=True, **_revision_keyword(simulator_revision))
+    out, fed = [], 0
+    for boundary in run['boundaries']:
+        parser.feed(run['spectator'][fed:boundary['lines']])
+        fed = boundary['lines']
+        out.append(parser.snapshot())
+    return out
+
+
+def truant_rows(revision):
+    """(run, boundary index, side, observed next check, native clock, native volatile) for every holder check."""
+    rows = []
+    for run in family(revision, 'truant'):
+        for i, boundary in enumerate(run['boundaries']):
+            for side in (0, 1):
+                observed = next_truant_check(run, i, side)
+                if observed is not None:
+                    mon = active(boundary, side)
+                    rows.append((run, i, side, observed, bool(mon['truant_turn']), mon['truant_volatile']))
+    return rows
+
+
+def _skip_without_checkouts():
+    return unittest.skipUnless(all(_have(r) for r in REVISIONS), 'needs the April and December simulator checkouts')
+
+
+@_skip_without_checkouts()
+class WitnessTests(unittest.TestCase):
+    def test_the_witness_reaches_both_outcomes_and_the_december_split(self):
+        for revision in REVISIONS:
+            rows = truant_rows(revision)
+            self.assertEqual({row[3] for row in rows}, {True, False}, revision)
+        april = truant_rows(APRIL)
+        self.assertFalse(any(volatile for *_, volatile in april), 'April keeps no Truant volatile')
+        self.assertTrue(all(observed == clock for _, _, _, observed, clock, _ in april), 'April checks the clock')
+        december = truant_rows(DECEMBER)
+        self.assertTrue(all(observed == volatile for _, _, _, observed, _, volatile in december), 'December checks the volatile')
+        split = [(run['name'], i) for run, i, _, _, clock, volatile in december if clock != volatile]
+        self.assertIn(('truant_repeat_residual_faint', 3), split)
+
+
+@_skip_without_checkouts()
+class ChampionParserTests(unittest.TestCase):
+    """showdown._ReplayParser: the champion route's observation and every route's public Truant phase."""
+
+    def check(self, revision, parser_revision):
+        wrong, known = [], 0
+        for run in family(revision, 'truant'):
+            snapshots = parser_phases(run, parser_revision)
+            for i in range(len(run['boundaries'])):
+                for side in (0, 1):
+                    observed = next_truant_check(run, i, side)
+                    if observed is None:
+                        continue
+                    phase = snapshots[i].truant_phase.get(SLOTS[side])
+                    if phase is not None:
+                        known += 1
+                        if phase != observed:
+                            wrong.append((run['name'], i, SLOTS[side], phase, observed))
+        return wrong, known
+
+    def test_the_parser_is_the_simulators_next_check_or_unknown_at_each_revision(self):
+        for revision in REVISIONS:
+            wrong, known = self.check(revision, revision)
+            self.assertEqual(wrong, [], revision)
+            self.assertGreater(known, 10, revision)
+
+    def test_april_and_no_revision_read_every_stream_as_the_parser_did_before(self):
+        # Nothing the April champion is shown changes: the April rule and no revision both take the parser's earlier
+        # reading, at every boundary of every stream from either simulator.
+        for revision in REVISIONS:
+            for run in family(revision, 'truant'):
+                legacy = [s.truant_phase for s in parser_phases(run, None)]
+                self.assertEqual([s.truant_phase for s in parser_phases(run, APRIL)], legacy, (revision[:8], run['name']))
+        # Without the December revision the December stream is read as April's, and that reading is wrong there.
+        self.assertIn(('truant_repeat_residual_faint', 4, 'p1', True, False), self.check(DECEMBER, None)[0])
+
+    def test_the_december_stream_read_with_the_april_rule_is_wrong(self):
+        # The reader as it stood: a move anchor on a Trace copy taken after the residual was read as the clock.
+        wrong, _ = self.check(DECEMBER, APRIL)
+        self.assertIn(('truant_repeat_residual_faint', 4, 'p1', True, False), wrong)
+
+    def test_the_parser_reads_the_rule_once_from_the_registry_and_keeps_no_copy(self):
+        source = (ROOT / 'src/pokezero/showdown.py').read_text()
+        self.assertEqual(source.count('return described_rules(simulator_revision)'), 1)
+        self.assertEqual(source.count('self._replay_rules = _world_replay_rules(simulator_revision)'), 1)
+        self.assertEqual(source.count('self._replay_rules.truant_state'), 1)
+
+
+@_skip_without_checkouts()
+class EngineWorldTests(unittest.TestCase):
+    """engine_world: the poke-engine world of the local and search routes holds one Truant volatile."""
+
+    def decide(self, phase, revision, *, proxy=False):
+        from pokezero import engine_world
+        return engine_world._truant_volatile_decision({'truantPhase': phase}, proxy, holder=True,
+            replay_rules=engine_world._world_replay_rules(revision), slot='p1')
+
+    def test_binds_the_simulators_check_or_refuses_by_name(self):
+        from pokezero.engine_world import EngineWorldUnsupported
+        for revision in REVISIONS:
+            refused = bound = 0
+            for run in family(revision, 'truant'):
+                snapshots = parser_phases(run, revision)
+                for i, boundary in enumerate(run['boundaries']):
+                    for side in (0, 1):
+                        observed = next_truant_check(run, i, side)
+                        if observed is None:
+                            continue
+                        mon = active(boundary, side)
+                        # local_showdown's payload copies the parser's phase (truantPhase); engine_search's proxy is
+                        # empty unless the world's rule is clock_only.
+                        phase = snapshots[i].truant_phase.get(SLOTS[side])
+                        split = revision == DECEMBER and bool(mon['truant_turn']) != mon['truant_volatile']
+                        if phase is None and revision == DECEMBER:
+                            with self.assertRaises(EngineWorldUnsupported) as caught:
+                                self.decide(phase, revision)
+                            self.assertEqual(caught.exception.reason, 'truant_phase_unknown')
+                            refused += 1
+                            continue
+                        self.assertFalse(split, (run['name'], i, side))
+                        if phase is not None:
+                            self.assertEqual(self.decide(phase, revision), observed, (run['name'], i, side))
+                            bound += 1
+            self.assertGreater(bound, 10, revision)
+            if revision == DECEMBER:
+                self.assertGreater(refused, 0)
+
+    def test_every_december_split_is_refused(self):
+        from pokezero.engine_world import EngineWorldUnsupported
+        splits = 0
+        for run in family(DECEMBER, 'truant'):
+            snapshots = parser_phases(run, DECEMBER)
+            for i, boundary in enumerate(run['boundaries']):
+                for side in (0, 1):
+                    mon = active(boundary, side)
+                    if mon is None or mon['ability'] != 'truant' or bool(mon['truant_turn']) == mon['truant_volatile']:
+                        continue
+                    if boundary['sides'][side]['request'] is None or mon['hp'] <= 0:
+                        continue
+                    splits += 1
+                    with self.assertRaises(EngineWorldUnsupported):
+                        self.decide(snapshots[i].truant_phase.get(SLOTS[side]), DECEMBER)
+        self.assertGreater(splits, 0)
+
+    def test_april_keeps_the_legacy_proxy_for_an_unknown_phase(self):
+        self.assertIs(self.decide(None, APRIL, proxy=True), True)
+        self.assertIs(self.decide(None, APRIL, proxy=False), False)
+
+    def test_no_revision_keeps_the_legacy_proxy(self):
+        self.assertIs(self.decide(None, None, proxy=True), True)
+
+
+class RouteBindingTests(unittest.TestCase):
+    """Each route hands the world's revision to the reader that reads the rule."""
+
+    def calls(self, path, name):
+        tree = ast.parse((ROOT / path).read_text())
+        return [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                and getattr(node.func, 'id', getattr(node.func, 'attr', None)) == name]
+
+    def keywords(self, call):
+        return {k.arg: ast.unparse(k.value) for k in call.keywords}
+
+    def test_local_route_parsers_take_the_env_revision(self):
+        calls = self.calls('src/pokezero/local_showdown.py', '_ReplayParser')
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            self.assertEqual(self.keywords(call).get('simulator_revision'), 'self._simulator_revision')
+        source = (ROOT / 'src/pokezero/local_showdown.py').read_text()
+        self.assertEqual(source.count('"truantPhase": replay.truant_phase.get(player),'), 1)
+
+    def test_champion_route_parser_takes_the_contracts_world(self):
+        calls = self.calls('src/pokezero/live_protocol_actor.py', '_ReplayParser')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.keywords(calls[0]).get('simulator_revision'), 'world_rules(contract).revision')
+
+    def test_search_routes_build_worlds_with_the_belief_engines_revision(self):
+        source = (ROOT / 'src/pokezero/engine_world.py').read_text()
+        self.assertIn('simulator_revision=getattr(getattr(state, "belief_engine", None), "simulator_revision", None)', source)
+        self.assertEqual(source.count('return described_rules(simulator_revision)'), 1)
+        # informed_policy takes the adapter's proxy and world_battle_spec; it has no Truant decision of its own.
+        policy = (ROOT / 'src/pokezero/informed_policy.py').read_text()
+        self.assertIn('adapter._truant_loaf_slots(context)', policy)
+        self.assertNotIn('truantPhase', policy)
+        self.assertNotIn('truant_state', policy)
+
+    def test_protocol_world_spec_takes_the_belief_engines_revision(self):
+        calls = self.calls('gpu_engine/phase_d_protocol_world.py', 'battle_spec_from_payload')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.keywords(calls[0]).get('simulator_revision'), 'state.belief_engine.simulator_revision')
+
+
+class EngineSearchProxyTests(unittest.TestCase):
+    """engine_search._truant_loaf_slots: the acted-last-round proxy is the world's Truant only under clock_only."""
+
+    def context(self, revision):
+        from types import SimpleNamespace
+        materialization = SimpleNamespace(belief_engine=SimpleNamespace(simulator_revision=revision))
+        metadata = {'self_team': [{'active': True, 'ability': 'Truant'}]}
+        return SimpleNamespace(public_materialization_state=materialization, trajectory=object(), decision_round_index=2,
+                               player_id='p1', observation=SimpleNamespace(metadata=metadata))
+
+    def slots(self, revision):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from pokezero import engine_search
+        rounds = {1: SimpleNamespace(actions={'p1': SimpleNamespace(kind='move')})}
+        policy = engine_search.EngineMctsPolicy.__new__(engine_search.EngineMctsPolicy)
+        with patch.object(engine_search, 'public_action_rounds_from_trajectory_metadata', return_value=rounds):
+            return engine_search.EngineMctsPolicy._truant_loaf_slots(policy, self.context(revision))
+
+    def test_proxy_only_where_the_rule_is_clock_only(self):
+        self.assertEqual(self.slots(APRIL), ('p1',))
+        self.assertEqual(self.slots(DECEMBER), ())
+        self.assertEqual(self.slots(None), ('p1',))   # no revision: as before
+
+
+def _future_fixture(ability_holder=True, clock=False, held=False, side=0):
+    from test_gpu_engine_future_state import fixture
+    data, metadata = fixture()
+    if ability_holder:
+        data['ability'][side][0] = 1
+        data['base_ability'][side][0] = 1
+    data['truant_loaf'][side][0] = clock
+    data['volatile'][side][0] = 256 if held else 0
+    return data, metadata
+
+
+@_skip_without_checkouts()
+class FutureStateTests(unittest.TestCase):
+    """future_state: the engine's state as one native Truant volatile."""
+
+    def prepare(self, revision, clock, held):
+        from gpu_engine import future_state as f
+        data, metadata = _future_fixture(clock=clock, held=held)
+        expected, gaps, *_ = f._prepare(f._sample(data, None), metadata, rules=rr.described_rules(revision))
+        if gaps:
+            return tuple(g.code for g in gaps)
+        return 'truant' in expected['side_one']['volatile_statuses']
+
+    def test_native_truant_is_the_simulators_check_or_a_named_refusal(self):
+        for revision in REVISIONS:
+            for run, i, side, observed, clock, volatile in truant_rows(revision):
+                # The engine's TRUANT bit is the simulator's volatile; April keeps none.
+                got = self.prepare(revision, clock, volatile)
+                if revision == DECEMBER and clock != volatile:
+                    self.assertEqual(got, ('TRUANT_CLOCK_VOLATILE_SPLIT',), (run['name'], i))
+                else:
+                    self.assertIs(got, observed, (revision[:8], run['name'], i))
+
+    def test_the_december_split_read_with_the_april_rule_is_wrong(self):
+        # The reader as it stood mapped the clock (with the bit) to the native volatile: it loafs where December acts.
+        rows = [r for r in truant_rows(DECEMBER) if r[4] != r[5]]
+        self.assertTrue(rows)
+        for run, i, side, observed, clock, volatile in rows:
+            self.assertIsNot(self.prepare(APRIL, clock, volatile), observed)
+
+    def test_the_engine_binding_is_the_default(self):
+        from gpu_engine import future_state as f
+        data, metadata = _future_fixture(clock=True, held=False)
+        data = f._sample(data, None)
+        self.assertTrue(f._prepare(data, metadata)[1])
+        self.assertEqual(f._prepare(data, metadata)[1], f._prepare(data, metadata, rules=rr.engine_rules())[1])
+
+
+@_skip_without_checkouts()
+class DecemberDefectTests(unittest.TestCase):
+    """The readers as they stood at 7b8b6c40 (parts 1 to 3 integrated) on the simulator-witnessed December case, through
+    the entry points they had then: each of these fails there."""
+
+    def test_parser_is_not_wrong_on_the_december_repeat_trace(self):
+        run = witness(DECEMBER)['truant_repeat_residual_faint']
+        snapshot = parser_phases(run, DECEMBER)[4]
+        self.assertIs(next_truant_check(run, 4, 0), False)        # the simulator acts on turn 4
+        self.assertIsNot(snapshot.truant_phase.get('p1'), True)   # the parser stood at True: a loaf
+
+    def test_future_state_does_not_hand_native_a_loaf_where_december_acts(self):
+        from gpu_engine import future_state as f
+        from test_gpu_engine_future_state import FAKE
+        rows = [r for r in truant_rows(DECEMBER) if r[4] != r[5]]
+        self.assertTrue(rows)
+        for run, i, side, observed, clock, volatile in rows:
+            data, metadata = _future_fixture(clock=clock, held=volatile)
+            out = f.native_input_from_jax(data, None, metadata, module=FAKE)   # the engine's own binding
+            self.assertIsInstance(out, f.Refused, (run['name'], i))
+            self.assertIn('TRUANT_CLOCK_VOLATILE_SPLIT', [gap.code for gap in out.gaps])
+        for run, i, side, observed, clock, volatile in truant_rows(DECEMBER):
+            if clock == volatile:
+                data, metadata = _future_fixture(clock=clock, held=volatile)
+                out = f.native_input_from_jax(data, None, metadata, module=FAKE)
+                self.assertIsInstance(out, f.NativeInput, (run['name'], i))
+                self.assertEqual('truant' in out.state.side_one.volatile_statuses, observed, (run['name'], i))
+
+    def test_protocol_world_keeps_the_volatile_and_writes_it_for_our_holder(self):
+        # _transform_history: PhaseDWorldTests.test_transform_history_keeps_the_volatile_restore_truant_writes.
+        source = (ROOT / 'gpu_engine/phase_d_live_worlds.py').read_text()
+        self.assertIn("own['truant_loaf'][own_slot]=loaf\n        if loaf:own['volatile'][own_slot] |= TRUANT", source)
+
+    def test_fresh200_copies_the_december_truant_volatile(self):
+        from gpu_engine import fresh200_native_conditions as conditions
+        self.assertTrue(any(volatile for *_, volatile in truant_rows(DECEMBER)))
+        self.assertIn('truant', conditions.REPRESENTED)
+        self.assertEqual(conditions.BITS.get('truant'), 256)
+
+    def test_engine_world_refuses_an_unknown_december_phase_instead_of_the_proxy(self):
+        from pokezero import engine_world
+        run = witness(DECEMBER)['truant_repeat_residual_faint']
+        phase = parser_phases(run, DECEMBER)[4].truant_phase.get('p1')
+        self.assertIsNone(phase)
+        # The proxy: Gardevoir moved last round, so it would loaf; the simulator acts.
+        with self.assertRaises(engine_world.EngineWorldUnsupported):
+            engine_world._truant_volatile_decision({'truantPhase': phase}, True, holder=True,
+                replay_rules=engine_world._world_replay_rules(DECEMBER), slot='p1')
+
+
+@_skip_without_checkouts()
+class PhaseDWorldTests(unittest.TestCase):
+    """phase_d_live_worlds.own_truant_phase on the public port; the device port's Truant fields are the parser's own
+    (test_gpu_engine_public_truant_context compares them), read here without a revision rule of their own."""
+
+    def test_own_phase_binds_the_simulators_check_or_refuses_a_traced_holder(self):
+        from gpu_engine.phase_d_live_worlds import Refusal, own_truant_phase
+        for revision in REVISIONS:
+            bound = refused = 0
+            for run in family(revision, 'truant'):
+                port = parser_phases(run, APRIL)   # the port has no rule: the anchor chronology as April reads it
+                for i, boundary in enumerate(run['boundaries']):
+                    for side in (0, 1):
+                        observed = next_truant_check(run, i, side)
+                        if observed is None:
+                            continue
+                        snapshot = port[i]
+                        phase = snapshot.truant_phase.get(SLOTS[side])
+                        traced = snapshot.traced_ability.get(SLOTS[side]) == 'truant'
+                        mon = active(boundary, side)
+                        try:
+                            loaf = own_truant_phase(phase is not None, phase is True, traced, revision)
+                        except Refusal as error:
+                            self.assertIn(error.kind, ('OWN_TRUANT_PHASE_UNAVAILABLE', 'OWN_TRACED_TRUANT_TWO_STATE_UNAVAILABLE'))
+                            refused += 1
+                            continue
+                        bound += 1
+                        # One value is written to the clock and the TRUANT volatile: both must be the simulator's.
+                        self.assertEqual(loaf, observed, (revision[:8], run['name'], i))
+                        if revision == DECEMBER:
+                            self.assertEqual((bool(mon['truant_turn']), mon['truant_volatile']), (loaf, loaf))
+                        else:
+                            self.assertEqual(bool(mon['truant_turn']), loaf)
+            self.assertGreater(bound, 5, revision)
+            self.assertGreater(refused, 0, revision)
+
+    def test_the_april_rule_would_bind_a_wrong_december_phase(self):
+        from gpu_engine.phase_d_live_worlds import Refusal, own_truant_phase
+        run = witness(DECEMBER)['truant_repeat_residual_faint']
+        snapshot = parser_phases(run, APRIL)[4]
+        self.assertEqual(snapshot.traced_ability.get('p1'), 'truant')
+        self.assertIs(own_truant_phase(True, snapshot.truant_phase['p1'], True, APRIL), True)
+        self.assertIs(next_truant_check(run, 4, 0), False)   # December acts here
+        with self.assertRaises(Refusal):
+            own_truant_phase(True, snapshot.truant_phase['p1'], True, DECEMBER)
+
+    def test_transform_history_keeps_the_volatile_restore_truant_writes(self):
+        import jax
+        import numpy as np
+        from types import SimpleNamespace
+        from gpu_engine import phase_d_protocol_world as protocol
+        from gpu_engine.state import TRUANT, empty_state
+        vocabulary = {'abilities': ['_none', 'truant'], 'moves': ['_none']}
+        for revision in REVISIONS:
+            run = witness(revision)['truant_transform']
+            for i, boundary in enumerate(run['boundaries']):
+                mon = active(boundary, 0)
+                if not mon['transformed'] or mon['ability'] != 'truant':
+                    continue
+                # The copy at a decision request: the simulator's clock and volatile agree at December, so one public
+                # phase writes both exactly.
+                if revision == DECEMBER:
+                    self.assertEqual(bool(mon['truant_turn']), mon['truant_volatile'])
+                loaf = bool(mon['truant_turn'])
+                state = jax.tree.map(np.asarray, empty_state(1))
+                arrays = {k: np.array(v, copy=True) for k, v in state._asdict().items()}
+                arrays['transformed'][0, 0] = True
+                arrays['ability'][0, 0, 0] = 1
+                arrays['hp'][:] = 100
+                physical = type(state)(**arrays)
+                port = SimpleNamespace(known=np.array([[True, False]]), loaf=np.array([[loaf, False]]))
+                detached = SimpleNamespace(public=SimpleNamespace(public_port=port), address=SimpleNamespace(owner=0))
+                out = protocol._transform_history(physical, detached, {'vocabulary': vocabulary})
+                self.assertEqual(bool(np.asarray(out.truant_loaf)[0, 0, 0]), loaf)
+                self.assertEqual(bool(int(np.asarray(out.volatile)[0, 0, 0]) & TRUANT), loaf)
+
+
+@_skip_without_checkouts()
+class HypotheticalSpecTests(unittest.TestCase):
+    """v5_hypothetical_state.map_spec: a one-state spec's truant volatile is the clock and the volatile together. The
+    spec's producer (engine_world) emits one only where the world's clock and its check agree."""
+
+    def test_mapped_clock_and_volatile_are_the_simulators_where_engine_world_binds(self):
+        from dataclasses import replace
+        import numpy as np
+        from pokezero import engine_world
+        from gpu_engine import v5_hypothetical_state as mapping
+        from gpu_engine.state import TRUANT
+        from test_gpu_engine_v5_public_world import TypedMappingTests
+        spec, metadata = TypedMappingTests().fixture()
+        args = dict(metadata=metadata, seed=7, turn=2, active_turns=(1, 1), happiness=((255,), (255,)))
+        checked = 0
+        for revision in REVISIONS:
+            for run, i, side, observed, clock, volatile in truant_rows(revision):
+                phase = parser_phases(run, revision)[i].truant_phase.get(SLOTS[side])
+                try:
+                    loafs = engine_world._truant_volatile_decision({'truantPhase': phase}, False, holder=True,
+                        replay_rules=engine_world._world_replay_rules(revision), slot='p1')
+                except engine_world.EngineWorldUnsupported:
+                    continue
+                if phase is None:
+                    continue   # April's legacy proxy: not the parser's phase
+                held = replace(spec, side_one=replace(spec.side_one, volatile_statuses=('truant',) if loafs else ()))
+                state = mapping.map_spec(held, **args).state
+                mapped = (bool(np.asarray(state.truant_loaf)[0, 0, 0]), bool(int(np.asarray(state.volatile)[0, 0, 0]) & TRUANT))
+                if revision == DECEMBER:
+                    self.assertEqual(mapped, (clock, volatile), (run['name'], i))
+                else:
+                    self.assertEqual(mapped[0], clock, (run['name'], i))
+                checked += 1
+        self.assertGreater(checked, 10)
+
+
+@_skip_without_checkouts()
+class InfatuationSourceTests(unittest.TestCase):
+    """hazard_ko_source_cleanup. The world builders (device_public_world_state, phase_d_live_worlds,
+    v5_hypothetical_state) carry the public Attract bit and bind its source with attract_world_source; fresh200 copies
+    the simulator's recorded source. At April the source's departure is cleaned at the update after the switch; at
+    December the infatuation survives an entrant's Spikes knock-out until the next update."""
+
+    def bound(self, revision):
+        import numpy as np
+        from gpu_engine import attract_world_source as attract
+        from gpu_engine.state import ATTRACT
+        rows = []
+        for run in family(revision, 'attract'):
+            snapshots = parser_phases(run, revision)
+            for i, boundary in enumerate(run['boundaries']):
+                volatile = np.zeros((1, 2, 6), np.uint32)
+                hp = np.zeros((1, 2, 6), np.int32)
+                act = np.array([[boundary['sides'][s]['active'] for s in (0, 1)]], np.int32)
+                for s in (0, 1):
+                    for slot, mon in enumerate(boundary['sides'][s]['mons']):
+                        hp[0, s, slot] = mon['hp']
+                    if 'attract' in snapshots[i].volatiles.get(SLOTS[s], ()):
+                        volatile[0, s, act[0, s]] = ATTRACT   # the public bag the builders read
+                try:
+                    got = attract.sources(volatile, act, hp)
+                except ValueError as error:
+                    got = str(error)
+                native = {}
+                for s in (0, 1):
+                    for slot, mon in enumerate(boundary['sides'][s]['mons']):
+                        if mon['attract_source'] is not None:
+                            native[(s, slot)] = tuple(mon['attract_source'])
+                rows.append((run['name'], i, got, native, boundary))
+        return rows
+
+    def test_bound_source_is_the_simulators_or_the_world_refuses(self):
+        from gpu_engine import attract_world_source as attract
+        for revision in REVISIONS:
+            refused = bound = 0
+            for name, i, got, native, boundary in self.bound(revision):
+                if isinstance(got, str):
+                    self.assertEqual(got, attract.AMBIGUOUS, (revision[:8], name, i))
+                    # Refused only where the simulator's source is not the opposing active.
+                    (holder, _), (source_side, source) = next(iter(native.items()))
+                    self.assertNotEqual(source, boundary['sides'][source_side]['active'])
+                    refused += 1
+                    continue
+                for (side, slot), (source_side, source) in native.items():
+                    self.assertEqual(int(got[0, side, slot]), source, (revision[:8], name, i))
+                held = {(s, k) for s in (0, 1) for k in range(6) if got[0, s, k] >= 0}
+                self.assertEqual(held, set(native), (revision[:8], name, i))
+                bound += len(native)
+            self.assertGreater(bound, 0, revision)
+            # December holds the bit across the knock-out; April has cleaned it.
+            self.assertEqual(refused > 0, revision == DECEMBER, revision)
+
+    def test_fresh200_copies_the_recorded_source_and_the_truant_volatile(self):
+        from gpu_engine import fresh200_native_conditions as conditions
+        self.assertEqual(conditions.BITS['truant'], 256)
+        self.assertIn('truant', conditions.REPRESENTED)
+        tree = ast.parse((ROOT / 'gpu_engine/fresh200_native_conditions.py').read_text())
+        function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'project_attract_sources')
+        code = '\n'.join(ast.unparse(node) for node in function.body[1:])   # without the docstring
+        # The recorded source as the simulator holds it: never compared with, or replaced by, the current active.
+        self.assertNotIn('active', code)
+        self.assertNotIn('revision', code)
+        # The native state copied: December holders carry volatiles['truant'], April never does.
+        self.assertTrue(any(volatile for *_, volatile in truant_rows(DECEMBER)))
+        self.assertFalse(any(volatile for *_, volatile in truant_rows(APRIL)))
+
+    def test_builders_bind_through_attract_world_source_and_hold_no_rule(self):
+        for path in ('gpu_engine/device_public_world_state.py', 'gpu_engine/phase_d_live_worlds.py',
+                     'gpu_engine/v5_hypothetical_state.py'):
+            source = (ROOT / path).read_text()
+            self.assertNotIn('attract_source[', source.replace("'attract_source'", ''), path)
+            self.assertNotIn('hazard_ko_source_cleanup', source, path)
+
+
+if __name__ == '__main__':
+    unittest.main()

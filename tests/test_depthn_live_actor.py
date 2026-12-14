@@ -450,13 +450,18 @@ class Backend(JaxBackend):
     close = OwnedProvider.close
 
 
-def raw_factory(calls, *, action=0, before=None, backend=Backend):
+def _dec_contract():
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    return ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+
+
+def raw_factory(calls, *, action=0, before=None, backend=Backend, contract=None):
     def select(observation, *, rng):
         if before is not None: before()
         calls.append('greedy')
         legal = observation.legal_action_mask
         return PolicyDecision(action if legal[action] else legal.index(True), 'champion-raw', action_probability=1., value_estimate=.1)
-    return OwningActorFactory('jax-owning', ActorContract.champion(), lambda c, **kw: backend(c),
+    return OwningActorFactory('jax-owning', _dec_contract() if contract is None else contract, lambda c, **kw: backend(c),
         lambda c, **kw: RawPolicy(c, select, lambda: None))
 
 
@@ -497,7 +502,8 @@ class FactoryTests(unittest.TestCase):
     def run_arm(self, responder, *, arm='DN2W8', turns=1, greedy=0, lines=None):
         calls = []
         client = None if arm == 'RAW' else fake_client(calls, responder)
-        value = live.factory(NS(), raw_factory=raw_factory(calls, action=greedy), client=client,
+        contract = ActorContract.champion() if arm == 'RAW' else _dec_contract()
+        value = live.factory(NS(), raw_factory=raw_factory(calls, action=greedy, contract=contract), client=client,
                              telemetry_path=self.path, arm=arm, cell=CELL)
         return play(value, turns, lines), calls
 
@@ -561,7 +567,7 @@ class FactoryTests(unittest.TestCase):
             def select_action(observation, *, rng):
                 out = select(observation, rng=rng); marks['greedy_done'] = time.monotonic(); return out
             policy.select_action = select_action; return policy
-        factory = OwningActorFactory('jax-owning', ActorContract.champion(), factory.backend_factory, timed_policy)
+        factory = OwningActorFactory('jax-owning', factory.contract, factory.backend_factory, timed_policy)
         value = live.factory(NS(), raw_factory=factory, client=fake_client(calls, responder), telemetry_path=self.path, arm='DN2W8', cell=CELL)
         (decision,) = play(value); marks['returned'] = time.monotonic()
         row, = self.rows()
@@ -719,8 +725,8 @@ class FactoryTests(unittest.TestCase):
         self.assertEqual((row['archive_sha256'], row['archive_source']), (live.CHAMPION_ARCHIVE_SHA256, 'pinned'))
         for bad in ('B'*64, 'b'*63, None):
             with self.assertRaises(ValueError):
-                live.factory(NS(), raw_factory=raw_factory([]), client=None, telemetry_path=Path(self.directory.name)/'x.jsonl', arm='RAW',
-                             archive_sha256=bad)
+                live.factory(NS(), raw_factory=raw_factory([], contract=ActorContract.champion()), client=None,
+                             telemetry_path=Path(self.directory.name)/'x.jsonl', arm='RAW', archive_sha256=bad)
 
     def test_battle_turn_from_the_owner_lines(self):
         self.assertEqual(live.battle_turn(('|start', '|turn|1', '|move|x', '|turn|12', '|request|{}')), 12)
@@ -777,7 +783,8 @@ class FactoryTests(unittest.TestCase):
             self.assertEqual(row['search']['timings']['prepare_seconds'], .2)
             self.assertGreaterEqual(row['select_seconds'], row['greedy']['seconds']+row['encode_seconds']-1e-9)
         with self.assertRaises(FileExistsError):
-            live.factory(NS(), raw_factory=raw_factory([]), client=None, telemetry_path=self.path, arm='RAW')
+            live.factory(NS(), raw_factory=raw_factory([], contract=ActorContract.champion()), client=None,
+                         telemetry_path=self.path, arm='RAW')
 
     def test_budget_starts_at_encode_and_counts_the_reserve_but_not_greedy(self):
         now = [100.]
@@ -822,7 +829,8 @@ class FactoryTests(unittest.TestCase):
 
     def test_stale_missing_or_foreign_snapshot_is_refused(self):
         calls = []
-        value = live.factory(NS(), raw_factory=raw_factory(calls), client=None, telemetry_path=self.path, arm='RAW')
+        value = live.factory(NS(), raw_factory=raw_factory(calls, contract=ActorContract.champion()), client=None,
+                             telemetry_path=self.path, arm='RAW')
         a = value.actor((None, None, None)); a.begin_game(battle_id='literal', owner='p1', seed=9, stream_id=1)
         fixture.feed(a, ('|turn|1', fixture.request())); s = a.snapshot_boundary()
         policy = a._policy; mask = (True,)+(False,)*3+(True,)+(False,)*4
@@ -952,7 +960,8 @@ class RequestKindTests(unittest.TestCase):
     def test_kinds_from_actual_owning_requests(self):
         with TemporaryDirectory() as directory, patch.object(live, 'require_actor_factory', side_effect=lambda c, f: f):
             path = Path(directory)/'t.jsonl'
-            value = live.factory(NS(), raw_factory=raw_factory([], action=4), client=None, telemetry_path=path, arm='RAW')
+            value = live.factory(NS(), raw_factory=raw_factory([], action=4, contract=ActorContract.champion()), client=None,
+                                 telemetry_path=path, arm='RAW')
             play(value, lines=[fixture.request(), request_line(trapped=True), request_line(members=3, force=True),
                                request_line(members=2, force=True)])
             rows = [json.loads(x) for x in path.read_bytes().splitlines()]
@@ -962,7 +971,7 @@ class RequestKindTests(unittest.TestCase):
 class RuntimeTests(unittest.TestCase):
     def test_runtime_runs_one_declared_cell_through_the_original_bridge(self):
         from pokezero import foulplay_bridge as bridge
-        calls = []; raw = raw_factory(calls)
+        calls = []; raw = raw_factory(calls, contract=ActorContract.champion())
         original = NS(runtime=('model','result','env','spec','vocab','dex','masks','d'*64), prepared=[])
         original.prepare = lambda config: (original.prepared.append(config), raw)[1]
         cell = dict(CELL, seat=1)

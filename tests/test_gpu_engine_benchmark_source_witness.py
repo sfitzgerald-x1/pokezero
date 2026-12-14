@@ -25,9 +25,13 @@ class PreparedStub:
 class BenchmarkSourceWitnessTests(unittest.TestCase):
     def preparation(self, **options):
         """Replace every archive/device boundary; only preparation is exercised."""
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         request, own, prepared = object(), object(), PreparedStub()
         config, sentinel = object(), object()
         metadata = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='b' * 64)
+        set_source.write_declaration(metadata, 'sets-24c80eef')
+        mechanics_revision.write_declaration(metadata, ENGINE_MECHANICS_REVISION)
         order = []
         with ExitStack() as stack:
             stack.enter_context(patch.object(bench.engine_own_facts, '_checked', return_value={
@@ -96,11 +100,16 @@ class BenchmarkSourceWitnessTests(unittest.TestCase):
             digest.assert_not_called()
 
     def test_runtime_retains_prepared_only_for_runtime_lifetime(self):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
         config = champion.Config(width=8, heads=2, feedforward=16, layers=1)
         params, digest = precision_benchmark.random_parameters(config, 73)
         prepared = PreparedStub()
         origin = weakref.ref(prepared)
-        runtime = bench._bind(prepared, params, config, {'tiny_synthetic_sha256': digest})
+        meta = {'tiny_synthetic_sha256': digest}
+        set_source.write_declaration(meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
+        runtime = bench._bind(prepared, params, config, meta)
         live = weakref.ref(runtime)
         del prepared
         gc.collect()

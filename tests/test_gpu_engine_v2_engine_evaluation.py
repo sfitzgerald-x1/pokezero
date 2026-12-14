@@ -140,20 +140,35 @@ class DeviceTests(unittest.TestCase):
 
 
 def verify_registered_starts(config):
-    """CPU fixture using the pinned 9375 archive and real registered starts."""
+    """CPU fixture using a December-declared archive and real registered starts."""
     import os
     import jax
     import jax.numpy as jnp
     import numpy as np
     from gpu_engine import champion, engine_device_observation as encoder, transition
     from gpu_engine import v2_engine_eval_runner as runner, v2_engine_evaluation_device as device
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
 
     if os.environ.get('CUDA_VISIBLE_DEVICES') != '' or os.environ.get('JAX_PLATFORMS') != 'cpu':
         raise ValueError('launch the device fixtures with CPU-only settings')
     if any(backend.platform != 'cpu' for backend in jax.devices()):
         raise ValueError('device fixtures require CPU')
     profile, show, metadata, _, _, _, engine, actor, actor_tables = runner._prepare(config)
-    bank = runner._artifact(config['banks']['champion_9375']).document()[:2]
+    if show['commit'] != ENGINE_MECHANICS_REVISION:
+        raise ValueError(f"verify_registered_starts requires engine mechanics {ENGINE_MECHANICS_REVISION}, got {show['commit']!r}")
+    mechanics_revision.require_equal(
+        mechanics_revision.read_declaration(actor.meta, context='verify_registered_starts'),
+        ENGINE_MECHANICS_REVISION,
+        context='verify_registered_starts',
+    )
+    set_source.require_equal(
+        set_source.read_declaration(actor.meta, context='verify_registered_starts')[0],
+        'sets-24c80eef',
+        context='verify_registered_starts',
+    )
+    bank_ref = config['banks'].get('december_declared') or config['banks']['champion_9375']
+    bank = runner._artifact(bank_ref).document()[:2]
     cells = evaluation.schedule(bank)
     arrays, gender = runner._decode(bank, metadata=metadata, show=show)
     raw, _ = runner._raw(arrays, gender, cells)

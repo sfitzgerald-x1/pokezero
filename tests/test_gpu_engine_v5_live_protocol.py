@@ -27,7 +27,7 @@ class V5LiveProtocolTests(unittest.TestCase):
         cls.catalog=cls.f.catalog;cls.config=cls.f.adapter.model_config
         cls.contract=live.ActorContract('a'*64,live._vocab_sha(cls.catalog.vocabulary),cls.catalog.source.source_hash,
             contract._sha(cls.config.metadata()),tuple((k,cls.f.fixture.masks[k]) for k in live.MASK_NAMES),
-            cls.catalog.moves.device.pressure_rule.simulator_revision,   # the revision the fixture catalog replays
+            cls.catalog.moves.device.rules.revision,   # the revision the fixture catalog replays
             categorical_vocab_size=cls.catalog.vocabulary.size)
         cls.seen=[]
         def forward(params,inputs,config,**kwargs):

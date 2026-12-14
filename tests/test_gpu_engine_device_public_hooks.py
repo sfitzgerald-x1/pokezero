@@ -300,6 +300,57 @@ class PublicHooksTests(unittest.TestCase):
   c=h.derived_volatiles(c,fainted,yes)
   self.assertEqual(np.asarray(c.trackers.public_volatiles)[:,1,0,E].tolist(),[False,True])
 
+ def test_sleep_cant_counts_as_an_opportunity_and_stall_break_when_a_confusion_self_hit_follows(self):
+  """A sleeping user of a sleep-usable move prints |cant|X|slp and then reaches confusion (gen3 slp onBeforeMove,
+  priority 10, data/mods/gen3/conditions.ts:24-41; confusion, priority 3, data/mods/gen4/conditions.ts:65-85). B2 counts
+  that cant line as a decision opportunity (public_tendency.apply) and a stall break (public_active STALL_BREAK); a
+  self-hit with no cant line counts neither. Rows: 0 asleep + Sleep Talk + self-hit; 1 asleep + Sleep Talk, no
+  self-hit (control: the Sleep Talk move line is the opportunity); 2 awake, confused, self-hit (no cant line);
+  3 asleep + a move that is not sleep-usable (a plain cant)."""
+  from gpu_engine import mechanics as m,engine_device_features as features
+  from pokezero import showdown as sd
+  s=state(4);yes=j.ones(4,bool);r=j.arange(4)
+  asleep=j.array([True,True,False,True]);usable=j.array([True,True,False,False])
+  s=s._replace(status=s.status.at[:,1,0].set(j.where(asleep,5,0)),status_counter=s.status_counter.at[:,1,0].set(j.where(asleep,3,0)),
+   confusion_counter=s.confusion_counter.at[:,1,0].set(j.array([4,4,4,0])))
+  c=h.initialize(s,tables())
+  c=h.feature(c,1,j.zeros(4,j.int32),'stall_counter',j.full(4,2,j.int32),yes)
+  turn=c.trackers.turn
+  def attempt(c,s,roll):
+   result=m.before_move(s.status[:,1,0],s.status_counter[:,1,0],s.confusion_counter[:,1,0],confusion_roll=roll,sleep_usable=usable)
+   return h.before_move(c,s,1,result,yes,sleep_usable=usable),result
+  c,result=attempt(c,s,j.array([99,0,99,0]))
+  self.assertEqual(result.confusion_self_hit.tolist(),[True,False,True,False])
+  self.assertEqual(result.can_act.tolist(),[False,True,False,False])
+  td=c.trackers.tendency
+  self.assertEqual(td.opportunities[:,1].tolist(),[1,0,0,1])
+  self.assertEqual(td.opportunity_turn[:,1].tolist(),[int(turn[0]),-1,-1,int(turn[0])])
+  stall=lambda c:c.trackers.mon_features['stall_counter'][r,1,c.trackers.physical_to_public[:,1,0]].tolist()
+  self.assertEqual(stall(c),[0,2,2,0])
+  # The control's own move line (Sleep Talk, declared) is its one opportunity this turn; a second fact of the same turn
+  # never counts twice.
+  c=h.move(c,s,1,j.full(4,2,j.int32),yes&~result.confusion_self_hit&result.can_act,pp_use=True)
+  c=h.opportunity(c,1,j.array([True,True,False,True]))
+  self.assertEqual(c.trackers.tendency.opportunities[:,1].tolist(),[1,1,0,1])
+  # The resulting stats token, seen by the other seat.
+  view=tr.readout(c.trackers,j.zeros(4,j.int32))
+  self.assertEqual(view.stats_features['opp_decision_opportunities'].tolist(),[1,1,0,1])
+  s_col=sd.v4_numeric_index(sd.NUMERIC_STAT_OPP_DECISION_OPPORTUNITIES)
+  numeric,_,_,_=features.project_stats(view.stats_features,NS(stats_role=j.asarray(1,j.int32),stats_enabled=True),4)
+  self.assertEqual(numeric[:,s_col].tolist(),[1/64,1/64,0.,1/64])
+  # The subsequent carry: the next turn's sleep cant and self-hit count again, on the new turn.
+  s2=s._replace(status_counter=s.status_counter.at[:,1,0].set(j.where(asleep,result.counter,0)),
+   confusion_counter=s.confusion_counter.at[:,1,0].set(result.confusion_counter))
+  c=h.public_turn(c,s2,yes,turn+1)
+  c,again=attempt(c,s2,j.array([99,99,0,0]))
+  self.assertEqual(again.confusion_self_hit.tolist(),[True,True,False,False])
+  td=c.trackers.tendency
+  self.assertEqual(td.opportunities[:,1].tolist(),[2,2,0,2])
+  self.assertEqual(td.opportunity_turn[:,1].tolist(),[int(turn[0])+1,int(turn[0])+1,-1,int(turn[0])+1])
+  view=tr.readout(c.trackers,j.zeros(4,j.int32))
+  numeric,_,_,_=features.project_stats(view.stats_features,NS(stats_role=j.asarray(1,j.int32),stats_enabled=True),4)
+  self.assertEqual(numeric[:,s_col].tolist(),[2/64,2/64,0.,2/64])
+
  def test_default_physical_ast_exact_after_only_optin_erasure(self):
   class Erase(ast.NodeTransformer):
    def visit_If(self,n):

@@ -458,7 +458,7 @@ class OwningBridgeTests(unittest.TestCase):
         V4EncoderTests.setUpClass(); f=V4EncoderTests()
         self.contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
             'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),
-            f.catalog.moves.device.pressure_rule.simulator_revision,   # the revision the fixture catalog replays
+            f.catalog.moves.device.rules.revision,   # the revision the fixture catalog replays
             categorical_vocab_size=f.catalog.vocabulary.size)
         config=self.config(kind='jax-owning')
         def backend(c,env_config,**kw):

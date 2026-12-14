@@ -43,6 +43,7 @@ from . import focus_punch as focusing
 from . import infatuation
 from . import transform as shift
 from . import forecast as forecasting
+from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
 from .state import DESTINY_BOND, ATTRACT, TRUANT
@@ -674,12 +675,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     rows = jnp.arange(state.hp.shape[0])
     sides = jnp.arange(2)[None, :]
     active_hp = jnp.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
-    has_queued_sw = state.queued_switch_target >= 0
-    forced = (state.forced_switch | (active_hp <= 0)) & ~has_queued_sw
-    replacement = jnp.any(forced, axis=1)
-    requested = ~replacement[:, None] | forced
+    # gpu_engine.request_law: a boundary whose only forced seats are suspended requests nothing and is refused.
+    _requests = request_law.seat_requests(state, hp=active_hp)
+    has_queued_sw, forced, replacement, requested = (_requests.suspended, _requests.forced,
+        _requests.replacement, _requests.requested)
     valid = jnp.take_along_axis(action_mask(state,table), jnp.clip(actions, 0, 8)[..., None], axis=2)[..., 0]
-    invalid = ~state.done & jnp.any(requested & (~valid | (actions < 0) | (actions > 8)), axis=1)
+    invalid = ~state.done & (jnp.any(requested & (~valid | (actions < 0) | (actions > 8)), axis=1) | _requests.refused)
     live = ~state.done & ~invalid
     if _public_trace is not None:
         from . import engine_public_events as public_callbacks

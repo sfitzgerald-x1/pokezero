@@ -8,18 +8,18 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "d03df6d3d22966f2079d5843385063ae4fd76c798922164a4221ca6e9d3273da",
+ "contract_digest": "3135f07b2fed43461cab86528413651303d7605476091491d9708a172a4dd45b",
  "reasons": {
   "state": [
    "contract type:poison:psn: no attributable mutation detection, and no committed witness definition for this entry kind (encountered 144 times; presence is not evidence)",
    "contract type:steel:psn: no attributable mutation detection, and no committed witness definition for this entry kind (encountered 61 times; presence is not evidence)",
    "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 222 with its precondition holding",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:immunity:defender .entry.status_cure[24]: SURVIVED: every scenario still exact",
    "self-test type:poison:psn .effects.status_immunity[(slice(None, None, None), 4)]: SURVIVED: every scenario still exact",
    "self-test type:poison:psn .secondary.type_immunity[(slice(None, None, None), 4)]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'contract_2', 'case': 'ability:synchronize:defender', 'step': 0, 'fields': ['0:0:hp', '0:0:status']}, 'unattributed_lanes': 5}",
    "self-test type:steel:psn .effects.status_immunity[(slice(None, None, None), 9)]: SURVIVED: every scenario still exact",
-   "self-test type:steel:psn .secondary.type_immunity[(slice(None, None, None), 9)]: SURVIVED: every scenario still exact",
-   "self-test row .damage_moves.hits .damage_moves.hits[225]: SURVIVED: every scenario still exact"
+   "self-test type:steel:psn .secondary.type_immunity[(slice(None, None, None), 9)]: SURVIVED: every scenario still exact"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -36,17 +36,26 @@
   "secondaries": [],
   "status": "psn",
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 224,
    "outcomes": {
     "applied:status:psn": 16,
@@ -59,10 +68,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 104,
    "outcomes": {
     "applied:status:psn": 41,
@@ -75,10 +86,12 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 224,
    "outcomes": {
     "applied:status:psn": 48,
@@ -91,10 +104,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 203,
    "outcomes": {
     "applied:status:psn": 22,
@@ -107,10 +122,12 @@
    "id": "ability:synchronize:defender",
    "kind": "ability",
    "name": "Synchronize",
+   "ref": "synchronize",
    "side": "defender",
    "why": [
     "onAfterSetStatus(psn)"
    ],
+   "placeable": true,
    "encountered": 59,
    "outcomes": {
     "applied:status:psn": 16,
@@ -125,11 +142,13 @@
    "id": "ability:immunity:defender",
    "kind": "ability",
    "name": "Immunity",
+   "ref": "immunity",
    "side": "defender",
    "why": [
     "onSetStatus(psn)",
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 141,
    "outcomes": {
     "failed": 31,
@@ -144,11 +163,13 @@
    "id": "item:lumberry:defender",
    "kind": "item",
    "name": "Lum Berry",
+   "ref": "lumberry",
    "side": "defender",
    "why": [
     "onAfterSetStatus(psn)",
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 68,
    "outcomes": {
     "applied:status:psn": 27,
@@ -163,10 +184,13 @@
    "id": "type:poison:psn",
    "kind": "type",
    "name": "Poison",
+   "ref": "Poison",
    "side": "defender",
    "why": [
     "type chart: Poison cannot take psn"
    ],
+   "placeable": true,
+   "move_type": "Poison",
    "encountered": 144,
    "outcomes": {
     "immune": 110,
@@ -177,10 +201,13 @@
    "id": "type:steel:psn",
    "kind": "type",
    "name": "Steel",
+   "ref": "Steel",
    "side": "defender",
    "why": [
     "type chart: Steel cannot take psn"
    ],
+   "placeable": true,
+   "move_type": "Poison",
    "encountered": 61,
    "outcomes": {
     "failed": 15,
@@ -193,10 +220,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 222,
    "outcomes": {
     "failed": 185,
@@ -207,10 +236,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 80,
    "outcomes": {
     "protected": 80,
@@ -221,10 +252,12 @@
    "id": "state:has-status:psn",
    "kind": "state",
    "name": "target already has a status",
+   "ref": "psn",
    "side": "defender",
    "why": [
     "a statused target cannot take another"
    ],
+   "placeable": true,
    "encountered": 1297,
    "outcomes": {
     "applied:status:psn": 39,
@@ -455,11 +488,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc60', 'step': 0, 'fields': ['1:0:hp', '1:0:status']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -540,11 +568,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
   },
   {
-   "name": "self-test row .damage_moves.hits .damage_moves.hits[225]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "boundary ability:hustle:attacker accuracy",
    "met": true,
    "detail": "threshold 60 (simulator): draw 59 hit x2, draw 60 miss x2"
@@ -561,14 +584,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -577,15 +592,24 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<75",
@@ -637,8 +661,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only on entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and gpu_engine/engine_pressure_callbacks.py; gpu_engine/engine_trace_callbacks.py:32-38 also reads the Pressure mask, because Trace obtaining Pressure is accepted as a supported Trace copy and is not a new Pressure start; no move under proof reads it. Its entry and Trace-copy behavior are covered separately by the named covering test in the nightly light component tier; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -971,8 +995,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -1226,7 +1250,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1246,10 +1270,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 18.6,
-  "self_test": 48.9
+  "proof": 27.6,
+  "self_test": 90.3
  },
- "contract_digest": "3135f07b2fed43461cab86528413651303d7605476091491d9708a172a4dd45b",
  "scenario_inventory": [
   "ability:compoundeyes:attacker@acc59",
   "ability:compoundeyes:attacker@acc60",
@@ -1295,10 +1318,5 @@
   "type:steel:psn",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

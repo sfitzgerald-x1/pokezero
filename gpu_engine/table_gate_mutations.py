@@ -3,8 +3,12 @@ that must then fail. ``python -m gpu_engine.table_gate_mutations [--out REPORT.j
 temporary copy of the source tree (one subprocess per break) and runs its tests there; ``m0-control`` runs them unbroken.
 A break is detected only when each of its expected tests (``expect``) was collected, ran and failed by assertion, and
 its other tests passed; an import, collection or setup error makes the row broken, and an expected test that raises
-instead of failing makes it errored. Outcomes are read from the test results, not the exit code. Needs what the tests
-need (the pinned Showdown checkout and node).
+instead of failing makes it errored. Outcomes are read from the test results, not the exit code. Every failing test
+and subtest is kept IN FULL (``details``): its outcome, the class, message and traceback frames (file:line) of each
+exception in its chain (``__cause__``/``__context__``), and the whole formatted traceback; collection and driver
+failures are kept in full too; nothing is sliced. A failure whose exception indicates a broken mutant (SUSPECT: a
+syntax, indentation, import or name error, or an AttributeError raised from a mutated file) makes the row ``suspect``,
+to be classified by hand, never counted as detected. Needs what the tests need (the pinned Showdown checkout and node).
 """
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = 'gpu_engine/table_gate.py'
@@ -73,7 +78,7 @@ ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
     'test_refuses_headers_that_do_not_name_the_same_states_and_actor'))
 ALL = (FIXTURE, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SELF) + FAILS + (
     FLIP, ZERO, F_DIGEST, C + 'test_identical_needs_a_measurement', C + 'test_encoder_only_profile_takes_the_observation_alone',
-    C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_compare_measures_valid_encodings',
+    C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_diagnose_measures_but_never_exits_0',
     ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, MANIFEST_T, V_REPORT, K1_TOTAL, O_UNIT, O_REAL,
     T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS, T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO,
     V_PRESSURE, T_ACCOUNT, T_IDENT, T_CLI, T_FAILED, T_EXCL, T_SIM, T_CANON, T_LINKS, T_DISPATCH, T_ASSUME, T_SKIP,
@@ -86,6 +91,57 @@ ALL = ALL + tuple(CORPUS + t for t in ('test_committed_fixture_is_the_canonical_
                                         'test_first_step_only_is_refused_by_count', 'test_recording_digest_covers_the_compile_spec',
                                         'test_stored_input_changed_is_refused_generated_float_ulp_reproduces'))
 ALL = ALL + (REUSE,)
+JOB = 'gpu_engine/table_gate_job.py'
+V, A, S, JC = ('tests.test_table_gate.' + c + '.' for c in ('VerdictTests', 'AdversaryTests', 'SupervisorTests',
+                                                           'JobCommandLineTests'))
+V_OK, V_QUAL, V_FILES, V_R1, V_TAG, V_SWAP, V_R2, V_EQUAL, V_R3, V_ORDER, V_RUNTIME, V_DEVICE, V_R5, V_CPU_REUSE, V_R6, \
+    V_R7, V_ACTOR, V_SEQUENCE, V_CACHE = (V + t for t in (
+        'test_a_job_gives_its_verdict_and_a_receipt_bound_to_its_manifest_and_files',
+        'test_only_gpu_replay_evidence_qualifies', 'test_the_verdict_requires_exactly_the_recording_and_the_three_files',
+        'test_r1_a_file_that_is_not_the_recorded_encoding_refuses', 'test_r1_a_file_without_its_roles_tag_refuses',
+        'test_r1_head_files_swapped_refuse', 'test_r2_a_child_on_another_tree_or_gate_refuses',
+        'test_equal_base_and_head_trees_are_admitted', 'test_r3_every_encoding_must_be_of_the_measured_recording',
+        'test_r4_the_launches_must_be_ordered', 'test_r4_every_runtime_field_must_be_equal',
+        'test_r4_and_r7_a_child_given_another_device_refuses',
+        'test_r5_head_2_must_run_head_1s_compiled_programs_from_the_cache',
+        'test_r5_cache_reuse_not_observable_on_cpu_is_recorded_not_shown_and_refused_on_gpu',
+        'test_r6_a_non_identical_self_comparison_refuses', 'test_r7_base_on_another_runtime_refuses',
+        'test_base_of_another_actor_refuses', 'test_the_refusals_come_in_order',
+        'test_the_cache_must_be_the_jobs_fresh_one_and_every_child_must_succeed'))
+P1, P2, P3, P4, P5, P6, P7, P8, P_ONE = (V + t for t in (
+    'test_probe_1_two_base_encodings_as_the_head_control_refuse',
+    'test_probe_2_a_control_of_other_coordinates_and_floats_with_the_same_row_count_refuses',
+    'test_probe_3_a_receipt_with_base_and_head_swapped_refuses', 'test_probe_4_base_supplied_twice_refuses',
+    'test_probe_5_both_sides_replaced_identically_refuses', 'test_probe_6_no_in_memory_encoding_is_admitted',
+    'test_probe_7_another_nonce_carries_no_receipt_and_the_environment_is_not_read',
+    'test_probe_8_malformed_records_refuse_at_load', 'test_one_interpreter_probe_one_launch_cannot_be_both_head_runs'))
+V_RECHECK, V_IMMUTABLE, V_OMITTED = (V + t for t in (
+    'test_check_receipt_recomputes_everything_from_the_files', 'test_records_are_immutable_values',
+    'test_constructors_refuse_an_omitted_or_unknown_field'))
+ADVERSARY, A_METHODS = A + 'test_every_public_callable_refuses_every_malformed_record', \
+    A + 'test_records_define_no_public_method_or_property_of_their_own'
+S_RUN, S_FIXTURE, S_MEASURE, S_FAILED, S_ARGS = (S + t for t in (
+    'test_each_role_is_its_own_launched_process_and_the_job_gives_a_verdict',
+    'test_fixture_mode_measures_the_fixture_and_the_verdict_holds_it_to_the_pins', 'test_a_child_measures_its_runtime_and_compiles',
+    'test_no_manifest_from_a_failed_or_unproven_child', 'test_trees_without_the_supervisors_gate_and_bad_arguments_refuse'))
+JC_CODES = JC + 'test_verdict_and_check_receipt_exit_codes'
+V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ = (V + t for t in (
+    'test_r1_a_recording_altered_under_its_retained_digest_refuses', 'test_r3_the_recording_is_recomputed_from_its_bytes',
+    'test_sha_fields_are_exactly_64_lowercase_hex', 'test_equality_and_hashing_check_both_records_first'))
+A_CLASSIFIED = A + 'test_every_public_callable_is_classified'
+V_RECOMPUTED = V + 'test_r3_every_child_must_have_recomputed_the_recordings_logical_digest'
+DRIVER = 'tests.test_table_gate.MutationDriverTests.'
+V_FALLBACK, V_UNOBSERVED = (V + t for t in ('test_r5_a_failed_compile_identity_measurement_never_qualifies',
+                                            'test_r5_an_unobserved_first_head_refuses'))
+V_GPU_MISS = V + 'test_r5_a_head_2_miss_on_gpu_evidence_refuses'
+D_FULL, D_SUSPECT = DRIVER + 'test_every_failure_is_kept_in_full', DRIVER + 'test_a_broken_mutant_is_suspect_never_detected'
+SELF_FILE = 'gpu_engine/table_gate_mutations.py'
+DIAGNOSE = K + 'test_diagnose_measures_but_never_exits_0'
+ALL = ALL + (V_OK, V_QUAL, V_FILES, V_R1, V_TAG, V_SWAP, V_R2, V_EQUAL, V_R3, V_ORDER, V_RUNTIME, V_DEVICE, V_R5,
+             V_CPU_REUSE, V_R6, V_R7, V_ACTOR, V_SEQUENCE, V_CACHE, P1, P2, P3, P4, P5, P6, P7, P8, P_ONE, V_RECHECK,
+             V_IMMUTABLE, V_OMITTED, ADVERSARY, A_METHODS, S_RUN, S_FIXTURE, S_MEASURE, S_FAILED, S_ARGS, JC_CODES,
+             V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ, A_CLASSIFIED, V_RECOMPUTED, D_FULL, D_SUSPECT, V_FALLBACK,
+             V_UNOBSERVED, V_GPU_MISS)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -288,8 +344,8 @@ MUTATIONS = (
          tests=(O_UNIT, O_REAL), expect=(O_UNIT, O_REAL)),
     dict(id='m57-dispatcher-imports-engine', property='(D) the parent dispatcher imports nothing from the engine before dispatch',
          change='the dispatcher imports table_gate (and with it the engine) before dispatching gate', file=WORLD,
-         old="    argv = sys.argv[1:] if argv is None else list(argv)\n    if argv[:1] == ['gate']:",
-         new="    argv = sys.argv[1:] if argv is None else list(argv)\n    from gpu_engine import table_gate  # noqa: F401\n    if argv[:1] == ['gate']:",
+         old="    argv = sys.argv[1:] if argv is None else list(argv)\n    if argv[:1] in (['supervise'], ['verdict'], ['check-receipt']):",
+         new="    argv = sys.argv[1:] if argv is None else list(argv)\n    from gpu_engine import table_gate  # noqa: F401\n    if argv[:1] in (['supervise'], ['verdict'], ['check-receipt']):",
          tests=(T_DISPATCH, T_CLI), expect=(T_DISPATCH,)),
     dict(id='m58-simulator-root-optional', property='(D) the simulator root is an explicit, required argument',
          change='--simulator-root made optional', file=RULE,
@@ -318,8 +374,8 @@ MUTATIONS = (
          tests=(T_ROUTING, V_REPORT), expect=(T_ROUTING,)),
     dict(id='m63-report-before-output', property='the report is published last: a failure at the final print or flush leaves no report',
          change='the report created before the command\'s output is printed and flushed (the sixth review\'s ordering)', file=RULE,
-         old="    text = json.dumps(report, indent=1, sort_keys=True) + '\\n'\n",
-         new="    text = json.dumps(report, indent=1, sort_keys=True) + '\\n'\n    if out is not None:\n        write_exclusive(out, text)\n        out = None\n",
+         old="    text = json.dumps(envelope_doc, indent=1, sort_keys=True) + '\\n'\n",
+         new="    text = json.dumps(envelope_doc, indent=1, sort_keys=True) + '\\n'\n    if out is not None:\n        write_exclusive(out, text)\n        out = None\n",
          tests=(T_LAST, T_EXCL), expect=(T_LAST,)),
     dict(id='m64-redundant-types-unchecked', property='a stored report\'s redundant shapes and counts are held to the exact types ([916.0] and true refuse)',
          change='the type checks of the differing leaves\' shapes and the located examples\' byte counts removed',
@@ -384,8 +440,203 @@ MUTATIONS = (
          old='    return table_gate._digest((snap.steps, snap.requested, snap.states, snap.publics))',
          new='    return table_gate.snapshot_digest(snap)',
          tests=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',), expect=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',)),
+    # The supervised job (table_gate_job): each refusal of the verdict, the receipt check, the records' validator
+    # checklist, the loaders and the supervisor, broken in turn.
+    dict(id='m76-file-digest-unchecked', property='R1: every file is the encoding the supervisor recorded for its role',
+         change='the file digest check removed', file=JOB,
+         old="        if hashlib.sha256(data[role]).hexdigest() != kids[role].encoding:\n            raise Refused(f'{role}: the file is not the encoding",
+         new="        if False:\n            raise Refused(f'{role}: the file is not the encoding",
+         tests=(V_R1, P3, P4, P5, V_SWAP), expect=(V_R1, P3, P4, P5, V_SWAP)),
+    dict(id='m77-launch-tag-unchecked', property="R1: every file carries its role's per-launch tag",
+         change='the tag check removed', file=JOB,
+         old="        if _tag_of(data[role]) != kids[role].tag:", new="        if False:",
+         tests=(V_TAG,), expect=(V_TAG,)),
+    dict(id='m78-tree-unchecked', property="R2: each child ran on the tree the manifest names for its role",
+         change='the tree check removed', file=JOB,
+         old="        if kids[role].tree != (m.base_tree if role == 'base' else m.head_tree):", new="        if False:",
+         tests=(V_R2, V_SEQUENCE), expect=(V_R2, V_SEQUENCE)),
+    dict(id='m79-gate-unchecked', property="R2: each child ran the job's gate implementation",
+         change='the gate check removed', file=JOB,
+         old="        if kids[role].gate != m.gate:", new="        if False:", tests=(V_R2,), expect=(V_R2,)),
+    dict(id='m80-recording-unchecked', property="R3: every encoding is of the recording the supervisor measured (kind, logical digest)",
+         change='the kind and states_from check removed', file=JOB,
+         old="        if header.get('kind') != KINDS[m.mode] or header.get('states_from') != m.recording_digest:",
+         new="        if False:", tests=(V_R3,), expect=(V_R3,)),
+    dict(id='m81-decision-count-unchecked', property="R3: every encoding has the recording's decision count",
+         change='the decision count check removed', file=JOB,
+         old="        if n != m.decisions:", new="        if False:", tests=(V_R3,), expect=(V_R3,)),
+    dict(id='m82-coordinates-unchecked', property="R3: every encoding has the recording's ordered decision coordinates",
+         change='the coordinate digest check removed', file=JOB,
+         old="        if coordinates != m.coordinates:", new="        if False:", tests=(V_R3, P2), expect=(V_R3, P2)),
+    dict(id='m83-launch-order-unchecked', property='R4: base, then head-1, then head-2, none overlapping (one launch is not two)',
+         change='the launch order check removed', file=JOB,
+         old="    if not (base.exited_ns <= h1.launched_ns and h1.exited_ns <= h2.launched_ns):", new="    if False:",
+         tests=(V_ORDER, P_ONE, V_SEQUENCE), expect=(V_ORDER, P_ONE, V_SEQUENCE)),
+    dict(id='m84-head-runtime-unchecked', property="R4: the head's two runs have equal runtimes",
+         change='the runtime equality check removed', file=JOB,
+         old="    if h1.runtime != h2.runtime:", new="    if False:", tests=(V_RUNTIME,), expect=(V_RUNTIME,)),
+    dict(id='m85-compile-keys-unchecked', property="R5: head-2 requested head-1's compile keys, in order",
+         change='the compile key check removed', file=JOB,
+         old="    if [c[0] for c in h2.compiles] != [c[0] for c in h1.compiles]:", new="    if False:",
+         tests=(V_R5, V_SEQUENCE), expect=(V_R5, V_SEQUENCE)),
+    dict(id='m86-module-digests-unchecked', property="R5: head-2's lowered programs are head-1's (identical lowered program)",
+         change='the module digest check removed', file=JOB,
+         old="    if [c[1] for c in h2.compiles] != [c[1] for c in h1.compiles]:", new="    if False:",
+         tests=(V_R5,), expect=(V_R5,)),
+    dict(id='m87-cache-miss-accepted', property='R5: every compile head-2 requested was a persistent-cache hit (cache hit)',
+         change='the hit count check removed', file=JOB,
+         old="        if hits != len(h2.compiles):", new="        if False:", tests=(V_R5, V_GPU_MISS, V_CPU_REUSE),
+         expect=(V_R5, V_GPU_MISS)),
+    dict(id='m88-gpu-reuse-not-required', property='R5: on GPU evidence, cache reuse must be shown, never assumed',
+         change='unobservable reuse accepted for GPU evidence too', file=JOB,
+         old="    if observed or m.evidence[:3] == 'gpu':", new="    if observed:", tests=(V_CPU_REUSE,), expect=(V_CPU_REUSE,)),
+    dict(id='m89-self-comparison-skipped', property="R6: head-1 against head-2 is byte-identical before base is measured",
+         change='the self-comparison result ignored', file=JOB,
+         old="    if not control.identical:\n        raise Refused(f\"the head's self-comparison",
+         new="    if False:\n        raise Refused(f\"the head's self-comparison",
+         tests=(V_R6, P2, V_SEQUENCE), expect=(V_R6, P2, V_SEQUENCE)),
+    dict(id='m90-base-runtime-unchecked', property="R7: base ran on the head's device and runtime",
+         change='the base device and runtime check removed', file=JOB,
+         old="    if (base.gpu_uuid, base.visible_devices) != (h1.gpu_uuid, h1.visible_devices) or base.runtime != h1.runtime:   # R7",
+         new="    if False:   # R7", tests=(V_R7, V_SEQUENCE), expect=(V_R7, V_SEQUENCE)),
+    dict(id='m91-check-receipt-trusts-the-summary', property='check_receipt recomputes the digests and comparisons from the files',
+         change='check_receipt no longer recomputes the verdict', file=JOB,
+         old="    _, again = verdict(m, files)\n    if again != r:", new="    again = r\n    if again != r:",
+         tests=(V_RECHECK, P3, P4, P5), expect=(V_RECHECK, P3, P4, P5)),
+    dict(id='m92-receipt-manifest-unbound', property="a receipt is checked only against its own manifest's digest",
+         change='the manifest digest check removed', file=JOB,
+         old="    if digest(m) != r.manifest:", new="    if False:", tests=(V_RECHECK, P7), expect=(V_RECHECK, P7)),
+    dict(id='m93-record-subclass-admitted', property='rule 1: a record is exactly its class (a subclass refuses)',
+         change='type(v) is cls replaced by isinstance', file=JOB,
+         old="    if type(v) is not cls:\n        raise Refused(f'{what}: not a {cls.__name__}",
+         new="    if not isinstance(v, cls):\n        raise Refused(f'{what}: not a {cls.__name__}",
+         tests=(ADVERSARY, V_IMMUTABLE), expect=(ADVERSARY,)),
+    dict(id='m94-record-length-unchecked', property='rule 2: a record has exactly its fields (an over-long or short instance refuses)',
+         change='the length check removed', file=JOB,
+         old="    if len(v) != len(cls._fields):", new="    if False:", tests=(ADVERSARY, V_IMMUTABLE), expect=(ADVERSARY, V_IMMUTABLE)),
+    dict(id='m95-field-types-loose', property='rule 3: every field is exactly its primitive type (a bool is not an int)',
+         change='exact field types replaced by isinstance', file=JOB,
+         old="        elif type(value) is not want:", new="        elif not isinstance(value, want):",
+         tests=(ADVERSARY, P8), expect=(ADVERSARY, P8)),
+    dict(id='m96-loader-admits-unknown-keys', property='the loaders require exactly the record\'s keys',
+         change='unknown keys admitted by the loader', file=JOB,
+         old="    if type(data) is not dict or set(data) != set(cls._fields):\n        keys = sorted(data)",
+         new="    if type(data) is not dict or not set(cls._fields) <= set(data):\n        keys = sorted(data)",
+         tests=(P8,), expect=(P8,)),
+    dict(id='m97-duplicate-json-keys-admitted', property='the loaders refuse duplicate JSON keys',
+         change='duplicate keys admitted (last wins)', file=JOB,
+         old="data = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_keys,",
+         new="data = json.loads(raw.decode('utf-8'), object_pairs_hook=dict,", tests=(P8,), expect=(P8,)),
+    dict(id='m98-supervisor-trusts-any-pid', property='the supervisor admits only a measurement from the process it launched',
+         change='the reported pid check removed', file=JOB,
+         old="or reported['pid'] != process.pid:", new="or False:", tests=(S_FAILED,), expect=(S_FAILED,)),
+    dict(id='m99-tree-not-rehashed', property="the supervisor refuses a child that changed its tree",
+         change='the tree re-hash after exit removed', file=JOB,
+         old="        if tree_digest(tree) != before:\n            raise Refused(f'{role}: its tree changed while it ran')",
+         new="        if False:\n            raise Refused(f'{role}: its tree changed while it ran')", tests=(S_FAILED,), expect=(S_FAILED,)),
+    dict(id='m100-alias-admitted', property='each output is a regular file of its own (no link, no alias)',
+         change='the link count check removed', file=JOB,
+         old="    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:", new="    if not stat.S_ISREG(info.st_mode):",
+         tests=(S_FAILED,), expect=(S_FAILED,)),
+    dict(id='m101-child-cache-unverified', property="every child ran with the job's own compile cache, enabled, keeping every entry",
+         change="the children's measured cache settings unchecked", file=JOB,
+         old="        if (r.cache_enabled, r.compile_cache, r.cache_min_compile_secs, r.cache_min_entry_bytes, r.xla_caches) != (",
+         new="        if False and (r.cache_enabled, r.compile_cache, r.cache_min_compile_secs, r.cache_min_entry_bytes, r.xla_caches) != (",
+         tests=(V_CACHE, V_RUNTIME), expect=(V_CACHE, V_RUNTIME)),
+    dict(id='m102-stale-cache-admitted', property='the compile cache was empty at the start of the job',
+         change='the empty-at-start check removed', file=JOB,
+         old="    if not v.cache.empty_at_start:", new="    if False:", tests=(V_CACHE,), expect=(V_CACHE,)),
+    dict(id='m103-environment-unbounded', property="the children's environment is the fixed set (nothing else inherited)",
+         change='variables outside the fixed set admitted', file=JOB,
+         old="    if unknown:\n        raise Refused(f'{what}: variables outside the fixed set",
+         new="    if False:\n        raise Refused(f'{what}: variables outside the fixed set", tests=(V_CACHE,), expect=(V_CACHE,)),
+    dict(id='m104-device-unverified', property="the device a child measured is the physical GPU the supervisor gave it",
+         change="the child's measured device uuid unchecked", file=JOB,
+         old="    if v.runtime.visible_devices != v.visible_devices or v.runtime.device_uuid != v.gpu_uuid:",
+         new="    if v.runtime.visible_devices != v.visible_devices:", tests=(V_RUNTIME,), expect=(V_RUNTIME,)),
+    dict(id='m105-diagnose-exits-0', property='diagnose is never read as a pass (exit 4 identical, never 0)',
+         change='diagnose exits 0 when identical', file=WORLD,
+         old="DIAGNOSE_IDENTICAL, DIAGNOSE_DIFFERENT = 4, 5", new="DIAGNOSE_IDENTICAL, DIAGNOSE_DIFFERENT = 0, 5",
+         tests=(DIAGNOSE,), expect=(DIAGNOSE,)),
+    dict(id='m106-evidence-class-unbound', property='the evidence class is the job\'s (CPU evidence cannot be read as GPU qualification)',
+         change='the evidence class check removed', file=JOB,
+         old="    if v.evidence not in EVIDENCE or v.evidence != f'{\"gpu\" if gpu else \"cpu\"}-{v.mode}':",
+         new="    if v.evidence not in EVIDENCE:", tests=(V_QUAL,), expect=(V_QUAL,)),
+    dict(id='m107-qualifying-unbound', property='only gpu-replay evidence is qualifying in a receipt',
+         change='the qualifying check removed', file=JOB,
+         old="    if v.evidence not in EVIDENCE or v.qualifying != (v.evidence == QUALIFYING):",
+         new="    if v.evidence not in EVIDENCE:", tests=(V_QUAL,), expect=(V_QUAL,)),
+    dict(id='m108-tags-not-distinct', property='the three per-launch tags are distinct',
+         change='the distinct-tags check removed', file=JOB,
+         old="    if len(set(tags)) != len(tags):", new="    if False:", tests=(V_CACHE,), expect=(V_CACHE,)),
+    dict(id='m109-verdict-command-exits-0-on-difference', property='the verdict command exits 3 on a difference',
+         change='VERDICT_DIFFERENT is 0', file=WORLD,
+         old="VERDICT_IDENTICAL, VERDICT_DIFFERENT = 0, 3", new="VERDICT_IDENTICAL, VERDICT_DIFFERENT = 0, 0",
+         tests=(JC_CODES,), expect=(JC_CODES,)),
+    dict(id='m110-type-by-membership', property='rule 9: field types are checked by identity (a list whose class equals tuple refuses)',
+         change="the field and row-tuple type checks by membership in (want,) instead of identity",
+         edits=((JOB, "        elif type(value) is not want:", "        elif type(value) not in (want,):"),
+                (JOB, "    if type(value) is not tuple:\n        raise Refused(f'{what}: not a tuple')",
+                 "    if type(value) not in (tuple,):\n        raise Refused(f'{what}: not a tuple')")),
+         tests=(ADVERSARY,), expect=(ADVERSARY,)),
+    dict(id='m111-equality-unvalidated', property='rule 9: == and != check both records first',
+         change='__eq__ compares without checking', file=JOB,
+         old="        check(self, f'{cls.__name__} (left of ==)')\n        check(other, f'{cls.__name__} (right of ==)')\n",
+         new="", tests=(V_EQ, ADVERSARY), expect=(V_EQ, ADVERSARY)),
+    dict(id='m112-hash-unvalidated', property='rule 9: hash checks the record first',
+         change='__hash__ hashes without checking', file=JOB,
+         old="        check(self, f'{cls.__name__} (hashed)')\n", new="",
+         tests=(V_EQ, ADVERSARY), expect=(V_EQ, ADVERSARY)),
+    dict(id='m113-recording-file-unchecked', property='rule 8, R1: the recording given is the one the supervisor measured',
+         change='the recording digest check removed', file=JOB,
+         old="    if hashlib.sha256(data['recording']).hexdigest() != m.recording_file:", new="    if False:",
+         tests=(V_REC_ALTERED,), expect=(V_REC_ALTERED,)),
+    dict(id='m114-recording-claims-trusted', property="rule 8, R3: the recording's decisions, coordinates and logical digest are recomputed from its bytes",
+         change="the manifest's recording claims trusted", file=JOB,
+         old="    if (decisions, coordinates, logical) != (m.decisions, m.coordinates, m.recording_digest):",
+         new="    if False:", tests=(V_REC_RECOMPUTED,), expect=(V_REC_RECOMPUTED,)),
+    dict(id='m115-sha-syntax-loose', property='rule 9: every embedded sha is exactly 64 lower-case hex characters',
+         change='the hex alphabet check removed (length only)', file=JOB,
+         old="    return len(value) == n and set(value) <= HEX", new="    return len(value) == n",
+         tests=(V_SHA,), expect=(V_SHA,)),
+    dict(id='m116-unclassified-callable', property='rule 8: every public callable of the module is classified for the adversary test',
+         change='a new public callable that takes a manifest, unclassified', file=JOB,
+         old="def check_receipt(r: Receipt, m: Manifest, files: dict) -> Receipt:",
+         new="def manifest_nonce(m):\n    return m.nonce\n\n\ndef check_receipt(r: Receipt, m: Manifest, files: dict) -> Receipt:",
+         tests=(A_CLASSIFIED, ADVERSARY), expect=(A_CLASSIFIED, ADVERSARY)),
+    dict(id='m117-fixture-pins-trusted', property="rule 8b, R3: in fixture mode the recording is held to this gate implementation's registered pins",
+         change='the fixture pin check removed', file=JOB,
+         old="        if _stored_digest(data['recording']) != pins['fixture_sha256']:", new="        if False:",
+         tests=(S_FIXTURE,), expect=(S_FIXTURE,)),
+    dict(id='m118-recomputation-absent-admitted', property="R3: a child that did not recompute the recording's logical digest cannot pass",
+         change='the absent-recomputation refusal removed', file=JOB,
+         old="        if kids[role].recording == ABSENT:", new="        if False:", tests=(V_RECOMPUTED,), expect=(V_RECOMPUTED,)),
+    dict(id='m119-other-recomputation-admitted', property="R3: every child recomputed the logical digest the recording states",
+         change='the recomputed-digest equality check removed', file=JOB,
+         old="        if kids[role].recording != m.recording_digest:", new="        if False:", tests=(V_RECOMPUTED,), expect=(V_RECOMPUTED,)),
+    dict(id='m122-ne-through-self', property='rule 9b: __ne__ calls the defining class\'s own __eq__, never the receiver\'s',
+         change='__ne__ dispatches through self.__eq__', file=JOB,
+         old="        return not __eq__(self, other)", new="        return not self.__eq__(other)",
+         tests=(ADVERSARY,), expect=(ADVERSARY,)),
+    dict(id='m123-fallback-identity-admitted', property='R5: only measured compile identities (real keys and module digests) qualify',
+         change='the compile identity check admits any key, digest and outcome', file=JOB,
+         old="        if CACHE_KEY.fullmatch(key) is None or not _hex(module) or module == '0' * 64 or outcome not in OUTCOMES:",
+         new="        if False:", tests=(V_FALLBACK,), expect=(V_FALLBACK,)),
+    dict(id='m124-unobserved-first-head-admitted', property="R5: every head-1 compile is observed in the job cache when the cache is observable",
+         change="the head-1 observation check removed", file=JOB,
+         old="        if unobserved:\n            raise Refused(f\"head-1's compiles were not observed",
+         new="        if False:\n            raise Refused(f\"head-1's compiles were not observed",
+         tests=(V_UNOBSERVED, V_CPU_REUSE), expect=(V_UNOBSERVED, V_CPU_REUSE)),
+    dict(id='m120-traceback-truncated', property='the driver keeps every failure in full (no traceback slicing)',
+         change="the formatted traceback sliced to its last 800 characters", file=SELF_FILE,
+         old="    return dict(exceptions=chain, traceback=''.join(traceback.format_exception(" "exc_type, value, tb)), suspect=suspect)",
+         new="    return dict(exceptions=chain, traceback=''.join(traceback.format_exception(" "exc_type, value, tb))[-800:], suspect=suspect)",
+         tests=(D_FULL,), expect=(D_FULL,)),
+    dict(id='m121-broken-mutant-counted-detected', property='a failure that indicates a broken mutant is suspect, never detected',
+         change='the suspect class removed from the verdict', file=SELF_FILE,
+         old="    if any(t in suspect for t in outcome) or any(any(t.endswith('.' + s.rsplit('.', 1)[-1]) " "for s in suspect) for t in outcome):",
+         new="    if False:", tests=(D_SUSPECT,), expect=(D_SUSPECT,)),
 )
-
 
 def edits(m):
     """A break's edits: (file, old, new) triples."""
@@ -405,23 +656,49 @@ def site_line(edit, root=ROOT):
     return text[:text.index(old)].count('\n') + 1
 
 
-def drive(names):
-    """Run the named tests in this process and classify each by its result, not the exit code: passed, failed (an
-    assertion failed), errored (the test raised another exception), skipped, or not_run (not collected, or its class
-    setup failed). Printed as one JSON line."""
+SUSPECT = ('SyntaxError', 'IndentationError', 'TabError', 'ImportError', 'ModuleNotFoundError', 'NameError',
+           'UnboundLocalError')
+MUTATED_ENV = 'TABLE_GATE_MUTATED'
+
+
+def exception_record(err, mutated=()):
+    """One failing test's exception, IN FULL: each exception in the chain (class, message, every traceback frame as
+    file, line and function, and how it links to the previous one), the whole formatted traceback, and whether it
+    indicates a broken mutant (SUSPECT, or an AttributeError raised in a mutated file)."""
+    exc_type, value, tb = err
+    chain, seen, link, e = [], set(), 'raised', value
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        frames = [dict(file=f.filename, line=f.lineno, function=f.name)
+                  for f in traceback.extract_tb(tb if e is value else e.__traceback__)]
+        chain.append(dict(type=f'{type(e).__module__}.{type(e).__qualname__}', message=str(e), link=link, frames=frames))
+        if e.__cause__ is not None:
+            e, link = e.__cause__, 'cause'
+        elif e.__context__ is not None and not e.__suppress_context__:
+            e, link = e.__context__, 'context'
+        else:
+            e = None
+    suspect = any(c['type'].rsplit('.', 1)[-1] in SUSPECT for c in chain) or any(
+        c['type'].rsplit('.', 1)[-1] == 'AttributeError' and c['frames']
+        and any(c['frames'][-1]['file'].replace(os.sep, '/').endswith(f) for f in mutated) for c in chain)
+    return dict(exceptions=chain, traceback=''.join(traceback.format_exception(exc_type, value, tb)), suspect=suspect)
+
+
+def classify(suite, names, collection, mutated=()):
+    """Run ``suite`` and classify each named test by its result, not the exit code: passed, failed (an assertion
+    failed), errored (the test raised another exception), skipped, or not_run (not collected, or its class setup
+    failed); ``details`` keeps every failing test and subtest in full (``exception_record``)."""
     import unittest
-    loader = unittest.TestLoader()
-    suite, collection = unittest.TestSuite(), {}
-    for name in names:
-        try:
-            suite.addTests(loader.loadTestsFromName(name))
-        except Exception as error:  # noqa: BLE001 - a collection error is a result
-            collection[name] = repr(error)[-600:]
 
     def flat(s):
         for t in s:
             yield from (flat(t) if isinstance(t, unittest.TestSuite) else (t,))
     collected = {t.id(): t for t in flat(suite) if type(t).__name__ not in ('_FailedTest', 'ModuleImportFailure')}
+    records = []
+
+    def record(test, subtest, kind, err):
+        records.append(dict(test=getattr(test, 'test_case', test).id() if subtest is None else test.id(),
+                            subtest=None if subtest is None else str(subtest), kind=kind, **exception_record(err, mutated)))
 
     class Result(unittest.TestResult):
         def __init__(self):
@@ -431,6 +708,19 @@ def drive(names):
         def addSuccess(self, test):
             super().addSuccess(test)
             self.passed.append(test.id())
+
+        def addFailure(self, test, err):
+            super().addFailure(test, err)
+            record(test, None, 'failure', err)
+
+        def addError(self, test, err):
+            super().addError(test, err)
+            record(test, None, 'error', err)
+
+        def addSubTest(self, test, subtest, err):
+            super().addSubTest(test, subtest, err)
+            if err is not None:
+                record(test, subtest, 'failure' if issubclass(err[0], test.failureException) else 'error', err)
     result = Result()
     suite.run(result)
     owner = lambda t: getattr(t, 'test_case', t).id()   # a subtest's result belongs to its test
@@ -452,17 +742,35 @@ def drive(names):
             outcome[name] = 'passed'
         else:
             outcome[name] = 'not_run'   # e.g. its class setup raised
-    details = [[t.id(), tb[-800:]] for t, tb in result.failures + result.errors]
-    print(json.dumps(dict(outcome=outcome, collection=collection, details=details)), flush=True)
+    suspect = sorted({r['test'] for r in records if r['suspect']})
+    return dict(outcome=outcome, collection=collection, details=records, suspect=suspect)
 
 
-def verdict(m, outcome):
-    """Four classes (plus the control's clean and a residual mixed): detected: every expected test ran and failed by
-    assertion and every other named test passed; broken: a named test was not run (import, syntax, collection or setup
-    error); errored: an expected test ran but raised another exception; survived: an expected test passed; clean: the
-    control's tests all passed; otherwise mixed."""
+def drive(names):
+    """Load the named tests in this process and classify them (``classify``); printed as one JSON line."""
+    import unittest
+    loader = unittest.TestLoader()
+    suite, collection = unittest.TestSuite(), {}
+    for name in names:
+        try:
+            suite.addTests(loader.loadTestsFromName(name))
+        except Exception as error:  # noqa: BLE001 - a collection error is a result, kept in full
+            collection[name] = dict(type=f'{type(error).__module__}.{type(error).__qualname__}',
+                                    traceback=''.join(traceback.format_exception(error)))
+    mutated = tuple(json.loads(os.environ.get(MUTATED_ENV, '[]')))
+    print(json.dumps(classify(suite, names, collection, mutated)), flush=True)
+
+
+def verdict(m, outcome, suspect=()):
+    """Four classes (plus suspect, the control's clean and a residual mixed): broken: a named test was not run (import,
+    syntax, collection or setup error); suspect: a named test's failure indicates a broken mutant (``SUSPECT``), to be
+    classified by hand, never counted as detected; detected: every expected test ran and failed by assertion and every
+    other named test passed; errored: an expected test ran but raised another exception; survived: an expected test
+    passed; clean: the control's tests all passed; otherwise mixed."""
     if any(v == 'not_run' for v in outcome.values()):
         return 'broken'
+    if any(t in suspect for t in outcome) or any(any(t.endswith('.' + s.rsplit('.', 1)[-1]) for s in suspect) for t in outcome):
+        return 'suspect'
     if not m['expect']:
         return 'clean' if all(v == 'passed' for v in outcome.values()) else 'mixed'
     expected = [outcome[t] for t in m['expect']]
@@ -487,18 +795,20 @@ def run(m, *, timeout=1800):
             path = work / edit[0]
             path.write_text(path.read_text().replace(edit[1], edit[2]))
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(work / p) for p in ('src', '.', 'tests', 'scripts')))
+        env[MUTATED_ENV] = json.dumps(sorted({edit[0] for edit in edits(m)}))
         started = time.monotonic()
         p = subprocess.run([sys.executable, '-m', 'gpu_engine.table_gate_mutations', '--driver', *m['tests']], cwd=work,
                            env=env, capture_output=True, text=True, timeout=timeout)
     try:
         driven = json.loads(p.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        driven = dict(outcome={t: 'not_run' for t in m['tests']}, collection={'driver': (p.stdout + p.stderr)[-1500:]},
-                      details=[])
+    except (ValueError, IndexError):   # the driver itself failed: its whole output is kept
+        driven = dict(outcome={t: 'not_run' for t in m['tests']}, details=[], suspect=[],
+                      collection={'driver': dict(type='driver failure', exit=p.returncode, stdout=p.stdout, stderr=p.stderr)})
     return dict(id=m['id'], property=m['property'], change=m['change'], sites=line,
-                expect=list(m['expect']), outcome=driven['outcome'], verdict=verdict(m, driven['outcome']),
+                expect=list(m['expect']), outcome=driven['outcome'],
+                verdict=verdict(m, driven['outcome'], driven.get('suspect', ())),
                 seconds=round(time.monotonic() - started, 1), collection=driven['collection'], details=driven['details'],
-                gate_lines=[l for l in p.stderr.splitlines() if l.startswith('TABLE_GATE ')])
+                suspect=driven.get('suspect', []), gate_lines=[l for l in p.stderr.splitlines() if l.startswith('TABLE_GATE ')])
 
 
 def main(argv=None):

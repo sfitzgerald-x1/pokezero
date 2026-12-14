@@ -14,8 +14,11 @@ from unittest.mock import patch
 import numpy as np
 
 from gpu_engine import v2_distributed as launcher, v2_fused
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import checkpoint_self_moves as encoding, v2_trainer as trainer, v5_run as run, v5_training
 from test_v2_trainer import configurations, varied_batch
+
+DECLARED_SET_SOURCE = 'sets-24c80eef'
 
 try:
     import torch
@@ -41,7 +44,9 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
     plan_fields = dict(model=model, loss=loss, train=train, evaluation=evaluation, self_moves=False,
         iterations=batches, games=tuple(g for b, in batches for g in b.games), discount=1.,
         max_requests=64, historical_fraction=.5, historical_window=2,
-        manifest=lambda: declaration, evaluation_milestones=lambda: {1: 16, 3: 32})
+        manifest=lambda: declaration, evaluation_milestones=lambda: {1: 16, 3: 32},
+        # Declared as every run on the December engine is (Distribution.bind refuses an undeclared contract).
+        set_source=DECLARED_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
     if cooldown_from is not None:
         from pokezero.v5_phasec import campaign_iterations
         plan_fields['compact'] = True
@@ -53,8 +58,11 @@ def run_fixture(root, out, *, distribution=None, evaluation=None, limit=None, wr
         declaration['iterations'] = [[asdict(batch) for batch in batches] for batches in plan_fields['iterations']]
     plan_type = make_dataclass('CampaignFixturePlan', plan_fields) if campaign else SimpleNamespace
     plan = plan_type(**plan_fields)
+    # Distribution.bind admits only an ordinarily admitted December Prepared: the guard's own fixture builds a genuine
+    # one over stand-in tables (the collectors and the backend that would read them are stubbed below).
+    from test_engine_mechanics_guard import _make_admitted_dec_prepared
     context = dict(plan=plan, declared={}, preparation_seconds=1, gender=None, pool=None,
-        prepared=SimpleNamespace(engine_tables=None, observation_tables=None))
+        prepared=_make_admitted_dec_prepared(tag=100 + rank)[0])
     snapshot = run.Snapshot(-1, 'initial.pt', 'a'*64, 'initial.npz', 'b'*64, run._sha(model.metadata()))
     events = [{'kind': 'SNAPSHOT', 'payload': asdict(snapshot)}]
     initial = trainer.create(model, loss, train, enable_v5=True, device='cpu')
@@ -237,6 +245,13 @@ def run_four(root, attempt, **options):
                 child.join(timeout=2)
             raise AssertionError(f'four fixture ranks did not exit within {seconds}s')
     return [json.loads((root / f'{attempt}-{rank}.json').read_bytes()) for rank in range(4)]
+
+
+from _torch_state import torch_state_module_setup
+
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
 
 
 class CollectorAuditTests(unittest.TestCase):

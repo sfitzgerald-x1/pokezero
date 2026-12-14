@@ -106,7 +106,7 @@ def driver(forward, table):
     """Count live requested actors; a selected move is not necessarily executed."""
     import jax
     import jax.numpy as j
-    from . import observation, transition
+    from . import observation, request_law, transition
     from .benchmark_games import sample_actions
     from .benchmark_refill import policy_keys
     def advance(state,ids,request,active,moves):
@@ -114,8 +114,7 @@ def driver(forward, table):
         heads=forward(obs)
         acts=sample_actions(heads.policy_logits,obs.legal_action_mask,policy_keys(ids,j.full_like(ids,request)))
         hp=j.take_along_axis(state.hp,state.active[...,None],axis=2)[...,0]
-        forced=state.forced_switch|(hp<=0)
-        requested=~j.any(forced,axis=1,keepdims=True)|forced
+        requested=request_law.seat_requests(state,hp=hp).requested
         live=(~state.done[:,None]) & (hp>0) & requested & j.any(obs.legal_action_mask,axis=2)
         slots=jax.nn.one_hot(state.active,6,dtype=j.int32)
         active=active+slots*live[...,None]

@@ -13,6 +13,25 @@ from gpu_engine import engine_direct_hit_controls as direct,engine_execution_com
 import test_gpu_engine_outcome_diagnostics as old_fixture
 BASE='11f946c7e2592388064c6f1908ff7f9a849c2b6b'
 
+# The reviewed request-law delta of gpu_engine/benchmark_capture_gap_census.py from b8092a85: (current, original) text.
+CENSUS_REQUEST_LAW_DELTA=(
+ ("from dataclasses import dataclass\nfrom types import SimpleNamespace\n","from dataclasses import dataclass\n"),
+ ("""    def requested(self):
+        from .request_law import seat_requests
+        state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]
+        hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]
+        host=SimpleNamespace(forced_switch=np.asarray(state.forced_switch),
+            **({} if getattr(state,'queued_switch_target',None) is None else dict(queued_switch_target=np.asarray(state.queued_switch_target))))
+        return seat_requests(host,hp=hp,xp=np).requested
+""","""    def requested(self):
+        state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]
+        hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]
+        forced=np.asarray(state.forced_switch)|(hp<=0)
+        return ~forced.any(axis=1)[:,None]|forced
+"""),
+)
+
+
 class NoDamageDiagnosticTests(unittest.TestCase):
  def fixture(self):
   t,_=old_fixture.OutcomeDiagnosticTests().tape();b=8;z=j.zeros(b,j.int32);yes=j.ones(b,bool)
@@ -63,8 +82,13 @@ class NoDamageDiagnosticTests(unittest.TestCase):
   self.assertEqual(ast.dump(OriginalScheduled().visit(current)),ast.dump(a['finish']))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # the driver, execution_completeness, kernel_frame_risk, lifecycle_event_device and full_v4_event_device: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
-  for file in ('benchmark_capture_gap_census.py',):
-   self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]),file)
+  # benchmark_capture_gap_census.py: byte-exact at b8092a85 except the reviewed request-law delta (its requested seats
+  # read gpu_engine.request_law), which is undone here edit for edit before the byte comparison.
+  for file,delta in (('benchmark_capture_gap_census.py',CENSUS_REQUEST_LAW_DELTA),):
+   text=Path('gpu_engine',file).read_text()
+   for current,original in delta:
+    self.assertEqual(text.count(current),1,current);text=text.replace(current,original)
+   self.assertEqual(text.encode(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]),file)
   t,p,w,kw=self.fixture();capture=d.record_no_damage_on_tape(t,p,w,**kw).execution.diagnostics
   class HostOnly:
    def __init__(self,value):self.value=np.asarray(value);self.shape=self.value.shape;self.dtype=self.value.dtype;self.copies=0

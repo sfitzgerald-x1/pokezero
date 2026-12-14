@@ -1,0 +1,23 @@
+{
+ "entries": [
+  {
+   "branch": "INTERRUPT_RECOIL",
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:848",
+    "24c80eef:data/abilities.ts:3906",
+    "24c80eef:data/abilities.ts:3908",
+    "24c80eef:data/abilities.ts:3910",
+    "24c80eef:data/mods/gen4/moves.ts:366",
+    "24c80eef:data/moves.ts:3885",
+    "24c80eef:data/mods/gen3/moves.ts:656",
+    "24c80eef:data/mods/gen4/moves.ts:1491",
+    "24c80eef:data/moves.ts:20453"
+   ],
+   "condition": "the row filling the OURS role (recoil_user) has ability == 'rockhead'",
+   "name": "IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD",
+   "predicate": "lambda branch, rows, census: branch == 'INTERRUPT_RECOIL' and rows[0]['ability'] == 'rockhead'",
+   "reason": "Rock Head returns null for recoil damage from any move but Struggle, so a Rock Head user of Double-Edge or Volt Tackle never takes the recoil that faints it in this branch; the precondition admits the row but the unit cannot occur. December: 19 rows (golem, marowak, rhydon, aerodactyl, sudowoodo, steelix, ...)."
+  }
+ ],
+ "schema": "pokezero.a2.source_guard_impossible.v1"
+}

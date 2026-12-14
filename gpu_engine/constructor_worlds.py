@@ -95,7 +95,11 @@ dict keys and leaves two members None). This module turns prepared roots into De
     count of the peer's PP stays B2's (the owner view's reference): from_b2's copy at the root; the device hook counts the
     owner's own Pressure in search. B2 also charges an owner move a [from] tag attributes to an unknown caller (e.g.
     [from]Magic Coat: public_moves' OTHER_FROM caller); line_facts and the device do not count those declarations, so
-    neither does this recount: an existing B2-vs-device difference, not one this fill introduces.
+    neither does this recount: an existing B2-vs-device difference, not one this fill introduces. A foe-targeted move CALLED
+    by the owner's Sleep Talk (a [from] Sleep Talk line, facts.owner_calls) against that silently Pressured peer charges Sleep
+    Talk one more where the world's replay rules charge the caller (the registry's pressure_extra_pp): the device move
+    hook's caller_move charge and B2's own public rule (public_moves.record_move). The revision is the carry
+    tables' (carry_tables: the constructor's catalog), read through _world_rules.
   - a Trace holder's base ability (on the world STATE, both sides): the materializer writes an ACTIVE Trace holder's current
     copy into both ability and base_ability (local_showdown._apply_traced_ability_materialization_state ->
     engine_world._resolved_ability -> v5_hypothetical_state.map_spec), for the owner's own tracer as for the peer's, so that
@@ -108,7 +112,7 @@ dict keys and leaves two members None). This module turns prepared roots into De
   - Knock Off before the root (fix_knocked_items on the world STATE, fill_item_ledger on the carry; both sides): Showdown's
     Gen 3 Knock Off (data/mods/gen4/moves.ts:694-706 at f76228a13, inherited by gen3) sets target.itemKnockedOff and prints
     |-enditem|<target>|<Item>|[from] move: Knock Off|[of] <source>; line_facts' knocked records each such member (species, the
-    removed item). The world's item is already none (B2's REMOVE marks it removed, and the materializer writes item 0 for a
+    removed item). The world's item is already none (B2's KNOCK_OFF marks it removed, and the materializer writes item 0 for a
     publicly removed item; the owner's request shows no item), but neither from_b2 nor the materializer writes A2's engine
     leaf item_knocked, whose only engine consumer is Trick's Gen 3-4 failure check (transition.py's _trick: Trick fails when
     either active has item_knocked; sim/pokemon.ts takeItem). fix_knocked_items sets it for every knocked member, refusing
@@ -117,7 +121,7 @@ dict keys and leaves two members None). This module turns prepared roots into De
     kind; constructor-root:KNOCKED_ITEM_UNAVAILABLE:<detail>, counted constructor_refused). And from_b2 builds mon_features
     from hooks.MON_KEYS as zeros, so M1's per-mon item ledger (item_mutated, item_original: B2's public_items ledger, mutated
     and original, which survives switches) read "never mutated": an in-tree item event would then count as the first
-    mutation and narrow the belief by an item B2 has stopped narrowing by (design 13 item 4). fill_item_ledger writes what the device knock_off hook and B2's REMOVE write on the
+    mutation and narrow the belief by an item B2 has stopped narrowing by (design 13 item 4). fill_item_ledger writes what the device knock_off hook and B2's KNOCK_OFF write on the
     same line (item_mutated 1; item_original the removed item when the ledger is fresh). Only Knock Off: roots after a
     public item swap are refused upstream (PUBLIC_ITEM_SWAP_NOT_SUPPORTED), so item_swapped and the Choice flags are never
     touched. Not completed: the visible belief's exclusion ledgers (excluded_items, excluded_abilities: from_b2's zeros).
@@ -311,11 +315,13 @@ def metadata_sha256(metadata):
 
 
 def encoder_identity(catalog):
-    """The encoder catalog's identity: checkpoint sha256, category vocabulary sha256 and size, feature masks, source hash."""
+    """The encoder catalog's identity: checkpoint sha256, category vocabulary sha256 and size, feature masks, source hash,
+    and its move ledger's replay rules (their registry digest), so catalogs replaying different rules never bind alike."""
     from pokezero.live_protocol_actor import _mask_values,_vocab_sha
+    from .public_moves import require_ledger_rules
     identity=(('checkpoint_sha256',catalog.checkpoint_sha256),('category_vocab_sha256',_vocab_sha(catalog.vocabulary)),
         ('category_vocab_size',int(catalog.vocabulary.size)),('feature_masks',_mask_values(catalog.masks)),
-        ('source_hash',catalog.source.source_hash))
+        ('source_hash',catalog.source.source_hash),('replay_rules_sha256',require_ledger_rules(catalog.moves.device.rules).digest))
     # V2 self_moves joins the identity only when on: off bindings are unchanged; on, a pricer and constructor disagreeing fail closed.
     return identity+((('self_moves',True),)if getattr(catalog.masks,'self_moves',False)else())
 
@@ -355,10 +361,18 @@ class CarryTables:
     pressure:tuple=()           # per engine ability id: the ability is Pressure (the hooks' belief_tables.public_pressure)
     ability_names:tuple=()      # metadata['vocabulary']['abilities'] normalized
     item_names:tuple=()         # metadata['vocabulary']['items'] normalized (the engine item ids fill_item_ledger writes)
+    # The simulator revision of the world the carry replays (carry_tables: the catalog's move-ledger revision, which
+    # engine_device_belief.compile_tables has admitted); it selects the revision-dependent rules (_world_rules,
+    # knocked_holder_admitted). None: not given; a rule that needs it then refuses or keeps its refusal.
+    simulator_revision:object=None
+
+    def __post_init__(self):
+        from pokezero.belief import _registered_simulator_revision
+        _registered_simulator_revision(self.simulator_revision)   # None or an exact registered revision str; else refuses
 
 
 def _table(species_types,species_count=None,type_count=None,species_names=(),move_names=(),foe_targeted=(),pressure=(),ability_names=(),
-        item_names=()):
+        item_names=(),simulator_revision=None):
     move_names=tuple(map(normalize_id,move_names));foe_targeted=tuple(map(bool,foe_targeted));pressure=tuple(map(bool,pressure))
     ability_names=tuple(map(normalize_id,ability_names));item_names=tuple(map(normalize_id,item_names))
     if ability_names and pressure and len(ability_names)!=len(pressure):
@@ -374,7 +388,36 @@ def _table(species_types,species_count=None,type_count=None,species_names=(),mov
         raise CarryLayoutError(f'species_types: {st.shape[0]} rows for {species_count} engine species')
     if np.any(st<0)or type_count is not None and np.any(st>=type_count):raise CarryLayoutError('species_types: a type id outside the engine namespace')
     st=st.copy();st.setflags(write=False)
-    return CarryTables(st,species_names,move_names,foe_targeted,pressure,ability_names,item_names)
+    return CarryTables(st,species_names,move_names,foe_targeted,pressure,ability_names,item_names,simulator_revision)
+
+
+def catalog_simulator_revision(catalog):
+    """The simulator revision an encoder catalog's public PP ledger replays: its move tables' replay rules
+    (catalog.moves.device.rules, the record engine_device_belief.compile_tables checks), re-validated."""
+    from .public_moves import require_simulator_revision
+    rules=catalog.moves.device.rules
+    require_simulator_revision(rules,rules.revision,world="the encoder catalog")   # exactly a registry compiled record
+    return rules.revision
+
+
+def _world_rules(simulator_revision):
+    """The replay-rule registry's record of the world at the carry's simulator revision (belief.replay_rules_of): its
+    pressure_extra_pp says whether Sleep Talk pays Pressure's extra PP for a foe-targeted move it calls
+    (charged_to_pp_bearing_caller). A missing or unregistered revision refuses (SimulatorRevisionError)."""
+    from pokezero.belief import replay_rules_of
+    return replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move")
+
+
+def copied_charges(fact,simulator_revision):
+    """{move: PP charged} of a transformed active's copied slots (TransformFacts): its copied_uses, plus, where the world's
+    simulator revision charges the caller, one per pressured Sleep Talk call on Sleep Talk's slot (fact.pressured_calls). The
+    revision is read only when there is such a call."""
+    uses=dict(fact.copied_uses)
+    if not fact.pressured_calls:return uses
+    rules=_world_rules(simulator_revision)
+    if rules.pressure_extra_pp=='charged_to_pp_bearing_caller':
+        for caller,n in fact.pressured_calls:uses[caller]=uses.get(caller,0)+n
+    return uses
 
 
 def carry_tables(metadata,catalog):
@@ -386,8 +429,11 @@ def carry_tables(metadata,catalog):
     except RuntimeError:context=nullcontext()   # no CPU backend in this process: the default device
     with context:belief=engine_device_belief.compile_tables(metadata,catalog)
     v=metadata['vocabulary']
+    # compile_tables has just admitted the catalog's revision (it refuses any but the engine's): the worlds these tables
+    # complete replay that revision.
     return _table(jax.device_get(belief.species_types),len(v['species']),len(v['types']),v['species'],v['moves'],
-        np.asarray(jax.device_get(belief.public_foe_targeted)),np.asarray(jax.device_get(belief.public_pressure)),v['abilities'],v.get('items',()))
+        np.asarray(jax.device_get(belief.public_foe_targeted)),np.asarray(jax.device_get(belief.public_pressure)),v['abilities'],v.get('items',()),
+        simulator_revision=catalog_simulator_revision(catalog))
 
 
 _CARRY_TABLES={}
@@ -548,7 +594,7 @@ class LineFacts:
     owner's privately revealed members as the peer's wire leaves it (PeerBelief, peer_wire_belief), set by prepare_roots only
     when the redaction is on and applies, None otherwise; knocked: per side, the (species, item) pairs, sorted, of each member
     whose held item Knock Off removed: the subject of a line |-enditem|<member>|<Item>|[from] move: Knock Off|[of] <attacker>
-    (Showdown's Gen 3 Knock Off, data/mods/gen4/moves.ts:702 at f76228a13; B2's REMOVE, public_items.project_line), the member's
+    (Showdown's Gen 3 Knock Off, data/mods/gen4/moves.ts:702 at f76228a13; B2's KNOCK_OFF, public_items.project_line), the member's
     normalized species as its switch-in named it and the removed item normalized (the first removal: an item knocked off is gone
     for good, sim/pokemon.ts itemKnockedOff). A blocked Knock Off (Sticky Hold's -activate) removes nothing and is not here."""
     peer_switches:tuple
@@ -561,12 +607,19 @@ class LineFacts:
     peer_damage:object=None        # PeerDamage (line_facts(..., peer_damage=True)); None: not read (the flag off)
     peer_belief:object=None        # PeerBelief (prepare_roots, the redaction on, a private reveal applicable); None otherwise
     knocked:tuple=((),())          # per side (p1, p2): (species, item) of each member whose item Knock Off removed (line_facts)
+    # per side (p1, p2): (species, item) of each knocked-off member the lines show holding an item again (its latest -item line
+    # after the Knock Off: Trick, Thief, Covet), with no -enditem and no switch-in or drag-in of it since (line_facts)
+    knocked_holding:tuple=((),())
     recharge_counter:tuple=(0,0)   # per side (p1, p2): its active's remaining recharge count, 2 or 1 (0: none; line_facts)
     transform:tuple=(None,None)    # per side (p1, p2): TransformFacts of its CURRENT transformed active, else None (line_facts)
     # B2's Protect-blocked move windows (public_tendency, _blocked_windows): per side (p1, p2) the closed ones' count, and the side
     # whose open window is a blocked move at the prefix's end (-1: none), which B2's readout counts provisionally (fill_blocked_window)
     blocked_closed:tuple=(0,0)
     blocked_open:int=-1
+    # Each owner move line CALLED by Sleep Talk (a [from] Sleep Talk line, the owner's active not transformed, not Struggle), in
+    # order: (actor, called move, peer active, alive, its Pressure public), as owner_moves. Lexical: whether Sleep Talk pays
+    # Pressure's extra PP for it is the world's simulator revision's rule (fill_peer_pressure, _world_rules).
+    owner_calls:tuple=()
 
 
 @dataclass(frozen=True)
@@ -575,10 +628,13 @@ class TransformFacts:
     latest -transform line's target, `copied_uses` ((move, pp charged), ...) in first-use order since that line: each move
     line of the transformer without [from] (not Struggle), or with [from] Pursuit (a switch intercept), charges 1, or 2 when
     the opposing active's Pressure is known to the owner (a public -ability Pressure, or the owner's own side-private start
-    line) and the move is foe-targeted. A switch,
-    drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
+    line) and the move is foe-targeted. `pressured_calls` ((caller, count), ...): the transformer's move lines CALLED by
+    Sleep Talk ([from] Sleep Talk; not Struggle) whose called move is foe-targeted against that known Pressure. Lexical: where
+    the registry's pressure_extra_pp is charged_to_pp_bearing_caller each charges the caller one more, else nothing; copied_charges applies
+    the world's rule. A switch, drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
     donor:str
     copied_uses:tuple=()
+    pressured_calls:tuple=()
 
 
 def _seat_name(field):
@@ -604,10 +660,12 @@ def line_facts(lines,owner,*,peer_damage=False):
     transformed=set();original_pressure=set();running_pressure=set();moves=[];recharge={'p1':False,'p2':False}
     tracers={'p1':set(),'p2':set()};private=set();public=set()   # (seat, species, ability): side-private / public ability lines
     knocked={'p1':{},'p2':{}}   # species -> the item Knock Off removed (the first: a knocked-off item is gone for good)
+    holding={'p1':{},'p2':{}}   # knocked species -> the item it received since (knocked_holding)
     member=lambda seat,name:species.get((seat,name))or normalize_id(name)
     count={'p1':0,'p2':0}   # recharge_counter: 2 at -mustrecharge, -1 at each residual's |upkeep|, 0 when cleared
     donors={};copied={}   # Transform: per seat, the current copy's donor species and its copied-slot uses (TransformFacts)
-    from pokezero.belief import _NEVER_PRESSURED_POOL_MOVES
+    calls={};owner_calls=[]   # Sleep Talk's called moves: per transformed seat, (caller -> count) against known Pressure; the owner's
+    from pokezero.belief import _NEVER_PRESSURED_POOL_MOVES,_called_move_source
     for line in lines:
         parts=str(line).split('|')
         if parts[1:2]==['upkeep']:count={seat:max(0,n-1)for seat,n in count.items()}
@@ -616,12 +674,15 @@ def line_facts(lines,owner,*,peer_damage=False):
         if len(parts)>=4 and seat in active:
             for found in _ability_attributions(kind,seat,member(seat,name),parts,tags,member):
                 (private if found[0]=='private'else public).add(found[1:])
-        if kind=='faint'and seat in alive:alive[seat]=recharge[seat]=False;count[seat]=0;donors.pop(seat,None);copied.pop(seat,None)   # |faint|IDENT: three fields
+        if kind=='faint'and seat in alive:alive[seat]=recharge[seat]=False;count[seat]=0;donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)   # |faint|IDENT: three fields
         if kind=='-mustrecharge'and seat in recharge:recharge[seat]=True;count[seat]=2   # |-mustrecharge|IDENT
         if kind=='cant'and seat in recharge and len(parts)>3 and normalize_id(parts[3])=='recharge':recharge[seat]=False;count[seat]=0
         if len(parts)<4:continue
+        if kind=='-enditem'and seat in holding:holding[seat].pop(member(seat,name),None)   # whatever it held is gone
         if kind=='-enditem'and seat in knocked and '[from] move: knock off'in tags:   # |-enditem|X|Item|[from] move: Knock Off|[of] Y
             knocked[seat].setdefault(member(seat,name),normalize_id(parts[3]))
+        if kind=='-item'and seat in knocked and member(seat,name)in knocked[seat]:   # |-item|X|Item|[from] move: Trick (Thief, Covet)
+            holding[seat][member(seat,name)]=normalize_id(parts[3])
         if kind=='-ability'and seat in tracers and any(t.startswith('[from] ability: trace')for t in tags):   # the subject traced
             tracers[seat].add(species.get((seat,name))or normalize_id(name))
         if kind=='move'and seat in active:
@@ -629,26 +690,33 @@ def line_facts(lines,owner,*,peer_damage=False):
             # Gen 3's Pursuit intercept ([from] Pursuit) is a paid use, Pressure included (data/mods/gen3/scripts.ts:176);
             # every other [from] line (a Sleep Talk call, a locked move) pays nothing.
             paid=not any(t.startswith('[from]')and t!='[from] pursuit'for t in tags)
-            if seat in copied and paid and move!='struggle':
+            # A Sleep Talk call ([from] Sleep Talk; Showdown prints [from] Sleep Talk at f76228a1, [from] move: Sleep Talk at
+            # 24c80eef) pays nothing on its own slot; whether Sleep Talk pays Pressure's extra PP for it is the revision's rule.
+            sleep_talk=not paid and move!='struggle'and _called_move_source(str(line))=='sleeptalk'
+            if seat in copied and(paid or sleep_talk)and move!='struggle':
                 other=peer if seat==own else own
                 known=(active[other]in original_pressure or active[other]in running_pressure if other==peer
                        else (other,active[other],'pressure')in private|public)
-                charge=1+int(known and move not in _NEVER_PRESSURED_POOL_MOVES)
-                copied[seat][move]=copied[seat].get(move,0)+charge
+                pressured=known and move not in _NEVER_PRESSURED_POOL_MOVES
+                if paid:copied[seat][move]=copied[seat].get(move,0)+1+int(pressured)
+                elif pressured:calls[seat]['sleeptalk']=calls[seat].get('sleeptalk',0)+1
             if move=='batonpass':pending.add(seat)
             else:pending.discard(seat)
             if (seat==own and not any(t.startswith('[from]')for t in tags)and move!='struggle'and seat not in transformed
                     and active[own]):
                 foe=active[peer];moves.append((active[own],move,foe,alive[peer],foe in original_pressure or foe in running_pressure))
+            if seat==own and sleep_talk and seat not in transformed and active[own]:
+                foe=active[peer];owner_calls.append((active[own],move,foe,alive[peer],foe in original_pressure or foe in running_pressure))
         elif kind=='-transform'and seat in active:
-            transformed.add(seat);target_seat,target=_seat_name(parts[3]);donors[seat]=member(target_seat,target);copied[seat]={}
+            transformed.add(seat);target_seat,target=_seat_name(parts[3]);donors[seat]=member(target_seat,target);copied[seat]={};calls[seat]={}
         elif kind=='-ability'and seat==peer and normalize_id(parts[3])=='pressure':
             target=species.get((seat,name),'')
             (running_pressure if any(t.startswith('[from] ability: trace')for t in tags)else original_pressure).add(target)
         if kind in SWITCH_KINDS and seat in active:
             arrived=normalize_id(parts[3].split(',')[0]);species[(seat,name)]=arrived;active[seat]=arrived;alive[seat]=True
+            holding[seat].pop(arrived,None)   # the switch-in/drag-in strip of a revision where it could hold one
             transformed.discard(seat);running_pressure.discard(arrived);recharge[seat]=False;count[seat]=0
-            donors.pop(seat,None);copied.pop(seat,None)
+            donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)
             baton[seat]=kind=='switch'and(seat in pending or any('baton pass'in t for t in tags));pending.discard(seat)
         if kind in SWITCH_KINDS:
             if seat==peer:switches.append(normalize_id(parts[3].split(',')[0]))
@@ -668,9 +736,11 @@ def line_facts(lines,owner,*,peer_damage=False):
     return LineFacts(tuple(switches),tuple(spikes)if complete else None,(baton['p1'],baton['p2']),tuple(moves),(recharge['p1'],recharge['p2']),
         (tuple(sorted(tracers['p1'])),tuple(sorted(tracers['p2']))),(hidden,())if own=='p1'else((),hidden),
         knocked=tuple(tuple(sorted(knocked[seat].items()))for seat in('p1','p2')),
+        knocked_holding=tuple(tuple(sorted(holding[seat].items()))for seat in('p1','p2')),
         recharge_counter=tuple(count[seat]if recharge[seat]else 0 for seat in('p1','p2')),
-        transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()))if seat in donors else None for seat in('p1','p2')),
-        blocked_closed=closed,blocked_open=opened)
+        transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()),tuple(calls[seat].items()))if seat in donors else None
+            for seat in('p1','p2')),
+        blocked_closed=closed,blocked_open=opened,owner_calls=tuple(owner_calls))
 
 
 def _blocked_windows(lines):
@@ -972,7 +1042,7 @@ def fix_copied_pp(state,owner,facts,tables):
     peer=1-owner;fact=None if facts is None else facts.transform[peer]
     if fact is None or not hasattr(state,'transformed')or not bool(_host(state.transformed)[0,peer]):return state
     at=int(_host(state.active)[0,peer]);moves=_host(state.moves)[0,peer,at];pp=_host(state.pp).copy()
-    uses=dict(fact.copied_uses)
+    uses=copied_charges(fact,getattr(tables,'simulator_revision',None))
     for k,mid in enumerate(moves):
         if mid:pp[0,peer,at,k]=max(0,5-uses.get(_name_index_key(tables,int(mid)),0))
     return state._replace(pp=jnp.asarray(pp,state.pp.dtype))
@@ -990,7 +1060,7 @@ def fill_copied_pp(state,public,owner,facts,tables):
     peer=1-owner;fact=None if facts is None else facts.transform[peer]
     if (fact is None or getattr(public,'copied_pp_used',None)is None or not hasattr(state,'transformed')
             or not bool(_host(state.transformed)[0,peer])):return public
-    at=int(_host(state.active)[0,peer]);moves=_host(state.moves)[0,peer,at];uses=dict(fact.copied_uses)
+    at=int(_host(state.active)[0,peer]);moves=_host(state.moves)[0,peer,at];uses=copied_charges(fact,getattr(tables,'simulator_revision',None))
     used=_host(public.copied_pp_used).copy()
     used[0,peer]=[uses.get(_name_index_key(tables,int(mid)),0)if mid else 0 for mid in moves]
     return public._replace(copied_pp_used=jnp.asarray(used,public.copied_pp_used.dtype))
@@ -1002,9 +1072,10 @@ def fill_item_ledger(public,facts,tables):
     when that member's ledger is fresh (item_mutated and item_original both 0), item_original[side, slot] = the engine item id of
     the removed item (tables.item_names). `slot` is the member's public slot (the carry's species, joined as fix_knocked_items
     joins). The rule is the device knock_off hook's (engine_device_public_hooks.py:692-695: fresh = item_mutated == 0 and
-    item_original == 0; item_original = the item held before the hit when fresh; item_mutated = 1) and B2's REMOVE
-    (public_items.py:185, a -enditem line tagged [from] move: Knock Off is REMOVE; public_items.py:130-138: REMOVE sets mutated,
-    and own_removal = REMOVE, not yet mutated and no recorded original, records the removed item as the original). Both ledgers
+    item_original == 0; item_original = the item held before the hit when fresh; item_mutated = 1) and B2's KNOCK_OFF
+    (public_items.project_line: a -enditem line tagged [from] move: Knock Off is KNOCK_OFF; public_items.record: KNOCK_OFF sets
+    mutated, removed and the knocked-off mark; its own removal, not yet mutated and with no recorded original, records the removed
+    item as the original). Both ledgers
     are per mon and survive switches (B2's public_items arrays are per public slot; the device's install hook resets only the
     per-stint keys, engine_device_public_hooks.STINT_ITEM_KEYS), and so does this fill: it reads the whole prefix. from_b2 writes
     both keys as zeros (hooks.MON_KEYS) and copies B2's item_swapped and choice_locked, which this never touches (roots after a
@@ -1048,9 +1119,12 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
     hook's rule (the receiving observer knows its own active's ability; engine_device_public_hooks.move) and the env's
     (Foul Play counts its own Pressure). Gen 3 Pressure is silent, so B2's public rule (public_abilities.move_context:
     revealed Pressure only) charged one. The count starts from `root`'s pp_used (from_b2's, B2's own), so it is the same
-    on every pass; unchanged without root or facts, or when a move or member does not join."""
+    on every pass; unchanged without root or facts, or when a move or member does not join. Each owner move CALLED by Sleep Talk
+    (facts.owner_calls) under the same conditions, its called move foe-targeted, costs Sleep Talk's slot one more where the world's
+    replay rules charge the caller (tables.simulator_revision's registry record through _world_rules; the device
+    move hook's caller_move charge, read only when such a call would be charged here)."""
     b=_trackers(public)
-    if facts is None or root is None or not facts.owner_moves or not tables.pressure:return public
+    if facts is None or root is None or not(facts.owner_moves or facts.owner_calls)or not tables.pressure:return public
     peer=1-owner
     for name,value,shape in(('pp_used',public.pp_used,(1,2,6,4)),('observed_moves',public.observed_moves,(1,2,6,4)),
             ('root pp_used',root.pp_used,(1,2,6,4)),('state.base_ability',state.base_ability,(1,2,6)),('state.species',state.species,(1,2,6)),
@@ -1069,6 +1143,17 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
         if slot is None:continue
         column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],move,move=True)
         if column is not None:target[0,owner,slot,column]+=1
+    for actor,move,foe,alive,public_pressure in facts.owner_calls:   # Sleep Talk's called moves: the caller pays, by revision
+        if not alive or public_pressure or not foe:continue
+        p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
+        if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
+        engine=_name_index(tables.move_names,move,move=True)
+        if engine is None or not tables.foe_targeted[engine]:continue
+        slot=_name_index(owners,actor)
+        if slot is None:continue
+        column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],'sleeptalk',move=True)
+        if column is not None and _world_rules(getattr(tables,'simulator_revision',None)).pressure_extra_pp=='charged_to_pp_bearing_caller':
+            target[0,owner,slot,column]+=1
     current=_host(public.pp_used)
     if np.array_equal(current[0,owner],target[0,owner]):return public
     current=current.copy();current[0,owner]=target[0,owner]
@@ -1129,6 +1214,15 @@ def _knocked_member(names,want,where):
     return found[0]
 
 
+def knocked_holder_admitted(tables):
+    """Whether a world completed with `tables` may hold an item at a knocked-off member: the registry's record of the
+    tables' admitted revision (CarryTables.simulator_revision) says a knocked-off mon can receive an item again and loses
+    it at its next switch-in (knocked_off_item 'stripped_on_switch_in'). Tables without an admitted revision admit none."""
+    if tables.simulator_revision is None:return False
+    from pokezero.belief import replay_rules_of
+    return replay_rules_of(tables.simulator_revision,needed_for="A knocked-off Pokemon holding an item").knocked_off_item=='stripped_on_switch_in'
+
+
 def fix_knocked_items(state,owner,facts,tables):
     """The world state with item_knocked[0, side, p] set for each member the lines show knocked off (facts.knocked, both sides):
     A2's engine leaf (gpu_engine/state.py: pokemon.itemKnockedOff, never reset), which Showdown's Gen 3 Knock Off sets on the
@@ -1140,19 +1234,25 @@ def fix_knocked_items(state,owner,facts,tables):
     members are the public ones). Refuses (KnockedItemUnavailable) rather than guesses when a knocked member does not join
     exactly one member or its world item is not 0 (the world must already hold no item there: B2's removal, the materializer's
     item 0, the owner's request). A state without the item_knocked leaf (legacy) is returned unchanged, as is one with nothing
-    knocked; a second pass is a no-op. CarryLayoutError without species names or on another layout."""
+    knocked; a second pass is a no-op. CarryLayoutError without species names or on another layout.
+    Where the admitted revision lets a knocked-off mon hold an item again (knocked_holder_admitted: 24c80eef), a world item at
+    a knocked member is admitted exactly when the lines show that member holding that item (facts.knocked_holding: received
+    after the Knock Off, not ended, not stripped by a switch-in or drag-in since); any other item there still refuses."""
     if facts is None or not any(getattr(facts,'knocked',((),()))):return state
     if 'item_knocked'not in getattr(state,'_fields',()):return state   # a legacy state: no leaf to fill
     if not tables.species_names:raise CarryLayoutError('CarryTables.species_names required')
     for name,value in(('state.species',state.species),('state.item',state.item)):_leaf(value,(1,2,6),np.int32,name)
     _leaf(state.item_knocked,(1,2,6),np.bool_,'state.item_knocked')
     species=_host(state.species);item=_host(state.item);knocked=_host(state.item_knocked);new=knocked.copy();n=len(tables.species_names)
+    admitted=knocked_holder_admitted(tables)
     for side,members in enumerate(facts.knocked):
         names=[tables.species_names[int(x)]if 0<int(x)<n else''for x in species[0,side]]
+        received=dict(getattr(facts,'knocked_holding',((),()))[side])if admitted else{}
         for want,_ in members:
             p=_knocked_member(names,want,f'side p{side+1}\'s party')
-            if int(item[0,side,p])!=0:
-                raise KnockedItemUnavailable(f'{want}: knocked off on the lines, but this world holds item {int(item[0,side,p])} there')
+            held=int(item[0,side,p])
+            if held!=0 and not(want in received and 0<held<len(tables.item_names)and tables.item_names[held]==received[want]):
+                raise KnockedItemUnavailable(f'{want}: knocked off on the lines, but this world holds item {held} there')
             new[0,side,p]=True
     return state if np.array_equal(new,knocked)else state._replace(item_knocked=jnp.asarray(new))
 
@@ -1520,15 +1620,23 @@ def complete_world(world,tables,owner,*,facts=None,root=None,redact_private_reve
 def engine_tables(metadata,catalog):
     """(engine tables, observation tables) compiled from engine `metadata` and an encoder `catalog` through the executor's own code paths:
     transition.tables_from_metadata and engine_device_observation.compile_tables."""
-    from . import engine_device_observation,transition
-    return transition.tables_from_metadata(metadata),engine_device_observation.compile_tables(metadata,catalog=catalog)
+    from .mechanics_guard import compile_admitted_tables, refuse_regression_fixture_world
+    refuse_regression_fixture_world(metadata, catalog, context='constructor_worlds.engine_tables')
+    return compile_admitted_tables(metadata, catalog, context='constructor_worlds.engine_tables')
 
 
 def live_executor(metadata,catalog,*,tables=None):
     """The device executor over the constructor's metadata and catalog (scripts/depthn_live_server.build's): device_public_teacher.make_executor
     on engine_tables(metadata, catalog), or on `tables` already compiled from them, with the device teacher and batched joint steps."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables, require_pool_engine_mechanics
+    refuse_regression_fixture_world(metadata, catalog, tables, context='constructor_worlds.live_executor')
     from . import device_public_teacher as teacher
-    engine,observation=engine_tables(metadata,catalog)if tables is None else tables
+    if tables is None:
+        engine,observation=engine_tables(metadata,catalog)
+    else:
+        require_pool_engine_mechanics(metadata, context='constructor_worlds.live_executor')
+        engine,observation=tables
+        require_admitted_tables(engine, observation, context='constructor_worlds.live_executor')
     return teacher.make_executor(engine,observation,enable_device_teacher=True,batch_joint=True)
 
 

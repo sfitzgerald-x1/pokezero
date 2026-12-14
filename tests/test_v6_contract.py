@@ -53,10 +53,11 @@ HAS_JAX = importlib.util.find_spec('jax') is not None
 REPO = Path(__file__).resolve().parent.parent
 GOLDEN = REPO / 'tests' / 'data' / 'golden_corpus_sample'
 
-# sha256 of the three frozen v5 sources on main (90a46aa90).
+# sha256 of the three frozen v5 sources on main (90a46aa90); gpu_engine/v5_model.py since the declared set source
+# (expected_set_source on load, the declaration copied on export; undeclared archives load and export byte-identically).
 MAIN_SOURCE_SHA256 = {'src/pokezero/v5_model.py': 'eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
                       'src/pokezero/v5_contract.py': '92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f',
-                      'gpu_engine/v5_model.py': '52ec0aa1ec3d92e5fcb4e2a8ba860be07daa0aa9ed0860f36546104023ff56b4'}
+                      'gpu_engine/v5_model.py': '6544c49d0113d66893cce7e167ff1ac22a335aee591a25eaeded1ff395711abe'}
 MAIN_ACTOR_DIGESTS = dict(
     TORCH_SOURCE_SHA256='eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
     CONTRACT_SOURCE_SHA256='92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f',
@@ -93,6 +94,12 @@ RULES_BEFORE_DURATION_FILLS = {
     'state.locked.v1': ()}
 
 
+# Blocks appended to the catalogue after the duration fills, in order. Every historical reconstruction below is of the
+# catalogue without them; a test checks that they are exactly its last blocks.
+APPENDED_AFTER_DURATION_FILLS = ('bag.disabled_move.v1',)
+CATALOGUE_BEFORE_DISABLED_MOVE = tuple(b for b in v6.V0_CATALOGUE if b.v6_key not in APPENDED_AFTER_DURATION_FILLS)
+
+
 def before_duration_fills(block):
     """A duration block as it was before its fill (divisors open, its earlier rules); any other block unchanged."""
     if block.v6_key not in RULES_BEFORE_DURATION_FILLS:
@@ -107,7 +114,8 @@ def before_duration_fills(block):
 # that move with every engine change, and what a v6 test must show is only that importing v6 code leaves it unchanged
 # (see identity_probe below).
 PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
-          'catalogue': 'b23596ffb2d73622bb6d35421f9dbb58adf04e4886385d255306d0e40b2dda8f',
+          'catalogue': '1b10a5f0abf33ab8e7f6ec7d942552bf611ec2cbff9fa01d54bc40a7ffec370e',
+          'catalogue_before_disabled_move': 'b23596ffb2d73622bb6d35421f9dbb58adf04e4886385d255306d0e40b2dda8f',
           'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799'}
 
 # Run in a fresh interpreter of this checkout: the v5 and capture identities, computed (a) with no v6 module imported,
@@ -204,6 +212,13 @@ def capture_reach():
     return seen
 
 
+from _torch_state import torch_state_module_setup
+
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
+
+
 class ImportIdentityAssertions:
     """Importing a v6 module changes no v5 or capture identity: compared RELATIVELY and exactly, in fresh interpreters
     of the same tree, with no literal value of any identity; plus the structural fact that the capture's registered
@@ -290,7 +305,12 @@ WELL_FORMED = {('slot', 'v6_tokens', 'an entry removed'), ('slot', 'v6_shape', '
                ('hail', 'v6_rules', 'empty'), ('hail', 'v6_rules', 'an entry removed'),
                ('hail', 'v6_engine_facts', 'empty'), ('hail', 'v6_engine_facts', 'an entry removed'),
                ('hail', 'v6_open', 'empty'), ('hail', 'v6_open', 'an entry removed'),
-               ('declaration', 'v6_blocks', 'empty'), ('declaration', 'v6_blocks', 'an entry removed')}
+               ('declaration', 'v6_blocks', 'empty'), ('declaration', 'v6_blocks', 'an entry removed'),
+               ('disabled', 'v6_tokens', 'an entry removed'), ('disabled', 'v6_divisors', 'empty'),
+               ('disabled', 'v6_divisors', 'an entry removed'), ('disabled', 'v6_rules', 'empty'),
+               ('disabled', 'v6_rules', 'an entry removed'),
+               ('disabled', 'v6_engine_facts', 'empty'), ('disabled', 'v6_engine_facts', 'an entry removed'),
+               ('disabled', 'v6_open', 'empty'), ('disabled', 'v6_open', 'an entry removed')}
 
 
 class _EqualsTupleMeta(type):
@@ -455,7 +475,8 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         keys = [b.v6_key for b in v6.V0_CATALOGUE]
         self.assertEqual(keys, ['rows.universe.v1', 'rows.unknown.v1', 'labels.appended.v1', 'property.v1', 'slot.v1',
                                 'state.hail.v1', 'state.side_timers.v1', 'state.delayed.v1', 'state.restrict.v1',
-                                'state.locked.v1', 'state.stockpile.v1', 'rows.charge.v1', 'bag.overflow.v1'])
+                                'state.locked.v1', 'state.stockpile.v1', 'rows.charge.v1', 'bag.overflow.v1',
+                                'bag.disabled_move.v1'])
         for block in v6.V0_CATALOGUE:
             self.assertEqual(block.v6_status, 'DECLARED_ONLY')
             self.assertEqual(block.v6_initial_weight, 'ZERO')
@@ -702,6 +723,32 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(pickle.loads(pickle.dumps(descriptor())), descriptor())
         self.assertEqual(v6.v6_contract_descriptor(healthy)['declaration_sha256'], healthy.v6_digest)   # control
 
+    def test_the_records_representation_checks_the_record_before_formatting(self):
+        """Worker rule 9b on the representation of the two contract records: each defines its own __repr__ (none is
+        inherited from a generated one) which checks the record first: exact type by type(), never by a receiver's
+        __class__; registered; intact fields. A record that is not intact formats as a fixed placeholder, never its
+        fields and never raising (v5_cuda_training_component.tensor_tree_sha digests repr() of non-tensor values); a
+        valid record formats as the earlier dataclass did."""
+        executed = []
+
+        class Impostor:
+            @property
+            def __class__(self):
+                executed.append(True)
+                return v6.V6BlockDescriptor
+        block, declaration = descriptor(), catalogue()
+        for cls, record in ((v6.V6BlockDescriptor, block), (v6.V6Declaration, declaration)):
+            placeholder = f'<{cls.__name__}, not intact>'
+            for label, receiver in (('None', None), ('a plain tuple', ('state', 1)), ('an impostor', Impostor()),
+                                    ('unregistered', object.__new__(cls)), ('the other record', block
+                                    if cls is v6.V6Declaration else declaration)):
+                with self.subTest(record=cls.__name__, receiver=label):
+                    self.assertEqual(cls.__repr__(receiver), placeholder)
+            self.assertEqual(repr(record), _dataclass_repr(record))
+        self.assertEqual(executed, [])
+        for cls in (v6.V6BlockDescriptor, v6.V6Declaration):
+            self.assertIn('__repr__', vars(cls))
+
     def test_every_public_reader_refuses_every_malformed_record(self):
         """Worker rules 6, 7 and 9. Every public callable of the module is classified in MODULE_CALLABLES (with its
         argument names), and every public method and property of the two record types has a reader below; an
@@ -845,7 +892,8 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         equality = {'__eq__ reflected': False}
 
         cases = []
-        for label, values in (('slot', slot_values), ('hail', hail_values)):
+        disabled_values = fields_of(v6.v0_catalogue_block('bag.disabled_move.v1'))   # the appended BAG block
+        for label, values in (('slot', slot_values), ('hail', hail_values), ('disabled', disabled_values)):
             for fixture_label, case, record, well in generated(label, D, SubD, values):
                 cases.append((f'descriptor {fixture_label} {case}', 'descriptor', descriptor_readers(values[0]), record, well))
                 if type(record) is D:
@@ -1039,13 +1087,42 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(v6.V6Declaration(()).v6_digest, PINNED['empty'])
         self.assertEqual(catalogue().v6_digest, PINNED['catalogue'])
 
+    def test_the_disabled_move_block_is_appended(self):
+        """The opponent's disabled move is one appended BAG block; appending it moved the catalogue digest and changed
+        no earlier block and no earlier column position. Its fields are spelled out here."""
+        appended = v6.V0_CATALOGUE[len(CATALOGUE_BEFORE_DISABLED_MOVE):]
+        self.assertEqual(tuple(b.v6_key for b in appended), APPENDED_AFTER_DURATION_FILLS)
+        before = v6.V6Declaration(CATALOGUE_BEFORE_DISABLED_MOVE)
+        self.assertEqual(before.v6_digest, PINNED['catalogue_before_disabled_move'])
+        self.assertTrue(catalogue().v6_is_extension_of(before))
+        self.assertEqual(catalogue().v6_digest, self.oracle(v6.V0_CATALOGUE))
+        block = v6.v0_catalogue_block('bag.disabled_move.v1')
+        self.assertEqual(fields_of(block)[:10], ('bag.disabled_move', 1, 'BAG', 'v6_bag', 'EMBEDDING_SUM',
+                                                 (7, 8, 9, 10, 11, 12), (29, 1), ('opponent_disabled_move',), (), 0))
+        self.assertEqual((block.v6_status, block.v6_initial_weight, block.v6_open), ('DECLARED_ONLY', 'ZERO', ()))
+        self.assertEqual(block.v6_dtype, 'int64')
+        rule = ('Record the move named by a successful public Disable start on the opposing Pokemon. Clear it to 0 on '
+                'Disable end, when that Pokemon leaves the field (including forced switching and Baton Pass), or when '
+                'it faints, whether or not a Disable end line is emitted. It is not inherited by a replacement and '
+                'does not revive on re-entry. Never infer an unannounced name.')
+        self.assertEqual(block.v6_rules[0], rule)
+        self.assertEqual(block.v6_engine_facts, (rule,))
+        self.assertEqual(block.v6_rules[1:], ("the value is the move's row id in the move family, so name dropout's "
+                                              'unknown row for that family applies; no new vocabulary rows',
+                                              'padding id 0 adds nothing'))
+        self.assertEqual(catalogue().v6_carrier_layout('v6_bag'),
+                         (('bag.overflow.v1', 0, 6), ('bag.disabled_move.v1', 6, 7)))
+        for carrier in v6.OBSERVATION_CARRIERS:
+            if carrier != 'v6_bag':
+                self.assertEqual(catalogue().v6_carrier_layout(carrier), before.v6_carrier_layout(carrier))
+
     def test_the_duration_fills_are_append_consistent(self):
         """Filling the three duration blocks moved the catalogue digest and nothing else: reopening them recovers the
         earlier digest exactly; no other block's bytes, and no carrier layout, changed."""
-        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        reopened = tuple(before_duration_fills(b) for b in CATALOGUE_BEFORE_DISABLED_MOVE)
         self.assertEqual(v6.V6Declaration(reopened).v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
         self.assertNotEqual(catalogue().v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
-        self.assertEqual([b.v6_key for b in v6.V0_CATALOGUE], list(BLOCK_SHA256_BEFORE_DURATION_FILLS))
+        self.assertEqual([b.v6_key for b in CATALOGUE_BEFORE_DISABLED_MOVE], list(BLOCK_SHA256_BEFORE_DURATION_FILLS))
         sha = lambda block: hashlib.sha256(block._v6_bytes).hexdigest()
         for now, before in zip(v6.V0_CATALOGUE, reopened):
             pinned = BLOCK_SHA256_BEFORE_DURATION_FILLS[now.v6_key]
@@ -1059,7 +1136,8 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
             else:
                 self.assertEqual(sha(now), pinned, now.v6_key)   # unchanged, against independently pinned bytes
         for carrier in v6.OBSERVATION_CARRIERS:
-            self.assertEqual(catalogue().v6_carrier_layout(carrier), v6.V6Declaration(reopened).v6_carrier_layout(carrier))
+            self.assertEqual(v6.V6Declaration(CATALOGUE_BEFORE_DISABLED_MOVE).v6_carrier_layout(carrier),
+                             v6.V6Declaration(reopened).v6_carrier_layout(carrier))
         self.assertEqual({b.v6_key: b.v6_divisors for b in v6.V0_CATALOGUE if b.v6_key in RULES_BEFORE_DURATION_FILLS},
                          {'state.delayed.v1': (3.0, 3.0), 'state.restrict.v1': (2.0, 6.0, 1.0),
                           'state.locked.v1': (5.0, 5.0)})
@@ -1216,7 +1294,7 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
 
     def test_an_open_block_cannot_carry_data(self):
         # The catalogue's open observation block, and the three duration blocks reopened (as before their fill).
-        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        reopened = tuple(before_duration_fills(b) for b in CATALOGUE_BEFORE_DISABLED_MOVE)
         declaration = v6.V6Declaration(reopened)
         for key in ('state.delayed.v1', 'state.locked.v1', 'state.restrict.v1', 'slot.v1'):
             block = next(b for b in reopened if b.v6_key == key)
@@ -1412,6 +1490,7 @@ SCANNED_CONSUMERS = {
     ('gpu_engine/v5_model.py', 'export'): ('test_loaders_own_schema_checks',),
     ('gpu_engine/v5_model.py', 'forward'): ('test_actor_forward',),
     ('gpu_engine/v5_observation.py', 'compile_adapter'): ('test_device_adapter',),
+    ('gpu_engine/table_gate_fixture.py', 'calc_config_sha256'): ('test_regression_fixture_calculator_digest',),
 }
 # Boundary points the scan cannot see, each with its direct tests. ``guard`` names the guard line inside the function to
 # rewrite. A point without one is a boundary refusal whose check is delegated (to a scanned guard it calls, or to an
@@ -1691,7 +1770,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='66a1f8849739af11ad8f0a60d667fe2bed3ac03ed038ec16d6ca13acf049d5d4',
+        commitment='ae1c5e680b2203ddc5c26bc5444010efe63d53226a0d9acd66c8f9435c00b24d',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
@@ -1790,7 +1869,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the schema version of the v6 observation given as the v4 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='e3a7a3615e6a18808034d3ce77c69363a4e1f6737ecd79917dba722c3581a632',
+        commitment='36ded1c63f8202272362198a458a0a144ab27c8b6ddf31d6b219a471223190e4',
         site='gpu_engine/v5_model.py:load',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
@@ -1799,7 +1878,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
     ),
     evidence.Approval(
-        commitment='a57cc384510da3ada8f8d481e1b2454c847c7e05f80bd101d874ed62004fbdbe',
+        commitment='454c19c13287176993df93b214edbea7a798c05dc70f84daf029f87404a8fa50',
         site='gpu_engine/v5_live_protocol.py:load_factory',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
@@ -2026,6 +2105,13 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                                    require_v5_bindings, columns(**stamp), config())
         self.assertRefuses(AttributeError, NO_DECLARATION_ATTRIBUTE, require_v5_bindings, columns(), catalogue())
 
+    def test_regression_fixture_calculator_digest(self):
+        from gpu_engine import table_gate_fixture as fixture_module
+        self.assertEqual(len(fixture_module.calc_config_sha256(config(**SMALL))), 64)   # control
+        for slot in (catalogue(), v6_observation()):
+            self.assertRefuses(ValueError, 'calc_config_sha256: expected exact V5ModelConfig',
+                               fixture_module.calc_config_sha256, slot)
+
     def test_model_builder(self):
         from pokezero.v5_model import build_v5_model
         if HAS_TORCH:
@@ -2183,11 +2269,28 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         """make_batch validates nothing when built; its first call refuses."""
         import jax
         import jax.numpy as jnp
-        from gpu_engine import v2_engine_evaluation_device as device
+        from gpu_engine import mechanics_guard, v2_engine_evaluation_device as device
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
 
         class State(NamedTuple):
             done: object
             winner: object
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        with (patch.object(device.transition, 'tables_from_metadata', return_value=_Eng(101)),
+              patch.object(device.encoder, 'compile_tables', return_value=_Obs(0))):
+            eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_v6_contract.make_batch')
 
         seats = jnp.array([0, 1])
         legal = jnp.ones((2, 2, 9), bool)
@@ -2208,7 +2311,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                         (device, '_observe', lambda *_: observation),
                         (device.encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                play = device.make_batch(None, SimpleNamespace(belief=0), model_config, None, max_requests=3)
+                play = device.make_batch(eng_tables, obs_tables, model_config, None, max_requests=3)
                 return play(State(jnp.zeros(2, bool), seats), seats, seats, jnp.ones(2, bool), None, None)
 
         # control: the plain configuration reaches the actor's input checks (the stubbed inputs are empty)
@@ -2220,13 +2323,30 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         """make_step validates nothing when built; its default forward refuses."""
         import jax
         import jax.numpy as jnp
-        from gpu_engine import v2_search_head_to_head as h2h
+        from gpu_engine import mechanics_guard, v2_search_head_to_head as h2h
         from gpu_engine import transition, engine_device_trackers as trackers, engine_device_observation as encoder
         from gpu_engine import benchmark_device_selfplay as sampling
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from gpu_engine.v5_device_rollout import RUNNING
+        from pokezero import mechanics_revision, set_source
 
         class State(NamedTuple):
             done: object
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        with (patch.object(transition, 'tables_from_metadata', return_value=_Eng(102)),
+              patch.object(encoder, 'compile_tables', return_value=_Obs(0))):
+            eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_v6_contract.make_step')
 
         b = 2
         carry = SimpleNamespace(state=State(jnp.zeros(b, bool)), streams=np.arange(1, b + 1), public=None,
@@ -2247,7 +2367,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                         (encoder, 'encode', lambda *_, **__: SimpleNamespace()),
                         (encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                decide, _ = h2h.make_step(None, None, model_config, sampling_seed=1, max_requests=3)
+                decide, _ = h2h.make_step(eng_tables, obs_tables, model_config, sampling_seed=1, max_requests=3)
                 return decide(carry, (None, None), 0)
 
         self.assertRefuses(KeyError, '', run, config(**SMALL))   # control

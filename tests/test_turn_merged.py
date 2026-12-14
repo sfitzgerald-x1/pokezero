@@ -723,6 +723,83 @@ class ConfusionSelfHitMergeTest(unittest.TestCase):
         self.assertEqual(turn.second.status, SUB_BLOCK_NEGATED)
 
 
+class SpikesKnockOutReplacementPairingTest(unittest.TestCase):
+    """A Spikes knock-out inside a simultaneous replacement, on the owner's channel captured from each simulator
+    (tests/fixtures/spikes_ko_replacement, the suspended-request effect probe). The merger pairs a replacement with
+    the other side's next one only when that side was also waiting when it was emitted (the wire's own faint flags),
+    never by adjacency. At f76228a1 both entrants install before the Spikes damage, so Shedinja pairs with Snorlax
+    and Starmie replaces alone. At 24c80eef the queued Snorlax installs only after p1's next choice, so Shedinja
+    replaces alone and Starmie pairs with Snorlax. Both are what each wire shows; the merger has no rule of its own."""
+
+    def _stream(self, revision: str) -> list[str]:
+        import json
+
+        doc = json.loads((Path(__file__).parent / "fixtures" / "spikes_ko_replacement"
+                          / f"pin_n28_spikes_ko_suspended_request.{revision[:8]}.json").read_text())
+        return [*doc["lines"], *doc["continuation"]]
+
+    def _replacement_species(self, lines: list[str]):
+        merged = _assert_bijection(self, lines)
+        out = []
+        for token in merged:
+            if token.phase != PHASE_REPLACEMENT:
+                continue
+            out.append(tuple(sub.actor_species for sub in (token.first, token.second) if sub.status == SUB_BLOCK_ACTION))
+        return out
+
+    def test_april_pairs_the_back_to_back_entrants(self) -> None:
+        self.assertEqual(self._replacement_species(self._stream("f76228a1354b5d0f307ca2d16101294ad3a2308b")),
+                         [("Shedinja", "Snorlax"), ("Starmie",)])
+
+    def test_december_pairs_the_queued_entrant_with_the_next_replacement(self) -> None:
+        self.assertEqual(self._replacement_species(self._stream("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7")),
+                         [("Shedinja",), ("Starmie", "Snorlax")])
+
+
+class WeatherSetterInAColdPairTest(unittest.TestCase):
+    """A weather setter in a cold double-faint pair. At f76228a1 its ability runs in runSwitch after both entrants
+    have installed, so the weather line follows both switch lines; at 24c80eef it runs at AfterEntryHazard, before
+    the other entrant switches in (sim/battle-actions.ts:195-206). The pair token stores the first entrant's context
+    trio either way; at the successor the second half was emitted under the new weather, which is exactly the
+    documented trio-merge allowance (the first sub-block's side effect is weather-set)."""
+
+    def _lines(self, setter_first: bool) -> list[str]:
+        head = _leads("Golem", "Abra") + [
+            "|move|p1a: Golem|Explosion|p2a: Abra",
+            "|-damage|p2a: Abra|0 fnt",
+            "|faint|p1a: Golem",
+            "|faint|p2a: Abra",
+            "|",
+            "|switch|p1a: Tyranitar|Tyranitar, L74|100/100",
+        ]
+        weather = ["|-weather|Sandstorm|[from] ability: Sand Stream|[of] p1a: Tyranitar"]
+        other = ["|switch|p2a: Starmie|Starmie, L76|100/100"]
+        tail = ["|", "|upkeep", "|turn|2"]
+        return head + (weather + other if setter_first else other + weather) + tail
+
+    def test_champion_order_rebuilds_exactly(self) -> None:
+        merged = _assert_bijection(self, self._lines(setter_first=False))
+        pair = merged[-1]
+        self.assertEqual((pair.phase, pair.first.action, pair.second.action), (PHASE_REPLACEMENT, "Tyranitar", "Starmie"))
+
+    def test_successor_order_differs_only_within_the_trio_allowance(self) -> None:
+        lines = self._lines(setter_first=True)
+        replay = parse_showdown_replay(lines)
+        merged = extract_turn_merged_tokens(replay, perspective_slot="p1")
+        per_action = extract_transition_tokens(replay, perspective_slot="p1")
+        flattened = flatten_turn_merged_tokens(merged)
+        pair = merged[-1]
+        self.assertEqual((pair.phase, pair.first.action, pair.second.action), (PHASE_REPLACEMENT, "Tyranitar", "Starmie"))
+        self.assertEqual(len(flattened), len(per_action))
+        mismatches = [(rebuilt, original) for rebuilt, original in zip(flattened, per_action) if rebuilt != original]
+        for rebuilt, original in mismatches:
+            self.assertEqual(original.action, "Starmie")
+            self.assertEqual(rebuilt, type(rebuilt)(**{**original.__dict__, "own_spikes_layers": rebuilt.own_spikes_layers,
+                                                    "opp_spikes_layers": rebuilt.opp_spikes_layers, "weather": rebuilt.weather}))
+        if mismatches:
+            self.assertEqual(pair.first.side_effect, SIDE_EFFECT_WEATHER_SET)
+
+
 class FixtureReplayTest(unittest.TestCase):
     def test_p2_seat_replay_merges_and_rebuilds(self) -> None:
         lines = (FIXTURE_ROOT / "p2_seat_replay.txt").read_text().splitlines()

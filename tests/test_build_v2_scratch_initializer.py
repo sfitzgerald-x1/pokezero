@@ -186,6 +186,33 @@ class ScratchInitializerTests(unittest.TestCase):
         self.assertEqual(sorted(saved), sorted(loaded))
         self.assertTrue(all(torch.equal(saved[k], loaded[k]) for k in saved))
 
+    def test_the_checkpoint_runtime_carries_the_plans_declarations(self):
+        """A plan that declares a set source and a mechanics revision builds its initializer runtime with both, so the
+        checkpoint records the declarations the run's store records."""
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import v2_trainer as v2t
+
+        class Stop(Exception):
+            pass
+
+        seen = {}
+        declared_plan = v5_worker._declared_plan
+
+        def december(*args, **kwargs):
+            return replace(declared_plan(*args, **kwargs), set_source='sets-24c80eef',
+                           mechanics_revision=ENGINE_MECHANICS_REVISION)
+
+        def create(*args, **kwargs):
+            seen.update(kwargs)
+            raise Stop
+
+        with patch.object(v5_worker, '_declared_plan', december), patch.object(v2t, 'create', create):
+            with self.assertRaises(Stop):
+                self.build(self.fresh('december-declared'))
+        self.assertEqual(seen['set_source'], 'sets-24c80eef')
+        self.assertEqual(seen['mechanics_revision'], ENGINE_MECHANICS_REVISION)
+        self.assertFalse(self.fresh('december-declared').exists())
+
     def test_the_seed_decides_the_weights(self):
         other = self.build(self.fresh('other-seed'), seed=SEED + 1)
         self.assertNotEqual(other['checkpoint_sha256'], self.results[0]['checkpoint_sha256'])
@@ -404,7 +431,8 @@ class ScratchInitializerTests(unittest.TestCase):
             (run, 'checked_run_shapes'): ('not a taker', [], None),
             (profile, 'check_profile_model'): ('taker', ['model'], carriers(profile.check_profile_model, 'declared run shape')),
             (v5_worker, 'load_inputs'): ('taker', ['declaration', 'expected_declaration_sha256', 'runtime',
-                                                   'expected_runtime_sha256', 'arm', 'enable_v5', 'material'], drive_load_inputs),
+                                                   'expected_runtime_sha256', 'arm', 'enable_v5', 'material',
+                                                   'require_engine_mechanics'], drive_load_inputs),
         }
         IMPORTED = {'asdict': 'dataclasses.asdict, imported to serialise the snapshot',
                     'Path': 'pathlib.Path, imported for file paths'}
