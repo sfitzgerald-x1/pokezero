@@ -39,14 +39,43 @@ from . import a2_wire as wire
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_RUN = 'pokezero.observation_parity_run.v1'
+# The qualifying W and P readers must be built through the production declared-source constructor (named by the
+# registration); until then this runner's own construction is labelled and every run is non-qualifying.
+SOURCE_BINDING = 'MISMATCH'
+QUALIFYING = False
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 GATE_SETTINGS = dict(format_id=SLEEP_CLAUSE_FORMAT, turn_cap=200, request_cap=1000, full_state=True)
 BRIDGE_MODULUS, BRIDGE_RESIDUE = 10, 3
 FORCED_LOGIT = -1.0e30                # every policy action except the forced one; softmax gives it probability 1
 FIRST_DIFF_CAP = 64                   # first differences kept per decision row (the count is always kept)
 RECIPE_KEYS = ('self_moves', 'set_posterior_law', 'learner', 'category_vocabulary')
+# The recipe's declared set-source pin (set_source.LINEAGES) and mechanics revision (never None on qualifying runs).
+RECIPE_OPTIONAL = {'set_source': 'sets-24c80eef', 'mechanics_revision': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
+                   'set_source_root': None,   # the verified set-source checkout (None: the simulator root)
+                   'development_source': None}   # 'from-root': development only, MISMATCH (no verified checkout)
 # Fixed, non-secret placeholders for the actor archive identities a one-game roster needs (no archive is loaded).
 FORCED_ARCHIVES = ('a2' * 32, 'a3' * 32)
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Execution: on CPU the engine step, the collector tick and the device encoder run op by op (they embed the engine
+# tables and do not compile within memory); the owner readers' small fold, encode and append stay compiled.
+
+_ENGINE = {'eager': True}
+
+
+def engine_scope():
+    """jax.disable_jit() around every engine-side call (initialise, observe, route, collector tick) when eager."""
+    import jax
+    from contextlib import nullcontext
+    return jax.disable_jit() if _ENGINE['eager'] else nullcontext()
+
+
+def scoped(fn):
+    def call(*args, **kwargs):
+        with engine_scope():
+            return fn(*args, **kwargs)
+    return call
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -56,8 +85,9 @@ def load_recipe(path):
     """{'self_moves': bool, 'set_posterior_law': None|2|3, 'learner': 'selfplay'|'historical_p1'|'historical_p2',
     'category_vocabulary': {'path', 'sha256'}}: every key required, nothing else admitted."""
     document = json.loads(Path(path).read_text())
-    if type(document) is not dict or set(document) != set(RECIPE_KEYS):
-        raise ValueError(f'recipe needs exactly {RECIPE_KEYS}')
+    if type(document) is not dict or not set(RECIPE_KEYS) <= set(document) <= set(RECIPE_KEYS) | set(RECIPE_OPTIONAL):
+        raise ValueError(f'recipe needs exactly {RECIPE_KEYS} (optionally {sorted(RECIPE_OPTIONAL)})')
+    document = dict(RECIPE_OPTIONAL, **document)
     if type(document['self_moves']) is not bool:
         raise ValueError('recipe self_moves must be a bool')
     if document['set_posterior_law'] not in (None, 2, 3) or type(document['set_posterior_law']) is bool:
@@ -115,6 +145,22 @@ class Readers(NamedTuple):
     recipe: dict
     law_prior: object = None        # witness runs under set_posterior_law: the uniform literal prior (D and W)
     law_prior_sha256: object = None
+    source_binding: str = 'MISMATCH'   # DECLARED (the production declared-source path) | MISMATCH | WITNESS_LITERAL
+    constructors: object = None     # {reader part: 'file:line'} of each constructor used
+
+
+def _add_optional(total, value):
+    """Sum counters that are None (absent) on trees without them."""
+    return total if value is None else (value if total is None else total + value)
+
+
+def _where(fn):
+    """'module.py:line' of a callable, for the run record of each reader's constructor."""
+    import inspect
+    try:
+        return f'{Path(inspect.getsourcefile(fn)).relative_to(ROOT)}:{inspect.getsourcelines(fn)[1]}'
+    except (TypeError, OSError, ValueError):
+        return getattr(fn, '__qualname__', str(fn))
 
 
 def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
@@ -129,7 +175,6 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.local_showdown import LocalShowdownConfig
     from pokezero.observation import ObservationFeatureMasks
-    from pokezero.randbat import load_gen3_randbat_source_cached
     from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
     from pokezero.v5_contract import LabelVocabulary
     from pokezero.v5_model import V5ModelConfig
@@ -137,27 +182,96 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from . import public_belief, transition, v4_encoder, v5_observation, v5_device_rollout as rollout
     from . import engine_device_observation as encoder
     from .device_protocol_reference import Factory
+    from pokezero.recorded_encoder_runner import JaxRecordedAdapter
     contract = replace(ActorContract.champion(), self_moves=recipe['self_moves'],
                        set_posterior_law=recipe['set_posterior_law'])
     doc = json.loads(Path(recipe['category_vocabulary']['path']).read_text())
     vocabulary = CategoryVocabulary(tuple(doc['tokens']), doc['oov_buckets'], doc['aliases'])
     dex = load_showdown_dex_cached(showdown_root)
-    # The training label namespace always comes from the real public source; a witness run's BELIEF source is the
-    # literal source of its authored sets (effect-probe device mode), and the labels stay the training labels.
-    real = load_gen3_randbat_source_cached(showdown_root)
-    # The champion contract binds the April public source; the December recipe's set source is the December
-    # simulator's own (its declared binding is pending the merged head). Bind the contract to the source actually
-    # loaded from the run's simulator root, and record it.
+    # A witness run's belief source is the literal source of its authored sets (effect-probe device mode).
+    # The recipe's set source. On heads with the production declared-source path (v5_worker.declared_tables, the
+    # constructor the evaluators use, v5_evaluation's catalog build), the source comes from exactly that path, the
+    # contract from ActorContract.for_set_source, and the run is labelled DECLARED. Otherwise the runner loads the pin
+    # itself (set_source.load_source) and every run is labelled MISMATCH and non-qualifying.
+    from pokezero import set_source as SS
     import pokezero.live_protocol_actor as live
-    contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
-                       category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
-    if source is None:
+    real = None
+    if source is not None:
+        # A witness run: the literal source of its authored sets, with the recipe's masks and vocabulary; the real
+        # set source is neither loaded nor verified.
+        binding, constructors = 'WITNESS_LITERAL', dict(source='gpu_engine/effect_probe_device.py literal_source')
+    else:
+        lineage = SS.lineage(recipe['set_source'])
+        constructors = {}
+        try:
+            from pokezero import v5_worker
+            declared = getattr(v5_worker, 'declared_tables', None)
+        except ImportError:
+            declared = None
+        if declared is not None and hasattr(ActorContract, 'for_set_source'):
+            runtime = {'set_source': {'name': lineage.pin, 'root': str(recipe['set_source_root'] or showdown_root)},
+                       'showdown': {'root': str(showdown_root)}}
+            tables = declared(runtime, doc)
+            real = tables.world.source
+            if not recipe.get('mechanics_revision'):
+                raise ValueError('the declared reader path needs the recipe mechanics_revision (never None)')
+            base = ActorContract.for_set_source(lineage.pin, recipe['mechanics_revision'])
+            contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
+            binding = 'DECLARED'
+            constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
+        elif recipe.get('development_source') == 'from-root':
+            # DEVELOPMENT ONLY, where no verified set-source checkout exists: the simulator root's own randbat source and
+            # the recipe's vocabulary file, with no lineage check. Labelled MISMATCH and non-qualifying.
+            from pokezero.randbat import load_gen3_randbat_source_cached
+            real = load_gen3_randbat_source_cached(showdown_root)
+            contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
+                               category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
+            binding = 'MISMATCH'
+            constructors.update(source=_where(load_gen3_randbat_source_cached), contract='runner (development)')
+            lineage = None
+        else:
+            set_root = recipe['set_source_root'] or showdown_root
+            real = SS.load_source(recipe['set_source'], set_root)
+            declared_vocabulary = SS.category_vocabulary(set_root, showdown_root)
+            if (live._vocab_sha(declared_vocabulary) != lineage.category_vocabulary_sha256
+                    or live._vocab_sha(vocabulary) != live._vocab_sha(declared_vocabulary)
+                    or vocabulary.size != declared_vocabulary.size):
+                raise ValueError('category vocabulary differs from the set-source lineage')
+            vocabulary = declared_vocabulary
+            contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
+                               category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
+            binding = 'MISMATCH'
+            constructors.update(source=_where(SS.load_source), contract='runner (champion contract replaced)')
+        if lineage is not None and real.metadata.source_hash != lineage.source_hash:
+            raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
+        if lineage is not None and live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
+            raise ValueError('category vocabulary differs from the set-source lineage')
+        from . import device_set_posterior
+        device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
         source = real
+    import inspect
+    extra = {}
+    if 'simulator_revision' in inspect.signature(v4_encoder.compile_encoder).parameters:
+        # Integrated heads: the fold's move ledger is bound to the simulator revision of the world it replays, the
+        # run's own simulator (the pool metadata's source commit); the contract carries the same revision.
+        extra['simulator_revision'] = metadata['source_commit_label']
+        if hasattr(contract, 'showdown_revision'):
+            contract = replace(contract, showdown_revision=metadata['source_commit_label'])
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+        checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(), **extra)
     v4_encoder.check_catalog(catalog)
-    labels_vocab = LabelVocabulary.from_public_source(real, move_ids=tuple(catalog.moves.names[1:]),
-                                                      expected_source_hash=real.metadata.source_hash)
+    if source is real:
+        labels_vocab = LabelVocabulary.from_public_source(real, move_ids=tuple(catalog.moves.names[1:]),
+                                                          expected_source_hash=real.metadata.source_hash)
+    else:
+        # A witness run's label namespace is its literal source's (the v5 adapter binds labels to the catalog's own
+        # source); the same census the public-source constructor reads, without its 16-hex public-hash check.
+        from pokezero.v5_contract import source_variant_census
+        census = source_variant_census(source)
+        if census['species_over_capacity']:
+            raise ValueError('witness source axis exceeds 64: ' + repr(census['species_over_capacity']))
+        labels_vocab = LabelVocabulary(census['source_rows_sha256'], tuple(catalog.moves.names[1:]),
+                                       census['species_variants'])
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size, category_vocabulary_sha256=category_binding(vocabulary),
                                  label_vocabulary=labels_vocab)
     engine = transition.tables_from_metadata(metadata)
@@ -177,16 +291,37 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         sort_keys=True).encode()).hexdigest()
     bindings = rollout.Bindings(model_config.category_vocabulary_sha256, labels_vocab, source_sha, FORCED_ARCHIVES,
                                 learner_mask(recipe) if any(learner_mask(recipe)) else (True, False), 'a4' * 32)
-    factory = Factory(catalog, adapter, law_prior=law_prior)
+    # The owning backend checks its contract against the catalog; a witness catalog is over its literal source.
+    import pokezero.live_protocol_actor as live_actor
+    backend_contract = contract if source is real else replace(
+        contract, belief_set_source_hash=catalog.source.source_hash,
+        category_vocab_sha256=live_actor._vocab_sha(catalog.vocabulary), categorical_vocab_size=catalog.vocabulary.size)
+    differing = [name for name, ok in (
+        ('checkpoint_sha256', catalog.checkpoint_sha256 == backend_contract.checkpoint_sha256),
+        ('belief_set_source_hash', catalog.source.source_hash == backend_contract.belief_set_source_hash),
+        ('category_vocab_sha256', live_actor._vocab_sha(catalog.vocabulary) == backend_contract.category_vocab_sha256),
+        ('categorical_vocab_size', catalog.vocabulary.size == backend_contract.categorical_vocab_size),
+        ('feature_masks', live_actor._mask_values(catalog.masks) == backend_contract.feature_masks),
+        ('self_moves', bool(getattr(catalog.masks, 'self_moves', False)) == backend_contract.self_moves),
+        ('set_posterior_law', getattr(catalog.masks, 'set_posterior_law', None) == backend_contract.set_posterior_law))
+        if not ok]
+    if differing:
+        raise ValueError(f'owning backend contract differs from the catalog in {differing}')
+    factory = Factory(catalog, adapter, law_prior=law_prior, contract=backend_contract)
     factory.functions.require_catalog(catalog)
     masks = dict(catalog.masks.__dict__)
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
     python_config = LocalShowdownConfig(showdown_root=showdown_root, node_binary=node,
         observation_spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(**masks),
         category_vocab=catalog.vocabulary, set_belief_source=True)
-    observe = jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables))
+    observe = scoped(jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables)))
     return Readers(catalog, contract, source, metadata, engine, tables, adapter, model_config, labels, bindings,
-                   factory, python_config, observe, recipe, law_prior, law_sha)
+                   factory, python_config, observe, recipe, law_prior, law_sha,
+                   binding,
+                   dict(constructors, catalog=_where(v4_encoder.compile_encoder), device_tables=_where(encoder.compile_tables),
+                        w_reference=_where(Factory), w_adapter=_where(JaxRecordedAdapter),
+                        w_ingest='pokezero/live_protocol_actor.py JaxBackend.ingest',
+                        host_fold='pokezero/recorded_encoder_runner.py JaxRecordedAdapter.law_fold'))
 
 
 def d_view(state, public, live, engine, tables):
@@ -269,6 +404,11 @@ class CollectorLane:
     start() builds the roster block exactly as v5_device_backend._construct and v2_collector.roster_from_blocks do,
     step() runs one compiled collector tick (chunk_steps 1) under forced_actor()."""
 
+
+    def request_law_refused_boundaries(self):
+        """The collector Book's request-law refusal counter (part 2's request law), or None on trees without it."""
+        value = getattr(self.book, 'request_law_refused_boundaries', None)
+        return None if value is None else int(np.asarray(value))
     def __init__(self, readers, *, max_requests=1001):
         from . import v2_collector
         self.readers, self.v2 = readers, v2_collector
@@ -298,7 +438,7 @@ class CollectorLane:
             self.collector.rebind(roster)
         self.roster = roster
         self.level = self.collector.levels[0]
-        with forced_actor():
+        with forced_actor(), engine_scope():
             self.lanes, self.book = self.collector.start()(roster.device)
         self.rows = self.v2.allocate_rows(self.collector.row_capacity())
         self.count = 0
@@ -326,7 +466,7 @@ class CollectorLane:
     def step(self, policy_actions, chance=None):
         import jax
         before = int(self.count)
-        with forced_actor():
+        with forced_actor(), engine_scope():
             self.lanes, self.book, self.rows, out, frames = self.collector.kernel(0)(
                 self.lanes, self.book, self.rows, self.roster.device, self.params(policy_actions, chance))
         live, cursor, count = jax.device_get(out)
@@ -340,6 +480,44 @@ class CollectorLane:
         from .v5_device_rollout import REFUSED
         refused = np.asarray([status == REFUSED])
         return LaneStep(record, rows, carry.state, status, refused)
+
+
+# The frozen permitted removals (extension 5 and its note on |debug| lines): whole lines only, as an ordered
+# byte-preserving projection.
+# - The whole |debug| KIND, on every Custom Game run: lines emitted only under the format's debugMode (at the pin,
+#   sim/battle.ts:221 and 3223-3227; "[Gen 3] Custom Game" sets debug: true, "[Gen 3] Random Battle" has none).
+#   a2_wire.debug_producer_check binds this to the pin: no unconditional debug producer may exist there.
+# - Two exact lines that occur only with authored witness sets, never in a Random Battle game: Splash's '|-nothing'
+#   message and the start-of-battle EV-limit warning for authored EVs.
+# Nothing else is removed: the Custom Game tier and rule box go to the owner wire as they are (public_annotations
+# admits them), and |win|/|tie| are consumed as terminal lifecycle controls by the live owning backend's own ingest
+# (device_protocol_reference.BackendReference over live_protocol_actor.JaxBackend), not removed.
+FROZEN_REMOVAL_KINDS = ('debug',)
+FROZEN_REMOVAL_LINES = ('|-nothing', "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other "
+                        "player is.")
+BRIDGE_REMOVAL_KINDS = frozenset({'debug'})      # on slice and bridge pairs, any other removal refuses the pair
+
+
+def removal_key(line):
+    """The removal a line falls under ('debug' for the whole kind, the exact line for the two literals), or None."""
+    if line.startswith('|debug|') or line == '|debug':
+        return 'debug'
+    if line in FROZEN_REMOVAL_LINES:
+        return '-nothing' if line == '|-nothing' else 'bigerror_ev_limit'
+    return None
+
+
+def project_channel(lines, removed):
+    """The byte-preserving ordered projection of one owner channel: the input with only whole lines under a frozen
+    removal taken out, order kept, every other line byte-identical. Counts removals by key into `removed`."""
+    out = []
+    for line in lines:
+        key = removal_key(line)
+        if key is None:
+            out.append(line)
+        else:
+            removed[key] += 1
+    return out
 
 
 def all_routes(observation, state, seat):
@@ -566,7 +744,56 @@ def _sha(value):
 
 
 def _host_state(state):
-    return {name: np.asarray(getattr(state, name)) for name in ('active', 'moves', 'species', 'done', 'turn', 'hp')}
+    out = {name: np.asarray(getattr(state, name)) for name in ('active', 'moves', 'species', 'done', 'turn', 'hp')}
+    for name in ('volatile', 'attract_source'):          # attract_source exists on heads with the infatuation leaf
+        if hasattr(state, name):
+            out[name] = np.asarray(getattr(state, name))
+    return out
+
+
+ATTRACT_BIT = 128      # the engine's ATTRACT volatile bit (effect_probe's attract check)
+POSITIONS = 'abcdef'   # sim/state.ts toRef: a Pokemon reference is '[Pokemon:<side id><position letter>]'
+
+
+def _sim_attract_source(battle, side, physical):
+    """The simulator's recorded infatuation source for the Pokemon at stable physical index `physical` of `side`,
+    mapped to the stable physical index on the opposing side (via the reference's current position and that
+    Pokemon's pzIndex), or -1."""
+    mons = battle['sides'][side]['pokemon']
+    mon = next((m for m in mons if int(m.get('pzIndex', -1)) == physical), None)
+    attract = ((mon or {}).get('volatiles') or {}).get('attract') if mon else None
+    ref = (attract or {}).get('source')
+    if not isinstance(ref, str) or not ref.startswith('[Pokemon:') or not ref.endswith(']'):
+        return -1
+    slot = ref[len('[Pokemon:'):-1]
+    other = next((s for s in battle['sides'] if s.get('id') == slot[:2]), None)
+    if other is None or len(slot) != 3 or slot[2] not in POSITIONS:
+        return -1
+    position = POSITIONS.index(slot[2])
+    return int(other['pokemon'][position].get('pzIndex', -1)) if position < len(other['pokemon']) else -1
+
+
+def a1_source_rows(case, step, host, battle, lane=0):
+    """Rows 'pokezero.a2.a1_source.v1' at a boundary where an infatuation bit is set on either side (engine bit or
+    simulator volatile): engine_source = state.attract_source at the stable physical index (None on heads without the
+    leaf), sim_source = the simulator's recorded source mapped to the stable physical index (-1: none), bit = the
+    engine's ATTRACT bit."""
+    if 'volatile' not in host or battle is None:
+        return []
+    volatile = host['volatile'][lane]
+    rows = []
+    for side in (0, 1):
+        for physical in range(6):
+            bit = bool(int(volatile[side, physical]) & ATTRACT_BIT)
+            sim = _sim_attract_source(battle, side, physical)
+            if bit or sim != -1:
+                engine = int(host['attract_source'][lane][side, physical]) if 'attract_source' in host else None
+                rows.append(dict(schema='pokezero.a2.a1_source.v1', case=case, step=int(step), side=side,
+                                 physical=physical, engine_source=engine, sim_source=sim, bit=bit))
+    if not rows:
+        return []
+    # A boundary with any bit set: every infatuated member on either side is listed above.
+    return rows
 
 
 class PairObserver:
@@ -586,16 +813,22 @@ class PairObserver:
         self.case, self.env = case, env
         self.rows, self.boundaries, self.pending = [], 0, None
         self.log_offsets = [len(x) for x in getattr(env, 'owner_transcripts', ([], []))]
-        self.delta = ([], [])                     # owner lines not yet fed, per seat
+        self.delta = [[], []]                     # owner lines not yet fed, per seat
+        self.base_moves = ({}, {})                # per seat: {physical: real move ids}, from the first request
+        self.last_request = [None, None]          # per seat: the last request seen (own facts at the terminal)
         self.channel_mismatch = []
-        self.streams = [self.readers.factory.game(owner_side=s, stream_id=self._stream_id(), battle_id=f'{case}/p{s+1}')
-                        for s in (0, 1)]
+        self.display_violations = []
+        self.removed_kinds = Counter()
+        self.w_first_step = [None, None]
+        self.streams = [self.readers.factory.backend_game(owner_side=s, stream_id=self._stream_id(),
+                                                          battle_id=f'{case}/p{s+1}') for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
                                                                           for s in (0, 1)]
         self.p_refusal = [None, None]
         self.last_snapshot = None
         self.hook_rows = []
         self.boundary_list = []
+        self.a1_rows = []
         self.started = time.monotonic()
 
     _counter = 0
@@ -607,6 +840,11 @@ class PairObserver:
     def on_initial(self, game, snapshot, initial_events, original, vocab):
         self.gate.on_initial(game, snapshot, initial_events, original, vocab)
         self.original, self.vocab = original, vocab
+        battle = snapshot.bridge_snapshot['battle']
+        if battle.get('reportPercentages') is not True:
+            # The display policy needs HP Percentage Mod's percentages; without them Gen 3 shares pixels.
+            self.display_violations.append(dict(boundary=0, reason='reportPercentages is not true',
+                                                value=battle.get('reportPercentages')))
         self.physical_species = tuple(tuple(wire.toid(x) for x in side) for side in original)
         self._absorb(snapshot.bridge_snapshot['battle'].get('log', []), snapshot)
         self.last_snapshot = snapshot
@@ -660,6 +898,10 @@ class PairObserver:
         """Each seat's own channel lines since the previous boundary (the simulator's channel rule)."""
         for seat in (0, 1):
             self.delta[seat].extend(channels[seat])
+            for line in wire.hp_display_violations(channels[seat], seat)[:2]:
+                if len(self.display_violations) < 8:
+                    self.display_violations.append(dict(boundary=self.boundaries, seat=seat, reason='opponent HP not '
+                                                        'a percentage', line_sha256=_sha(line)))
 
     # ---- the D advance closure handed to the gate driver ------------------------------------------------------------
     def advance(self, state, actions, chance=None):
@@ -669,7 +911,7 @@ class PairObserver:
         import jax.numpy as j
         carry = self.lane.carry
         if self.routes_fn is None:
-            self.routes_fn = jax.jit(all_routes, static_argnums=2)
+            self.routes_fn = scoped(jax.jit(all_routes, static_argnums=2))
         live = np.asarray(carry.status) == 0
         requested, masks, observations, physical = self.readers.observe(carry.state, carry.public, j.asarray(live))
         legal = [np.asarray(observations[s].legal_action_mask)[0] for s in (0, 1)]
@@ -710,11 +952,16 @@ class PairObserver:
         w_views = [None, None]
         lines = (list(self.delta[0]), list(self.delta[1]))
         for seat in (0, 1):
-            fed = list(self.delta[seat]) + ([] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
+            fed = project_channel(self.delta[seat], self.removed_kinds) + (
+                [] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
             refusal = self.streams[seat].feed(fed)
+            if refusal is not None and self.w_first_step[seat] is None:
+                self.w_first_step[seat] = index
             self.delta[seat] = []
             if sim[seat]['requested'] and refusal is None:
                 arrays, refusal = self.streams[seat].view()
+                if refusal is not None and self.w_first_step[seat] is None:
+                    self.w_first_step[seat] = index
                 w_views[seat] = (arrays, refusal)
             elif sim[seat]['requested']:
                 w_views[seat] = (None, refusal)
@@ -749,9 +996,14 @@ class PairObserver:
         def w_name(o):
             return lambda t: (wire.request_species(request[o], t)
                               if request[o] is not None and 0 <= t < len(request[o]['side']['pokemon']) else f'?{t}')
+        for o in (0, 1):
+            a2_facts.first_request_moves(self.base_moves[o], request[o], o, self.physical_species)
+            if request[o] is not None:
+                self.last_request[o] = request[o]
         facts_d = tuple(a2_facts.facts_D(pending['trackers'], pending['observations'][o], o, self.physical_species,
                                          self.vocab, rd.catalog, item_held_written=law_on,
-                                         legal=lane_identities(pending['observations'][o], request[o], d_name(o)))
+                                         legal=lane_identities(pending['observations'][o], request[o], d_name(o)),
+                                         request=request[o], base_moves=self.base_moves[o])
                         for o in (0, 1))
         facts_w = []
         for o in (0, 1):
@@ -760,7 +1012,8 @@ class PairObserver:
             state = None if (arrays is None or captured is None) else jax.device_get(captured[0])
             facts_w.append(a2_facts.facts_W(state, arrays, o, self.physical_species, rd.catalog,
                                             item_held_written=law_on, refusal=refusal,
-                                            legal=() if arrays is None else lane_identities(arrays, request[o], w_name(o))))
+                                            legal=() if arrays is None else lane_identities(arrays, request[o], w_name(o)),
+                                            request=request[o], base_moves=self.base_moves[o]))
         frames = pending['lane'].frames
         rows = [x for x in self.rows if x['index'] == index]
         boundary = R.Boundary(self.source, self.case, int(index), battle, tuple(request),
@@ -769,8 +1022,48 @@ class PairObserver:
             tuple(R.DEV_KINDS.index(r['dev']['kind']) if r['dev']['kind'] in R.DEV_KINDS else -1 for r in rows),
             tuple(tuple(r['dev']['legal']) for r in rows), {'D': facts_d, 'W': tuple(facts_w)}, None)
         self.boundary_list.append(boundary)
-        for hook in self.hooks:
-            self.hook_rows.extend(hook.observe(boundary) or ())
+        self.a1_rows.extend(a1_source_rows(self.case, index, pending['state'], battle))
+
+    def run_hooks(self, first_ineligible):
+        """Hand every boundary before the first post-divergence step to the hooks, in step order (the anchors replay
+        the log across consecutive boundaries, so they stop at the first post-divergence boundary)."""
+        for boundary in self.boundary_list:
+            if boundary.step >= first_ineligible:
+                break
+            for hook in self.hooks:
+                self.hook_rows.extend(hook.observe(boundary) or ())
+
+    def terminal_boundary(self, step, battle, requests):
+        """The Boundary after the last decided request: D facts from the final carry; W facts from each owner's
+        fold state after the remaining channel lines (no request, so no view and no model-visible columns)."""
+        import jax
+        import jax.numpy as j
+        from . import a2_facts
+        rd = self.readers
+        law_on = rd.recipe['set_posterior_law'] is not None
+        carry = self.lane.carry
+        live = np.asarray(carry.status) == 0
+        requested, _, observations, _ = rd.observe(carry.state, carry.public, j.asarray(live))
+        trackers = jax.device_get(carry.public)
+        lines = (list(self.delta[0]), list(self.delta[1]))
+        facts_d, facts_w = [], []
+        for o in (0, 1):
+            facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
+                                            self.vocab, rd.catalog, item_held_written=law_on,
+                                            request=self.last_request[o], base_moves=self.base_moves[o]))
+            refusal = self.streams[o].feed(project_channel(lines[o], self.removed_kinds))
+            state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
+            facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
+                                            item_held_written=law_on, refusal=refusal,
+                                            request=self.last_request[o], base_moves=self.base_moves[o]))
+        self.delta = [[], []]
+        request = (requests.get('p1'), requests.get('p2'))
+        boundary = R.Boundary(self.source, self.case, int(step), battle, request, lines, self.physical_species,
+                              tuple(bool(x) for x in np.asarray(requested)[0]), (-1, -1), ((), ()),
+                              {'D': tuple(facts_d), 'W': tuple(facts_w)}, None)
+        self.boundary_list.append(boundary)
+        self.a1_rows.extend(a1_source_rows(self.case, step, _host_state(carry.state), battle))
+        return boundary
 
 
 class _Advance(NamedTuple):
@@ -828,9 +1121,10 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                    sim_force_switch=sim['force_switch'], sim_kind=sim['kind'], sim_legal=sim.get('legal_engine') or [],
                    sim_legal_raw=sim['legal'], dev_row=None if dev is None else dev['requested'],
                    dev_kind=None if dev is None else dev['kind'], dev_legal=None if dev is None else dev['legal'],
-                   parity={})
+                   parity={}, pw_skip_applied=False)
         if w is not None and w[1] is not None:
-            row['w_refusal'] = w[1]
+            row['w_refusal'] = dict(kind=w[1].get('kind'), reason=w[1].get('reason'),
+                                    first_step=observer.w_first_step[seat], detail=w[1])
         if cls == 'COMPARED' and dev is not None and w is not None and w[0] is not None:
             d_view_ = item['pending']['observations'][seat]
             diffs_dw, n = first_diffs(d_view_, w[0])
@@ -866,7 +1160,7 @@ def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree, p
                else 'TERMINAL_BOUNDARY'},
             diffs=diffs, sim_requested=sim['requested'], sim_wait=sim['wait'], sim_force_switch=sim['force_switch'],
             sim_kind=sim['kind'], sim_legal=sim['legal'], dev_row=bool(requested[seat]), dev_kind=None, dev_legal=None,
-            parity={},
+            parity={}, pw_skip_applied=False,
             stage1=dict(status='diff' if diffs else 'ok', diffs=diffs,
                         sim={k: sim[k] for k in ('requested', 'wait', 'force_switch', 'kind', 'legal')},
                         dev=dict(view_requested=bool(requested[seat]), collector_status=int(np.asarray(carry.status)[0]),
@@ -945,7 +1239,8 @@ class BridgeWorker:
         self.warm = open_env(self.folder, showdown, node)
         self.lane = CollectorLane(readers, max_requests=GATE_SETTINGS['request_cap'] + 1)
         self.observer = PairObserver(readers, self.lane, python_owner=python_owner, hooks=hooks)
-        self.init = jax.jit(lambda s: transition.initialize_with_public(s, readers.engine, belief_tables=readers.tables.belief))
+        self.init = scoped(jax.jit(lambda s: transition.initialize_with_public(s, readers.engine,
+                                                                            belief_tables=readers.tables.belief)))
         self.constructor_source = constructor_source
 
     def construct(self, pair):
@@ -986,11 +1281,18 @@ class BridgeWorker:
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
         mismatched = sorted(k for k, (a, b) in compared.items() if bound is None or a != b)
-        identity_ok = bound is not None and not mismatched and not obs.channel_mismatch
+        adapted_outside = sorted(set(obs.removed_kinds) - BRIDGE_REMOVAL_KINDS)
+        identity_ok = (bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
+                       and not adapted_outside)
         first_ineligible, reason = eligible_steps(bound if bound is not None else record)
         rows = decision_rows(obs, identity_ok=identity_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
         diverged = first_ineligible <= (record['request_steps'] or 0) and reason is not None
+        snap = obs.last_snapshot
+        obs.terminal_boundary(record['request_steps'] or 0, None if snap is None else snap.bridge_snapshot.get('battle'),
+                              {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
+        if identity_ok:
+            obs.run_hooks(first_ineligible if diverged else (record['request_steps'] or 0) + 1)
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
                               fault=self.fault, source_tree=self.source_tree, post_divergence=diverged)
         counts = Counter(r['class'] for r in rows)
@@ -998,7 +1300,9 @@ class BridgeWorker:
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
             game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
-            channel_mismatch=obs.channel_mismatch, first_divergence_step=first_ineligible if diverged else None,
+            channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
+            removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside,
+            request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), first_divergence_step=first_ineligible if diverged else None,
             eligibility_reason=reason,
             counts=dict(counts), fault=self.fault, source_tree=self.source_tree,
             seconds=round(time.monotonic() - obs.started, 3))
@@ -1037,12 +1341,48 @@ def witness_catalog_source(scenarios, showdown, showdown_root):
     return dev.literal_source(sets, load_showdown_dex_cached(showdown_root))
 
 
-def make_witness_boundaries(*, scenario, case_id, step, battle, requests, channels, physical_species, dev_rows,
+WITNESS_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses')
+
+
+GENDER_CODE = {'N': 0, 'M': 1, 'F': 2}
+
+
+def drawn_genders(authored, battle):
+    """The engine gender leaf for a witness: each member's authored gender, and where none is authored (-1) the gender
+    the simulator drew at start (the serialized battle, by the driver's stable pzIndex), as the bridge path seeds the
+    engine with the simulator's genders (fidelity.initialize_comparison_genders). A public fact: the wire shows it."""
+    out = []
+    for s, side in enumerate(battle['sides']):
+        drawn = {int(p['pzIndex']): GENDER_CODE.get(p.get('gender') or 'N', 0) for p in side['pokemon']}
+        row = list(authored[s]) if authored is not None else [-1] * 6
+        out.append([drawn[i] if row[i] == -1 else row[i] for i in range(6)])
+    return out
+
+
+def witness_key(group, scenario, case):
+    """The witness case key: '<dir>/<scenario>/<case_id>' (dir: the scenario's directory basename; some scenario
+    names occur in two directories with different content)."""
+    return f"{group}/{scenario['move']}/{case['case_id']}"
+
+
+def is_witness_scenario(path):
+    """A runnable witness: a scenario JSON with teams and a script (other JSON in the directories is skipped). An
+    expect file inside a scenario directory is refused: expect files live in gpu_engine/a2_expect/<dir>/."""
+    if Path(path).name.endswith('.a2_expect.json'):
+        raise SystemExit(f'refused: expect file {path} sits in a scenario directory (expect files go in gpu_engine/a2_expect/)')
+    try:
+        document = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and bool(document.get('teams')) and bool(document.get('script'))
+
+
+def make_witness_boundaries(*, group, scenario, case_id, step, battle, requests, channels, physical_species, dev_rows,
                             dev_kind, dev_legal, facts, divergence=None):
     """One a2_records.Boundary of a witness case, in the format bridge boundaries use (step = the request decided
     at this boundary; requests are the simulator's own per-seat request JSON or None; channels are each seat's
     owner-channel lines since the previous boundary)."""
-    return R.Boundary('witness', f"{scenario['move']}/{case_id}", int(step), battle,
+    return R.Boundary('witness', witness_key(group, scenario, dict(case_id=case_id)), int(step), battle,
                       tuple(requests), tuple(tuple(x) for x in channels), tuple(tuple(x) for x in physical_species),
                       tuple(bool(x) for x in dev_rows), tuple(dev_kind), tuple(tuple(x) for x in dev_legal),
                       dict(facts), divergence)
@@ -1056,10 +1396,10 @@ class WitnessWorker:
         self.fault, self.source_tree = fault, source_tree
         self.lane = CollectorLane(readers, max_requests=GATE_SETTINGS['request_cap'] + 1)
         self.observer = PairObserver(readers, self.lane, source='witness', python_owner=python_owner, hooks=hooks)
-        self.init = jax.jit(lambda s, tie: transition.initialize_with_public(
-            s, readers.engine, belief_tables=readers.tables.belief, tie_coin=tie))
+        self.init = scoped(jax.jit(lambda s, tie: transition.initialize_with_public(
+            s, readers.engine, belief_tables=readers.tables.belief, tie_coin=tie)))
 
-    def run_case(self, scenario, case, parity=None):
+    def run_case(self, scenario, case, parity=None, *, group):
         import jax
         import jax.numpy as j
         from . import effect_probe as EP, v5_device_rollout as rollout
@@ -1072,6 +1412,7 @@ class WitnessWorker:
         tie = EP.step_inputs(scenario, case, 0)[1]['initial_tie']
         started = self.showdown.ask(cmd='start', format=scenario['format'], seed=scenario['seed'], cases=1,
                                     sets=prepared['sets'], initial_ties=[tie], device=True, a2=True)
+        engine.explicit_genders = drawn_genders(prepared.get('genders'), started['battles'][0])
         raw = engine._raw(prepared['rows'])
         initialized = jax.block_until_ready(self.init(raw, j.asarray([tie], j.int32)))
         b = 1
@@ -1079,7 +1420,7 @@ class WitnessWorker:
                                          j.zeros((b, 2, 6), bool))
         self.lane.start((initialized.state, initialized.trackers), truth, stream_id=1)
         obs = self.observer
-        case_name = f"{scenario['move']}/{case['case_id']}"
+        case_name = witness_key(group, scenario, case)
         obs.begin_pair(case_name, None)
         obs.original = None
         obs.vocab = vocab
@@ -1087,10 +1428,14 @@ class WitnessWorker:
         obs.physical_species = tuple(tuple(wire.toid(m['species']) for m in team) for team in prepared['sets'])
         requests = started['requests'][0]
         battle = started['battles'][0]
+        if battle.get('reportPercentages') is not True:
+            obs.display_violations.append(dict(boundary=0, reason='reportPercentages is not true',
+                                               value=battle.get('reportPercentages')))
         snapshot = started['snapshots'][0]
         initial_random = [e for e in started['audit'] if e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED')]
         state = self.lane.carry.state
-        arrays, mask = engine.views(state)
+        with engine_scope():
+            arrays, mask = engine.views(state)
         first_divergence = None
         diffs = EP.compare_lane(EP.lane_view(arrays, 0), snapshot, vocab, mask=mask[0], destiny_bond=engine.destiny_bond)
         if initial_random or diffs:
@@ -1115,8 +1460,12 @@ class WitnessWorker:
                 status = 'SCRIPT_INVALID_FOR_ENGINE';first_divergence = step if first_divergence is None else first_divergence
                 actions = [max(0, a) for a in actions]
             chance = engine.chance([tape], [aux])
+            clock = time.monotonic()
             obs.advance(state, np.asarray([actions], np.int32), chance)
+            advanced = time.monotonic()
             obs.decide(step, {'p1': requests[0], 'p2': requests[1]}, battle)
+            print(json.dumps(dict(case=case_name, step=step, advance_s=round(advanced - clock, 1),
+                                  decide_s=round(time.monotonic() - advanced, 1))), file=sys.stderr, flush=True)
             reply = self.showdown.ask(cmd='step', tapes=[tape], choices=[list(script)], live=[True])['results'][0]
             steps = step + 1
             state = self.lane.carry.state
@@ -1130,18 +1479,26 @@ class WitnessWorker:
                 status = 'SHOWDOWN_ERROR' if reply['error'] else 'UNRESOLVED'
                 first_divergence = step if first_divergence is None else first_divergence
                 break
-            arrays, mask = engine.views(state)
+            with engine_scope():
+                arrays, mask = engine.views(state)
             diffs = EP.compare_lane(EP.lane_view(arrays, 0), snapshot, vocab, mask=mask[0],
                                     destiny_bond=engine.destiny_bond)
             if diffs and first_divergence is None:
                 first_divergence = step + 1
         obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}})
         first_ineligible = steps if first_divergence is None else min(first_divergence, steps)
-        rows = decision_rows(obs, identity_ok=True, first_ineligible=first_ineligible, fault=self.fault,
+        display_ok = not obs.display_violations
+        obs.terminal_boundary(steps, battle, {'p1': requests[0], 'p2': requests[1]})
+        if display_ok:
+            obs.run_hooks(first_ineligible if first_divergence is not None else steps + 1)
+        rows = decision_rows(obs, identity_ok=display_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
-        rows += terminal_rows(obs, identity_ok=True, request_steps=steps, fault=self.fault, source_tree=self.source_tree)
+        rows += terminal_rows(obs, identity_ok=display_ok, request_steps=steps, fault=self.fault,
+                              source_tree=self.source_tree)
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
-                        game_identity='ok', first_divergence_step=first_divergence,
+                        game_identity='ok' if not obs.display_violations else 'refused',
+                        display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds),
+                        request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
                         seconds=round(time.monotonic() - obs.started, 3))
         return case_row, rows
@@ -1184,6 +1541,20 @@ def start_memory_guard(out, fraction, period=5.0):
     threading.Thread(target=loop, daemon=True).start()
 
 
+def probe_wire_lines(readers, lines):
+    """Each line through the owner wire's own line projector (public_wire.project_line) on a fresh wire state with
+    the run's catalog: [{'line', 'admitted', 'error'}]. A diagnostic of which literal lines the owner wire admits."""
+    from . import public_wire, v4_encoder
+    out = []
+    for line in lines:
+        try:
+            public_wire.project_line(public_wire.WireState(), line, **v4_encoder.wire_kwargs(readers.catalog))
+            out.append(dict(line=line, admitted=True, error=None))
+        except ValueError as error:
+            out.append(dict(line=line, admitted=False, error=str(error)[:300]))
+    return out
+
+
 def _bridge_pairs(text):
     lo, hi = (int(x) for x in text.split(':'))
     return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
@@ -1211,23 +1582,50 @@ def main(argv=None):
     p.add_argument('--out', required=True)
     p.add_argument('--workers', type=int, default=1)
     p.add_argument('--anchors', action='store_true', help='run the simulator-truth anchors on every boundary')
+    p.add_argument('--capabilities', default=None, help='reader capability manifest (JSON) the anchors require')
+    p.add_argument('--anchor-corrupt', default=None, help='a deliberately corrupted anchor extraction (control run; '
+                   'one per process, names in a2_anchors.CORRUPTIONS)')
     p.add_argument('--execution', default='eager', choices=('eager', 'compiled'),
                    help='eager (default; CPU): every jitted function op by op; compiled: on an accelerator')
     p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
+    p.add_argument('--expect-w-refusals', type=int, default=None,
+                   help='the W refusal count on the witnesses stated before the run; the run fails unless it is met exactly')
+    p.add_argument('--probe-lines', default=None, help='diagnostic: a JSON list of literal lines to pass through the '
+                   'owner wire with the witness catalog; the result goes to probe_lines.json')
+    p.add_argument('--budget-seconds', type=float, default=None,
+                   help='start no new pair or case after this many seconds; the stop is recorded in the receipt')
+    p.add_argument('--actor-archive', default=None, help='QUALIFYING W: the December actor archive load_factory is '
+                   'called with (its weights never reach an observation)')
+    p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--run-name', default=None)
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
+    p.add_argument('--tree', default='integrated', choices=('integrated', 'pre-fix'),
+                   help="'pre-fix': the historical N-seat control, run from the runner on the pre-fix engine tree "
+                        "(scott/a2-runner at its base); recorded, never qualifying")
     p.add_argument('--family', default=None, choices=('pp', 'item', 'sleep', 'seat'))
     a = p.parse_args(argv)
-    if a.execution == 'eager':
-        # CPU runs never compile the engine step or the collector tick (one CPU compile of step_with_public does not
-        # fit in 80 GiB): every jitted function runs op by op, the same program, as the effect-probe light tier does.
-        import jax
-        jax.config.update('jax_disable_jit', True)
+    import jax
+    # The live encoder pin (live_protocol_runtime refuses anything else): float32 and highest matmul precision.
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
+    # CPU runs never compile the engine step, the collector tick or the device encoder (one CPU compile of
+    # step_with_public does not fit in 80 GiB): they run op by op, the same program, as the effect-probe light tier
+    # does (engine_scope). The owner readers' fold, encode and append stay compiled.
+    _ENGINE['eager'] = a.execution == 'eager'
     fault_record = None
     if a.fault:
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
     recipe = load_recipe(a.recipe)
+    if a.actor_archive or a.actor_archive_sha256:
+        if not (a.actor_archive and a.actor_archive_sha256):
+            p.error('--actor-archive and --actor-archive-sha256 go together')
+        if hashlib.sha256(Path(a.actor_archive).read_bytes()).hexdigest() != a.actor_archive_sha256:
+            raise SystemExit('refused: the actor archive differs from --actor-archive-sha256')
+        # The literal load_factory construction (the qualifying W) is wired once the archive exists; until then a
+        # qualifying run cannot be made, and the runner refuses rather than fall back to the reduced path.
+        raise SystemExit('refused: the qualifying load_factory construction is not wired yet (development runs '
+                         'use the reduced path, labelled non-qualifying)')
     if a.pairs and not a.bridge_rows:
         p.error('--pairs needs --bridge-rows (the game binding)')
     out = Path(a.out)
@@ -1242,8 +1640,13 @@ def main(argv=None):
                   pool_sha256=hashlib.sha256(Path(a.pool).read_bytes()).hexdigest(), gate_settings=GATE_SETTINGS,
                   forced_actor='the collector tick runs with its actor forward replaced by forced logits that select '
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
-                  harness_disclosures=[percent_hp_prelude.__doc__.strip()],
-                  execution=a.execution, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
+                  harness_disclosures=[percent_hp_prelude.__doc__.strip(),
+                      'owner readers are fed the byte-preserving ordered projection of each channel '
+                      '(observation_parity_gate.project_channel: whole |debug| lines on Custom Game runs, plus two '
+                      'authored-set literals on witnesses; on bridge pairs only |debug| may be removed); |win|/|tie| '
+                      'are consumed as terminal lifecycle controls'],
+                  frozen_removals=dict(kinds=list(FROZEN_REMOVAL_KINDS), lines=list(FROZEN_REMOVAL_LINES)),
+                  execution=a.execution, source_binding=SOURCE_BINDING, qualifying=QUALIFYING, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     from .device_observation_parity import AgreementParity
     parity = AgreementParity(source_bindings=dict(source_tree=source_tree, recipe_sha256=recipe['recipe_sha256']),
                              comparison_mode='source_routing_coordinates')
@@ -1252,6 +1655,7 @@ def main(argv=None):
     cases_out = (out / 'cases.jsonl').open('x')
     anchors_out = (out / 'anchors.jsonl').open('x')
     facts_out = (out / 'facts.jsonl').open('x')
+    a1_out = (out / 'a1_source.jsonl').open('x')
     import gzip
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
@@ -1267,10 +1671,18 @@ def main(argv=None):
             return []
         from . import a2_anchors, a2_anchors_more
         source = 'bridge' if case.startswith('pair:') else 'witness'
-        return [a2_anchors.AnchorTracker(case, manifest, source=source, fault=a.fault, source_tree=source_tree),
+        capabilities = json.loads(Path(a.capabilities).read_text()) if a.capabilities else None
+        extra = {} if a.anchor_corrupt is None else dict(corrupt=a.anchor_corrupt)
+        return [a2_anchors.AnchorTracker(case, manifest, capabilities=capabilities, source=source, fault=a.fault,
+                                         source_tree=source_tree, **extra),
                 a2_anchors_more.MoreAnchorTracker(case, manifest, fault=a.fault, source_tree=source_tree)]
 
+
     def flush_boundaries(observer):
+        for row in observer.a1_rows:
+            a1_out.write(R.canonical_line(row))
+        observer.a1_rows = []
+        a1_out.flush()
         for b in observer.boundary_list:
             facts_out.write(R.canonical_line(dict(schema='pokezero.a2.boundary_facts.v1', source=b.source, case=b.case,
                                                   step=b.step, facts=R.to_jsonable(b.facts))))
@@ -1287,10 +1699,21 @@ def main(argv=None):
         observer.hook_rows = []
         anchors_out.flush()
     summary = Counter()
+    run_started = time.monotonic()
+    witness_w_refusals = 0
+    run_removed = Counter()
+    run_law_refused = None
+    source_hashes = {}
+    run_binding, run_constructors = SOURCE_BINDING, {}
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
             readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+            source_hashes['real'] = readers.source.metadata.source_hash
+            run_binding, run_constructors['bridge'] = readers.source_binding, readers.constructors
+            if readers.law_prior is not None or readers.law_prior_sha256 is not None:
+                raise SystemExit('refused: a bridge or slice run uses the real public source and its hash-pinned K1 '
+                                 'law prior; the uniform literal prior is for witnesses only')
             with tempfile.TemporaryDirectory(prefix='a2-bridge-') as folder:
                 from . import source_provenance
                 constructor = (source_provenance.load_constructor_pool(a.pool), readers.source, readers.catalog.source)
@@ -1298,6 +1721,9 @@ def main(argv=None):
                                       source_tree=source_tree, constructor_source=constructor)
                 try:
                     for pair in _bridge_pairs(a.pairs):
+                        if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
+                            header['budget_stop'] = dict(before_pair=pair, seconds=round(time.monotonic() - run_started, 1))
+                            break
                         trackers = tracker_hooks(f'pair:{pair}')
                         worker.observer.hooks = tuple(trackers)
                         pair_row, rows = worker.run_pair(pair, bound.get(pair), parity)
@@ -1308,11 +1734,17 @@ def main(argv=None):
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         summary.update(pair_row['counts'])
+                        run_removed.update(pair_row['removed_line_kinds'])
+                        run_law_refused = _add_optional(run_law_refused, pair_row['request_law_refused_boundaries'])
                         print(json.dumps(dict(pair=pair, identity=pair_row['game_identity'], status=pair_row['status'],
                                               counts=pair_row['counts'], seconds=pair_row['seconds'])), flush=True)
                 finally:
                     worker.close()
-        scenario_paths = [Path(x) for x in a.witness] + [q for d in a.witness_dir for q in sorted(Path(d).glob('*.json'))]
+        for d in a.witness_dir:
+            if Path(d).name not in WITNESS_DIRS:
+                raise SystemExit(f'refused: witness directories are exactly {WITNESS_DIRS}')
+        scenario_paths = [Path(x) for x in a.witness] + [q for d in a.witness_dir for q in sorted(Path(d).glob('*.json'))
+                                                         if is_witness_scenario(q)]
         if scenario_paths:
             from . import effect_probe as EP
             scenarios = [EP.load_scenario(q) for q in scenario_paths]
@@ -1320,6 +1752,11 @@ def main(argv=None):
             try:
                 source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                 readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                source_hashes['witness_literal'] = readers.source.metadata.source_hash
+                run_constructors['witness'] = readers.constructors
+                if a.probe_lines:
+                    (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
+                        readers, json.loads(Path(a.probe_lines).read_text())), indent=1) + '\n')
                 if readers.law_prior is not None:
                     header['witness_law_prior_sha256'] = readers.law_prior_sha256
                     header['harness_disclosures'].append('witness tail under a uniform literal prior; the true K1 '
@@ -1327,9 +1764,13 @@ def main(argv=None):
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree)
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
-                        trackers = tracker_hooks(f"{scenario['move']}/{case['case_id']}")
+                        if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
+                            header['budget_stop'] = dict(before_case=witness_key(path.parent.name, scenario, case),
+                                                         seconds=round(time.monotonic() - run_started, 1))
+                            break
+                        trackers = tracker_hooks(witness_key(path.parent.name, scenario, case))
                         worker.observer.hooks = tuple(trackers)
-                        case_row, rows = worker.run_case(scenario, case, parity)
+                        case_row, rows = worker.run_case(scenario, case, parity, group=path.parent.name)
                         flush_hooks(worker.observer, trackers)
                         flush_boundaries(worker.observer)
                         witnesses_run.append(case_row['case'])
@@ -1339,6 +1780,9 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         summary.update(case_row['counts'])
+                        run_removed.update(case_row['removed_line_kinds'])
+                        run_law_refused = _add_optional(run_law_refused, case_row['request_law_refused_boundaries'])
+                        witness_w_refusals += sum(1 for r in rows if r['class'] == 'W_REFUSED')
                         print(json.dumps(dict(case=case_row['case'], status=case_row['status'],
                             counts=case_row['counts'], ownership_diffs=sorted({d for r in rows
                                 for d in r['stage1']['diffs']}))), flush=True)
@@ -1347,14 +1791,26 @@ def main(argv=None):
     finally:
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
-            kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree),
+            kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
+            corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
+            mechanics_root=str(a.showdown_root), tree=a.tree,
+            real_wire=False,   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
+            mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
+            source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
+            pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
             indent=1, sort_keys=True) + '\n')
-    header.update(finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
+    header.update(removed_line_kinds=dict(run_removed), request_law_refused_boundaries=run_law_refused, source_binding=run_binding, constructors=run_constructors,
+                  finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
                   files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
                                                                        'run.json')})
+    status = 0
+    if a.expect_w_refusals is not None:
+        header['witness_w_refusals'] = dict(expected=a.expect_w_refusals, observed=witness_w_refusals,
+                                            met=witness_w_refusals == a.expect_w_refusals)
+        status = 0 if witness_w_refusals == a.expect_w_refusals else 1
     (out / 'receipt.json').write_text(json.dumps(R.to_jsonable(header), indent=1, sort_keys=True, default=str) + '\n')
-    return 0
+    return status
 
 
 if __name__ == '__main__':

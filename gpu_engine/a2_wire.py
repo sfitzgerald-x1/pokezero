@@ -91,3 +91,23 @@ def sim_seat_facts(request):
     """Stage 1's simulator side for one seat: dict(requested, wait, force_switch, kind, legal)."""
     requested, wait, forced, kind = sim_seat(request)
     return dict(requested=requested, wait=wait, force_switch=forced, kind=kind, legal=sim_legal(request))
+
+
+def hp_display_violations(lines, seat):
+    """HP display checks on one seat's channel (the disclosed display policy): every HP the seat sees for the
+    OPPONENT's Pokemon is a percentage ('n/100' or '0 fnt'), never exact HP or pixels. Returns the offending lines."""
+    me = 'p%d' % (seat + 1)
+    bad = []
+    for line in lines:
+        parts = line.split('|')
+        pairs = []
+        if len(parts) > 4 and parts[1] in ('switch', 'drag', 'replace'):
+            pairs.append((parts[2], parts[4]))
+        elif len(parts) > 3 and parts[1] in ('-damage', '-heal', '-sethp'):
+            pairs.append((parts[2], parts[3]))
+        for ident, condition in pairs:
+            if ident.startswith(me) or '/' not in condition:
+                continue
+            if condition.split()[0].split('/', 1)[1] != '100':
+                bad.append(line)
+    return bad
