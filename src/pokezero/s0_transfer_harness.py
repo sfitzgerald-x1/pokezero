@@ -387,7 +387,10 @@ def factories(prepared, model, actors, *, sampled):
     from gpu_engine import v4_encoder
     from gpu_engine.v5_live_protocol import archive_mechanics_revision, load_factory
     from . import mechanics_revision as declared_mechanics
+    from .live_protocol_actor import require_contract_simulator_revision
 
+    require_contract_simulator_revision(prepared.contract, showdown_root=prepared.public_config.resolved_showdown_root(),
+                                        context='s0_transfer_harness.factories')
     result = {}
     for role, actor in actors.items():
         archive_mech = archive_mechanics_revision(actor["archive"])
@@ -412,12 +415,15 @@ def factories(prepared, model, actors, *, sampled):
     return result
 
 
-def prime_factories(public_config, packed, seed):
+def prime_factories(public_config, packed, seed, *, contract=None):
     """Capture one separate real owning opening for independent factory warmups."""
     from .env import BattleStartOverride
     from .v5_python_collection import OwningEnv
 
     env = OwningEnv(public_config)
+    if contract is not None:
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(contract, env=env, context='s0_transfer_harness.prime_factories')
     try:
         env.reset_with_start_override(
             seed=seed, start_override=BattleStartOverride(packed, observation_format_id="gen3randombattle"),
@@ -432,7 +438,8 @@ def prime_actors(actors, manifest, public_config):
     from gpu_engine.v5_live_protocol import prime_evaluation
 
     seed = manifest["config"]["warmup"]
-    lines = prime_factories(public_config, manifest["starts"][str(seed)]["packed"], seed)
+    contract = next(iter(actors.values())).contract if actors else None
+    lines = prime_factories(public_config, manifest["starts"][str(seed)]["packed"], seed, contract=contract)
     for role, factory in actors.items():
         prime_evaluation(factory, battle_id=f"warmup-{role}", seed=seed, owner_lines=lines)
 
@@ -480,6 +487,9 @@ def champion_game_runner(config):
         category_vocab=fp.category_vocab_from_model_config(model_config, config.showdown_root),
         observation_spec=fp.observation_spec_from_model_config(model_config),
         feature_masks=fp.feature_masks_from_model_config(model_config))
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(factory.contract, showdown_root=env.resolved_showdown_root(),
+                                        context='s0_transfer_harness.champion_game_runner')
     dex = fp.load_showdown_dex_cached(config.showdown_root)
 
     async def game(cell_config, packed, verify_birth):

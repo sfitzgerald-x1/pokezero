@@ -415,6 +415,9 @@ async def _execute_cells(store,factories,*,invocation):
                 if result!=store.rows[index]['result']:raise ValueError('actual completed endpoint source mutated')
                 return
             store.emit('END',index,invocation,result=result);ended=True
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(factories[row['arm']].contract,showdown_root=config.showdown_root,
+                                            context='v5_endpoint')
         report=await fp.run_panel(config,factories[row['arm']],game_offsets=(row['offset'],),progress_callback=updated,enable_v5=True)
         updated(report)
         if not ended:raise ValueError('original endpoint runner returned without source disposition')

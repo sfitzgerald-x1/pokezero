@@ -157,7 +157,9 @@ def _checkpoint_sha(path):
 
 def _require_source(config, contract):
     """Read-only source checks; no simulator or model invocation."""
+    from .live_protocol_actor import require_contract_simulator_revision
     root = Path(config.showdown_root).resolve(strict=True)
+    require_contract_simulator_revision(contract, showdown_root=root, context='live_protocol_runtime._require_source')
     revision = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
         check=True, capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(['git', '-C', str(root), 'status', '--porcelain',
@@ -210,6 +212,9 @@ def champion_actor_factory(config):
             # explicit on its process-free owning encoder config.
             bound['own_env'] = replace(env_config, set_belief_source=True)
         _require(env_config is bound['env'], 'factory encoder configuration identity drift')
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(c, showdown_root=env_config.resolved_showdown_root(),
+                                            context='live_protocol_runtime.backend')
         if kind == 'python-owning':
             return PythonBackend(c, config=bound['own_env'], **identity)
         if 'functions' not in bound:
