@@ -533,5 +533,9 @@
    "physical": 4,
    "move": "thunderbolt"
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T205811Z (tree becb13c8bd9e), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T205811Z (tree becb13c8bd9e), EXACT 1/1 at 24c80eef"
+ }
 }
