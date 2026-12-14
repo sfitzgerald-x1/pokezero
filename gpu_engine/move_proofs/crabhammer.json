@@ -8,9 +8,10 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "40d960449cbfbfe91892a754130a1bf188c3f5ebdae6eccca29a129780a396d2",
  "reasons": {
   "state": [
-   "UNRESOLVED: 20 lanes"
+   "UNRESOLVED: 20 lanes (first in contract_3 (item:stick:attacker@crit0) step 0: RANDOM_CHANCE)"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -613,7 +614,7 @@
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "4 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 4 with its precondition holding, 19 more without it"
+   "detail": "4 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 4 with its precondition holding, 30 more without it"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
@@ -712,14 +713,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -728,13 +721,21 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
  "thresholds": [
@@ -778,7 +779,7 @@
   "eligible_applied": {},
   "eligible_not_applied": {},
   "unmet_precondition": {
-   "ability:colorchange:defender": 19,
+   "ability:colorchange:defender": 30,
    "ability:battlearmor:defender": 24,
    "ability:shellarmor:defender": 95
   }
@@ -1006,7 +1007,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6b8d98d157411efa497fae5bdd2483b13fad87a1",
+  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
   "simulator": {
    "certified": true,
    "checks": {

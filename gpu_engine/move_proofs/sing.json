@@ -8,9 +8,10 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "cf4310b81ae826b7d4c95edae00c7fe79ebe589b94aef5068ea6c72596448183",
  "reasons": {
   "state": [
-   "MISMATCH: 14 lanes"
+   "MISMATCH: 14 lanes (first divergence in contract_2 (ability:soundproof:defender) step 0: fields 1:0:base_pp, 0:0:hp, 1:0:status, 1:0:pp)"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -482,14 +483,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -498,13 +491,21 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
  "thresholds": [
@@ -747,7 +748,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6b8d98d157411efa497fae5bdd2483b13fad87a1",
+  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
   "simulator": {
    "certified": true,
    "checks": {

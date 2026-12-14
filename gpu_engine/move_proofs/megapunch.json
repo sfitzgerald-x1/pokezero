@@ -8,9 +8,12 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "ac7a6f46f88e213a618bfb5915acc6d5b13dfcab8007d8e042bcf59a472a740e",
  "reasons": {
   "state": [
+   "contract ability:colorchange:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 23 more without it",
    "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 16 more without it",
+   "self-test ability:colorchange:defender .secondary.color_change[8]: SURVIVED: every scenario still exact",
    "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: every scenario still exact"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
@@ -592,8 +595,8 @@
   },
   {
    "name": "contract ability:colorchange:defender",
-   "met": true,
-   "detail": "committed conditional exemption (same_current_type): 11 hits of a type the holder already had, none of another type: Reviewer ruling (13 Dec, #2087 third review): Color Change acts only when a damaging hit is of a type the holder does not have (Gen 3 inherits the Gen 4 rule: data/mods/gen4/abilities.ts:56-59 at the mechanics target 24c80eef, :46-49 at the pinned f76228a1, onDamagingHit: 'if (!damage || !target.hp) return' and 'move.category !== \\'Status\\' && type !== \\'???\\' && !target.hasType(type)'). The exemption holds only when EVERY exact-lane encounter was a damaging hit of the holder's CURRENT type, the holder surviving; a single hit of another type (for example after an earlier hit retyped Kecleon) makes the entry need its own evidence."
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 23 more without it"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
@@ -716,6 +719,11 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:static:defender', 'step': 0, 'fields': ['0:0:status']}"
   },
   {
+   "name": "self-test ability:colorchange:defender .secondary.color_change[8]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
    "name": "self-test ability:compoundeyes:attacker .combat.compound_eyes[9]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'ability:compoundeyes:attacker@acc85', 'step': 0, 'fields': ['1:0:hp']}"
@@ -832,14 +840,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -848,13 +848,21 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
  "thresholds": [
@@ -1001,7 +1009,7 @@
    "attributed": false,
    "result": "SURVIVED",
    "blocking": false,
-   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only on entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and gpu_engine/engine_pressure_callbacks.py; gpu_engine/engine_trace_callbacks.py:32-38 also reads the Pressure mask, because Trace obtaining Pressure is accepted as a supported Trace copy and is not a new Pressure start; no move under proof reads it. Its entry and Trace-copy behavior are covered separately by the named covering test in the nightly light component tier; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1551,7 +1559,7 @@
   "eligible_applied": {},
   "eligible_not_applied": {},
   "unmet_precondition": {
-   "ability:colorchange:defender": 15,
+   "ability:colorchange:defender": 23,
    "ability:battlearmor:defender": 102,
    "ability:marvelscale:defender": 16,
    "ability:shellarmor:defender": 100
@@ -1806,7 +1814,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6b8d98d157411efa497fae5bdd2483b13fad87a1",
+  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1826,8 +1834,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 26.3,
-  "self_test": 66.5
+  "proof": 26.7,
+  "self_test": 67.0
  },
  "contract_digest": "62a413dafd139d246ecab62d6f19d691e44022b036880e9d09e2de200487d84c",
  "scenario_inventory": [

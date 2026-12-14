@@ -8,9 +8,10 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "8e020e738006df72903888c1775ce3afa9d03601bc3243e7f7de4a6c3a30aefd",
  "reasons": {
   "state": [
-   "MISMATCH: 22 lanes"
+   "MISMATCH: 22 lanes (first divergence in contract_1 (ability:soundproof:defender) step 0: fields 1:0:hp)"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -375,8 +376,8 @@
   },
   {
    "name": "contract ability:colorchange:defender",
-   "met": true,
-   "detail": "committed conditional exemption (same_current_type): 35 hits of a type the holder already had, none of another type: Reviewer ruling (13 Dec, #2087 third review): Color Change acts only when a damaging hit is of a type the holder does not have (Gen 3 inherits the Gen 4 rule: data/mods/gen4/abilities.ts:56-59 at the mechanics target 24c80eef, :46-49 at the pinned f76228a1, onDamagingHit: 'if (!damage || !target.hp) return' and 'move.category !== \\'Status\\' && type !== \\'???\\' && !target.hasType(type)'). The exemption holds only when EVERY exact-lane encounter was a damaging hit of the holder's CURRENT type, the holder surviving; a single hit of another type (for example after an earlier hit retyped Kecleon) makes the entry need its own evidence."
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 47 more without it"
   },
   {
    "name": "contract ability:sandveil:defender",
@@ -480,14 +481,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -496,13 +489,21 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
  "thresholds": [
@@ -532,7 +533,7 @@
   "eligible_applied": {},
   "eligible_not_applied": {},
   "unmet_precondition": {
-   "ability:colorchange:defender": 41,
+   "ability:colorchange:defender": 47,
    "ability:battlearmor:defender": 126,
    "ability:marvelscale:defender": 21,
    "ability:shellarmor:defender": 95
@@ -749,7 +750,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6b8d98d157411efa497fae5bdd2483b13fad87a1",
+  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
   "simulator": {
    "certified": true,
    "checks": {
@@ -769,7 +770,7 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 22.9,
+  "proof": 23.5,
   "self_test": 0.0
  },
  "contract_digest": "3eea739d6685e25d73e4f83417b4023a2a6b7b6aa33e7707ebacf3270772d59a",
