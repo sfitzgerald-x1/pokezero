@@ -2332,12 +2332,12 @@ class _Snapshot(NamedTuple):
 def witness_sets_outside(scenarios, source):
     """(scenario, species) pairs whose authored species the declared source does not carry (a randbat-legal witness
     has none)."""
-    species = {_norm(name) for name in getattr(source, 'universes', {}) or ()}
+    species = {wire.toid(name) for name in getattr(source, 'universes', {}) or ()}
     out = []
     for scenario in scenarios:
         for team in scenario.get('teams') or ():
             for mon in team:
-                name = _norm(mon.get('species', '')) if isinstance(mon, dict) else None
+                name = wire.toid(mon.get('species', '')) if isinstance(mon, dict) else None
                 if name and species and name not in species:
                     out.append((scenario.get('move') or scenario.get('name'), name))
     return out

@@ -613,5 +613,15 @@ class RosterTests(unittest.TestCase):
                 G.ROSTER.clear(); G.ROSTER.update(saved)
 
 
+class WitnessSetsOutsideTests(unittest.TestCase):
+    """--witness-source declared refuses a witness whose authored species the declared source lacks."""
+
+    def test_species_outside(self):
+        from types import SimpleNamespace
+        source = SimpleNamespace(universes={'skarmory': None, 'gengar': None})
+        scenarios = [dict(move='x', teams=[[dict(species='Skarmory')], [dict(species='Gengar'), dict(species='Mew')]])]
+        self.assertEqual(G.witness_sets_outside(scenarios, source), [('x', 'mew')])
+
+
 if __name__ == '__main__':
     unittest.main()
