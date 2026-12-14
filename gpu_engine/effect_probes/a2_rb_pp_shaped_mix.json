@@ -486,5 +486,9 @@
    "physical": 3,
    "move": "whirlwind"
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T212753Z (tree 75032bf270e5), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T212753Z (tree 75032bf270e5), EXACT 1/1 at 24c80eef"
+ }
 }
