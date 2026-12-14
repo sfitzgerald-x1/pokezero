@@ -270,7 +270,9 @@ def game_record(key, unit_row, observer, identity):
                 status=unit_row.get('status'), request_steps=unit_row.get('request_steps'),
                 first_divergence_step=unit_row.get('first_divergence_step'),
                 eligibility_reason=unit_row.get('eligibility_reason'),
-                physical_species=[list(x) for x in (observer.physical_species or ())])
+                physical_species=[list(x) for x in (observer.physical_species or ())],
+                w_lifecycle=[dict(x, terminal_line=getattr(observer.streams[x['seat']], 'terminal_line', None))
+                             for x in getattr(observer, 'w_lifecycle', [])])
 
 
 def note_unit(units, key, unit_row, rows):
@@ -1091,6 +1093,9 @@ class PairObserver:
         self.w_first_step = [None, None]
         self.streams = [self.readers.factory.backend_game(owner_side=s, stream_id=self._stream_id(),
                                                           battle_id=f'{case}/p{s+1}') for s in (0, 1)]
+        self.w_lifecycle = [dict(seat=s, owner=f'p{s+1}', battle_id=f'{case}/p{s+1}',
+                                 stream_id=getattr(self.streams[s].backend.adapter, 'stream_id', None),
+                                 events=[dict(event='reset')]) for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
                                                                           for s in (0, 1)]
         self.p_refusal = [None, None]
@@ -1228,6 +1233,7 @@ class PairObserver:
                 views[seat][name] = np.asarray(out.frames[name][seat])
         self.pending = dict(state=_host_state(carry.state), engine_state_sha256=_tree_digest(carry.state),
             successor=self.lane.successor_host,
+            pre=jax.device_get(carry) if _PERSIST['dir'] is not None else None,
             observations=views, view_consistent=consistent,
             trackers=jax.device_get(carry.public),
             errors=[int(np.asarray(o.error)[0]) for o in observations], requested=np.asarray(requested)[0].tolist(),
@@ -1327,6 +1333,8 @@ class PairObserver:
             fed = public + ([] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
             p_views[seat] = self._p_step(seat, index, public, request[seat], sim[seat]['requested'])
             refusal = self.streams[seat].feed(fed)
+            self.w_lifecycle[seat]['events'].append(dict(event='feed', step=index, lines=len(fed),
+                                                         sha256=_sha(fed), refused=refusal is not None))
             if refusal is not None and self.w_first_step[seat] is None:
                 self.w_first_step[seat] = index
             self.delta[seat] = []
@@ -1451,7 +1459,10 @@ class PairObserver:
             facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
                                             self.vocab, rd.catalog, item_held_written=law_on,
                                             request=self.last_request[o], base_moves=self.base_moves[o]))
-            refusal = self.streams[o].feed(project_channel(lines[o], self.removed_kinds))
+            fed_terminal = project_channel(lines[o], self.removed_kinds)
+            refusal = self.streams[o].feed(fed_terminal)
+            self.w_lifecycle[o]['events'].append(dict(event='feed_terminal', step=int(step), lines=len(fed_terminal),
+                                                      sha256=_sha(fed_terminal), refused=refusal is not None))
             state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
             facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
                                             item_held_written=law_on, refusal=refusal,
@@ -1518,9 +1529,20 @@ def persist_unit(unit, observer_rows):
         for k, row in enumerate(r for r in pending['lane'].rows if int(r['owners']) == seat):
             for field, value in row.items():
                 arrays[f'{step}/{seat}/row{k}/{field}'] = np.asarray(value)
-        if step not in carried and pending.get('successor') is not None:
-            for i, leaf in enumerate(jax.tree_util.tree_leaves(pending['successor'])):
-                arrays[f'{step}/carry/{i:05d}'] = np.asarray(leaf)
+        arrays[f'{step}/{seat}/raw_legal_mask'] = np.asarray(view['legal_action_mask'])
+        arrays[f'{step}/{seat}/routes'] = np.asarray(pending['routes'][seat])
+        arrays[f'{step}/{seat}/error_bits'] = np.asarray(pending['errors'][seat])
+        arrays[f'{step}/{seat}/view_requested'] = np.asarray(pending['requested'][seat])
+        if step not in carried:
+            if pending.get('successor') is not None:
+                for i, leaf in enumerate(jax.tree_util.tree_leaves(pending['successor'])):
+                    arrays[f'{step}/carry/{i:05d}'] = np.asarray(leaf)
+            if pending.get('pre') is not None:
+                for i, leaf in enumerate(jax.tree_util.tree_leaves(pending['pre'])):
+                    arrays[f'{step}/pre_carry/{i:05d}'] = np.asarray(leaf)
+            arrays[f'{step}/gate_actions'] = np.asarray(pending['gate_actions'])
+            arrays[f'{step}/policy_actions'] = np.asarray(pending['policy'])
+            arrays[f'{step}/routing'] = np.asarray(json.dumps(pending['routing'], sort_keys=True, default=str))
             carried.add(step)
         index.append(dict(step=step, seat=seat, boundary=dict(case=unit, step=step)))
     name = unit.replace('/', '__').replace(':', '_') + '.npz'
