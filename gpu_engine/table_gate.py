@@ -26,8 +26,10 @@ Nothing here is imported by a training, collection or serving path.
 """
 from __future__ import annotations
 
+from collections import namedtuple
 from dataclasses import dataclass, field
 import hashlib
+from types import MappingProxyType
 from typing import NamedTuple
 
 import jax
@@ -366,10 +368,17 @@ def _digest(tree):
     CPU float output differs between x86_64 and ARM64 by up to 1 ulp, so floats are compared in-process, both sides in
     one job, and only integer, boolean and categorical leaves are pinned (on the reference architecture, x86_64, where a
     pin remains). For a tree without float leaves (the engine state, the actions and decision masks) this covers every
-    byte."""
+    byte.
+
+    Neutral-filled leaves registered in ``ADDED_LEAVES`` (matching exact leaf path, shape suffix, dtype and fill value
+    at every element) are omitted so the digest of a stored pre-PR-2 initial state equals the digest of its neutral
+    load; any non-neutral value, or a wrong shape or dtype, is hashed and changes the digest."""
+    registry = validate_added_leaves(ADDED_LEAVES)
     h = hashlib.sha256()
-    for leaf in jax.tree.leaves(jax.device_get(tree)):
+    for path, leaf in jax.tree_util.tree_leaves_with_path(jax.device_get(tree)):
         a = np.ascontiguousarray(np.asarray(leaf))
+        if _path_is_neutral_added_leaf(path, a, registry):
+            continue
         h.update(str((a.shape, a.dtype.str)).encode())
         if not _floating(a.dtype):
             h.update(a.tobytes())
@@ -569,10 +578,191 @@ def save_snapshot(path, snap, **identity):
         np.savez_compressed(stream, **arrays)
 
 
+_ADDED_LEAF_PREFIXES = ('state', 'public')
+_ADDED_LEAF_DTYPES = ('bool', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64')
+
+
+class _ImmutableRecordMeta(type):
+    def __call__(cls, *args, **kwargs):
+        return cls.__new__(cls, *args, **kwargs)
+
+
+_AddedLeafBase = namedtuple('AddedLeaf', ('path', 'shape_suffix', 'dtype', 'fill'))
+
+
+class AddedLeaf(_AddedLeafBase, metaclass=_ImmutableRecordMeta):
+    """Immutable specification of a leaf appended to BattleState or Trackers after stored snapshots were recorded.
+
+    ``path`` is the full stored leaf path without its step index (e.g. ``'state.queued_switch_target'``),
+    ``shape_suffix`` is the trailing per-battle shape after the leading batch axis, ``dtype`` is the exact numpy
+    boolean/integer dtype name, and ``fill`` is the neutral scalar fill value.
+    """
+    __slots__ = ()
+
+    def __new__(cls, path, shape_suffix, dtype, fill):
+        return validate_added_leaf(tuple.__new__(cls, (path, shape_suffix, dtype, fill)))
+
+    def __init__(self, *args, **kwargs):
+        raise TypeError('AddedLeaf is immutable and cannot be re-initialised')
+
+    @classmethod
+    def _make(cls, iterable):
+        items = tuple(iterable)
+        if len(items) != len(cls._fields):
+            raise Refused(f'AddedLeaf._make: expected {len(cls._fields)} fields, got {len(items)}')
+        return validate_added_leaf(tuple.__new__(cls, items))
+
+    @property
+    def path(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def shape_suffix(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def dtype(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 2)
+
+    @property
+    def fill(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 3)
+
+    def _asdict(self):
+        validate_added_leaf(self)
+        return dict(zip(self._fields, tuple.__iter__(self)))
+
+    def count(self, value):
+        validate_added_leaf(self)
+        return tuple.count(self, value)
+
+    def index(self, value, start=0, stop=9223372036854775807):
+        validate_added_leaf(self)
+        return tuple.index(self, value, start, stop)
+
+    def _replace(self, **kw):
+        validate_added_leaf(self)
+        unknown = set(kw) - set(self._fields)
+        if unknown:
+            raise Refused(f'AddedLeaf._replace: unknown fields {sorted(unknown)}')
+        return validate_added_leaf(super()._replace(**kw))
+
+    def __eq__(self, other):
+        validate_added_leaf(self)
+        if type(other) is not AddedLeaf:
+            return NotImplemented
+        validate_added_leaf(other)
+        return tuple.__eq__(self, other) and type(tuple.__getitem__(self, 3)) is type(tuple.__getitem__(other, 3))
+
+    def __ne__(self, other):
+        eq = self.__eq__(other)
+        return NotImplemented if eq is NotImplemented else not eq
+
+    def __hash__(self):
+        validate_added_leaf(self)
+        return hash((tuple.__getitem__(self, 0), tuple.__getitem__(self, 1), tuple.__getitem__(self, 2),
+                     type(tuple.__getitem__(self, 3)), tuple.__getitem__(self, 3)))
+
+
+def validate_added_leaf(spec):
+    """Validate an ``AddedLeaf`` record: exact type, exact length before field access, exact primitive types, then values."""
+    if type(spec) is not AddedLeaf:
+        raise Refused(f'AddedLeaf: expected exact AddedLeaf, got {type(spec).__name__}')
+    if len(spec) != len(AddedLeaf._fields):
+        raise Refused(f'AddedLeaf: expected {len(AddedLeaf._fields)} fields, got {len(spec)}')
+    path = tuple.__getitem__(spec, 0)
+    shape_suffix = tuple.__getitem__(spec, 1)
+    dtype = tuple.__getitem__(spec, 2)
+    fill = tuple.__getitem__(spec, 3)
+    if type(path) is not str:
+        raise Refused(f'AddedLeaf.path: expected exact str, got {type(path).__name__}')
+    if type(shape_suffix) is not tuple:
+        raise Refused(f'AddedLeaf.shape_suffix: expected exact tuple, got {type(shape_suffix).__name__}')
+    for dim in shape_suffix:
+        if type(dim) is not int:
+            raise Refused(f'AddedLeaf.shape_suffix: expected exact int dimensions, got {type(dim).__name__}')
+    if type(dtype) is not str:
+        raise Refused(f'AddedLeaf.dtype: expected exact str, got {type(dtype).__name__}')
+    if not any(dtype == allowed for allowed in _ADDED_LEAF_DTYPES):
+        raise Refused(f'AddedLeaf.dtype: unsupported dtype {dtype!r}')
+    if dtype == 'bool':
+        if type(fill) is not bool:
+            raise Refused(f'AddedLeaf.fill: bool leaf requires exact bool fill, got {type(fill).__name__}')
+    else:
+        if type(fill) is not int:
+            raise Refused(f'AddedLeaf.fill: {dtype} leaf requires exact int fill, got {type(fill).__name__}')
+        info = np.iinfo(np.dtype(dtype))
+        if not info.min <= fill <= info.max:
+            raise Refused(f'AddedLeaf.fill: {fill} outside {dtype} range [{info.min}, {info.max}]')
+    prefix, sep, rest = path.partition('.')
+    if (sep != '.' or not any(prefix == allowed for allowed in _ADDED_LEAF_PREFIXES) or not rest
+            or rest != rest.strip() or '/' in rest or any(ch.isspace() for ch in rest)):
+        raise Refused(f'AddedLeaf.path: expected state.<name> or public.<name>, got {path!r}')
+    if not shape_suffix or any(dim <= 0 for dim in shape_suffix):
+        raise Refused(f'AddedLeaf.shape_suffix: expected non-empty positive dimensions, got {shape_suffix!r}')
+    return spec
+
+
+def make_added_leaf(path, shape_suffix, dtype, fill):
+    """Construct and validate one immutable ``AddedLeaf`` entry."""
+    return AddedLeaf(path, shape_suffix, dtype, fill)
+
+
+def validate_added_leaves(registry):
+    """Validate an ``ADDED_LEAVES`` read-only mapping and every ``AddedLeaf`` entry in it."""
+    if type(registry) is not MappingProxyType:
+        raise Refused(f'ADDED_LEAVES: expected exact MappingProxyType, got {type(registry).__name__}')
+    if not registry:
+        raise Refused('ADDED_LEAVES: registry must not be empty')
+    for key, spec in registry.items():
+        if type(key) is not str:
+            raise Refused(f'ADDED_LEAVES: expected exact str key, got {type(key).__name__}')
+        validate_added_leaf(spec)
+        if key != spec.path:
+            raise Refused(f'ADDED_LEAVES: key {key!r} does not match record path {spec.path!r}')
+    return registry
+
+
+# Leaves added to BattleState (or Trackers) after stored snapshots were first recorded, keyed by full leaf path.
+# A stored snapshot missing one of these leaves loads it with its registered neutral fill; any other missing leaf,
+# any extra leaf, and any present leaf (added or not) with a wrong shape or dtype still refuses.
+ADDED_LEAVES = validate_added_leaves(MappingProxyType({
+    'state.queued_switch_target': make_added_leaf('state.queued_switch_target', (2,), 'int32', -1),
+    'state.queued_run_switch': make_added_leaf('state.queued_run_switch', (2,), 'bool', False),
+}))
+
+
+def _is_neutral_added_leaf(leaf_path, array, registry=None):
+    """True iff ``leaf_path`` is registered in ``ADDED_LEAVES``, ``array`` has its exact shape suffix and dtype, and
+    every element equals its registered neutral fill value."""
+    reg = validate_added_leaves(ADDED_LEAVES if registry is None else registry)
+    spec = reg.get(leaf_path)
+    if spec is None:
+        return False
+    validate_added_leaf(spec)
+    return (array.ndim == 1 + len(spec.shape_suffix) and array.shape[1:] == spec.shape_suffix
+            and array.dtype == np.dtype(spec.dtype) and bool(np.all(array == spec.fill)))
+
+
+def _path_is_neutral_added_leaf(path, array, registry):
+    """Match a pytree leaf path in ``_digest`` against ``ADDED_LEAVES`` by its trailing attribute name."""
+    last = path[-1] if path else None
+    name = getattr(last, 'name', None)
+    if type(name) is not str:
+        return False
+    return any(_is_neutral_added_leaf(f'{prefix}.{name}', array, registry) for prefix in _ADDED_LEAF_PREFIXES)
+
+
 def load_snapshot(path, state_template, public_template):
     """(Snapshot, identity) of a saved npz. The templates (e.g. jax.eval_shape of the initialisation) give the tree
-    structure; every stored path, shape and dtype must match them exactly."""
+    structure; every stored path, shape and dtype must match them exactly, except leaves registered in
+    ``ADDED_LEAVES``, which load with their neutral fill when absent from an older stored snapshot."""
     import json
+    registry = validate_added_leaves(ADDED_LEAVES)
     with np.load(path, allow_pickle=False) as data:
         stored = {k: data[k] for k in data.files}
     identity = json.loads(stored.pop('identity').tobytes())
@@ -584,7 +774,17 @@ def load_snapshot(path, state_template, public_template):
             paths, tree = jax.tree_util.tree_flatten_with_path(template)
             leaves = []
             for path, leaf in paths:
-                value = stored.pop(f'{k}/{prefix}{jax.tree_util.keystr(path)}')
+                leaf_path = f'{prefix}{jax.tree_util.keystr(path)}'
+                key = f'{k}/{leaf_path}'
+                if key not in stored and leaf_path in registry:
+                    spec = validate_added_leaf(registry[leaf_path])
+                    if (len(leaf.shape) != 1 + len(spec.shape_suffix)
+                            or tuple(leaf.shape)[1:] != spec.shape_suffix
+                            or np.dtype(leaf.dtype) != np.dtype(spec.dtype)):
+                        raise ValueError(f'template {prefix} leaf {jax.tree_util.keystr(path)} differs from ADDED_LEAVES')
+                    leaves.append(np.full(tuple(leaf.shape), spec.fill, dtype=np.dtype(spec.dtype)))
+                    continue
+                value = stored.pop(key)
                 if value.shape != tuple(leaf.shape) or value.dtype != np.dtype(leaf.dtype):
                     raise ValueError(f'stored {prefix} leaf {jax.tree_util.keystr(path)} differs from the template')
                 leaves.append(value)
@@ -633,12 +833,26 @@ def recording_digest(recording):
 def snapshot_digest(snap):
     """A digest of a stored fixture's states (steps, decision masks, engine states and tracker carries), every byte of
     them: these are arrays READ from the fixture file, the same bytes on every machine, not output computed here (the
-    tracker carries hold float beliefs, which _digest would skip)."""
+    tracker carries hold float beliefs, which _digest would skip).
+
+    The digest of a stored pre-PR-2 snapshot equals the digest of its neutral-filled load: a leaf registered in
+    ``ADDED_LEAVES`` is omitted only when its exact path, shape suffix and dtype match and every element equals its
+    registered fill value; any non-neutral value (or mismatched shape/dtype) is hashed and changes the digest."""
+    registry = validate_added_leaves(ADDED_LEAVES)
     h = hashlib.sha256()
-    for leaf in jax.tree.leaves((snap.steps, snap.requested, snap.states, snap.publics)):
-        a = np.ascontiguousarray(np.asarray(leaf))
-        h.update(str((a.shape, a.dtype.str)).encode())
-        h.update(a.tobytes())
+    for part in (snap.steps, snap.requested):
+        for leaf in jax.tree.leaves(part):
+            a = np.ascontiguousarray(np.asarray(leaf))
+            h.update(str((a.shape, a.dtype.str)).encode())
+            h.update(a.tobytes())
+    for prefix, group in (('state', snap.states), ('public', snap.publics)):
+        for item in group:
+            for path, leaf in jax.tree_util.tree_leaves_with_path(item):
+                a = np.ascontiguousarray(np.asarray(leaf))
+                if _is_neutral_added_leaf(f'{prefix}{jax.tree_util.keystr(path)}', a, registry):
+                    continue
+                h.update(str((a.shape, a.dtype.str)).encode())
+                h.update(a.tobytes())
     return h.hexdigest()
 
 
