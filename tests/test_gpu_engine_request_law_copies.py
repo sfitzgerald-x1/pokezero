@@ -148,6 +148,26 @@ class RequestCopyTests(_Engine):
             requested = census._Runtime.requested(SimpleNamespace(engine=s))   # the real method on the stepped state
             self.assertEqual(np.asarray(requested)[0].tolist(), owned, name)
 
+    def test_host_oracles_read_the_law(self):
+        from gpu_engine import chance_consumers, conditional_law, phase_d_chance
+        for name, (s, owned, replacement) in self.boundaries.items():
+            if owned is None:
+                continue
+            data = {n: np.asarray(v)[0].tolist() for n, v in s._asdict().items() if n != 'keys'}   # one sampled host game
+            for module in (chance_consumers, phase_d_chance, conditional_law):
+                requests = module._seat_requests(data)
+                self.assertEqual(bool(requests.replacement[0]), replacement, (module.__name__, name))
+                want = owned if replacement else [False, False]
+                self.assertEqual([bool(x) for x in requests.forced[0]], want, (module.__name__, name))
+
+    def test_public_hooks_turn_end_sees_no_end_at_a_suspended_boundary(self):
+        # The hooks' turn-end check reads the step's output leaf: no pending forced switch. At every stepped
+        # boundary that leaf's any() is exactly the step's own replacement, suspended boundary included.
+        for name, (s, owned, replacement) in self.boundaries.items():
+            if owned is None:
+                continue
+            self.assertEqual(bool(np.asarray(s.forced_switch)[0].any()), replacement, name)
+
     def test_species_diagnostic_requested(self):
         import jax.numpy as j
         from gpu_engine import species_diagnostic, request_law
