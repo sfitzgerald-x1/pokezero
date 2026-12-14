@@ -138,6 +138,51 @@ class ContractAdversaryTests(unittest.TestCase):
         self.assertNotIn('set_source', champion.identity())
         self.assertEqual(champion.namespace, ActorContract.champion().namespace)
 
+    def test_no_contract_method_answers_for_a_foreign_receiver_or_a_subclass(self):
+        """Rule 9b: every method of the contract calls the defining class's validation by name."""
+        import dataclasses
+        from pokezero.live_protocol_actor import ActorContract
+        good = ActorContract.for_set_source(DEC)
+        methods = {'require_set_source_fields': lambda c: ActorContract.require_set_source_fields(c),
+                   'identity': lambda c: ActorContract.identity(c), 'namespace': lambda c: ActorContract.namespace.fget(c),
+                   '__eq__': lambda c: ActorContract.__eq__(c, good), '__ne__': lambda c: ActorContract.__ne__(c, good),
+                   '__hash__': lambda c: ActorContract.__hash__(c)}
+        foreign = {'None': None, 'a namespace of the same fields': NS(**{f.name: getattr(good, f.name)
+                                                                          for f in dataclasses.fields(good)})}
+
+        class Lying(ActorContract):
+            def require_set_source_fields(self):   # waves a malformed contract through
+                return None
+
+            def identity(self):                    # and answers with the registered contract's identity
+                return ActorContract.identity(good)
+
+            __hash__ = ActorContract.__hash__
+
+        lying = object.__new__(Lying)   # built without __post_init__, which would refuse a subclass at once
+        for f in dataclasses.fields(good):
+            object.__setattr__(lying, f.name, getattr(good, f.name))
+        object.__setattr__(lying, 'categorical_vocab_size', 916)   # malformed for its declared set source
+        with self.assertRaisesRegex(ValueError, 'exactly an ActorContract'):
+            Lying(**{f.name: getattr(good, f.name) for f in dataclasses.fields(good)})
+        cases = dict(foreign, **{'an overriding subclass': lying})
+        for label, receiver in cases.items():
+            for method, call in methods.items():
+                with self.subTest(receiver=label, method=method):
+                    try:
+                        value = call(receiver)
+                    except ValueError:
+                        continue
+                    except Exception as error:   # noqa: BLE001 - the point of the test
+                        self.fail(f'{method} <- {label}: raised {type(error).__name__}, not a refusal: {error}')
+                    self.fail(f'{method} <- {label}: returned {value!r} instead of refusing')
+        for name, call in (('inherited namespace', lambda: lying.namespace), ('inherited !=', lambda: lying != good),
+                           ('inherited hash', lambda: hash(lying)), ('dictionary lookup', lambda: {good: 1}.get(lying))):
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                call()
+        self.assertIs(ActorContract.__eq__(good, None), NotImplemented)
+        self.assertTrue(good != None)   # noqa: E711 - a non-contract compares unequal, as before
+
     def test_intact_contracts_compare_and_hash_as_the_generated_dataclass_did(self):
         import dataclasses
         from pokezero.live_protocol_actor import ActorContract
