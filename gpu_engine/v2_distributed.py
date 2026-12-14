@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import errno
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -33,6 +35,15 @@ CHECKPOINT_WRITE_EXIT_GRACE = 10
 # immediate stop after an ordinary nonzero exit, and its exit record and code are unchanged.
 GATE_REFUSAL_EXIT = 79
 GATE_REFUSAL_GRACE = 30
+# One coordinator writes an output at a time. It holds an exclusive flock on <out>/.resume.lock, the file the launcher's
+# resume pod script already locks on descriptor 9, and passes the same locked open file description to every rank, so
+# the lock is held until the last writer exits. A coordinator that cannot take it within OUTPUT_LOCK_WAIT seconds, or
+# cannot use flock at all, writes nothing and exits OUTPUT_LOCK_EXIT. A fresh launch with rank-state digests that finds
+# committed state once it holds the lock also exits OUTPUT_LOCK_EXIT.
+OUTPUT_LOCK = '.resume.lock'
+OUTPUT_LOCK_EXIT = 73
+OUTPUT_LOCK_WAIT = 90
+LAUNCHER_LOCK_FD = 9
 IDLE_WINDOW_SECONDS = 900
 GPU_SAMPLE_SECONDS = 15
 GPU_PROBE_TIMEOUT = 8
@@ -185,6 +196,60 @@ def gate_outcome(out, attempt, codes):
     refused = bool(ours or unreadable or exit_seen)
     return dict(refused=refused, receipts=ours, unreadable=unreadable, partial=sorted(partial), exit_seen=exit_seen,
                 complete=bool(ours) and not unreadable)
+
+
+class OutputLockRefused(Exception):
+    """The output lock could not be taken: another holder within the wait, or flock failed outright."""
+
+
+def _borrowed_lock(path):
+    """The launcher's descriptor 9 when it is open on this very lock file (same device and inode, a regular file);
+    otherwise None, and any unrelated descriptor 9 is left alone."""
+    try:
+        held = os.fstat(LAUNCHER_LOCK_FD)
+        named = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return None
+    if stat.S_ISREG(held.st_mode) and stat.S_ISREG(named.st_mode) and (held.st_dev, held.st_ino) == (
+            named.st_dev, named.st_ino):
+        return LAUNCHER_LOCK_FD
+    return None
+
+
+def acquire_output_lock(out, wait_seconds):
+    """Hold the output lock: ``(descriptor, owned)``. A borrowed descriptor is never unlocked or closed; an owned one
+    is released only by closing it (after every rank holding it has exited). Raises OutputLockRefused."""
+    path = Path(out) / OUTPUT_LOCK
+    fd = _borrowed_lock(path)
+    owned = fd is None
+    if owned:
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+        except OSError as error:
+            raise OutputLockRefused(f'cannot open the output lock {path}: {error}') from error
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise OutputLockRefused(f'the output lock {path} is not a regular file')
+    end = time.monotonic() + wait_seconds
+    waiting = False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd, owned
+        except OSError as error:
+            busy = error.errno in (errno.EWOULDBLOCK, errno.EAGAIN)
+            if busy and time.monotonic() < end:
+                if not waiting:
+                    print(f'waiting up to {wait_seconds:.0f} s for the output lock {path}', file=sys.stderr, flush=True)
+                    waiting = True
+                time.sleep(min(1.0, max(0.0, end - time.monotonic())))
+                continue
+            if owned:
+                os.close(fd)
+            if busy:
+                raise OutputLockRefused(f'output {Path(out)} is held by another coordinator or its ranks '
+                                        f'(waited {wait_seconds:.0f} s)') from error
+            raise OutputLockRefused(f'flock failed on the output lock {path}: {error}') from error
 
 
 def _stop(processes):
@@ -447,16 +512,43 @@ def main(argv=None):
     validate_output(out, Path(fused.cooldown_child) if fused.cooldown_child else None)
     if digests:
         # Admission before any child exists and before this attempt's exit record can replace the last one: recorded
-        # refusal evidence stops the attempt here and is left exactly as it is (pokezero.v2_gate_refusal).
+        # refusal evidence stops the attempt here and is left exactly as it is (pokezero.v2_gate_refusal). It runs
+        # before the output lock too, so a refusal (79) takes precedence over a busy lock (73).
         from pokezero.v2_gate_refusal import admission_findings, clearing_instruction
-        findings = admission_findings(out)
-        if findings:
-            print(f'uncleared gate refusals: {"; ".join(findings)}. {clearing_instruction(out)}', file=sys.stderr,
-                  flush=True)
+
+        def refused():
+            findings = admission_findings(out)
+            if findings:
+                print(f'uncleared gate refusals: {"; ".join(findings)}. {clearing_instruction(out)}', file=sys.stderr,
+                      flush=True)
+            return bool(findings)
+        if refused():
             return GATE_REFUSAL_EXIT
     if fused.require_resume and not (out / 'state.json').is_file():
         raise ValueError('--require-resume needs a committed state.json in --out')
     out.mkdir(parents=True, exist_ok=True)
+    budget_start = time.monotonic()      # the lock wait is charged against the worker execution budget
+    try:
+        lock_fd, lock_owned = acquire_output_lock(out, min(OUTPUT_LOCK_WAIT, args.timeout_seconds))
+    except OutputLockRefused as error:
+        print(f'output lock refused: {error}', file=sys.stderr, flush=True)
+        return OUTPUT_LOCK_EXIT
+    try:
+        if digests:
+            if refused():                # rechecked under the lock: evidence another holder published meanwhile
+                return GATE_REFUSAL_EXIT
+            if not fused.require_resume and (out / 'state.json').exists():
+                print('output lock refused: a fresh launch with rank-state digests found committed state under the '
+                      'output lock; resubmit as a resume', file=sys.stderr, flush=True)
+                return OUTPUT_LOCK_EXIT
+        return _coordinate(args, fused_args, out, digests, lock_fd, budget_start)
+    finally:
+        if lock_owned:
+            os.close(lock_fd)            # released by closing, never by unlocking; ranks still holding it keep it
+
+
+def _coordinate(args, fused_args, out, digests, lock_fd, budget_start):
+    """Start the ranks, each holding the output lock's open file description, and collect them."""
     # Respect the container's allocated GPU visibility. A parent allocation
     # larger than the declared rank count must not silently leave GPUs idle.
     import torch
@@ -478,7 +570,7 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix='v2-rendezvous-') as temporary:
         rendezvous = str(Path(temporary) / 'store')
         processes = []; logs = []; completed = queue.Queue(); codes = {}; gate = None
-        started = time.monotonic(); deadline = started + args.timeout_seconds
+        started = time.monotonic(); deadline = budget_start + args.timeout_seconds
         retire = threading.Event() if args.s0_idle_guard else None
         try:
             for rank, identifier in enumerate(identifiers):
@@ -488,7 +580,8 @@ def main(argv=None):
                     '--ranks', str(args.ranks), '--rank', str(rank), '--rendezvous', rendezvous,
                     '--timeout-seconds', str(args.timeout_seconds), '--collective-timeout', str(args.collective_timeout), *fused_args]
                 log = (out / f'rank-{rank}.log').open('ab'); logs.append(log)
-                process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                                           pass_fds=(lock_fd,))
                 processes.append(process)
                 threading.Thread(target=lambda r=rank, p=process: completed.put((r, p.wait())), daemon=True).start()
             if retire is not None:
