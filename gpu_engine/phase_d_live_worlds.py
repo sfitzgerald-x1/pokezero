@@ -485,8 +485,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     own['protect_counter'][own_slot] = _physical_protect_counter(mon_features['stall_counter'][0,owner,pub_slot])
     own['status_counter'][own_slot] = _physical_toxic_counter(mon_features['toxic_stage'][0,owner,pub_slot]) if own['status'][own_slot] == 4 else 0
     own['ability'][own_slot] = running[0,owner,pub_slot] or own['ability'][own_slot]
-    # Attract's source is the opposing active in singles. Keep the public bit
-    # even at its source-faint replacement boundary; departure clears it.
+    # Attract: only the public bit is carried here. Its source is bound per
+    # world from that world's physical opposing active, or the world refuses
+    # when that active has fainted (attract_world_source, from each builder).
     for name, bit in (('leechseed',LEECH_SEED),('ingrain',ROOTED),('destinybond',DESTINY_BOND),('attract',ATTRACT)):
         if name in own_vols:own['volatile'][own_slot] |= bit
     # Trap link names the current opposing active in the sampled physical map;

@@ -1,0 +1,1560 @@
+{
+ "switch": {
+  "turn": 10,
+  "lines": [
+   "|gametype|singles",
+   "|player|p1|p1||",
+   "|player|p2|p2||",
+   "|gen|3",
+   "|tier|[Gen 3] Custom Game",
+   "|rule|HP Percentage Mod: HP is shown in percentages",
+   "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+   "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+   "|",
+   "|teamsize|p1|6",
+   "|teamsize|p2|6",
+   "|start",
+   "|split|p1",
+   "|switch|p1a: Electrode|Electrode, L85|241/241",
+   "|switch|p1a: Electrode|Electrode, L85|241/241",
+   "|split|p2",
+   "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+   "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+   "|turn|1",
+   "|",
+   "|move|p1a: Electrode|Splash|p1a: Electrode",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Electrode",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|2",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Electrode|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Electrode",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Claydol|Claydol, L85|241/241",
+   "|switch|p1a: Claydol|Claydol, L85|241/241",
+   "|",
+   "|upkeep",
+   "|turn|3",
+   "|",
+   "|move|p1a: Claydol|Splash|p1a: Claydol",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Claydol",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|4",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Claydol|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Claydol",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Solrock|Solrock, L85|258/258",
+   "|switch|p1a: Solrock|Solrock, L85|258/258",
+   "|",
+   "|upkeep",
+   "|turn|5",
+   "|",
+   "|move|p1a: Solrock|Splash|p1a: Solrock",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Solrock",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|6",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Solrock|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Solrock",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+   "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+   "|split|p1",
+   "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+   "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+   "|",
+   "|upkeep",
+   "|turn|7",
+   "|",
+   "|move|p2a: Skarmory|Spikes||[still]",
+   "|-fail|p2a: Skarmory",
+   "|debug|move failed because it did nothing",
+   "|move|p1a: Voltorb|Splash|p1a: Voltorb",
+   "|-nothing",
+   "|",
+   "|upkeep",
+   "|turn|8",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Voltorb|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Voltorb",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Clefable|Clefable, F|352/352",
+   "|switch|p1a: Clefable|Clefable, F|352/352",
+   "|split|p1",
+   "|-damage|p1a: Clefable|264/352|[from] Spikes",
+   "|-damage|p1a: Clefable|264/352|[from] Spikes",
+   "|",
+   "|upkeep",
+   "|turn|9",
+   "|",
+   "|move|p1a: Clefable|Splash|p1a: Clefable",
+   "|-nothing",
+   "|move|p2a: Skarmory|Drill Peck|p1a: Clefable",
+   "|split|p1",
+   "|-damage|p1a: Clefable|216/352",
+   "|-damage|p1a: Clefable|216/352",
+   "|-start|p2a: Skarmory|Attract|[from] ability: Cute Charm|[of] p1a: Clefable",
+   "|",
+   "|upkeep",
+   "|turn|10",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Shedinja|Shedinja, L75|1/1",
+   "|switch|p1a: Shedinja|Shedinja, L75|1/1",
+   "|split|p1",
+   "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+   "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+   "|faint|p1a: Shedinja"
+  ],
+  "requests": [
+   {
+    "forceSwitch": [
+     true
+    ],
+    "side": {
+     "name": "p1",
+     "id": "p1",
+     "pokemon": [
+      {
+       "ident": "p1: Shedinja",
+       "details": "Shedinja, L75",
+       "condition": "0 fnt",
+       "active": true,
+       "stats": {
+        "atk": 179,
+        "def": 111,
+        "spa": 89,
+        "spd": 89,
+        "spe": 104
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "shadowball",
+        "toxic"
+       ],
+       "baseAbility": "wonderguard",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Electrode",
+       "details": "Electrode, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 134,
+        "def": 168,
+        "spa": 185,
+        "spd": 185,
+        "spe": 287
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "baseAbility": "soundproof",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Claydol",
+       "details": "Claydol, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 168,
+        "def": 227,
+        "spa": 168,
+        "spd": 253,
+        "spe": 176
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "earthquake"
+       ],
+       "baseAbility": "levitate",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Solrock",
+       "details": "Solrock, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 210,
+        "def": 193,
+        "spa": 142,
+        "spd": 159,
+        "spe": 168
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "rockslide"
+       ],
+       "baseAbility": "levitate",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Voltorb",
+       "details": "Voltorb, L1",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 6,
+        "def": 6,
+        "spa": 6,
+        "spd": 6,
+        "spe": 7
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "baseAbility": "soundproof",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Clefable",
+       "details": "Clefable, F",
+       "condition": "216/352",
+       "active": false,
+       "stats": {
+        "atk": 197,
+        "def": 203,
+        "spa": 227,
+        "spd": 237,
+        "spe": 177
+       },
+       "moves": [
+        "splash",
+        "seismictoss",
+        "protect",
+        "batonpass"
+       ],
+       "baseAbility": "cutecharm",
+       "item": "",
+       "pokeball": "pokeball"
+      }
+     ]
+    },
+    "noCancel": true
+   },
+   {
+    "wait": true,
+    "side": {
+     "name": "p2",
+     "id": "p2",
+     "pokemon": [
+      {
+       "ident": "p2: Skarmory",
+       "details": "Skarmory, L71, M",
+       "condition": "210/210",
+       "active": true,
+       "stats": {
+        "atk": 155,
+        "def": 240,
+        "spa": 98,
+        "spd": 141,
+        "spe": 141
+       },
+       "moves": [
+        "spikes",
+        "whirlwind",
+        "drillpeck",
+        "protect"
+       ],
+       "baseAbility": "keeneye",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Machamp",
+       "details": "Machamp, M",
+       "condition": "342/342",
+       "active": false,
+       "stats": {
+        "atk": 317,
+        "def": 217,
+        "spa": 187,
+        "spd": 227,
+        "spe": 167
+       },
+       "moves": [
+        "machpunch",
+        "splash",
+        "protect",
+        "rest"
+       ],
+       "baseAbility": "guts",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Starmie",
+       "details": "Starmie, L75",
+       "condition": "214/214",
+       "active": false,
+       "stats": {
+        "atk": 156,
+        "def": 171,
+        "spa": 194,
+        "spd": 171,
+        "spe": 216
+       },
+       "moves": [
+        "splash",
+        "surf",
+        "recover",
+        "protect"
+       ],
+       "baseAbility": "illuminate",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Metagross",
+       "details": "Metagross, L75",
+       "condition": "244/244",
+       "active": false,
+       "stats": {
+        "atk": 246,
+        "def": 239,
+        "spa": 186,
+        "spd": 179,
+        "spe": 149
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "meteormash",
+        "earthquake"
+       ],
+       "baseAbility": "clearbody",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Celebi",
+       "details": "Celebi, M",
+       "condition": "362/362",
+       "active": false,
+       "stats": {
+        "atk": 257,
+        "def": 257,
+        "spa": 257,
+        "spd": 257,
+        "spe": 257
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "psychic",
+        "recover"
+       ],
+       "baseAbility": "naturalcure",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Blissey",
+       "details": "Blissey, L74, F",
+       "condition": "499/499",
+       "active": false,
+       "stats": {
+        "atk": 58,
+        "def": 58,
+        "spa": 154,
+        "spd": 243,
+        "spe": 124
+       },
+       "moves": [
+        "splash",
+        "softboiled",
+        "protect",
+        "seismictoss"
+       ],
+       "baseAbility": "serenegrace",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      }
+     ]
+    }
+   }
+  ],
+  "active": [
+   5,
+   0
+  ],
+  "mons": {
+   "p1": [
+    {
+     "hp": 0,
+     "maxhp": 241,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 241,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 258,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 12,
+     "attract": false
+    },
+    {
+     "hp": 216,
+     "maxhp": 352,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 1,
+     "attract": false
+    }
+   ],
+   "p2": [
+    {
+     "hp": 210,
+     "maxhp": 210,
+     "attract": true
+    },
+    {
+     "hp": 342,
+     "maxhp": 342,
+     "attract": false
+    },
+    {
+     "hp": 214,
+     "maxhp": 214,
+     "attract": false
+    },
+    {
+     "hp": 244,
+     "maxhp": 244,
+     "attract": false
+    },
+    {
+     "hp": 362,
+     "maxhp": 362,
+     "attract": false
+    },
+    {
+     "hp": 499,
+     "maxhp": 499,
+     "attract": false
+    }
+   ]
+  }
+ },
+ "drag": {
+  "turn": 10,
+  "lines": [
+   "|gametype|singles",
+   "|player|p1|p1||",
+   "|player|p2|p2||",
+   "|gen|3",
+   "|tier|[Gen 3] Custom Game",
+   "|rule|HP Percentage Mod: HP is shown in percentages",
+   "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+   "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+   "|",
+   "|teamsize|p1|6",
+   "|teamsize|p2|6",
+   "|start",
+   "|split|p1",
+   "|switch|p1a: Electrode|Electrode, L85|241/241",
+   "|switch|p1a: Electrode|Electrode, L85|241/241",
+   "|split|p2",
+   "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+   "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+   "|turn|1",
+   "|",
+   "|move|p1a: Electrode|Splash|p1a: Electrode",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Electrode",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|2",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Electrode|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Electrode",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Claydol|Claydol, L85|241/241",
+   "|switch|p1a: Claydol|Claydol, L85|241/241",
+   "|",
+   "|upkeep",
+   "|turn|3",
+   "|",
+   "|move|p1a: Claydol|Splash|p1a: Claydol",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Claydol",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|4",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Claydol|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Claydol",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Solrock|Solrock, L85|258/258",
+   "|switch|p1a: Solrock|Solrock, L85|258/258",
+   "|",
+   "|upkeep",
+   "|turn|5",
+   "|",
+   "|move|p1a: Solrock|Splash|p1a: Solrock",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Solrock",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|6",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Solrock|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Solrock",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+   "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+   "|split|p1",
+   "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+   "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+   "|",
+   "|upkeep",
+   "|turn|7",
+   "|",
+   "|move|p2a: Skarmory|Spikes||[still]",
+   "|-fail|p2a: Skarmory",
+   "|debug|move failed because it did nothing",
+   "|move|p1a: Voltorb|Splash|p1a: Voltorb",
+   "|-nothing",
+   "|",
+   "|upkeep",
+   "|turn|8",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Voltorb|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Voltorb",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Clefable|Clefable, F|352/352",
+   "|switch|p1a: Clefable|Clefable, F|352/352",
+   "|split|p1",
+   "|-damage|p1a: Clefable|264/352|[from] Spikes",
+   "|-damage|p1a: Clefable|264/352|[from] Spikes",
+   "|",
+   "|upkeep",
+   "|turn|9",
+   "|",
+   "|move|p1a: Clefable|Splash|p1a: Clefable",
+   "|-nothing",
+   "|move|p2a: Skarmory|Drill Peck|p1a: Clefable",
+   "|split|p1",
+   "|-damage|p1a: Clefable|216/352",
+   "|-damage|p1a: Clefable|216/352",
+   "|-start|p2a: Skarmory|Attract|[from] ability: Cute Charm|[of] p1a: Clefable",
+   "|",
+   "|upkeep",
+   "|turn|10",
+   "|",
+   "|move|p1a: Clefable|Splash|p1a: Clefable",
+   "|-nothing",
+   "|-activate|p2a: Skarmory|move: Attract|[of] p1a: Clefable",
+   "|move|p2a: Skarmory|Whirlwind|p1a: Clefable",
+   "|split|p1",
+   "|drag|p1a: Shedinja|Shedinja, L75|1/1",
+   "|drag|p1a: Shedinja|Shedinja, L75|1/1",
+   "|split|p1",
+   "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+   "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+   "|faint|p1a: Shedinja"
+  ],
+  "requests": [
+   {
+    "forceSwitch": [
+     true
+    ],
+    "side": {
+     "name": "p1",
+     "id": "p1",
+     "pokemon": [
+      {
+       "ident": "p1: Shedinja",
+       "details": "Shedinja, L75",
+       "condition": "0 fnt",
+       "active": true,
+       "stats": {
+        "atk": 179,
+        "def": 111,
+        "spa": 89,
+        "spd": 89,
+        "spe": 104
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "shadowball",
+        "toxic"
+       ],
+       "baseAbility": "wonderguard",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Electrode",
+       "details": "Electrode, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 134,
+        "def": 168,
+        "spa": 185,
+        "spd": 185,
+        "spe": 287
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "baseAbility": "soundproof",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Claydol",
+       "details": "Claydol, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 168,
+        "def": 227,
+        "spa": 168,
+        "spd": 253,
+        "spe": 176
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "earthquake"
+       ],
+       "baseAbility": "levitate",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Solrock",
+       "details": "Solrock, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 210,
+        "def": 193,
+        "spa": 142,
+        "spd": 159,
+        "spe": 168
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "rockslide"
+       ],
+       "baseAbility": "levitate",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Voltorb",
+       "details": "Voltorb, L1",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 6,
+        "def": 6,
+        "spa": 6,
+        "spd": 6,
+        "spe": 7
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "baseAbility": "soundproof",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Clefable",
+       "details": "Clefable, F",
+       "condition": "216/352",
+       "active": false,
+       "stats": {
+        "atk": 197,
+        "def": 203,
+        "spa": 227,
+        "spd": 237,
+        "spe": 177
+       },
+       "moves": [
+        "splash",
+        "seismictoss",
+        "protect",
+        "batonpass"
+       ],
+       "baseAbility": "cutecharm",
+       "item": "",
+       "pokeball": "pokeball"
+      }
+     ]
+    },
+    "noCancel": true
+   },
+   {
+    "wait": true,
+    "side": {
+     "name": "p2",
+     "id": "p2",
+     "pokemon": [
+      {
+       "ident": "p2: Skarmory",
+       "details": "Skarmory, L71, M",
+       "condition": "210/210",
+       "active": true,
+       "stats": {
+        "atk": 155,
+        "def": 240,
+        "spa": 98,
+        "spd": 141,
+        "spe": 141
+       },
+       "moves": [
+        "spikes",
+        "whirlwind",
+        "drillpeck",
+        "protect"
+       ],
+       "baseAbility": "keeneye",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Machamp",
+       "details": "Machamp, M",
+       "condition": "342/342",
+       "active": false,
+       "stats": {
+        "atk": 317,
+        "def": 217,
+        "spa": 187,
+        "spd": 227,
+        "spe": 167
+       },
+       "moves": [
+        "machpunch",
+        "splash",
+        "protect",
+        "rest"
+       ],
+       "baseAbility": "guts",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Starmie",
+       "details": "Starmie, L75",
+       "condition": "214/214",
+       "active": false,
+       "stats": {
+        "atk": 156,
+        "def": 171,
+        "spa": 194,
+        "spd": 171,
+        "spe": 216
+       },
+       "moves": [
+        "splash",
+        "surf",
+        "recover",
+        "protect"
+       ],
+       "baseAbility": "illuminate",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Metagross",
+       "details": "Metagross, L75",
+       "condition": "244/244",
+       "active": false,
+       "stats": {
+        "atk": 246,
+        "def": 239,
+        "spa": 186,
+        "spd": 179,
+        "spe": 149
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "meteormash",
+        "earthquake"
+       ],
+       "baseAbility": "clearbody",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Celebi",
+       "details": "Celebi, M",
+       "condition": "362/362",
+       "active": false,
+       "stats": {
+        "atk": 257,
+        "def": 257,
+        "spa": 257,
+        "spd": 257,
+        "spe": 257
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "psychic",
+        "recover"
+       ],
+       "baseAbility": "naturalcure",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Blissey",
+       "details": "Blissey, L74, F",
+       "condition": "499/499",
+       "active": false,
+       "stats": {
+        "atk": 58,
+        "def": 58,
+        "spa": 154,
+        "spd": 243,
+        "spe": 124
+       },
+       "moves": [
+        "splash",
+        "softboiled",
+        "protect",
+        "seismictoss"
+       ],
+       "baseAbility": "serenegrace",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      }
+     ]
+    }
+   }
+  ],
+  "active": [
+   5,
+   0
+  ],
+  "mons": {
+   "p1": [
+    {
+     "hp": 0,
+     "maxhp": 241,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 241,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 258,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 12,
+     "attract": false
+    },
+    {
+     "hp": 216,
+     "maxhp": 352,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 1,
+     "attract": false
+    }
+   ],
+   "p2": [
+    {
+     "hp": 210,
+     "maxhp": 210,
+     "attract": true
+    },
+    {
+     "hp": 342,
+     "maxhp": 342,
+     "attract": false
+    },
+    {
+     "hp": 214,
+     "maxhp": 214,
+     "attract": false
+    },
+    {
+     "hp": 244,
+     "maxhp": 244,
+     "attract": false
+    },
+    {
+     "hp": 362,
+     "maxhp": 362,
+     "attract": false
+    },
+    {
+     "hp": 499,
+     "maxhp": 499,
+     "attract": false
+    }
+   ]
+  }
+ },
+ "switch_returned": {
+  "turn": 11,
+  "lines": [
+   "|gametype|singles",
+   "|player|p1|p1||",
+   "|player|p2|p2||",
+   "|gen|3",
+   "|tier|[Gen 3] Custom Game",
+   "|rule|HP Percentage Mod: HP is shown in percentages",
+   "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+   "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+   "|",
+   "|teamsize|p1|6",
+   "|teamsize|p2|6",
+   "|start",
+   "|split|p1",
+   "|switch|p1a: Electrode|Electrode, L85|241/241",
+   "|switch|p1a: Electrode|Electrode, L85|241/241",
+   "|split|p2",
+   "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+   "|switch|p2a: Skarmory|Skarmory, L71, M|210/210",
+   "|turn|1",
+   "|",
+   "|move|p1a: Electrode|Splash|p1a: Electrode",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Electrode",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|2",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Electrode|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Electrode",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Claydol|Claydol, L85|241/241",
+   "|switch|p1a: Claydol|Claydol, L85|241/241",
+   "|",
+   "|upkeep",
+   "|turn|3",
+   "|",
+   "|move|p1a: Claydol|Splash|p1a: Claydol",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Claydol",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|4",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Claydol|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Claydol",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Solrock|Solrock, L85|258/258",
+   "|switch|p1a: Solrock|Solrock, L85|258/258",
+   "|",
+   "|upkeep",
+   "|turn|5",
+   "|",
+   "|move|p1a: Solrock|Splash|p1a: Solrock",
+   "|-nothing",
+   "|move|p2a: Skarmory|Spikes|p1a: Solrock",
+   "|-sidestart|p1: p1|Spikes",
+   "|",
+   "|upkeep",
+   "|turn|6",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Solrock|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Solrock",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+   "|switch|p1a: Voltorb|Voltorb, L1|12/12",
+   "|split|p1",
+   "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+   "|-damage|p1a: Voltorb|9/12|[from] Spikes",
+   "|",
+   "|upkeep",
+   "|turn|7",
+   "|",
+   "|move|p2a: Skarmory|Spikes||[still]",
+   "|-fail|p2a: Skarmory",
+   "|debug|move failed because it did nothing",
+   "|move|p1a: Voltorb|Splash|p1a: Voltorb",
+   "|-nothing",
+   "|",
+   "|upkeep",
+   "|turn|8",
+   "|",
+   "|move|p2a: Skarmory|Protect|p2a: Skarmory",
+   "|-singleturn|p2a: Skarmory|Protect",
+   "|move|p1a: Voltorb|Explosion|p2a: Skarmory",
+   "|-activate|p2a: Skarmory|Protect",
+   "|faint|p1a: Voltorb",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Clefable|Clefable, F|352/352",
+   "|switch|p1a: Clefable|Clefable, F|352/352",
+   "|split|p1",
+   "|-damage|p1a: Clefable|264/352|[from] Spikes",
+   "|-damage|p1a: Clefable|264/352|[from] Spikes",
+   "|",
+   "|upkeep",
+   "|turn|9",
+   "|",
+   "|move|p1a: Clefable|Splash|p1a: Clefable",
+   "|-nothing",
+   "|move|p2a: Skarmory|Drill Peck|p1a: Clefable",
+   "|split|p1",
+   "|-damage|p1a: Clefable|216/352",
+   "|-damage|p1a: Clefable|216/352",
+   "|-start|p2a: Skarmory|Attract|[from] ability: Cute Charm|[of] p1a: Clefable",
+   "|",
+   "|upkeep",
+   "|turn|10",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Shedinja|Shedinja, L75|1/1",
+   "|switch|p1a: Shedinja|Shedinja, L75|1/1",
+   "|split|p1",
+   "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+   "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+   "|faint|p1a: Shedinja",
+   "|",
+   "|split|p1",
+   "|switch|p1a: Clefable|Clefable, F|216/352",
+   "|switch|p1a: Clefable|Clefable, F|216/352",
+   "|split|p1",
+   "|-damage|p1a: Clefable|128/352|[from] Spikes",
+   "|-damage|p1a: Clefable|128/352|[from] Spikes",
+   "|",
+   "|upkeep",
+   "|turn|11"
+  ],
+  "requests": [
+   {
+    "active": [
+     {
+      "moves": [
+       {
+        "move": "Splash",
+        "id": "splash",
+        "pp": 63,
+        "maxpp": 64,
+        "target": "self",
+        "disabled": false
+       },
+       {
+        "move": "Seismic Toss",
+        "id": "seismictoss",
+        "pp": 32,
+        "maxpp": 32,
+        "target": "normal",
+        "disabled": false
+       },
+       {
+        "move": "Protect",
+        "id": "protect",
+        "pp": 16,
+        "maxpp": 16,
+        "target": "self",
+        "disabled": false
+       },
+       {
+        "move": "Baton Pass",
+        "id": "batonpass",
+        "pp": 64,
+        "maxpp": 64,
+        "target": "self",
+        "disabled": false
+       }
+      ]
+     }
+    ],
+    "side": {
+     "name": "p1",
+     "id": "p1",
+     "pokemon": [
+      {
+       "ident": "p1: Clefable",
+       "details": "Clefable, F",
+       "condition": "128/352",
+       "active": true,
+       "stats": {
+        "atk": 197,
+        "def": 203,
+        "spa": 227,
+        "spd": 237,
+        "spe": 177
+       },
+       "moves": [
+        "splash",
+        "seismictoss",
+        "protect",
+        "batonpass"
+       ],
+       "baseAbility": "cutecharm",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Electrode",
+       "details": "Electrode, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 134,
+        "def": 168,
+        "spa": 185,
+        "spd": 185,
+        "spe": 287
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "baseAbility": "soundproof",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Claydol",
+       "details": "Claydol, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 168,
+        "def": 227,
+        "spa": 168,
+        "spd": 253,
+        "spe": 176
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "earthquake"
+       ],
+       "baseAbility": "levitate",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Solrock",
+       "details": "Solrock, L85",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 210,
+        "def": 193,
+        "spa": 142,
+        "spd": 159,
+        "spe": 168
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "rockslide"
+       ],
+       "baseAbility": "levitate",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Voltorb",
+       "details": "Voltorb, L1",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 6,
+        "def": 6,
+        "spa": 6,
+        "spd": 6,
+        "spe": 7
+       },
+       "moves": [
+        "explosion",
+        "splash",
+        "protect",
+        "thunderbolt"
+       ],
+       "baseAbility": "soundproof",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p1: Shedinja",
+       "details": "Shedinja, L75",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 179,
+        "def": 111,
+        "spa": 89,
+        "spd": 89,
+        "spe": 104
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "shadowball",
+        "toxic"
+       ],
+       "baseAbility": "wonderguard",
+       "item": "",
+       "pokeball": "pokeball"
+      }
+     ]
+    }
+   },
+   {
+    "active": [
+     {
+      "moves": [
+       {
+        "move": "Spikes",
+        "id": "spikes",
+        "pp": 28,
+        "maxpp": 32,
+        "target": "foeSide",
+        "disabled": false
+       },
+       {
+        "move": "Whirlwind",
+        "id": "whirlwind",
+        "pp": 32,
+        "maxpp": 32,
+        "target": "normal",
+        "disabled": false
+       },
+       {
+        "move": "Drill Peck",
+        "id": "drillpeck",
+        "pp": 31,
+        "maxpp": 32,
+        "target": "any",
+        "disabled": false
+       },
+       {
+        "move": "Protect",
+        "id": "protect",
+        "pp": 12,
+        "maxpp": 16,
+        "target": "self",
+        "disabled": false
+       }
+      ]
+     }
+    ],
+    "side": {
+     "name": "p2",
+     "id": "p2",
+     "pokemon": [
+      {
+       "ident": "p2: Skarmory",
+       "details": "Skarmory, L71, M",
+       "condition": "210/210",
+       "active": true,
+       "stats": {
+        "atk": 155,
+        "def": 240,
+        "spa": 98,
+        "spd": 141,
+        "spe": 141
+       },
+       "moves": [
+        "spikes",
+        "whirlwind",
+        "drillpeck",
+        "protect"
+       ],
+       "baseAbility": "keeneye",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Machamp",
+       "details": "Machamp, M",
+       "condition": "342/342",
+       "active": false,
+       "stats": {
+        "atk": 317,
+        "def": 217,
+        "spa": 187,
+        "spd": 227,
+        "spe": 167
+       },
+       "moves": [
+        "machpunch",
+        "splash",
+        "protect",
+        "rest"
+       ],
+       "baseAbility": "guts",
+       "item": "",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Starmie",
+       "details": "Starmie, L75",
+       "condition": "214/214",
+       "active": false,
+       "stats": {
+        "atk": 156,
+        "def": 171,
+        "spa": 194,
+        "spd": 171,
+        "spe": 216
+       },
+       "moves": [
+        "splash",
+        "surf",
+        "recover",
+        "protect"
+       ],
+       "baseAbility": "illuminate",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Metagross",
+       "details": "Metagross, L75",
+       "condition": "244/244",
+       "active": false,
+       "stats": {
+        "atk": 246,
+        "def": 239,
+        "spa": 186,
+        "spd": 179,
+        "spe": 149
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "meteormash",
+        "earthquake"
+       ],
+       "baseAbility": "clearbody",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Celebi",
+       "details": "Celebi, M",
+       "condition": "362/362",
+       "active": false,
+       "stats": {
+        "atk": 257,
+        "def": 257,
+        "spa": 257,
+        "spd": 257,
+        "spe": 257
+       },
+       "moves": [
+        "splash",
+        "protect",
+        "psychic",
+        "recover"
+       ],
+       "baseAbility": "naturalcure",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      },
+      {
+       "ident": "p2: Blissey",
+       "details": "Blissey, L74, F",
+       "condition": "499/499",
+       "active": false,
+       "stats": {
+        "atk": 58,
+        "def": 58,
+        "spa": 154,
+        "spd": 243,
+        "spe": 124
+       },
+       "moves": [
+        "splash",
+        "softboiled",
+        "protect",
+        "seismictoss"
+       ],
+       "baseAbility": "serenegrace",
+       "item": "leftovers",
+       "pokeball": "pokeball"
+      }
+     ]
+    }
+   }
+  ],
+  "active": [
+   4,
+   0
+  ],
+  "mons": {
+   "p1": [
+    {
+     "hp": 0,
+     "maxhp": 241,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 241,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 258,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 12,
+     "attract": false
+    },
+    {
+     "hp": 128,
+     "maxhp": 352,
+     "attract": false
+    },
+    {
+     "hp": 0,
+     "maxhp": 1,
+     "attract": false
+    }
+   ],
+   "p2": [
+    {
+     "hp": 210,
+     "maxhp": 210,
+     "attract": true
+    },
+    {
+     "hp": 342,
+     "maxhp": 342,
+     "attract": false
+    },
+    {
+     "hp": 214,
+     "maxhp": 214,
+     "attract": false
+    },
+    {
+     "hp": 244,
+     "maxhp": 244,
+     "attract": false
+    },
+    {
+     "hp": 362,
+     "maxhp": 362,
+     "attract": false
+    },
+    {
+     "hp": 499,
+     "maxhp": 499,
+     "attract": false
+    }
+   ]
+  }
+ }
+}
