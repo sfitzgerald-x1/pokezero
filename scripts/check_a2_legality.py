@@ -1,7 +1,8 @@
 """The one legality check for A2 legal witnesses: every member is exactly one variant of the recipe-bound set source.
 
 For each scenario, every team member must match a variant of the pinned set source sets-24c80eef, whose source hash
-must be c77b19b6990ed2e5: the same four moves, ability, item and level, with distinct species on each side. The
+must be c77b19b6990ed2e5: exactly the variant's move list (as a set, whatever its length: Ditto's only variant has
+Transform alone), its ability, item and level, with distinct species on each side. The
 recorded variant id must be among the matches. It is read from the scenario's top-level "randbat_variants"
 ([side][team index]), or else from its expectation file under gpu_engine/a2_expect/<dir>/. EVs and IVs are not part
 of a variant, so they are not checked here.
@@ -33,6 +34,22 @@ def scenario_digest(scenario: dict) -> str:
     the receipts themselves): json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=False), UTF-8."""
     body = {k: v for k, v in scenario.items() if k != 'a2_status'}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def _move_id(move):
+    return ''.join(c for c in str(move).lower() if c.isalnum())
+
+
+def exact_matches(member, variants):
+    """The variant ids whose move list equals the member's exactly (as sets, any length) and whose ability, item and
+    level equal the member's."""
+    moves = sorted(_move_id(m) for m in member['moves'])
+    if len(set(moves)) != len(moves):
+        return []
+    norm = lambda x: _move_id(x or '')
+    return [v.variant_id for v in variants
+            if sorted(_move_id(m) for m in v.moves) == moves and norm(v.ability) == norm(member.get('ability'))
+            and norm(v.item) == norm(member.get('item')) and v.level == member.get('level')]
 
 
 def _recorded(path: Path, scenario: dict):
@@ -78,9 +95,7 @@ def check(paths, set_root, node):
             for index, member in enumerate(team):
                 key = member['species'].lower().replace(' ', '').replace('-', '').replace('.', '')
                 universe = source.universes.get(key)
-                hits = [] if universe is None or len(member['moves']) != 4 else [
-                    v.variant_id for v in universe.filter_variants(revealed_moves=member['moves'],
-                        revealed_ability=member['ability'], revealed_item=member['item']) if v.level == member.get('level')]
+                hits = [] if universe is None else exact_matches(member, universe.variants)
                 claimed = recorded[side][index] if recorded else None
                 entry['members'].append(dict(side=side, index=index, species=member['species'], claimed=claimed, matches=hits))
                 if not hits:

@@ -170,6 +170,45 @@ RANDBAT_PIN = 'sets-24c80eef'
 RANDBAT_SOURCE_HASH = 'c77b19b6990ed2e5'   # the registered lineage randbat-24c80eef-1 (src/pokezero/set_source.py)
 
 
+def _load_legality():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('check_a2_legality', ROOT / 'scripts' / 'check_a2_legality.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+LEGALITY = _load_legality()
+
+
+class A2ExactVariantMatchTest(unittest.TestCase):
+    """The exact-variant rule, pure: the member's move list equals the variant's, whatever its length."""
+
+    class V:
+        def __init__(self, vid, moves, ability, item, level):
+            self.variant_id, self.moves, self.ability, self.item, self.level = vid, moves, ability, item, level
+
+    VARIANTS = [V('ditto-1-variant-1', ['transform'], 'Limber', 'Leftovers', 100),
+                V('zapdos-1-variant-1', ['hiddenpowerice', 'protect', 'thunderbolt', 'toxic'], 'Pressure', 'Leftovers', 73)]
+
+    def match(self, **member):
+        return LEGALITY.exact_matches(member, self.VARIANTS)
+
+    def test_a_one_move_variant_matches_exactly(self):
+        self.assertEqual(self.match(moves=['transform'], ability='Limber', item='Leftovers', level=100), ['ditto-1-variant-1'])
+
+    def test_a_subset_or_superset_of_moves_does_not_match(self):
+        self.assertEqual(self.match(moves=['thunderbolt', 'toxic', 'protect'], ability='Pressure', item='Leftovers', level=73), [])
+        self.assertEqual(self.match(moves=['transform', 'splash'], ability='Limber', item='Leftovers', level=100), [])
+
+    def test_order_and_spelling_do_not_matter_but_ability_item_level_do(self):
+        moves = ['Toxic', 'Thunderbolt', 'Protect', 'Hidden Power Ice']
+        self.assertEqual(self.match(moves=moves, ability='Pressure', item='Leftovers', level=73), ['zapdos-1-variant-1'])
+        self.assertEqual(self.match(moves=moves, ability='Pressure', item='Leftovers', level=74), [])
+        self.assertEqual(self.match(moves=moves, ability='Static', item='Leftovers', level=73), [])
+        self.assertEqual(self.match(moves=moves, ability='Pressure', item='Choice Band', level=73), [])
+
+
 class A2RandbatLegalWitnessTest(unittest.TestCase):
     """Random-battle-legal witnesses: every member is exactly one variant of the recipe's bound set source."""
 
@@ -192,9 +231,7 @@ class A2RandbatLegalWitnessTest(unittest.TestCase):
                 for index, member in enumerate(team):
                     with self.subTest(scenario=doc['scenario'], side=side, index=index):
                         universe = source.universes[member['species'].lower().replace(' ', '').replace('-', '')]
-                        matches = [v.variant_id for v in universe.filter_variants(
-                            revealed_moves=member['moves'], revealed_ability=member['ability'],
-                            revealed_item=member['item']) if v.level == member['level'] and len(member['moves']) == 4]
+                        matches = LEGALITY.exact_matches(member, universe.variants)
                         self.assertIn(doc['randbat_variants'][side][index], matches)
 
 
