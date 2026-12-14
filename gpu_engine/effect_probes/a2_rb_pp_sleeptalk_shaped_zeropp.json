@@ -1,0 +1,441 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_pp_sleeptalk_shaped_zeropp",
+ "note": "Shaped zero-PP Sleep Talk against Pressure. Swampert's Hydro Pump into Suicune (Pressure) pays 2 a use (8 -> 0, turns 1-4) while Suicune uses Calm Mind; Dusclops (Pressure, slower than Swampert) comes in on turn 5 and Seismic Tosses (86) every turn after. Swampert Rests on turn 7 (its turn-6 Rest fails at full HP), Sleep Talks on turn 8 (a Rest call), switches to Snorlax on turn 9 (the departure refunds the Sleep Talk turn, so it stays asleep) and back on turn 10 (Dusclops's Toss hits it on entry); on turn 11 Sleep Talk picks Hydro Pump at 0 PP (cant nopp) and Dusclops's Seismic Toss faints it (CALLER_SLEEPTALK_ZERO_PP). Every member is one concrete variant of the December gen-3 random battle source (exact moves, ability, item and level; variant ids in randbat_variants), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-570,592-595 set them, and distinct species on each side.",
+ "teams": [
+  [
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "hydropump",
+     "rest",
+     "sleeptalk"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "protect",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Snorlax",
+    "level": 71,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "curse",
+     "rest",
+     "sleeptalk"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Suicune",
+    "level": 74,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "calmmind",
+     "rest",
+     "sleeptalk",
+     "surf"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Dusclops",
+    "level": 86,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "rest",
+     "seismictoss",
+     "sleeptalk",
+     "willowisp"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "seismictoss",
+     "softboiled",
+     "thunderwave",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Heracross",
+    "level": 76,
+    "ability": "Guts",
+    "item": "Choice Band",
+    "moves": [
+     "brickbreak",
+     "earthquake",
+     "megahorn",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "switch 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "switch 6",
+   "move 2"
+  ],
+  [
+   "switch 1",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "move 2"
+  ]
+ ],
+ "axes": [],
+ "tape": {
+  "sleep_talk.0": 0
+ },
+ "tape_steps": {
+  "7": {
+   "sleep_talk.0": 2
+  },
+  "10": {
+   "sleep_talk.0": 1
+  }
+ },
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "swampert-2-variant-3",
+   "metagross-2-variant-4",
+   "machamp-1-variant-2",
+   "claydol-1-variant-5",
+   "skarmory-1-variant-1",
+   "snorlax-2-variant-4"
+  ],
+  [
+   "suicune-1-variant-1",
+   "dusclops-1-variant-1",
+   "blissey-1-variant-5",
+   "machamp-1-variant-2",
+   "claydol-1-variant-5",
+   "heracross-1-variant-1"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "CALLER_SLEEPTALK_ZERO_PP",
+   "context": "pressure",
+   "firing_step": 11,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  }
+ ],
+ "a2_semantic_keys": []
+}
