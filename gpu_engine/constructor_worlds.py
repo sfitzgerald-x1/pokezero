@@ -1620,15 +1620,23 @@ def complete_world(world,tables,owner,*,facts=None,root=None,redact_private_reve
 def engine_tables(metadata,catalog):
     """(engine tables, observation tables) compiled from engine `metadata` and an encoder `catalog` through the executor's own code paths:
     transition.tables_from_metadata and engine_device_observation.compile_tables."""
-    from . import engine_device_observation,transition
-    return transition.tables_from_metadata(metadata),engine_device_observation.compile_tables(metadata,catalog=catalog)
+    from .mechanics_guard import compile_admitted_tables, refuse_regression_fixture_world
+    refuse_regression_fixture_world(metadata, catalog, context='constructor_worlds.engine_tables')
+    return compile_admitted_tables(metadata, catalog, context='constructor_worlds.engine_tables')
 
 
 def live_executor(metadata,catalog,*,tables=None):
     """The device executor over the constructor's metadata and catalog (scripts/depthn_live_server.build's): device_public_teacher.make_executor
     on engine_tables(metadata, catalog), or on `tables` already compiled from them, with the device teacher and batched joint steps."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables, require_pool_engine_mechanics
+    refuse_regression_fixture_world(metadata, catalog, tables, context='constructor_worlds.live_executor')
     from . import device_public_teacher as teacher
-    engine,observation=engine_tables(metadata,catalog)if tables is None else tables
+    if tables is None:
+        engine,observation=engine_tables(metadata,catalog)
+    else:
+        require_pool_engine_mechanics(metadata, context='constructor_worlds.live_executor')
+        engine,observation=tables
+        require_admitted_tables(engine, observation, context='constructor_worlds.live_executor')
     return teacher.make_executor(engine,observation,enable_device_teacher=True,batch_joint=True)
 
 

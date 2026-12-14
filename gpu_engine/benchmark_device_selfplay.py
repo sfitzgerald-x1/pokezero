@@ -148,6 +148,11 @@ def make_driver(config, engine_tables, observation_tables, *,
                 sampling_seed, max_requests=4096, chunk_steps=16, actor_kind='champion23',
                 donate_carry=False):
     """One compiled worker; engine and tracker writes share the same device step."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(config, engine_tables, observation_tables,
+        context='benchmark_device_selfplay.make_driver')
+    require_admitted_tables(engine_tables, observation_tables,
+        context='benchmark_device_selfplay.make_driver')
     if type(donate_carry) is not bool:
         raise ValueError('literal carry donation opt-in required')
     from . import engine_device_observation as encoder
@@ -311,6 +316,11 @@ def measure_pair(params, config, engine_tables, observation_tables, warm_initial
                  max_requests=4096, chunk_steps=16, progress=None, actor_kind='champion23',
                  donate_carry=False):
     """Disjoint full warmup cohort followed by the whole declared measured one."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(config, engine_tables, observation_tables,
+        context='benchmark_device_selfplay.measure_pair')
+    require_admitted_tables(engine_tables, observation_tables,
+        context='benchmark_device_selfplay.measure_pair')
     if type(donate_carry) is not bool:
         raise ValueError('literal carry donation opt-in required')
     warm_roots, roots = np.asarray(warm_roots), np.asarray(roots)

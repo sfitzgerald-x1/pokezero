@@ -602,7 +602,19 @@ def battle_turn(lines):
 
 
 def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha256=CHAMPION_ARCHIVE_SHA256):
-    if (type(raw_factory)is not OwningActorFactory or raw_factory.contract!=ActorContract.champion()or arm not in ARMS
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_factory_engine_mechanics
+    refuse_regression_fixture_world(config, raw_factory, client, context='depthn_live_actor.factory')
+    if arm in ARMS and arm != 'RAW':
+        if type(raw_factory) is not OwningActorFactory:
+            raise ValueError('champion raw factory, matching DepthN arm/client and champion archive required')
+        require_factory_engine_mechanics(raw_factory, context='depthn_live_actor.factory')
+        contract_ok = True
+    else:
+        contract_ok = (type(raw_factory) is OwningActorFactory and type(raw_factory.contract) is ActorContract
+                       and (raw_factory.contract == ActorContract.champion()
+                            or (ActorContract.require_set_source_fields(raw_factory.contract) is None
+                                and raw_factory.contract.mechanics_revision is not None)))
+    if (type(raw_factory)is not OwningActorFactory or not contract_ok or arm not in ARMS
             or (client is not None if arm=='RAW'else type(client)is not Client or client.rung!=arm)
             or type(archive_sha256)is not str or len(archive_sha256)!=64 or any(c not in '0123456789abcdef'for c in archive_sha256)):
         raise ValueError('champion raw factory, matching DepthN arm/client and champion archive required')

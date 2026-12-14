@@ -222,6 +222,9 @@ class SearchBackend(v5._Backend):
 def search_factory(factory, *, client, telemetry_path, cell):
     """The V2 raw `factory` whose next game's actor searches through `client` (a depthn_live_actor.Client, rung DN2W32, with or
     without a per-request mode), writing one telemetry row per decision to the fresh file `telemetry_path`."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_factory_engine_mechanics
+    refuse_regression_fixture_world(factory, client, context='v5_live_search.search_factory')
+    require_factory_engine_mechanics(factory, context='v5_live_search.search_factory')
     if type(client) is not live_actor.Client or client.rung not in live_actor.CLIENT_RUNGS:
         raise ValueError('a depthn_live_actor.Client of a client rung required')
     mode = '' if client.search_depth is None else f'-d{client.search_depth}-{client.reply_model}'

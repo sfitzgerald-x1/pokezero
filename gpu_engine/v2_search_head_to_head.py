@@ -89,9 +89,12 @@ def fallback_actions(policy, raw, logits, legal):
 def champion_setup(args, catalog):
     """Champion mode's binding, as the engine session's tools: load (archive and checkpoint shas), check_binding on the runtime's
     encoder catalog (fail closed), then one parameter tree for both seats. Returns (evaluator, actor record, params)."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(args, catalog, context='v2_search_head_to_head.champion_setup')
     from types import SimpleNamespace
     from gpu_engine import champion_evaluator
     evaluator = champion_evaluator.load_from_arguments(args)
+    require_metadata_engine_mechanics(evaluator.meta, context='v2_search_head_to_head.champion_setup')
     champion_evaluator.check_binding(evaluator, catalog)
     record = SimpleNamespace(iteration=9375, archive_sha256=evaluator.archive_sha256, checkpoint_sha256=evaluator.checkpoint_sha256,
         evaluator=evaluator.header())
@@ -105,6 +108,10 @@ def make_step(engine_tables, observation_tables, model_config, *, sampling_seed,
     decided['actions'] the pair is the collector's advance for a two-actor bank with A at `a_side` per row.
     `forwards` = (A's, B's) forward(params, inputs) -> v5_model.Output; default the v5 head in bf16 (the collector's).
     """
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(engine_tables, observation_tables, model_config,
+        context='v2_search_head_to_head.make_step')
+    require_admitted_tables(engine_tables, observation_tables, context='v2_search_head_to_head.make_step')
     import jax
     import jax.numpy as j
     from gpu_engine import transition, engine_device_trackers as trackers, engine_device_observation as encoder, v5_model
@@ -218,6 +225,14 @@ class Search:
 
     def __init__(self, prepared, plan, params, *, pricer, reduction, blend, world_blocks, seed, capacities, depth2_options, workers=1,
             evaluator=None, forward=None, prior_c=None):
+        from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+            require_engine_mechanics_revision, require_metadata_engine_mechanics)
+        refuse_regression_fixture_world(prepared, plan, evaluator, context='v2_search_head_to_head.Search')
+        require_admitted_prepared(prepared, context='v2_search_head_to_head.Search')
+        require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+            context='v2_search_head_to_head.Search')
+        if evaluator is not None and hasattr(evaluator, 'meta'):
+            require_metadata_engine_mechanics(evaluator.meta, context='v2_search_head_to_head.Search evaluator')
         import jax
         from pokezero import v5_gumbel as original
         from gpu_engine import device_public_worlds as worlds, device_public_world_state as states, device_public_teacher as teacher
