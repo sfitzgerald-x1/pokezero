@@ -493,5 +493,36 @@ class BackendViewTests(unittest.TestCase):
         self.assertEqual(ref.backend_encodes, 1)
 
 
+class ProcessIsolationTests(unittest.TestCase):
+    """Custom-set witness readers and declared-source readers never share a process."""
+
+    def test_second_kind_refuses(self):
+        from unittest import mock
+
+        saved = dict(G._PROCESS)
+        try:
+            G._PROCESS.update(kind=None, identity=None)
+            with mock.patch.object(G, '_registry_sizes', return_value={'device_set_posterior_SOURCES': 0}):
+                identity = G.isolate_process('literal')
+                self.assertEqual(identity['kind'], 'literal')
+                with self.assertRaises(SystemExit) as caught:
+                    G.isolate_process('declared')
+            self.assertIn('REFUSE_PROCESS_ISOLATION', str(caught.exception))
+        finally:
+            G._PROCESS.clear(); G._PROCESS.update(saved)
+
+    def test_populated_registries_refuse(self):
+        from unittest import mock
+
+        saved = dict(G._PROCESS)
+        try:
+            G._PROCESS.update(kind=None, identity=None)
+            with mock.patch.object(G, '_registry_sizes', return_value={'device_set_posterior_SOURCES': 2}):
+                with self.assertRaises(SystemExit):
+                    G.isolate_process('declared')
+        finally:
+            G._PROCESS.clear(); G._PROCESS.update(saved)
+
+
 if __name__ == '__main__':
     unittest.main()

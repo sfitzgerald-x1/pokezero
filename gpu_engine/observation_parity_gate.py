@@ -345,10 +345,54 @@ def _where(fn):
         return getattr(fn, '__qualname__', str(fn))
 
 
+_PROCESS = dict(kind=None, identity=None)
+
+
+def _registry_sizes():
+    """Sizes of the process-wide registries and caches readers fill (the source, law-prior and K1 registries, the dex
+    and randbat caches)."""
+    from gpu_engine import device_set_posterior, engine_device_belief
+    from pokezero import recorded_encoder_runner, dex
+    sizes = dict(device_set_posterior_SOURCES=len(device_set_posterior._SOURCES),
+                 engine_device_belief_LAW_PRIORS=len(engine_device_belief._LAW_PRIORS),
+                 recorded_encoder_runner_K1_PRIORS=len(recorded_encoder_runner._K1_PRIORS),
+                 dex_DEX_CACHE=len(dex._DEX_CACHE))
+    try:
+        from pokezero import randbat
+        cached = getattr(randbat.load_gen3_randbat_source_cached, 'cache_info', None)
+        sizes['randbat_source_cache'] = cached().currsize if cached else None
+    except Exception:
+        sizes['randbat_source_cache'] = None
+    return sizes
+
+
+def isolate_process(kind):
+    """Process isolation (witness-constructor ruling item 3): a process builds readers for ONE source kind only:
+    'literal' (custom-set witnesses) or 'declared' (real source). Readers are built once per process, from empty
+    registries and caches; a second construction, or registries already populated, refuses. Returns the process
+    identity recorded in run.json."""
+    import platform
+    import socket
+    if _PROCESS['kind'] is not None:
+        raise SystemExit(f'REFUSE_PROCESS_ISOLATION: this process already built {_PROCESS["kind"]} readers; '
+                         f'{kind} readers need their own process')
+    before = _registry_sizes()
+    populated = {k: v for k, v in before.items() if v}
+    if populated:
+        raise SystemExit(f'REFUSE_PROCESS_ISOLATION: process-wide registries already populated before {kind} '
+                         f'readers: {populated}')
+    _PROCESS['kind'] = kind
+    _PROCESS['identity'] = dict(kind=kind, pid=os.getpid(), host=socket.gethostname(), python=sys.executable,
+                                platform=platform.platform(), argv=list(sys.argv), started_unix=time.time(),
+                                registries_at_start=before)
+    return _PROCESS['identity']
+
+
 def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     """Compile the catalog the production device runtime compiles (v5_worker.prepare_device_runtime: the champion
     contract with the recipe's self_moves and set_posterior_law), the device tables from that catalog
     (v5_device_backend.prepare), the W factory and P configuration from the SAME catalog, and the D view function."""
+    isolate_process('literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default')
     from dataclasses import replace
     import jax
     import jax.numpy as j
@@ -2623,7 +2667,7 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
-            w_p_source='online',
+            w_p_source='online', process_identity=_PROCESS['identity'],
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
