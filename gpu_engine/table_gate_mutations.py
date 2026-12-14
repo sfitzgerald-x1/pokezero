@@ -80,6 +80,12 @@ ALL = (FIXTURE, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SE
     T_SUBMODULES, T_TAMPER, T_BUILD_WRITES, T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES,
     T_VACUOUS_REPORT, T_LAST, T_ROUTING, T_RELATIVE, T_STORED_TYPES)
 CALC, ROW = FAILS[2], FAILS[3]
+REUSE = 'tests.test_table_gate_full.TableGateReuseTests.test_oracle_lowers_to_the_gates_engine_programs'
+CORPUS = 'tests.test_table_gate.CanonicalCorpusTests.'
+ALL = ALL + tuple(CORPUS + t for t in ('test_committed_fixture_is_the_canonical_corpus', 'test_lowered_active_hp_is_refused',
+                                        'test_first_step_only_is_refused_by_count', 'test_recording_digest_covers_the_compile_spec',
+                                        'test_stored_input_changed_is_refused_generated_float_ulp_reproduces'))
+ALL = ALL + (REUSE,)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -325,6 +331,59 @@ MUTATIONS = (
          change='the simulator root passed on as given (a relative path stays relative)', file=RULE,
          old='    return Path(root).resolve()', new='    return Path(root)',
          tests=(T_RELATIVE, T_SIM), expect=(T_RELATIVE,)),
+    # The direct oracle's reuse of the gate's compiled engine programs (the corpus follow-up).
+    dict(id='m66-oracle-layout-differs', property="the oracle's step lowers to the gate's module and compile-cache key",
+         change="the oracle's step returns its outputs in another order", file=WORLD,
+         old='                return out.step.state, out.trackers, out.step.invalid_actions\n',
+         new='                return out.trackers, out.step.state, out.step.invalid_actions\n',
+         tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m67-cache-key-not-measured', property="the reuse evidence's cache key is JAX's own key (options included)",
+         change='the key replaced by the module digest', file=GATE,
+         old='        raise _KeyOnly(compilation_cache.get_cache_key(computation, devices, compile_options, backend, ignore),',
+         new='        raise _KeyOnly(hashlib.sha256(canonical).hexdigest(),',
+         tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m68-oracle-compile-options-differ', property="the oracle's ACTUAL compile requests the gate's key (refused before compiling otherwise)",
+         change="only the oracle's actual compile options changed (another optimization level)", file=WORLD,
+         old="        compiled, identity = self.spec.compile(self.lower(name, *args), expect=expect, label=f'oracle {name}')",
+         new="        compiled, identity = table_gate_spec().of(dict(self.spec.compiler_options() or {}, xla_backend_optimization_level=1))"
+             ".compile(self.lower(name, *args), expect=expect, label=f'oracle {name}')",
+         tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m69-probe-and-compile-specs-differ', property='the key a compile is checked against is the key it requests (one spec for probe and compile)',
+         change='the actual compile built from another spec than the identity probe', file=GATE,
+         old='        return self._compile(lowered), identity',
+         new='        return CompileSpec.of(dict(self.compiler_options() or {}, xla_backend_optimization_level=1))._compile(lowered), identity',
+         tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m70-decision-rows-are-stored-rows', property='coverage counts decision-bearing rows apart from stored rows',
+         change='decision-bearing rows counted as every stored row', file=WORLD,
+         old='    rows_decided = lambda mask: int((present(mask) & decided).sum())',
+         new='    rows_decided = lambda mask: int(present(mask).sum())',
+         tests=(FIXTURE,), expect=(FIXTURE,)),
+    # The canonical corpus bound to its contents (the second review of the corpus follow-up).
+    dict(id='m71-corpus-digest-check-removed', property="a fixture whose stored bytes are not the committed corpus's is refused (143 active-HP values lowered by one)",
+         change='the stored-bytes digest check removed', file=WORLD,
+         old="    if found != CANONICAL_CORPUS['fixture_sha256']:", new='    if False:',
+         tests=(CORPUS + 'test_lowered_active_hp_is_refused', CORPUS + 'test_committed_fixture_is_the_canonical_corpus'),
+         expect=(CORPUS + 'test_lowered_active_hp_is_refused',)),
+    dict(id='m72-corpus-count-check-removed', property='a truncated corpus is refused by name, by its counts, before its digest is compared',
+         change='the count checks removed', file=WORLD,
+         old='        if counts[name] != CANONICAL_CORPUS[name]:', new='        if False:',
+         tests=(CORPUS + 'test_first_step_only_is_refused_by_count', CORPUS + 'test_committed_fixture_is_the_canonical_corpus'),
+         expect=(CORPUS + 'test_first_step_only_is_refused_by_count',)),
+    dict(id='m73-recording-digest-ignores-compile-spec', property="a stored recording's digest covers its normalised CompileSpec",
+         change='the CompileSpec left out of the recording digest', file=GATE,
+         old="                                    'compile_spec=' + repr(_spec(recording.compile_spec).options))).encode()).hexdigest()",
+         new="                                    'compile_spec=')).encode()).hexdigest()",
+         tests=(CORPUS + 'test_recording_digest_covers_the_compile_spec',), expect=(CORPUS + 'test_recording_digest_covers_the_compile_spec',)),
+    # The committed fixture's stored inputs against a newly generated fixture's discrete reproduction (third review).
+    dict(id='m74-stored-input-floats-unpinned', property="the committed fixture's stored inputs are pinned byte for byte, its float arrays included",
+         change="the stored-bytes digest skips the fixture's float arrays", file=WORLD,
+         old='            h.update(a.tobytes())', new="            h.update(b'' if a.dtype.kind == 'f' else a.tobytes())",
+         tests=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',), expect=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',)),
+    dict(id='m75-reproduction-compares-computed-floats', property="a newly generated fixture is checked on its discrete content only; its computed floats are not compared across runs",
+         change='the reproduction check made byte-complete (snapshot_digest, float bytes included)', file=WORLD,
+         old='    return table_gate._digest((snap.steps, snap.requested, snap.states, snap.publics))',
+         new='    return table_gate.snapshot_digest(snap)',
+         tests=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',), expect=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',)),
 )
 
 

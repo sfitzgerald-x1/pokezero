@@ -2,9 +2,11 @@
 that the v5 admission points refuse.
 
 Rules, each shown here by a test:
-1. Invisible by default: the frozen v5 sources, the actor's recorded digests, the v5 contract descriptor and the
-   registered capture source binding equal main; no existing source imports the module or reads a name its types
-   expose (``FrozenSourceTests``, ``SourceScanTests``).
+1. Invisible by default: the frozen v5 sources, the actor's recorded digests and the v5 contract descriptor equal their
+   pinned values; importing the module changes neither the v5 contract descriptor nor the registered capture source
+   binding, compared relatively in fresh interpreters of the same tree; the capture's sources neither list nor
+   statically import a v6 module; no existing source imports the module or reads a name its types expose
+   (``FrozenSourceTests``, ``SourceScanTests``).
 2. A separate type: every guard site a scan of main finds, plus the named boundary points, has a direct control (a v5
    object passes that entry point) and a direct refusal (a v6 object, declaration or v6-stamped data is refused there),
    and a generated "accept v6 here" mutation of that site must fail the suite (``GuardMutationTests``).
@@ -64,10 +66,134 @@ MAIN_ACTOR_DIGESTS = dict(
 # The golden sample's own manifest digest of arrays.npz (five recorded v4 states from one game).
 GOLDEN_ARRAYS_SHA256 = '1c8f7e8ffa5c22ab587734336ce3475c879f7986f33dccd2d413d657b6f13a2f'
 # Digests pinned so any change to a descriptor, or to the v5 identities, is a visible diff.
+# The v5 contract descriptor is pinned because every v6 declaration digest is computed over it (the contract source is
+# frozen; see MAIN_SOURCE_SHA256). The evaluation capture's source binding is NOT pinned here: it hashes engine sources
+# that move with every engine change, and what a v6 test must show is only that importing v6 code leaves it unchanged
+# (see identity_probe below).
 PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
           'catalogue': 'e472127bf958bbb15f07c3cc8553cea3072d04c0abbf7e91bca1bed904e68209',
-          'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799',
-          'capture_source_binding': '01fc599ee8f72853f655c4e79120063422b4ab3557cf35ee6db65043b84170ea'}
+          'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799'}
+
+# Run in a fresh interpreter of this checkout: the v5 and capture identities, computed (a) with no v6 module imported,
+# (b) before and after importing one v6 module, (c) after importing it first. Printed as canonical JSON bytes.
+IDENTITY_PROBE = '''
+import importlib, json, sys
+target = sys.argv[1]
+
+def identities():
+    from pokezero import v5_contract as c, v5_evaluation_capture as capture
+    return dict(v5_contract_descriptor=c._sha(c.contract_descriptor()), capture_source_binding=capture.source_binding())
+
+def v6_loaded():
+    return sorted(n for n in sys.modules if n.rsplit('.', 1)[-1].startswith('v6_'))
+
+mode = sys.argv[2]
+if mode == 'without':
+    out = dict(identities=identities(), v6_loaded=v6_loaded())
+elif mode == 'around':
+    before = identities()
+    importlib.import_module(target)
+    out = dict(before=before, after=identities(), v6_loaded=v6_loaded())
+else:
+    importlib.import_module(target)
+    out = dict(identities=identities(), v6_loaded=v6_loaded())
+print(json.dumps(out, sort_keys=True, separators=(',', ':')))
+'''
+
+
+def identity_probe(target, mode):
+    out = subprocess.run([sys.executable, '-c', IDENTITY_PROBE, target, mode], cwd=REPO, capture_output=True, text=True,
+                         check=True, env=subproc_env())
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
+
+
+def _module_file(name):
+    parts = name.split('.')
+    roots = {'pokezero': REPO / 'src' / 'pokezero', 'gpu_engine': REPO / 'gpu_engine'}
+    if parts[0] not in roots:
+        return None
+    base = roots[parts[0]].joinpath(*parts[1:])
+    for candidate in (base.with_suffix('.py'), base / '__init__.py'):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _module_name(path):
+    rel = path.resolve().relative_to(REPO.resolve())
+    parts = list(rel.with_suffix('').parts)
+    if parts[:2] == ['src', 'pokezero']:
+        parts = parts[1:]
+    if parts[-1] == '__init__':
+        parts = parts[:-1]
+    return '.'.join(parts)
+
+
+def _imported_names(path):
+    """Every module a file may import, at any depth of its body (function-level imports included): conservative."""
+    package = _module_name(path).split('.')
+    if path.name != '__init__.py':
+        package = package[:-1]
+    names = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = package[:len(package) - node.level + 1] if node.level else []
+            module = '.'.join(base + ([node.module] if node.module else []))
+            if module:
+                names.add(module)
+            names.update(f'{module}.{alias.name}' if module else alias.name for alias in node.names)
+    return names
+
+
+def capture_reach():
+    """The repository modules reachable by imports from the evaluation capture's registered source files."""
+    from pokezero import v5_evaluation_capture as capture
+    seen, todo = set(), [REPO / name for name in capture.SOURCE_FILES if name.endswith('.py')]
+    while todo:
+        path = todo.pop()
+        name = _module_name(path)
+        if name in seen:
+            continue
+        seen.add(name)
+        for imported in _imported_names(path):
+            found = _module_file(imported)
+            if found is not None and _module_name(found) not in seen:
+                todo.append(found)
+    return seen
+
+
+class ImportIdentityAssertions:
+    """Importing a v6 module changes no v5 or capture identity: compared RELATIVELY and exactly, in fresh interpreters
+    of the same tree, with no literal value of any identity; plus the structural fact that the capture's registered
+    sources neither list nor statically import a v6 module (see the static-reachability test for its limits)."""
+
+    def assert_import_changes_no_identity(self, target):
+        without = identity_probe(target, 'without')
+        around = identity_probe(target, 'around')
+        first = identity_probe(target, 'first')
+        self.assertEqual(without['v6_loaded'], [])   # the baseline has no v6 module loaded
+        self.assertIn(target, around['v6_loaded'])
+        self.assertIn(target, first['v6_loaded'])
+        reference = canonical(without['identities'])
+        self.assertEqual(canonical(around['before']), reference)
+        self.assertEqual(canonical(around['after']), reference)
+        self.assertEqual(canonical(first['identities']), reference)
+        self.assertEqual(set(without['identities']), {'v5_contract_descriptor', 'capture_source_binding'})
+
+    def assert_capture_neither_lists_nor_reaches_v6(self):
+        """Listing, and STATIC import reachability; dynamic imports are covered by the literal scans."""
+        from pokezero import v5_evaluation_capture as capture
+        listed = [name for name in capture.SOURCE_FILES if Path(name).name.startswith('v6_')]
+        self.assertEqual(listed, [])
+        reached = sorted(name for name in capture_reach() if name.rsplit('.', 1)[-1].startswith('v6_'))
+        self.assertEqual(reached, [])
+        self.assertIn('pokezero.v5_run', capture_reach())   # control: the walk follows imports beyond the listed files
 SMALL = dict(width=8, layers=1, attention_heads=2, expert_width=8, value_hidden=(8, 8))
 V6_SCHEMAS = dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6)
 STAMPS = (V6_SCHEMAS, dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6), dict(observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6))
@@ -175,17 +301,18 @@ class FrozenSourceTests(unittest.TestCase):
         actor._sources()
 
     def test_importing_the_module_changes_no_v5_or_capture_identity(self):
-        code = ('import json\nfrom pokezero import v5_contract as c, v5_evaluation_capture as capture\n'
-                'a=[c._sha(c.contract_descriptor()), capture.source_binding()]\n'
-                'import pokezero.v6_contract\n'
-                'b=[c._sha(c.contract_descriptor()), capture.source_binding()]\nprint(json.dumps([a,b]))\n')
-        out = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, check=True,
-                             env=subproc_env())
-        before, after = json.loads(out.stdout.strip().splitlines()[-1])
-        self.assertEqual(before, after)
-        self.assertEqual(before[0], PINNED['v5_contract_descriptor'])
-        self.assertEqual(before[0], c._sha(c.contract_descriptor()))
-        self.assertEqual(sha_json(before[1]), PINNED['capture_source_binding'])
+        ImportIdentityAssertions.assert_import_changes_no_identity(self, 'pokezero.v6_contract')
+        self.assertEqual(identity_probe('pokezero.v6_contract', 'without')['identities']['v5_contract_descriptor'],
+                         PINNED['v5_contract_descriptor'])   # the frozen v5 contract every v6 digest is computed over
+
+    def test_the_capture_sources_neither_list_nor_statically_reach_a_v6_module(self):
+        """STATIC reachability only: import statements in the capture's registered source files, followed at any depth.
+        Dynamic imports (importlib with a computed name) and path-based reads are outside it; they are covered by the
+        literal scans of the v6 test files: tests.test_v6_contract SourceScanTests
+        (test_no_existing_source_imports_the_module_or_reads_an_exposed_name), tests.test_v6_data
+        InvisibilityTests.test_nothing_imports_the_carrier and tests.test_v6_state_projector
+        test_only_the_device_projector_imports_the_reference."""
+        ImportIdentityAssertions.assert_capture_neither_lists_nor_reaches_v6(self)
 
 
 class TokenLayoutTests(unittest.TestCase):
@@ -640,10 +767,10 @@ class RecordedStateIdentityTests(unittest.TestCase):
 
 
 class SourceScanTests(unittest.TestCase):
-    # The v6 modules themselves: the contract, the training carrier and the two STATE projectors (each reads the
-    # contract and is read by nothing). Exactly these may name the contract.
+    # The v6 modules themselves: the contract, the training carrier, the two STATE projectors and the assembler (each
+    # reads the contract and is read by nothing). Exactly these may name the contract.
     V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_data.py', 'src/pokezero/v6_state_projector.py',
-                  'gpu_engine/v6_state_projector.py')
+                  'gpu_engine/v6_state_projector.py', 'gpu_engine/v6_observation.py')
 
     def sources(self):
         mine = {(REPO / path).resolve() for path in self.V6_MODULES}
