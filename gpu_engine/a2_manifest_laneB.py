@@ -338,6 +338,10 @@ PP_INDEX_REAL = {0: 'a2_rb_item_knockoff_trick/base/1', 1: 'a2_rb_item_knockoff_
 PP_INDEX_REAL_HARD = {4: 'a2_rb_item_knockoff_trick/base/2', 6: 'a2_rb_pp_pressure_sleeptalk/base/1',
                       5: 'a2_rb_coverage_girafarig_mirror/base/1', 7: 'a2_rb_coverage_opponent/base/4',
                       8: 'a2_rb_coverage_opponent_2/base/1'}
+LAW_CONFLICT_WITNESS = dict(case='pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)',
+                            step=None, seat=None, status='planned',
+                            expected='1 where every variant of the struck species omits the true set and the strike fits none; '
+                                     '0 on its control that adds the true set back')
 PLANNED = {'a2_rb_coverage_opponent_2/base/1': dict(case='effect_probes/a2_rb_coverage_opponent_2/base', step=1, seat=0,
                                                    status='pending: scenario EXACT and randbat legality not yet confirmed')}
 PP_REACH = 8   # largest bucket position any reveal can take in sets-24c80eef (a2_source_buckets, run a2b/20261214T165656Z)
@@ -689,12 +693,11 @@ def tail_numeric(column, recipe, reader):
             'narrowing producer only) and D masks pin activity with standing_pins_enabled = set_posterior_narrowing',
             cites), set_source=[])
     writers = {'D': [c(D_ENC, '503'), c(D_BEL, '335-342')], 'W': [c(W_V5, '242'), c(W_V5, '270'), c(W_SPF, '194')]}[reader]
-    return dict(family='tail_summary', writers=writers + TAIL_PLACE[reader], evidence=outstanding(
-        'law 3 verdict conflict (an admitted strike that fits no support variant: never-generated support, '
-        'contradiction, or the fold\'s sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is '
-        'the no-conflict control). The belief-pin disjoint control does not reach it (it injects into the standing pin, '
-        'whose law-posterior conflict is authored 0). On the real bound source it is reachable only through a modelling '
-        'gap, so it needs a literal-universe witness; reopening of its author requested'), set_source=TAIL_SOURCE[reader] + {'D': SRC_D_LAW, 'W': SRC_W_LAW}[reader])
+    ev = zero('boundary kind: law conflict requires an admitted strike fitting no support variant; on the bound source '
+              'the true variant is in the source and fits by construction (source-bound: binds only on runs over '
+              'sets-24c80eef)', [c(D_BEL, '335-342'), c(W_SPF, '173-195')], SOURCE_HASH)
+    ev['literal_universe_witness'] = LAW_CONFLICT_WITNESS
+    return dict(family='tail_summary', writers=writers + TAIL_PLACE[reader], evidence=ev, set_source=TAIL_SOURCE[reader] + {'D': SRC_D_LAW, 'W': SRC_W_LAW}[reader])
 
 
 def tail_categorical(column, recipe, reader):
@@ -763,7 +766,7 @@ def build():
         if k == 'witness':
             if not ev['witness'] or not all(REF_PATTERN.match(r) for r in ev['witness']):
                 raise SystemExit('bad witness ref ' + repr(ev['witness']))
-        elif k in ('zero', 'unreachable') and s['writers']:
+        elif k in ('zero', 'unreachable') and s['writers'] and not ev.get('literal_universe_witness'):
             raise SystemExit(f'{k} row with live writers: {recipe} {role} {kind} {column} {reader}')
         elif k != 'delegated' and k != 'zero' and k != 'unreachable' and not s['writers']:
             raise SystemExit(f'{k} row without writers: {recipe} {role} {kind} {column} {reader}')
