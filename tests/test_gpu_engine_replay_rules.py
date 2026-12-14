@@ -147,6 +147,19 @@ class RecordTests(unittest.TestCase):
                 rr.described_rules(bad)
 
 
+def _successor_contract():
+    """A world contract on the successor revision, built the way this tree builds one. A tree that can declare
+    mechanics declares it, with the set source that goes with those mechanics; a tree that cannot (no
+    `mechanics_revision` parameter) replaces the champion contract's revision."""
+    import inspect
+    from dataclasses import replace
+    from pokezero.live_protocol_actor import ActorContract
+    declare = getattr(ActorContract, 'for_set_source', None)
+    if declare is not None and 'mechanics_revision' in inspect.signature(declare).parameters:
+        return declare('sets-' + SUCCESSOR[:8], mechanics_revision=SUCCESSOR)
+    return replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
+
+
 def _identifiers(text):
     """The identifiers a module defines or uses, read from its syntax tree; string literals are not identifiers."""
     import ast
@@ -325,9 +338,7 @@ class BindingTests(unittest.TestCase):
 
     def test_no_new_world_is_admitted_on_this_tree(self):
         self.assertEqual(rr.ADMITTED_WORLD_REVISIONS, (CHAMPION,))
-        from dataclasses import replace
-        from pokezero.live_protocol_actor import ActorContract
-        other = replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
+        other = _successor_contract()
         self.assertEqual(other.showdown_revision, SUCCESSOR)
         with self.assertRaises(ReplayRuleError):
             rr.world_rules(other)
