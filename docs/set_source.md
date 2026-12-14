@@ -111,6 +111,14 @@ A declared pin follows the run from its declaration to every place its checkpoin
   `take_declaration` refuses a mismatch and never takes it.
 - **Teams.** For a declared source, a constructor team member that matches no variant of the source is refused
   (`v5_device_rollout.constructor_truth`).
+- **Python reader.** `local_showdown.DeclaredSourceConfig(set_source=name, set_source_tables=tables, ...)` builds a
+  `LocalShowdownEnv` (and so a `live_protocol_actor.PythonBackend`) on a declared source. `tables` is exactly what
+  `set_source.load(name, ...)` returned; `showdown_root` stays the mechanics checkout. The config is a carrier: at
+  construction, and again whenever an env is built from it, the source is checked against the lineage record by name
+  (exact types, source hash, payload digest recomputed from its content, category vocabulary). Every other config
+  loads the cached default source of its checkout, as before. `PythonBackend`'s own source and vocabulary checks are
+  unchanged, so an undeclared env still refuses a declared contract and a declared env refuses the undeclared one
+  (`tests/test_set_source_python_reader.py`).
 
 ## A declared mechanics revision
 
