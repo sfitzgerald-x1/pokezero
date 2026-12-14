@@ -16,8 +16,6 @@ from . import engine_device_damage_history as damage_history
 from . import engine_device_public_port as port
 from . import engine_device_visible_belief as visible_belief
 from . import lane_index as _li
-from .mechanics_pin import ENGINE_MECHANICS_REVISION
-from pokezero.belief import _simulator_rules
 from pokezero.replay_rules import engine_rules
 
 # Same-write HP notification classes for the separate public negative-item
@@ -229,11 +227,9 @@ def matchup(c,side,use,kind):
 
 
 def knocked_item_lost_on_switch_in():
-    """Whether the engine strips a knocked-off mon's held item at each switch-in and drag-in: the engine's own
-    revision (ENGINE_MECHANICS_REVISION) looked up in the Python ledger's rule table
-    (pokezero.belief._SimulatorRules.knocked_off_item_lost_on_switch_in). The hooks mirror the engine's battle."""
-    return _simulator_rules(ENGINE_MECHANICS_REVISION,
-                            needed_for="A knocked-off Pokemon's item at switch-in").knocked_off_item_lost_on_switch_in
+    """Whether the engine strips a knocked-off mon's held item at each switch-in and drag-in. The hooks mirror the
+    engine's own battle, so the rule is the engine's record in the replay-rule registry (engine_rules)."""
+    return engine_rules().knocked_off_item == 'stripped_on_switch_in'
 
 
 def strip_knocked_on_arrival(t,state,side,use):
