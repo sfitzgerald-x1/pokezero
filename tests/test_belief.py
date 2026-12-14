@@ -1768,6 +1768,8 @@ class SimulatorRevisionLedgerTest(unittest.TestCase):
     def test_from_events_charges_by_revision(self) -> None:
         for revision, uses in SLEEP_TALK_USES:
             with self.subTest(revision=revision):
+                before = PublicBattleBeliefEngine.from_events(_events(SLEEP_TALK_PREFIX), simulator_revision=revision)
+                self.assertEqual(before.simulator_revision, revision)
                 engine = PublicBattleBeliefEngine.from_events(
                     _events(SLEEP_TALK_INTO_PRESSURE), simulator_revision=revision
                 )
