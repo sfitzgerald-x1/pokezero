@@ -15,11 +15,20 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('evaluate_a2_subset', ROOT / 'scripts' / 'evaluate_a2_subset.py')
 ev = importlib.util.module_from_spec(spec);spec.loader.exec_module(ev)
+ORIGINAL_CHECK_FROZEN = ev.check_frozen
 
 SLICE = [10 * i + 3 for i in range(40)]
 WIT = 'a2_witnesses/a2_slp_x/base'
 PPW = 'a2_witnesses/a2_pp_x/base'
 SEAT = 'effect_probes/pin_n28_spikes_ko_suspended_request/base'
+MANIFEST_STUB = '''
+import json
+class M:
+    def __init__(s, cells):s.cells = set(cells)
+    def writes_token(s, token, kind, column, reader):return f"{reader}|{token}:{kind}:{column}" in s.cells
+def load(path):return M(json.load(open(path)).get('written', []))
+def p_setsource_cells(manifest, recipe=None):return []
+'''
 APPLICABILITY = '''
 def enumerate_cells(boundary, capabilities):
     out = []
@@ -119,7 +128,8 @@ class Fixture:
         bnd = [dict(schema=ev.BOUNDARY_SCHEMA, source='witness', case=case, step=s) for s in range(3)]
         return dict(meta=dict(schema=ev.RUN_SCHEMA, name=name, kind=kind, fault=None if kind != 'fault' else 'sleep_shared',
                               family=family, witnesses=witnesses, source_tree='t', prior='k1',
-                              removed_line_kinds={'debug': 1}, request_law_refused_boundaries=0),
+                              removed_line_kinds={'debug': 1}, request_law_refused_boundaries=0,
+                              first_activation={'D|7:numeric:3': [case, 1]}),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
     def clean(self, name, kind):
@@ -162,13 +172,19 @@ class Fixture:
         (e / 'a2_witnesses' / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
         (self.root / 'app.py').write_text(APPLICABILITY)
         (self.root / 'caps.json').write_text(json.dumps(self.capabilities))
+        (self.root / 'roster.json').write_text(json.dumps({'schema': 'pokezero.a2.run_roster.v1',
+            'runs': [{'name': n, 'kind': 'witness'} for n in self.runs]}))
+        (self.root / 'mm.py').write_text(MANIFEST_STUB)
+        (self.root / 'mm.json').write_text(json.dumps({'written': ['D|7:numeric:3']}))
         (self.root / 'nseat.json').write_text(json.dumps({'schema': 'pokezero.a2.nseat_expected.v1',
                                                           'rows': self.nseat_rows}))
         (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
         return ['--bridge-rows', str(self.root / 'bridge.jsonl'), '--slice-pairs', ','.join(map(str, SLICE)),
                 '--expect-dir', str(e), '--applicability', str(self.root / 'app.py'),
                 '--capabilities', str(self.root / 'caps.json'), '--plan', str(self.root / 'plan.md'),
-                '--nseat-expected', str(self.root / 'nseat.json')] + [x for d in dirs for x in ('--run', d)]
+                '--nseat-expected', str(self.root / 'nseat.json'),
+                '--roster', str(self.root / 'roster.json'), '--manifest-module', str(self.root / 'mm.py'),
+                '--manifest', str(self.root / 'mm.json')] + [x for d in dirs for x in ('--run', d)]
 
 
 class EvaluatorTests(unittest.TestCase):
@@ -177,10 +193,13 @@ class EvaluatorTests(unittest.TestCase):
         # Synthetic predicates stand in for the registered file; the binding itself is tested separately.
         cls._prefix = ev.REGISTERED_APPLICABILITY_SHA256_PREFIX;ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = ''
         cls._dup = ev.REGISTERED_DUP_SPECIES_SHA256;ev.REGISTERED_DUP_SPECIES_SHA256 = ''
+        # The fixture's roster and manifest stand in for the registered files.
+        ev.check_frozen = lambda label, got, v: None
 
     @classmethod
     def tearDownClass(cls):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix;ev.REGISTERED_DUP_SPECIES_SHA256 = cls._dup
+        ev.check_frozen = ORIGINAL_CHECK_FROZEN
 
     def test_refuses_unregistered_applicability(self):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = self._prefix
@@ -412,7 +431,8 @@ class EvaluatorTests(unittest.TestCase):
 
     CELLS = json.dumps({'schema': 'pokezero.a2.p_setsource_cells.v1', 'cells': [
         {'role': 'opponent', 'kind': 'numeric', 'columns': [3, 4], 'reads': ['x:1']}]})
-    MANIFEST_MOD = "def p_setsource_cells(manifest, recipe=None):\n    return sorted(manifest['cells'])\n"
+    MANIFEST_MOD = MANIFEST_STUB.replace("def p_setsource_cells(manifest, recipe=None):return []",
+                                         "def p_setsource_cells(manifest, recipe=None):return sorted(manifest['cells'])")
 
     def cells_files(self, manifest_cells=('opponent:numeric:3', 'opponent:numeric:4')):
         return {'--p-setsource-cells': ('cells.json', self.CELLS), '--manifest-module': ('a2_manifest.py', self.MANIFEST_MOD),
@@ -691,6 +711,18 @@ class EvaluatorTests(unittest.TestCase):
             unregistered_writers={'D': [], 'W': [[7, 'numeric', 101]]}))
         self.assert_fails('unregistered_writers', lambda fx: fx.runs['clean']['rows'][0].pop('unregistered_writers'))
         self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].update(unregistered_writers=[]), 'unregistered_writers')
+
+    def test_activation_ledger(self):
+        rc, v, err = self.run_eval(lambda fx: [r['meta'].update(first_activation={}) for r in fx.runs.values()])
+        self.assertEqual(rc, 1);self.assertIn('activation', {f['check'] for f in v['failures']})
+
+    def test_unregistered_frozen_inputs_cannot_pass(self):
+        patched = ev.check_frozen;ev.check_frozen = ORIGINAL_CHECK_FROZEN
+        try:
+            self.assertIsNone(ev.REGISTERED_ROSTER_SHA256);self.assertIsNone(ev.REGISTERED_MANIFEST_SHA256)
+            self.assert_fails('frozen_inputs', lambda fx: None)
+        finally:
+            ev.check_frozen = patched
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')

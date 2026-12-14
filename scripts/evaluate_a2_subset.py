@@ -749,6 +749,54 @@ def check_witness_coverage(runs, manifest_doc, v):
     v.counts.update({k: counts[k] for k in sorted(counts)})
 
 
+# Frozen inputs of the activation ledger; None until the lead registers each, and until then the verdict cannot pass.
+REGISTERED_ROSTER_SHA256 = None
+REGISTERED_MANIFEST_SHA256 = None
+TOKENS, WIDTH = 29, {'numeric': 132, 'categorical': 41}
+
+
+def check_frozen(label, got, v):
+    """A frozen input against its registered sha256: unregistered fails the verdict, a different file refuses."""
+    want = {'roster': REGISTERED_ROSTER_SHA256, 'manifest': REGISTERED_MANIFEST_SHA256}[label]
+    if want is None:v.fail('-', 'frozen_inputs', f'the {label} sha256 is not registered yet')
+    elif got != want:raise Refuse(f'--{label} sha256 {got[:8]} is not the registered {want[:8]}')
+
+
+def activation_ledger(runs, roster, manifest_mod, manifest_path, v, out_path=None):
+    """Merge the runs' first_activation ledgers in roster order into each registered cell's first (run, case, step,
+    reader); write coverage.json; fail any registered cell neither activated nor justified, and any witness citation
+    earlier in roster order than its cell's first activation."""
+    names = [r['name'] for r in roster['runs']]
+    by_name = {r.name: r for r in runs}
+    if set(names) != set(by_name):raise Refuse(f'the roster names {sorted(names)} but the runs given are {sorted(by_name)}')
+    first = {}
+    for order, name in enumerate(names):
+        ledger = by_name[name].meta.get('first_activation')
+        if not isinstance(ledger, dict):raise Refuse(f'{name}: run.json lacks first_activation')
+        for cell, at in ledger.items():
+            if cell not in first:first[cell] = dict(run=name, order=order, case=at[0], step=at[1])
+    manifest = manifest_mod.load(manifest_path)
+    justify = getattr(manifest, 'justification', None)
+    blocked, counts = [], {}
+    for reader in READERS:
+        for token in range(TOKENS):
+            for kind, width in WIDTH.items():
+                for column in range(width):
+                    if not manifest.writes_token(token, kind, column, reader):continue
+                    cell = f'{reader}|{token}:{kind}:{column}'
+                    if cell in first:state = 'activated'
+                    elif justify is not None and justify(token, kind, column, reader):state = 'justified'
+                    else:state = 'blocked';blocked.append(cell)
+                    counts[f'activation.{reader}.{state}'] = counts.get(f'activation.{reader}.{state}', 0) + 1
+    for cell in blocked[:50]:v.fail('-', 'activation', f'{cell}: neither activated nor justified')
+    if len(blocked) > 50:v.fail('-', 'activation', f'{len(blocked) - 50} more blocked cells')
+    v.counts.update(dict(sorted(counts.items())))
+    if out_path:
+        Path(out_path).write_text(canonical(dict(schema='pokezero.a2.coverage.v1', roster=names, first=first,
+                                                 blocked=blocked)) + '\n')
+    return first
+
+
 def check_no_conflicts(run, v):
     """A clean run shows no pin conflict in any reader on any witness: the disjoint-pin injection runs only in its own
     control run."""
@@ -911,8 +959,8 @@ def evaluate(args):
                 raise Refuse(f'expected duplicate-species refusals: malformed event {e!r}')
     frozen_cells = None
     manifest_doc = read_json(args.manifest) if args.manifest else None
-    if args.p_setsource_cells or args.manifest_module or args.manifest:
-        if not (args.p_setsource_cells and args.manifest_module and args.manifest):
+    if args.p_setsource_cells:
+        if not (args.manifest_module and args.manifest):
             raise Refuse('--p-setsource-cells, --manifest-module and --manifest go together')
         frozen_doc = read_json(args.p_setsource_cells)
         frozen_cells = expand_cells(frozen_doc)
@@ -973,6 +1021,17 @@ def evaluate(args):
         if module is not None:check_unanchored(run, module, capabilities, v)
     check_controls(runs, v, nseat)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
+    if args.roster:
+        roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
+        if not isinstance(roster.get('runs'), list):raise Refuse('--roster: a runs list required')
+        if not args.manifest or not args.manifest_module:raise Refuse('--roster needs --manifest and --manifest-module')
+        inputs['roster_sha256'] = hashlib.sha256(roster_bytes).hexdigest()
+        inputs['manifest_sha256'] = hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest()
+        for label, got in (('roster', inputs['roster_sha256']), ('manifest', inputs['manifest_sha256'])):
+            check_frozen(label, got, v)
+        mod, _ = load_applicability(args.manifest_module, 'load')
+        activation_ledger(runs, roster, mod, args.manifest, v, args.coverage_out)
+    else:v.fail('-', 'activation', 'the writer-activation ledger was not checked (--roster)')
     if expected_w is not None:check_admitted_positives(runs, expected_w, v)
     if module is None:v.fail('-', 'classified', 'the classified-cell enumeration was not run (--applicability)')
     digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -997,6 +1056,8 @@ def main(argv=None):
     ap.add_argument('--p-setsource-cells', help='a2_p_setsource_cells.json, the frozen P/W skipped cells')
     ap.add_argument('--manifest-module', help='gpu_engine/a2_manifest.py, loaded by path')
     ap.add_argument('--manifest', help='a2_manifest.json')
+    ap.add_argument('--roster', help='gpu_engine/a2_registration/a2_run_roster.json: the frozen run roster (order = roster order)')
+    ap.add_argument('--coverage-out', help='write the merged first-activation ledger (coverage.json) here')
     ap.add_argument('--nseat-expected', help='the seat control\'s frozen expected ownership differences on the pre-fix tree')
     ap.add_argument('--plan', required=True, help='an archived frozen copy of the acceptance plan (registration/); it must hold '
                     'every section the evaluator relies on, and its sha256 gates the authored law_posterior tolerance')
