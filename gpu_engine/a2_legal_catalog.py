@@ -58,7 +58,8 @@ def main(argv=None):
                                                for s, u in src.universes.items())
     checks, ok = [], True
     for path in args.scenario:
-        scenario = json.loads(Path(path).read_text())
+        path = Path(path) if Path(path).is_absolute() else ROOT / path
+        scenario = json.loads(path.read_text())
         sides = []
         for side, team in enumerate(scenario['teams']):
             names = [toid(m['species']) for m in team]

@@ -76,10 +76,42 @@ def f32(x):
     return struct.unpack('<f', struct.pack('<f', x))[0]
 
 
+PRIORS = {}          # species -> [Fraction] in lane order, for a universe bound to the registered (legal) source
+
+
+def logp_row(prior):
+    """round(Q * ln(p / max p)) per lane (None for p == 0), half-even at 60 significant digits."""
+    from decimal import Decimal, ROUND_HALF_EVEN, getcontext
+    getcontext().prec = 60
+    top = max(prior)
+    out = []
+    for p in prior:
+        if p <= 0:
+            out.append(None)
+            continue
+        ratio = Decimal(p.numerator * top.denominator) / Decimal(p.denominator * top.numerator)
+        out.append(int((Decimal(Q) * ratio.ln()).quantize(Decimal(1), rounding=ROUND_HALF_EVEN)))
+    return out
+
+
+def scenario_dir(universe):
+    return WITNESS_DIR / universe['scenario_dir'] if universe.get('scenario_dir') else WITNESS_DIR
+
+
 def catalog(sd, universe):
+    from fractions import Fraction
+    PRIORS.clear()
+    if universe.get('legal_catalog'):
+        # the registered source's own variants, in source (lane) order, with the pin's K1 prior
+        doc = json.loads((REGISTRATION / universe['legal_catalog']).read_text())
+        rows = {}
+        for sp, variants in doc['catalog'].items():
+            rows[sp] = [(tuple(v['moves']), v['ability'] or '', v['item'] or '', int(v['level'])) for v in variants]
+            PRIORS[sp] = [Fraction(v['p1']) for v in variants]
+        return rows
     rows = {}
     for name in universe['scenarios']:
-        scenario = json.loads((WITNESS_DIR / f'{name}.json').read_text())
+        scenario = json.loads((scenario_dir(universe) / f'{name}.json').read_text())
         sets = sd.ask(cmd='prepare', teams=scenario['teams'])['sets']
         for team in sets:
             for s in team:
@@ -366,9 +398,10 @@ def evaluate(sd, cat, keys, scenario, assignment):
             else:
                 conflicts += 1
         support, reason = ladder(hard)
-        scores = {i: law['loglik'][i] for i in support} if reason == 0 else {}
+        logp = logp_row(PRIORS[sp]) if sp in PRIORS else [0] * len(variants)
+        scores = {i: logp[i] + law['loglik'][i] for i in support} if reason == 0 else {}
         weights = law_weights(support, scores) if reason == 0 else {i: 1 / len(support) for i in support}
-        prior = f32(1 / len(variants))
+        lanes = [f32(float(p)) for p in PRIORS[sp]] if sp in PRIORS else [f32(1 / len(variants))] * len(variants)
         out[(step, obs, side, phys)] = dict(
             belief_hard=hard, visible_hard=hard,
             belief_pin={'active': pin is not None, 'lanes': pin}, visible_pin={'active': pin is not None, 'lanes': pin},
@@ -376,8 +409,8 @@ def evaluate(sd, cat, keys, scenario, assignment):
             belief_candidates_python=[f'probe-{sp}-{i}' for i in hard],
             NUMERIC_UNCERTAINTY=1 if reason == 2 else None,
             law_posterior=dict(token=TAIL_TOKEN0 + slot, support=support, weights={str(i): weights[i] for i in support},
-                               prior={str(64 + i): prior for i in range(len(variants))},
-                               prior_valid_count=len(variants), support_count=len(support), reason=reason,
+                               prior={str(64 + i): lanes[i] for i in range(len(variants))},
+                               prior_valid_count=sum(1 for x in lanes if x > 0), support_count=len(support), reason=reason,
                                conflict=law['conflict']),
             verdicts=verdicts,
             scores={str(i): s_ for i, s_ in scores.items()},
@@ -410,8 +443,9 @@ def main(argv=None):
         catalogs[upath.name] = {k: [[list(v[0]), v[1], v[2], v[3]] for v in vs] for k, vs in cat.items()
                                 if k in universe.get('species', {})}
         for name in universe['scenarios']:
-            scenario = json.loads((WITNESS_DIR / f'{name}.json').read_text())
-            path = ROOT / 'gpu_engine/a2_expect/a2_witnesses' / f'{name}.a2_expect.json'
+            scenario = json.loads((scenario_dir(universe) / f'{name}.json').read_text())
+            path = (ROOT / 'gpu_engine/a2_expect/a2_witnesses' / universe.get('scenario_dir', '') /
+                    f'{name}.a2_expect.json')
             doc = json.loads(path.read_text()) if path.exists() else dict(case_id='base', facts=[])
             authored = [f for f in doc['facts'] if f['field'] in BELIEF_FIELDS]
             keys = {(f['step'], f['seat_observer'], f['side'], f['physical']) for f in authored}

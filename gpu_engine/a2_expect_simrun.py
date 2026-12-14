@@ -38,7 +38,11 @@ EXPECT_HOME = ROOT / 'gpu_engine/a2_expect'
 
 def scenario_dir(path):
     """gpu_engine/<dir> for an expectation under gpu_engine/a2_expect/<dir>/, else the expectation's own directory."""
-    return ROOT / 'gpu_engine' / path.parent.name if path.parent.parent == EXPECT_HOME else path.parent
+    try:
+        rel = path.parent.relative_to(EXPECT_HOME)
+    except ValueError:
+        return path.parent
+    return ROOT / 'gpu_engine' / rel
 TAPE_SCHEMA = 'pokezero.gpu_chance_tape.v6'
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 # The probe's neutral tape and bounds (gpu_engine/effect_probe.py): the same tape both engines receive.
@@ -617,7 +621,7 @@ def freeze(v):
 def discover():
     out = []
     for d in EXPECT_DIRS:
-        out += sorted((ROOT / d).glob('*.a2_expect.json'))
+        out += sorted((ROOT / d).rglob('*.a2_expect.json'))
     return out
 
 
@@ -647,7 +651,7 @@ def main(argv=None):
         sdir = scenario_dir(path)
         scenario = json.loads((sdir / f"{doc['scenario']}.json").read_text())
         assignment = dict(enumerate_cases(scenario))[doc['case_id']]
-        key = f"{sdir.name}/{doc['scenario']}/{doc['case_id']}"
+        key = f"{sdir.relative_to(ROOT / 'gpu_engine').as_posix()}/{doc['scenario']}/{doc['case_id']}"
         try:
             case = run_case(sd, scenario, doc['case_id'], assignment)
         except Exception as exc:                       # a case that cannot run is reported, never skipped
