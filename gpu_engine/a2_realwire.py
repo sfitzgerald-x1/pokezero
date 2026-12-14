@@ -10,10 +10,11 @@ Design (the games, the seed mapping and the predicate are registered in a2_realw
   installed. Simulator truth at each boundary is the bridge's own `snapshot` (State.serializeBattle and the
   boundary requests), the same snapshot path the gate reads.
 - The choice policy is the gate's legal random choice (registration.choose) over the environment's legal actions.
-- Every chunk each owner's stream delivers goes, byte for byte and in order, into:
-  W: device_protocol_reference (Factory/Reference) built by observation_parity_gate.prepare_readers with the real
-     public source (real-source K1 law prior, no literal prior), the recipe's vocabulary and masks, fed through
-     observation_parity_gate.feed_owner, which consumes win/tie as the live owning actor does;
+- Every raw transport chunk each owner's stream delivers (one per bridge stream event) goes, byte for byte, in order and
+  chunk by chunk, into:
+  W: device_protocol_reference.Factory.backend_game (the live owning actor's JaxBackend), built by
+     observation_parity_gate.prepare_readers with the recipe's set source, vocabulary and masks; its own ingest
+     segments at every request and consumes win/tie as terminal lifecycle controls;
   P: a2_python_view.PythonOwner (pokezero.showdown with pokezero.belief): every non-request line through `feed`, the
      seat's own request (the last |request| line of its own stream) through its request port `view`.
   Nothing is projected, rewritten, filtered or removed. The raw journals are kept (journals/).
@@ -22,6 +23,11 @@ Design (the games, the seed mapping and the predicate are registered in a2_realw
 - Anchors: a2_anchors.AnchorTracker over a2_records.Boundary(source='realwire') at every boundary, with W and P facts
   (a2_facts.facts_W, a2_python_view.facts_P). D facts are absent: there is no engine replay of server-generated teams.
 - The terminal lifecycle is validated per owner from the raw journal and the server log (registration.lifecycle_check).
+- Every boundary re-derives each owner's projection from the server log (a2_wire.owner_channels) and checks it against
+  the captured stream (row transcript_check).
+- OFFLINE REPLAY (--replay-of ONLINE_RUN_DIR): no server. W and P are built from empty history and fed the online run's
+  persisted raw chunks (journals/, in their original chunk boundaries, literal requests included); the anchors read
+  the persisted snapshots (snapshots/). The run writes the same rows and facts, plus replay_equality.json.
 
 Outputs (--out, created fresh): run.json, games.jsonl, rows.jsonl, anchors.jsonl, boundaries.jsonl.gz (no battle
 body: its sha256), facts.jsonl.gz, pw_columns.json, journals/<case>.json.gz (both owners' raw chunks, the omniscient
@@ -72,16 +78,20 @@ def _peak_rss_gib():
 class Game:
     """One registered game: the server, both owners' W and P readers, the anchor tracker, and its records."""
 
-    def __init__(self, i, readers, showdown, node, capabilities, source_tree, *, request_cap, manifest=None):
+    def __init__(self, i, readers, showdown, node, capabilities, source_tree, *, request_cap, manifest=None,
+                 online=True):
         from pokezero.local_showdown import LocalShowdownConfig
-        from .finite_stream_comparison import OwningShowdownEnv
         from .a2_python_view import PythonOwner
         from . import a2_anchors
         self.i, self.readers, self.request_cap = i, readers, request_cap
         self.mapping = reg.seed_mapping(i)
         self.case = reg.case_id(i)
         self.law_on = readers.recipe['set_posterior_law'] is not None
-        self.env = OwningShowdownEnv(LocalShowdownConfig(showdown_root=showdown, node_binary=node))
+        # Online: one local server. Offline (replay): no server; the persisted raw chunks and snapshots drive the game.
+        self.env = _chunk_env_class()(LocalShowdownConfig(showdown_root=showdown, node_binary=node)) if online else None
+        self.streams = [[], []]          # each owner's whole stream so far, exactly as fed
+        self.raw_consumed = [0, 0]
+        self.log_len = 0
         # W through the live owning actor's own backend (live_protocol_actor.JaxBackend.ingest): it segments the
         # channel at every request and consumes |win|/|tie| as terminal lifecycle controls.
         self.w = [readers.factory.backend_game(owner_side=s, stream_id=1 + 2 * i + s, battle_id=f'{self.case}:p{s + 1}')
@@ -96,8 +106,8 @@ class Game:
             extra['own_pp_readers'] = ('W', 'P') if readers.recipe['self_moves'] else ()
         self.tracker = a2_anchors.AnchorTracker(self.case, manifest, capabilities=capabilities, source=reg.SOURCE,
                                                 source_tree=source_tree, **extra)
-        self.consumed = [0, 0]
         self.chunks = [[], []]
+        self.offline = None              # replay: [(battle, boundary requests, raw chunks per owner)] in step order
         self.rows, self.anchor_rows, self.boundaries, self.facts = [], [], [], []
         self.snapshots = []
         self.w_refusal_rows = []
@@ -106,22 +116,27 @@ class Game:
         self.ledger = ColumnLedger()
 
     # ------------------------------------------------------------------------------------------------- one boundary
-    def _delta(self):
+    def _take_chunks(self):
+        """Online: each owner's raw transport chunks (one per bridge stream event) received since the last boundary."""
         out = []
         for s in (0, 1):
-            lines = self.env.owner_transcripts[s]
-            out.append(list(lines[self.consumed[s]:]))
-            self.consumed[s] = len(lines)
+            chunks = self.env.owner_raw_chunks[s]
+            out.append([list(c) for c in chunks[self.raw_consumed[s]:]])
+            self.raw_consumed[s] = len(chunks)
         return out
 
-    def _feed(self, s, lines, step):
-        w_ref = self.w[s].feed(list(lines))
+    def _feed(self, s, chunks, step):
+        """Each raw chunk, in order, into W (the owning backend's own ingest) and P (its non-request lines; P takes
+        its requests through its request port). Refusals are sticky inside each reader; the first is kept."""
         from .a2_python_view import PRefused
-        p_ref = None
-        try:
-            self.p[s].feed([x for x in lines if not x.startswith('|request|')], step=step)
-        except PRefused as error:
-            p_ref = error.reason
+        w_ref = p_ref = None
+        for chunk in chunks:
+            r = self.w[s].feed(list(chunk))
+            w_ref = w_ref or r
+            try:
+                self.p[s].feed([x for x in chunk if not x.startswith('|request|')], step=step)
+            except PRefused as error:
+                p_ref = p_ref or error.reason
         return w_ref, p_ref
 
     def _views(self, s, request, step):
@@ -134,24 +149,35 @@ class Game:
             p_ref = error.reason
         return w_arrays, w_ref, p_view, p_ref
 
-    def boundary(self, step, snapshot, physical, *, terminal):
+    def boundary(self, step, battle, sim_requests, chunks, physical, *, terminal):
         import jax
         from . import a2_facts
+        from .a2_digest import leaves_digest
         from .a2_python_view import compare_PW, facts_P
-        from .a2_wire import request_species
+        from .a2_wire import owner_channels, request_species
         from .observation_parity_gate import lane_identities
         rd = self.readers
-        battle = snapshot.bridge_snapshot['battle']
-        sim_requests = snapshot.bridge_snapshot.get('boundaryRequests') or {}
-        delta = self._delta()
+        sim_requests = sim_requests or {}
+        delta = [[x for c in chunks[s] for x in c] for s in (0, 1)]
         for s in (0, 1):
-            self.chunks[s].append(dict(step=step, lines=delta[s]))
+            self.chunks[s].append(dict(step=step, chunks=chunks[s], lines=delta[s]))
+            self.streams[s].extend(delta[s])
+        # The owner projection re-derived from the server's own log over this interval (the simulator's channel rule),
+        # checked against what each owner's stream actually carried (requests excluded).
+        log = list(battle.get('log') or ())
+        derived = owner_channels(log[self.log_len:])
+        self.log_len = len(log)
         requests = []
         facts_w, facts_p = [], []
         for s in (0, 1):
             player = 'p%d' % (s + 1)
-            w_feed_ref, p_feed_ref = self._feed(s, delta[s], step)
-            stream_request = _last_request(self.env.owner_transcripts[s])
+            captured = [x for x in delta[s] if not x.startswith('|request|')]
+            transcript = 'pass' if captured == derived[s] else 'fail'
+            if transcript == 'fail':
+                self.problems.append(dict(step=step, seat=s, problem='the owner stream differs from the projection of '
+                                          'the server log', derived=_sha(derived[s]), captured=_sha(captured)))
+            w_feed_ref, p_feed_ref = self._feed(s, chunks[s], step)
+            stream_request = _last_request(self.streams[s])
             server_request = sim_requests.get(player)
             if not terminal and stream_request != server_request:
                 self.problems.append(dict(step=step, seat=s, problem='the stream request differs from the server '
@@ -163,7 +189,8 @@ class Game:
                        turn=int(battle.get('turn') or 0), sim_requested=requested, sim_wait=wait,
                        sim_force_switch=forced, sim_kind=kind,
                        request_sha256=None if stream_request is None or terminal else _sha(stream_request),
-                       owner_lines_sha256=_sha(delta[s]), owner_lines=len(delta[s]),
+                       owner_lines_sha256=_sha(delta[s]), owner_lines=len(delta[s]), owner_chunks=len(chunks[s]),
+                       transcript_check=transcript, d_row_sha256=None, w_obs_sha256=None, p_obs_sha256=None,
                        w_refusal=w_feed_ref, p_refusal=p_feed_ref, pw=None, tail=None)
             w_arrays = p_view = None
             if terminal:
@@ -174,6 +201,10 @@ class Game:
                 w_arrays, w_ref, p_view, p_ref = self._views(s, stream_request, step)
                 row['w_refusal'] = row['w_refusal'] or w_ref
                 row['p_refusal'] = row['p_refusal'] or p_ref
+                if w_arrays is not None:
+                    row['w_obs_sha256'] = leaves_digest({k: np.asarray(v) for k, v in w_arrays.items()})
+                if p_view is not None:
+                    row['p_obs_sha256'] = leaves_digest({k: np.asarray(v) for k, v in p_view.items()})
                 if w_arrays is None or row['w_refusal'] is not None:
                     row['class'] = 'W_REFUSED'
                 elif p_view is None or row['p_refusal'] is not None:
@@ -238,7 +269,7 @@ class Game:
         self.anchor_rows.extend(rows)
         # The simulator truth the anchors read at this boundary, kept whole so W, P and the anchors can re-run on CPU.
         self.snapshots.append(dict(schema='pokezero.a2.realwire_snapshot.v1', case=self.case, step=int(step),
-                                   battle=battle, boundary_requests=sim_requests))
+                                   battle=battle, boundary_requests=sim_requests, terminal=bool(terminal)))
         self.boundaries.append(dict(R.to_jsonable(b._replace(battle=None, facts=None)), schema=R.SCHEMA_BOUNDARY,
                                     battle_sha256=_sha(battle)))
         self.facts.append(dict(schema='pokezero.a2.boundary_facts.v1', source=reg.SOURCE, case=self.case, step=step,
@@ -255,33 +286,54 @@ class Game:
         step = 0
         battle = None
         try:
-            self.env.owner_transcripts = [[], []]
-            self.env.reset(seed=self.mapping['team_seed'], format_id=reg.FORMAT_ID)
-            snapshot = self.env.snapshot()
-            battle = snapshot.bridge_snapshot['battle']
+            if self.env is not None:
+                self.env.owner_transcripts = [[], []]
+                self.env.owner_raw_chunks = [[], []]
+                self.env.reset(seed=self.mapping['team_seed'], format_id=reg.FORMAT_ID)
+                snapshot = self.env.snapshot()
+                battle = snapshot.bridge_snapshot['battle']
+                sim_requests = snapshot.bridge_snapshot.get('boundaryRequests')
+            else:
+                # offline: the persisted boundaries, in step order, with their raw chunks
+                boundaries = iter(self.offline)
+                battle, sim_requests, offline_chunks = next(boundaries)
             record['seed_problems'] = reg.verify_server_seeds(self.i, battle)
             physical = tuple(tuple(_toid(p['set']['species']) for p in side['pokemon']) for side in battle['sides'])
             record['physical_species'] = physical
             record['report_percentages'] = battle.get('reportPercentages')
             record['report_exact_hp'] = battle.get('reportExactHP')
             while True:
-                ended = bool(battle.get('ended')) or self.env.terminal() is not None
-                battle = self.boundary(step, snapshot, physical, terminal=ended)
+                if self.env is not None:
+                    ended = bool(battle.get('ended')) or self.env.terminal() is not None
+                    chunks = self._take_chunks()
+                else:
+                    ended = bool(battle.get('ended'))
+                    chunks = offline_chunks
+                self.boundary(step, battle, sim_requests, chunks, physical, terminal=ended)
                 if ended:
                     break
                 if step >= self.request_cap:
                     record['status'] = 'request_cap'
                     break
-                requested = set(self.env.requested_players())
-                server = {('p1', 'p2')[r['seat']] for r in self.rows[-2:] if r['sim_requested']}
-                if requested != server:
-                    self.problems.append(dict(step=step, problem='environment and server requested seats differ',
-                                              env=sorted(requested), server=sorted(server)))
-                legal = {p: [a for a, ok in enumerate(self.env.legal_actions(p)) if ok] for p in requested}
-                self.env.step(choose(rng, requested, legal))
-                step += 1
-                snapshot = self.env.snapshot()
-                battle = snapshot.bridge_snapshot['battle']
+                if self.env is not None:
+                    requested = set(self.env.requested_players())
+                    server = {('p1', 'p2')[r['seat']] for r in self.rows[-2:] if r['sim_requested']}
+                    if requested != server:
+                        self.problems.append(dict(step=step, problem='environment and server requested seats differ',
+                                                  env=sorted(requested), server=sorted(server)))
+                    legal = {p: [a for a, ok in enumerate(self.env.legal_actions(p)) if ok] for p in requested}
+                    self.env.step(choose(rng, requested, legal))
+                    step += 1
+                    snapshot = self.env.snapshot()
+                    battle = snapshot.bridge_snapshot['battle']
+                    sim_requests = snapshot.bridge_snapshot.get('boundaryRequests')
+                else:
+                    step += 1
+                    try:
+                        battle, sim_requests, offline_chunks = next(boundaries)
+                    except StopIteration:
+                        record['status'] = 'replay_truncated'
+                        break
             self.anchor_rows.extend(self.tracker.finish() or ())
             if record['status'] is None:
                 terminal = [x for x in battle.get('log', ()) if x.startswith('|win|') or x == '|tie']
@@ -290,10 +342,15 @@ class Game:
                 record['terminal_line'] = terminal[-1] if terminal else None
                 record['winner'] = battle.get('winner')
             record['request_steps'] = step
+            if self.env is not None:
+                for s in (0, 1):
+                    if list(self.env.owner_transcripts[s]) != self.streams[s]:
+                        self.problems.append(dict(seat=s, problem='owner lines arrived outside every boundary',
+                                                  received=len(self.env.owner_transcripts[s]), fed=len(self.streams[s])))
             lifecycle = {}
             for s in (0, 1):
                 ok, rec = reg.lifecycle_check(
-                    list(self.env.owner_transcripts[s]), list(battle.get('log', ())),
+                    list(self.streams[s]), list(battle.get('log', ())),
                     w_prefix_sha256=self.w[s].prefix.hexdigest(),
                     w_terminal_line=self.w[s].terminal_line,
                     w_held_line=bool(self.w[s].backend.held_public_line),
@@ -303,7 +360,7 @@ class Game:
             # No adaptation: every owner line reached W's owning backend (which consumes win/tie itself as a control).
             removed = {}
             for s in (0, 1):
-                lines = list(self.env.owner_transcripts[s])
+                lines = list(self.streams[s])
                 want = {}
                 for x in lines:
                     pieces = x.split('|', 2)
@@ -339,7 +396,7 @@ class Game:
     def journal(self):
         return dict(case=self.case, mapping=self.mapping,
                     owner_chunks={'p1': self.chunks[0], 'p2': self.chunks[1]},
-                    owner_streams={'p1': list(self.env.owner_transcripts[0]), 'p2': list(self.env.owner_transcripts[1])},
+                    owner_streams={'p1': list(self.streams[0]), 'p2': list(self.streams[1])},
                     server_log=None if self.final_battle is None else list(self.final_battle.get('log', ())),
                     final_battle=self.final_battle)
 
@@ -350,9 +407,49 @@ class Game:
             except Exception:
                 pass
         try:
-            self.env.close()
+            if self.env is not None:
+                self.env.close()
         except Exception:
             pass
+
+
+def _chunk_env_class():
+    """finite_stream_comparison.OwningShowdownEnv, also keeping each owner's raw transport chunks (one per bridge stream
+    event, in arrival order). It changes neither the simulator, the bridge nor the base class's handling."""
+    from .finite_stream_comparison import OwningShowdownEnv
+
+    class ChunkEnv(OwningShowdownEnv):
+        def __init__(self, config):
+            self.owner_raw_chunks = [[], []]
+            super().__init__(config)
+
+        def _apply_event(self, event):
+            before = [len(t) for t in self.owner_transcripts]
+            result = super()._apply_event(event)
+            for s in (0, 1):
+                if len(self.owner_transcripts[s]) > before[s]:
+                    self.owner_raw_chunks[s].append(list(self.owner_transcripts[s][before[s]:]))
+            return result
+    return ChunkEnv
+
+
+def load_offline(run_dir, case):
+    """The persisted boundaries of one online game: [(battle, boundary requests, (p1 chunks, p2 chunks))] in step
+    order, from snapshots/<case>.jsonl.gz and journals/<case>.json.gz. Refuses a record without raw chunk boundaries."""
+    name = case.replace(':', '_')
+    with gzip.open(Path(run_dir) / 'journals' / f'{name}.json.gz', 'rt') as f:
+        journal = json.load(f)
+    with gzip.open(Path(run_dir) / 'snapshots' / f'{name}.jsonl.gz', 'rt') as f:
+        snaps = [json.loads(line) for line in f if line.strip()]
+    per_owner = [journal['owner_chunks']['p1'], journal['owner_chunks']['p2']]
+    if any('chunks' not in e for owner in per_owner for e in owner):
+        raise ValueError(f'{case}: the online record has no raw chunk boundaries')
+    out = []
+    for k, snap in enumerate(snaps):
+        if snap['step'] != k or per_owner[0][k]['step'] != k or per_owner[1][k]['step'] != k:
+            raise ValueError(f'{case}: persisted boundaries are not in step order at {k}')
+        out.append((snap['battle'], snap['boundary_requests'], (per_owner[0][k]['chunks'], per_owner[1][k]['chunks'])))
+    return out
 
 
 class _RecipeManifest:
@@ -377,6 +474,82 @@ def _own_pp(manifest):
     return a2_applicability.own_pp_readers_from(manifest)
 
 
+def _file_sha(*names):
+    from .a2_digest import leaves_digest
+    root = Path(__file__).resolve().parents[1]
+    blobs = {}
+    for name in names:
+        path = root / name
+        blobs[name] = np.frombuffer(path.read_bytes(), dtype=np.uint8) if path.exists() else np.zeros(0, np.uint8)
+    return leaves_digest(blobs)
+
+
+def replay_receipt(online_dir, offline_dir, header):
+    """The replay-equality receipt (pokezero.a2.replay_equality.v1) of one offline replay against its online run.
+    Conditions: (a) the coordinate set (case, step, seat, reader) equal; (b) every W and P observation byte-identical
+    (per-row a2_digest of all view arrays); (c) every class, refusal and terminal handling identical; (d) every facts
+    record identical; (e) the owner projection re-derived from the server log equals the captured streams offline and
+    the online check at every coordinate; (f) the stored D rows used online: none in this leg (no D)."""
+    from .a2_digest import leaves_digest
+
+    def rows_of(d):
+        return reg.read_jsonl(Path(d) / 'rows.jsonl')
+
+    def facts_of(d):
+        with gzip.open(Path(d) / 'facts.jsonl.gz', 'rt') as f:
+            return [json.loads(line) for line in f if line.strip()]
+
+    def digest_lines(items):
+        return hashlib.sha256(''.join(R.canonical_line(x) for x in items).encode()).hexdigest()
+
+    on_rows, off_rows = rows_of(online_dir), rows_of(offline_dir)
+    on_facts, off_facts = facts_of(online_dir), facts_of(offline_dir)
+    key = lambda r: (r['case'], r['step'], r['seat'])
+
+    def coords(rows):
+        out = set()
+        for r in rows:
+            for reader in ('W', 'P'):
+                out.add(key(r) + (reader,))
+        return out
+    on_by, off_by = {key(r): r for r in on_rows}, {key(r): r for r in off_rows}
+    cond = {}
+    cond['a'] = coords(on_rows) == coords(off_rows) and len(on_by) == len(on_rows) and len(off_by) == len(off_rows)
+    common = sorted(set(on_by) & set(off_by))
+    cond['b'] = cond['a'] and all(on_by[k].get('w_obs_sha256') == off_by[k].get('w_obs_sha256')
+                                  and on_by[k].get('p_obs_sha256') == off_by[k].get('p_obs_sha256') for k in common)
+    refusal_fields = ('class', 'w_refusal', 'p_refusal', 'sim_requested', 'sim_kind')
+    cond['c'] = cond['a'] and all(all(on_by[k].get(f) == off_by[k].get(f) for f in refusal_fields) for k in common)
+    fkey = lambda f: (f['case'], f['step'])
+    on_f, off_f = {fkey(f): f['facts'] for f in on_facts}, {fkey(f): f['facts'] for f in off_facts}
+    cond['d'] = on_f == off_f
+    log_vs_streams = all(r.get('transcript_check') == 'pass' for r in off_rows)
+    log_vs_online = cond['a'] and all(on_by[k].get('transcript_check') == off_by[k].get('transcript_check') == 'pass'
+                                      for k in common)
+    cond['e'] = log_vs_streams and log_vs_online
+    d_online = sorted({r.get('d_row_sha256') for r in on_rows if r.get('d_row_sha256')})
+    cond['f'] = 'not_applicable' if not d_online else False
+    tool = _file_sha('gpu_engine/a2_realwire.py', 'gpu_engine/a2_realwire_registration.py')
+    leg = dict(run=Path(online_dir).name, kind=header.get('kind'), replay_tool_sha256=tool,
+               online=dict(rows_sha256=digest_lines(on_rows), facts_sha256=digest_lines(on_facts)),
+               offline=dict(rows_sha256=digest_lines(off_rows), facts_sha256=digest_lines(off_facts)),
+               coordinates_online=len(coords(on_rows)), coordinates_offline=len(coords(off_rows)),
+               conditions=cond, d_row_digests_used_online=d_online,
+               projection=dict(log_vs_online=log_vs_online, log_vs_streams=log_vs_streams, steps=len(coords(off_rows))),
+               differences=[dict(coordinate=list(k), fields=[f for f in ('w_obs_sha256', 'p_obs_sha256') + refusal_fields
+                                                           if on_by[k].get(f) != off_by[k].get(f)])
+                            for k in common if any(on_by[k].get(f) != off_by[k].get(f)
+                                                   for f in ('w_obs_sha256', 'p_obs_sha256') + refusal_fields)][:50])
+    ok = all(v is True or v == 'not_applicable' for v in cond.values())
+    return dict(schema='pokezero.a2.replay_equality.v1', head=header.get('source_tree'), replay_tool_sha256=tool,
+                backends=dict(W=_file_sha('gpu_engine/device_protocol_reference.py',
+                                          'src/pokezero/live_protocol_actor.py',
+                                          'src/pokezero/recorded_encoder_runner.py'),
+                              P=_file_sha('gpu_engine/a2_python_view.py', 'src/pokezero/live_protocol_actor.py',
+                                          'src/pokezero/local_showdown.py')),
+                legs=[leg], verdict='pass' if ok else 'fail')
+
+
 def _games(text):
     first, last = (int(x) for x in text.split(':'))
     if not 0 <= first <= last < reg.GAMES:
@@ -387,6 +560,9 @@ def _games(text):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--games', type=_games, required=True, help='FIRST:LAST registered game indices (0..19)')
+    p.add_argument('--replay-of', default=None, metavar='ONLINE_RUN_DIR',
+                   help='OFFLINE replay: no server; W and P from empty history fed the online run\'s persisted raw chunks '
+                        'and literal requests, anchors from its snapshots; writes the replay-equality receipt')
     p.add_argument('--pool', required=True, help='a pool .npz built at the December simulator (metadata only)')
     p.add_argument('--showdown-root', required=True)
     p.add_argument('--node', default='node')
@@ -597,7 +773,17 @@ def main(argv=None):
                       'the bridge drops empty lines when it splits a stream chunk into lines (scripts/battle_bridge.mjs '
                       'emitStreamChunk); every non-empty line is kept',
                       'D is not in this leg: the server generates the teams, so there is no engine replay of them'],
-                  games=[], started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), prepare_seconds=prepared)
+                  games=[], started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), prepare_seconds=prepared,
+                  w_p_source='online')
+    if a.replay_of is not None:
+        online = json.loads((Path(a.replay_of) / 'run.json').read_text())
+        strip = lambda r: {k: v for k, v in r.items() if k not in ('category_vocabulary', 'recipe_sha256')}
+        if strip(online['recipe']) != strip(recipe) or (online['recipe']['category_vocabulary']['sha256']
+                                                        != recipe['category_vocabulary']['sha256']):
+            raise SystemExit('refused: the replay recipe differs from the online run\'s')
+        header.update(w_p_source='offline_replay', replay=dict(online_run=Path(a.replay_of).name, receipt_sha256=None),
+                      kind=online['kind'], diagnostic=online.get('diagnostic'))
+        a.games = [i for i in a.games if i in online.get('games', [])]
     rows_f = (out / 'rows.jsonl').open('x')
     games_f = (out / 'games.jsonl').open('x')
     anchors_f = (out / 'anchors.jsonl').open('x')
@@ -611,7 +797,9 @@ def main(argv=None):
             stopped = dict(before_game=i, seconds=time.monotonic() - started)
             break
         game = Game(i, readers, a.showdown_root, a.node, capabilities, source_tree, request_cap=a.request_cap,
-                    manifest=manifest)
+                    manifest=manifest, online=a.replay_of is None)
+        if a.replay_of is not None:
+            game.offline = load_offline(a.replay_of, game.case)
         try:
             record = game.play()
         finally:
@@ -651,6 +839,12 @@ def main(argv=None):
     (out / 'pw_columns.json').write_text(json.dumps(ledger.document(), indent=1, sort_keys=True))
     header.update(stopped=stopped, finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                   wall_seconds=time.monotonic() - started, peak_rss_gib=_peak_rss_gib())
+    if a.replay_of is not None:
+        receipt = replay_receipt(Path(a.replay_of), out, header)
+        blob = json.dumps(receipt, indent=1, sort_keys=True).encode()
+        (out / 'replay_equality.json').write_bytes(blob)
+        header['replay']['receipt_sha256'] = hashlib.sha256(blob).hexdigest()
+        print(json.dumps(dict(replay_verdict=receipt['verdict'], conditions=receipt['legs'][0]['conditions'])))
     (out / 'run.json').write_text(json.dumps(header, indent=1, sort_keys=True))
     # This shard's verdict over its own games (the leg's verdict needs all 20; see the registration module).
     games = reg.read_jsonl(out / 'games.jsonl')
