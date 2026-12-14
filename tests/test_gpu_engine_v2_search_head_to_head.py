@@ -213,7 +213,12 @@ class ChampionMirrorTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest import mock
         from gpu_engine import champion_evaluator
-        calls = [];evaluator = SimpleNamespace(archive_sha256='a' * 64, checkpoint_sha256='c' * 64, params={'w': 1}, header=lambda: {'kind': 'champion'})
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
+        meta = {}
+        set_source.write_declaration(meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
+        calls = [];evaluator = SimpleNamespace(archive_sha256='a' * 64, checkpoint_sha256='c' * 64, params={'w': 1}, meta=meta, header=lambda: {'kind': 'champion'})
         with mock.patch.object(champion_evaluator, 'load_from_arguments', lambda args: calls.append('load') or evaluator), \
                 mock.patch.object(champion_evaluator, 'check_binding', lambda e, catalog: calls.append(('bind', e is evaluator, catalog)) or True):
             got, record, params = h2h.champion_setup(SimpleNamespace(), 'CATALOG')

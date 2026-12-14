@@ -10,8 +10,16 @@ import unittest
 from unittest.mock import patch
 
 from gpu_engine import v2_head_to_head as h2h
-from pokezero import v5_run
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero import mechanics_revision, set_source, v5_run
 from test_v5_run import plan
+
+
+def _declare_december(metadata):
+    doc = dict(metadata)
+    set_source.write_declaration(doc, 'sets-24c80eef')
+    mechanics_revision.write_declaration(doc, ENGINE_MECHANICS_REVISION)
+    return doc
 
 
 class HeadToHeadEncodingTests(unittest.TestCase):
@@ -21,14 +29,18 @@ class HeadToHeadEncodingTests(unittest.TestCase):
         iterations = tuple(tuple(replace(batch, games=tuple(
             replace(game, stream_id=game.stream_id + h2h.SWAP_OFFSET) for game in batch.games))
             for batch in iteration) for iteration in original.iterations)
-        recipe = replace(original, iterations=iterations, self_moves=enabled)
+        recipe = replace(original, iterations=iterations, self_moves=enabled,
+                         set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+        metadata = tuple(_declare_december(meta) for meta in metadata)
         configs = (recipe.model, replace(recipe.model, replicate=1))
         actors = [v5_run.Snapshot(0, 'actor.pt', 'a' * 64, 'actor.npz', digest * 64,
                   v5_run._sha(config.metadata())) for digest, config in zip('bc', configs)]
         if bad_model:
             actors[1] = replace(actors[1], model_sha256='d' * 64)
         tables = object()
+        dec_meta = _declare_december({'source_commit_label': ENGINE_MECHANICS_REVISION})
         prepared = SimpleNamespace(engine_tables=object(), observation_tables=tables, source_sha256='e' * 64,
+            metadata_json=json.dumps(dec_meta),
             catalog=SimpleNamespace(masks=SimpleNamespace(self_moves=enabled if catalog is None else catalog)))
         context = dict(plan=recipe, prepared=prepared, pool=object(), gender=None)
         weights = (object(), object())
