@@ -148,10 +148,13 @@ class ProfileShapeTests(unittest.TestCase):
         class Pair(tuple):
             pass
 
+        class Real(float):
+            pass
+
         for change in (dict(value_hidden=[512, 512]), dict(value_hidden=Pair((512, 512))), dict(value_hidden=(512,)),
                        dict(value_hidden=(512, 512, 512)), dict(value_hidden=(512.0, 512)), dict(value_hidden=(Int(512), 512)),
                        dict(value_bins=True), dict(value_bins=101.0), dict(value_bins=Int(101)), dict(dropout=Int(0)),
-                       dict(dropout='0.1'), dict(dropout=None)):
+                       dict(dropout='0.1'), dict(dropout=None), dict(dropout=Real(.1))):
             with self.subTest(change=change):
                 refuses(self, 'declared run shape', lambda: check_profile_model(model(**change)))
         for omitted in ('expert_width', 'value_hidden', 'value_bins', 'dropout', 'width'):

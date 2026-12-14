@@ -162,32 +162,33 @@ class WorkerTests(unittest.TestCase):
         self.assertIs(run.checked_run_shapes(), run.RUN_SHAPES)
         self.assertEqual(run.RUN_SHAPES_SHA256, hashlib.sha256(b'[[512,3,8,512],[512,6,8,2048]]').hexdigest())
         self.assertEqual(list(inspect.signature(run.checked_run_shapes).parameters), [])
+        pin = 'differs from its reviewed pin'      # each case names the check that must refuse it first
         bad = {
-            'a shape not registered today': good + ((512, 3, 8, 2048),),
-            'a missing entry': good[:1],
-            'a duplicated entry': (good[0], good[1], good[1]),
-            'a changed dimension': (good[0], (512, 6, 8, 1024)),
-            'reordered entries': (good[1], good[0]),
-            'a list registry': [good[0], good[1]],
-            'a tuple subclass registry': Shapes(good),
-            'a list-like registry': UserList(good),
-            'an empty registry': (),
-            'a list entry': (list(good[0]), good[1]),
-            'a tuple subclass entry': (Shapes(good[0]), good[1]),
-            'an over-long entry': (good[0] + (2048,), good[1]),
-            'a shortened entry': (good[0][:3], good[1]),
-            'a bool dimension': ((512, True, 8, 512), good[1]),
-            'a float dimension': ((512.0, 3, 8, 512), good[1]),
-            'an int subclass dimension': ((Int(512), 3, 8, 512), good[1]),
-            'a str dimension': (('512', 3, 8, 512), good[1]),
-            'a zero dimension': ((512, 0, 8, 512), good[1]),
+            'a shape not registered today': (good + ((512, 3, 8, 2048),), pin),
+            'a missing entry': (good[:1], pin),
+            'a duplicated entry': ((good[0], good[1], good[1]), 'repeats an entry'),
+            'a changed dimension': ((good[0], (512, 6, 8, 1024)), pin),
+            'reordered entries': ((good[1], good[0]), pin),
+            'a list registry': ([good[0], good[1]], 'must be a nonempty tuple'),
+            'a tuple subclass registry': (Shapes(good), 'must be a nonempty tuple'),
+            'a list-like registry': (UserList(good), 'must be a nonempty tuple'),
+            'an empty registry': ((), 'must be a nonempty tuple'),
+            'a list entry': ((list(good[0]), good[1]), 'tuple of four dimensions'),
+            'a tuple subclass entry': ((Shapes(good[0]), good[1]), 'tuple of four dimensions'),
+            'an over-long entry': ((good[0] + (2048,), good[1]), 'tuple of four dimensions'),
+            'a shortened entry': ((good[0][:3], good[1]), 'tuple of four dimensions'),
+            'a bool dimension': (((512, True, 8, 512), good[1]), 'must be a positive int'),
+            'a float dimension': (((512.0, 3, 8, 512), good[1]), 'must be a positive int'),
+            'an int subclass dimension': (((Int(512), 3, 8, 512), good[1]), 'must be a positive int'),
+            'a str dimension': ((('512', 3, 8, 512), good[1]), 'must be a positive int'),
+            'a zero dimension': (((512, 0, 8, 512), good[1]), 'must be a positive int'),
         }
         carrier = NS(width=512, layers=3, attention_heads=8, expert_width=512)
-        for label, registry in bad.items():
+        for label, (registry, pattern) in bad.items():
             with self.subTest(label):
                 with patch.object(run, 'RUN_SHAPES', registry):
-                    refuses(self, 'RUN_SHAPES', run.checked_run_shapes)
-                    refuses(self, 'RUN_SHAPES', lambda: run.declared_run_shape(carrier))
+                    refuses(self, pattern, run.checked_run_shapes)
+                    refuses(self, pattern, lambda: run.declared_run_shape(carrier))
 
     def test_run_shape_validates_every_dimension(self):
         class Int(int):

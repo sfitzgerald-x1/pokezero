@@ -78,6 +78,14 @@ def fake_git(head, status=''):
     return run_
 
 
+def accepts(test, call):
+    """call() must return; any exception fails the test (it does not error it)."""
+    try:
+        return call()
+    except Exception as error:  # noqa: BLE001
+        test.fail(f'expected acceptance, got {type(error).__name__}: {error}')
+
+
 @unittest.skipIf(torch is None, 'requires Torch')
 class ScratchInitializerTests(unittest.TestCase):
     @classmethod
@@ -196,53 +204,6 @@ class ScratchInitializerTests(unittest.TestCase):
         self.assertNotEqual(other['checkpoint_sha256'], self.results[0]['checkpoint_sha256'])
         self.assertEqual(other['model_sha256'], self.results[0]['model_sha256'])
 
-    # -- B1: producer source ---------------------------------------------------------------------------------------
-    def test_the_producer_source_check(self):
-        root = Path(self.directory.name)
-        verify = lambda **kw: self.tool.verify_source(**dict(dict(commit=COMMIT, archive=self.source['source_archive'],
-                                                                  archive_sha256=self.source['source_archive_sha256']), **kw))
-        # The git branch: HEAD read, the three paths clean.
-        with patch.object(self.tool.subprocess, 'run', side_effect=fake_git(COMMIT)):
-            self.assertEqual(verify(), 'git')
-        with patch.object(self.tool.subprocess, 'run', side_effect=fake_git('d' * 40)):
-            refuses(self, 'differs from the clean executing tree', verify)
-        # A dirty tree refuses; it never falls through to the launcher-declared commit.
-        with patch.object(self.tool.subprocess, 'run', side_effect=fake_git(COMMIT, ' M src/pokezero/v5_run.py\n')), \
-                patch.dict(os.environ, {'V2_SOURCE_COMMIT': COMMIT}):
-            refuses(self, 'differs from the clean executing tree', verify)
-        # The launcher branch: no git tree; the commit is the launcher's label, the archive check is the verification.
-        with patch.object(self.tool.subprocess, 'run', side_effect=no_git), patch.dict(os.environ, {'V2_SOURCE_COMMIT': COMMIT}):
-            self.assertEqual(verify(), 'launcher-declared')
-            refuses(self, 'launcher-recorded source', lambda: verify(commit='d' * 40))
-        with patch.object(self.tool.subprocess, 'run', side_effect=no_git), patch.dict(os.environ, {}, clear=True):
-            refuses(self, 'launcher-recorded source', verify)
-        with patch.object(self.tool.subprocess, 'run', side_effect=no_git), patch.dict(os.environ, {'V2_SOURCE_COMMIT': COMMIT}):
-            refuses(self, 'archive digest differs', lambda: verify(archive_sha256='0' * 64))
-            for label, files in {
-                'a source file altered under a retained digest': dict(self.files, **{'src/pokezero/v5_run.py': self.files['src/pokezero/v5_run.py'] + b'\n# x\n'}),
-                'the builder altered': dict(self.files, **{'scripts/build_v2_scratch_initializer.py': b'# another builder\n'}),
-                'the builder missing': {k: v for k, v in self.files.items() if not k.startswith('scripts/')},
-                'a package file missing': {k: v for k, v in self.files.items() if k != 'gpu_engine/v2_fused.py'},
-                'an extra package file': dict(self.files, **{'gpu_engine/extra_module.py': b'x = 1\n'}),
-            }.items():
-                with self.subTest(label):
-                    altered = write_archive(root / f'archive-{len(label)}-{hash(label) & 0xffff}.tgz', files)
-                    refuses(self, 'differs from the producer source archive',
-                            lambda: verify(archive=altered['source_archive'], archive_sha256=altered['source_archive_sha256']))
-            for bad in dict(commit='C' * 40, archive='relative.tgz', archive_sha256='A' * 64).items():
-                with self.subTest(bad=bad):
-                    refuses(self, 'producer source', lambda: verify(**dict([bad])))
-
-    def test_the_real_executing_tree_verifies_by_git(self):
-        root = tree_root()
-        git = lambda *a: subprocess.run(['git', '-C', str(root), *a], capture_output=True, text=True)
-        head = git('rev-parse', 'HEAD')
-        dirty = git('status', '--porcelain', '--', 'src/pokezero', 'gpu_engine', 'scripts/build_v2_scratch_initializer.py')
-        if head.returncode or dirty.stdout.strip():
-            self.skipTest('needs a clean git checkout of the executing tree')
-        self.assertEqual(self.tool.verify_source(commit=head.stdout.strip(), archive=self.source['source_archive'],
-                                                 archive_sha256=self.source['source_archive_sha256']), 'git')
-
     # -- B2: arm -----------------------------------------------------------------------------------------------------
     def test_the_arm_is_an_exact_str_and_the_published_arm_is_derived(self):
         class Alias(str):
@@ -259,9 +220,10 @@ class ScratchInitializerTests(unittest.TestCase):
             with self.subTest(label):
                 pattern = 'selected arm differs' if label == 'mismatch' else 'explicit str arm'
                 refuses(self, pattern, lambda: self.build(self.fresh(f'arm-{label}'), arm=arm))
-                refuses(self, pattern, lambda: self.tool.declared_plan(
-                    declaration=self.declaration['path'], declaration_sha256=self.declaration['sha256'],
-                    runtime=self.runtime['path'], runtime_sha256=self.runtime['sha256'], arm=arm))
+                with self.patched():
+                    refuses(self, pattern, lambda: self.tool.declared_plan(
+                        declaration=self.declaration['path'], declaration_sha256=self.declaration['sha256'],
+                        runtime=self.runtime['path'], runtime_sha256=self.runtime['sha256'], arm=arm))
         self.assertIs(type(self.results[0]['arm']), str)
         self.assertEqual(self.results[0]['arm'], self.recipe.model.arm + str(self.recipe.model.replicate))
 
@@ -396,7 +358,7 @@ class ScratchInitializerTests(unittest.TestCase):
             'arm str subclass': (dict(arm=Alias('B0')), 'explicit str arm'),
             'arm non-str': (dict(arm=b'B0'), 'explicit str arm'),
             'seed bool': (dict(seed=True), 'uint32 seed'),
-            'commit malformed': (dict(source_commit='C' * 40), 'producer source commit'),
+            'commit malformed': (dict(source_commit='C' * 40), '40 lowercase hex'),
             'archive digest': (dict(source_archive_sha256='0' * 64), 'archive digest differs'),
         }
         for label, (changes, pattern) in builder_cases.items():
@@ -424,6 +386,71 @@ class ScratchInitializerTests(unittest.TestCase):
                         refuses(self, 'declared model', lambda: v5_worker.load_inputs(
                             declaration=declared['path'], expected_declaration_sha256=declared['sha256'],
                             runtime=runtime['path'], expected_runtime_sha256=runtime['sha256'], arm='B0', enable_v5=True))
+
+
+class ProducerSourceTests(unittest.TestCase):
+    """verify_source on its own (no build): the executing tree against a source archive."""
+    @classmethod
+    def setUpClass(cls):
+        import build_v2_scratch_initializer as tool
+        cls.tool = tool
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.files = source_files(tree_root())
+        cls.source = write_archive(Path(cls.directory.name) / 'source.tgz', cls.files)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.directory.cleanup()
+
+    # -- B1: producer source ---------------------------------------------------------------------------------------
+    def test_the_producer_source_check(self):
+        root = Path(self.directory.name)
+        verify = lambda **kw: self.tool.verify_source(**dict(dict(commit=COMMIT, archive=self.source['source_archive'],
+                                                                  archive_sha256=self.source['source_archive_sha256']), **kw))
+        # The git branch: HEAD read, the three paths clean.
+        with patch.object(self.tool.subprocess, 'run', side_effect=fake_git(COMMIT)):
+            self.assertEqual(accepts(self, verify), 'git')
+        with patch.object(self.tool.subprocess, 'run', side_effect=fake_git('d' * 40)):
+            refuses(self, 'differs from the clean executing tree', verify)
+        # A dirty tree refuses; it never falls through to the launcher-declared commit.
+        with patch.object(self.tool.subprocess, 'run', side_effect=fake_git(COMMIT, ' M src/pokezero/v5_run.py\n')), \
+                patch.dict(os.environ, {'V2_SOURCE_COMMIT': COMMIT}):
+            refuses(self, 'differs from the clean executing tree', verify)
+        # The launcher branch: no git tree; the commit is the launcher's label, the archive check is the verification.
+        with patch.object(self.tool.subprocess, 'run', side_effect=no_git), patch.dict(os.environ, {'V2_SOURCE_COMMIT': COMMIT}):
+            self.assertEqual(accepts(self, verify), 'launcher-declared')
+            refuses(self, 'launcher-recorded source', lambda: verify(commit='d' * 40))
+        with patch.object(self.tool.subprocess, 'run', side_effect=no_git), patch.dict(os.environ, {}, clear=True):
+            refuses(self, 'launcher-recorded source', verify)
+        with patch.object(self.tool.subprocess, 'run', side_effect=no_git), patch.dict(os.environ, {'V2_SOURCE_COMMIT': COMMIT}):
+            refuses(self, 'archive digest differs', lambda: verify(archive_sha256='0' * 64))
+            for label, files in {
+                'a source file altered under a retained digest': dict(self.files, **{'src/pokezero/v5_run.py': self.files['src/pokezero/v5_run.py'] + b'\n# x\n'}),
+                'the builder altered': dict(self.files, **{'scripts/build_v2_scratch_initializer.py': b'# another builder\n'}),
+                'the builder missing': {k: v for k, v in self.files.items() if not k.startswith('scripts/')},
+                'a package file missing': {k: v for k, v in self.files.items() if k != 'gpu_engine/v2_fused.py'},
+                'an extra package file': dict(self.files, **{'gpu_engine/extra_module.py': b'x = 1\n'}),
+            }.items():
+                with self.subTest(label):
+                    altered = write_archive(root / f'archive-{len(label)}-{hash(label) & 0xffff}.tgz', files)
+                    refuses(self, 'differs from the producer source archive',
+                            lambda: verify(archive=altered['source_archive'], archive_sha256=altered['source_archive_sha256']))
+            for bad, pattern in ((('commit', 'C' * 40), '40 lowercase hex'), (('commit', COMMIT[:39]), '40 lowercase hex'),
+                                 (('archive', 'relative.tgz'), 'absolute producer source archive'),
+                                 (('archive_sha256', 'A' * 64), '64 lowercase hex')):
+                with self.subTest(bad=bad):
+                    refuses(self, pattern, lambda: verify(**dict([bad])))
+
+    def test_the_real_executing_tree_verifies_by_git(self):
+        root = tree_root()
+        git = lambda *a: subprocess.run(['git', '-C', str(root), *a], capture_output=True, text=True)
+        head = git('rev-parse', 'HEAD')
+        dirty = git('status', '--porcelain', '--', 'src/pokezero', 'gpu_engine', 'scripts/build_v2_scratch_initializer.py')
+        if head.returncode or dirty.stdout.strip():
+            self.skipTest('needs a clean git checkout of the executing tree')
+        self.assertEqual(accepts(self, lambda: self.tool.verify_source(
+            commit=head.stdout.strip(), archive=self.source['source_archive'],
+            archive_sha256=self.source['source_archive_sha256'])), 'git')
 
 
 if __name__ == '__main__':
