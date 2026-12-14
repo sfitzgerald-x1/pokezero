@@ -1,0 +1,177 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n8_soundproof_roar",
+  "note": "N8 directed scenario at target 24c80eef: Roar (flags.sound, bypasssub) from December carriers Steelix and Blastoise into both December Soundproof holders (Exploud and Mr. Mime), plain and behind Substitute. Showdown Gen 3 inherits data/mods/gen7/abilities.ts:98-106 (onTryHit -> -immune [from] ability: Soundproof, return null).",
+  "teams": [
+    [
+      {
+        "species": "Steelix",
+        "moves": [
+          "roar",
+          "earthquake",
+          "protect",
+          "explosion"
+        ],
+        "ability": "Sturdy",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Blastoise",
+        "moves": [
+          "roar",
+          "surf",
+          "icebeam",
+          "protect"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Metagross",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ],
+        "ability": "Clear Body",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Suicune",
+        "moves": [
+          "splash",
+          "surf",
+          "icebeam",
+          "protect"
+        ],
+        "ability": "Pressure",
+        "item": "Leftovers"
+      }
+    ],
+    [
+      {
+        "species": "Exploud",
+        "moves": [
+          "splash",
+          "return",
+          "earthquake",
+          "protect"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Mr. Mime",
+        "moves": [
+          "splash",
+          "substitute",
+          "psychic",
+          "calmmind"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Metagross",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ],
+        "ability": "Clear Body",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Suicune",
+        "moves": [
+          "splash",
+          "surf",
+          "icebeam",
+          "protect"
+        ],
+        "ability": "Pressure",
+        "item": "Leftovers"
+      }
+    ]
+  ],
+  "script": [
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "switch 2",
+      "switch 2"
+    ],
+    [
+      "move 1",
+      "move 1"
+    ],
+    [
+      "move 1",
+      "move 2"
+    ]
+  ],
+  "axes": [],
+  "expect": {
+    "exact": true
+  },
+  "showdown_lines": {
+    "0": [
+      "|-immune|p2a: Exploud|[from] ability: Soundproof"
+    ],
+    "2": [
+      "|-immune|p2a: Mr. Mime|[from] ability: Soundproof"
+    ],
+    "3": [
+      "|-immune|p2a: Mr. Mime|[from] ability: Soundproof"
+    ]
+  },
+  "check_group": "soundproof_dealt_sound_moves"
+}

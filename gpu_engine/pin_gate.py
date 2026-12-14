@@ -1,16 +1,26 @@
 """Sprint acceptance gate: exact-match random play + directed scenarios + Grudge census at target.
 
-Measures the nine April -> December (24c80eef) mechanics causes from Showdown's own protocol,
+Measures the thirteen April -> December (24c80eef) class (i) mechanics causes (covering all
+fourteen documented entries; phazing raw-reset-Speed tie is counted as a sub-count of
+equal_speed_switch_in, not as a separate cause that can mismatch) from Showdown's own protocol,
 serialized battle state, and chance audit — never from engine code:
-  1. pressure_sleep_talk               Pressure with Sleep Talk calling a move into Pressure
-  2. white_herb_intimidate             White Herb + Intimidate at switch-in
-  3. encore_slower_after_moved         Slower Encore onto a target that already moved
-  4. simultaneous_weather_switch_in    Simultaneous weather-setter switch-ins (Turn > 0)
-  5. forecast_vs_air_lock_double_faint Forecast vs Air Lock / Cloud Nine on a double faint
-  6. spikes_ko_simultaneous_replacement Spikes KO during simultaneous replacement
-  7. knock_off_then_trick              Knock Off then Trick (and switch-in item strip)
-  8. equal_speed_switch_in             Equal-Speed switch-ins (counting each order taken)
-  9. grudge_recoil_ko                  Grudge on a recoil KO (census-exempt: 0 December sets)
+  1. pressure_sleep_talk                  Pressure extra PP from calling move (Sleep Talk)
+  2. white_herb_intimidate                White Herb cures Intimidate drop during switch-in
+  3. encore_slower_after_moved            Encore drops +1 duration when no move is queued
+  4. simultaneous_weather_switch_in       Turn > 0 simultaneous weather setters (last survives)
+  5. forecast_vs_air_lock_double_faint    Forecast vs Air Lock / Cloud Nine on double faint
+  6. spikes_ko_simultaneous_replacement   Spikes KO during simultaneous replacement
+  7. faster_entrant_ability_on_replacement Faster entrant Intimidate/Trace hits Spikes-KO replacement
+  8. knock_off_then_trick                 Knock Off then Trick (and switch-in item strip)
+  9. equal_speed_switch_in                Equal-Speed tied-sort timing (with phazing_drag_ties sub-count)
+ 10. grudge_recoil_ko                     Grudge on zero source HP at Faint (census-exempt: 0 December sets)
+ 11. sleep_skipped_time_switch_out        Gen 3 sleep skippedTime refund on switch-out
+ 12. pursuit_destiny_bond_win_check       Pursuit + Destiny Bond KO of Pursuer last Pokemon
+ 13. truant_two_state                     Truant volatile check diverging from truantTurn
+
+Pre-existing defect fixes (preexisting_trace_truant, preexisting_truant_departure) and other
+non-cause checks (soundproof_dealt_sound_moves, n16_inert_tie_proofs) run under
+additional_directed_checks and are never counted as April -> December changes.
 
 Closed receipt schema: pokezero.pin_gate_receipt.v2. Any cause with fewer than 20 total triggers is
 marked NOT CHECKED.
@@ -134,6 +144,27 @@ def _find_mon_by_species(battle: dict, side: int, species_id: str) -> dict | Non
     return None
 
 
+def _living_count(battle: dict, side: int) -> int:
+    sides = battle.get('sides') or ()
+    if side < 0 or side >= len(sides):
+        return 0
+    return sum(
+        1 for mon in (sides[side].get('pokemon') or ())
+        if not bool(mon.get('fainted')) and int(mon.get('hp', 0)) > 0
+    )
+
+
+def _living_bench_count(battle: dict, side: int) -> int:
+    sides = battle.get('sides') or ()
+    if side < 0 or side >= len(sides):
+        return 0
+    mons = sides[side].get('pokemon') or ()
+    return sum(
+        1 for mon in mons[1:]
+        if not bool(mon.get('fainted')) and int(mon.get('hp', 0)) > 0
+    )
+
+
 def _switch_species_id(parts: list[str]) -> str:
     """Extract canonical species id from |switch|p1a: Nick|Species, L75, ...|hp."""
     if len(parts) < 4:
@@ -190,7 +221,7 @@ def empty_trigger_counts() -> dict[str, int]:
 
 
 def empty_order_counts() -> dict[str, int]:
-    return {'p1_first': 0, 'p2_first': 0}
+    return {'p1_first': 0, 'p2_first': 0, 'phazing_drag_ties': 0}
 
 
 def detect_initial_triggers(initial_battle: dict, initial_events: list[dict]) -> dict:
@@ -240,6 +271,11 @@ def new_game_tracker_state() -> dict:
         forecast_after_suppressor={0: False, 1: False},
         grudge_active={0: False, 1: False},
         pending_spikes_ko_runswitch=False,
+        pending_spikes_ko_ability_sides=set(),
+        faster_ability_followup_sides=set(),
+        truant_desync_this_step=False,
+        truant_desync_followup=False,
+        last_step_phazing_drag_ties=0,
     )
 
 
@@ -253,7 +289,7 @@ def detect_step_triggers(
     *,
     pre_requests: dict | None = None,
 ) -> dict:
-    """Detect all nine causes on one Turn > 0 request step strictly from Showdown outputs."""
+    """Detect all thirteen causes on one Turn > 0 request step strictly from Showdown outputs."""
     triggers = empty_trigger_counts()
     order_counts = empty_order_counts()
     role_counts: dict[str, int] = {}
@@ -262,14 +298,32 @@ def detect_step_triggers(
     had_pending_spikes_ko = bool(game_state.get('pending_spikes_ko_runswitch', False))
     game_state['pending_spikes_ko_runswitch'] = False
     game_state['spikes_ko_followup_step'] = had_pending_spikes_ko
+    had_pending_ability_sides = set(game_state.get('pending_spikes_ko_ability_sides') or ())
+    game_state['pending_spikes_ko_ability_sides'] = set()
+    game_state['faster_ability_followup_sides'] = set(had_pending_ability_sides)
+    had_truant_desync_prev = bool(game_state.get('truant_desync_this_step', False))
+    game_state['truant_desync_followup'] = had_truant_desync_prev
+    game_state['truant_desync_this_step'] = False
+    game_state['last_step_phazing_drag_ties'] = 0
 
-    # Sync pre-step active species & grudge volatiles from Showdown's pre_battle state.
+    # Sync pre-step active species, grudge volatiles, and Truant two-state desync from Showdown's pre_battle state.
     current_species: dict[int, str] = {}
+    pre_active_species: dict[int, str] = {}
+    pre_truant_desync: dict[int, bool] = {0: False, 1: False}
+    pre_has_truant_vol: dict[int, bool] = {0: False, 1: False}
     for side in (0, 1):
         mon = _active_mon(pre_battle, side)
-        current_species[side] = toid((mon.get('set') or {}).get('species', '')) if mon else ''
-        if mon and 'grudge' in (mon.get('volatiles') or {}):
+        spec = toid((mon.get('set') or {}).get('species', '')) if mon else ''
+        current_species[side] = spec
+        pre_active_species[side] = spec
+        vols = (mon.get('volatiles') or {}) if mon else {}
+        if mon and 'grudge' in vols:
             game_state['grudge_active'][side] = True
+        has_truant_vol = 'truant' in vols
+        pre_has_truant_vol[side] = has_truant_vol
+        if mon and toid(mon.get('ability', '')) == 'truant':
+            if bool(mon.get('truantTurn')) != has_truant_vol:
+                pre_truant_desync[side] = True
 
     both_forced = _both_forced_replacement(pre_battle, pre_requests)
     both_switch = both_forced or _both_chose_switch(showdown_actions)
@@ -284,6 +338,11 @@ def detect_step_triggers(
     last_move_actor: int | None = None
     ko_grudge_defender: set[int] = set()
     recoil_faint_actor: set[int] = set()
+    pursuit_switching_side: int | None = None
+    pursuit_dbond_activated = False
+    counted_faster_ability_sides: set[int] = set()
+    counted_truant_desync_sides: set[int] = set()
+    baton_pass_sides: set[int] = set()
 
     # Simultaneous switch-in window (switches before any |move| line).
     pre_move_switches: list[tuple[int, str]] = []
@@ -306,6 +365,8 @@ def detect_step_triggers(
             intimidate_unboosted.clear()
             intimidate_ability_actor = None
             last_switch_side = None
+            pursuit_switching_side = None
+            pursuit_dbond_activated = False
             continue
 
         if tag in ('switch', 'drag') and len(parts) >= 4:
@@ -315,6 +376,7 @@ def detect_step_triggers(
                 game_state['active_slower_encore'][side] = False
                 game_state['forecast_after_suppressor'][side] = False
                 game_state['grudge_active'][side] = False
+                pre_truant_desync[side] = False
                 last_switch_side = side
                 if tag == 'switch' and not seen_move:
                     pre_move_switches.append((side, spec))
@@ -366,17 +428,34 @@ def detect_step_triggers(
         if tag == 'faint' and len(parts) >= 3:
             side = _parse_side(parts[2])
             if side is not None:
+                if (pursuit_dbond_activated and pursuit_switching_side is not None
+                        and side == 1 - pursuit_switching_side):
+                    if ((_living_count(pre_battle, side) == 1 or _living_count(post_battle, side) == 0)
+                            and _living_bench_count(pre_battle, pursuit_switching_side) >= 1):
+                        triggers['pursuit_destiny_bond_win_check'] += 1
+                    pursuit_switching_side = None
+                    pursuit_dbond_activated = False
                 if game_state['grudge_active'].get(side) and last_move_actor == 1 - side:
                     ko_grudge_defender.add(side)
                 game_state['active_slower_encore'][side] = False
                 game_state['forecast_after_suppressor'][side] = False
                 game_state['grudge_active'][side] = False
+                pre_truant_desync[side] = False
             continue
 
-        if tag == '-ability' and len(parts) >= 4 and toid(parts[3]) == 'intimidate':
+        if tag == '-ability' and len(parts) >= 4:
             actor = _parse_side(parts[2])
-            if actor is not None:
+            ability_id = toid(parts[3])
+            rest_lower = '|'.join(parts[4:]).lower() if len(parts) >= 5 else ''
+            if ability_id == 'intimidate' and actor is not None:
                 intimidate_ability_actor = actor
+                if actor in had_pending_ability_sides and actor not in counted_faster_ability_sides:
+                    triggers['faster_entrant_ability_on_replacement'] += 1
+                    counted_faster_ability_sides.add(actor)
+            elif ('[from] ability: trace' in rest_lower and actor is not None
+                    and actor in had_pending_ability_sides and actor not in counted_faster_ability_sides):
+                triggers['faster_entrant_ability_on_replacement'] += 1
+                counted_faster_ability_sides.add(actor)
             continue
 
         if tag == '-unboost' and len(parts) >= 5 and toid(parts[3]) == 'atk':
@@ -395,8 +474,13 @@ def detect_step_triggers(
 
         if tag == 'cant' and len(parts) >= 3:
             actor = _parse_side(parts[2])
+            cant_rest = '|'.join(parts[3:]).lower() if len(parts) >= 4 else ''
             if actor is not None:
                 acted_this_turn.add(actor)
+                if 'truant' in cant_rest and pre_truant_desync.get(actor) and actor not in counted_truant_desync_sides:
+                    triggers['truant_two_state'] += 1
+                    counted_truant_desync_sides.add(actor)
+                    game_state['truant_desync_this_step'] = True
             intimidate_unboosted.clear()
             intimidate_ability_actor = None
             pending_encore = None
@@ -425,8 +509,21 @@ def detect_step_triggers(
             extra = '|'.join(parts[5:]).lower() if len(parts) >= 6 else ''
             last_move_actor = actor
 
+            if move_id != 'pursuit':
+                pursuit_switching_side = None
+                pursuit_dbond_activated = False
+
             if actor is not None:
                 game_state['grudge_active'][actor] = False
+
+                # Truant two-state check: active Truant holder acts while truantTurn != ('truant' in volatiles).
+                if pre_truant_desync.get(actor) and actor not in counted_truant_desync_sides:
+                    triggers['truant_two_state'] += 1
+                    counted_truant_desync_sides.add(actor)
+                    game_state['truant_desync_this_step'] = True
+
+                if move_id == 'batonpass':
+                    baton_pass_sides.add(actor)
 
                 # Cause 1: Sleep Talk calling a move into Pressure.
                 if '[from]' in extra and 'sleep talk' in extra:
@@ -486,7 +583,21 @@ def detect_step_triggers(
                 game_state['active_slower_encore'][t] = False
             continue
 
-        if tag in ('-activate', '-item') and pending_trick is not None and pending_trick[2] and not counted_trick_knockoff_this_step:
+        if tag == '-activate' and len(parts) >= 4:
+            act_side = _parse_side(parts[2])
+            act_rest = '|'.join(parts[3:]).lower()
+            if 'move: pursuit' in act_rest and act_side is not None:
+                pursuit_switching_side = act_side
+                pursuit_dbond_activated = False
+            elif 'move: destiny bond' in act_rest and act_side is not None and act_side == pursuit_switching_side:
+                pursuit_dbond_activated = True
+            elif pending_trick is not None and pending_trick[2] and not counted_trick_knockoff_this_step:
+                if 'trick' in '|'.join(parts[2:]).lower():
+                    triggers['knock_off_then_trick'] += 1
+                    counted_trick_knockoff_this_step = True
+            continue
+
+        if tag == '-item' and pending_trick is not None and pending_trick[2] and not counted_trick_knockoff_this_step:
             rest = '|'.join(parts[2:]).lower()
             if 'trick' in rest:
                 triggers['knock_off_then_trick'] += 1
@@ -498,6 +609,28 @@ def detect_step_triggers(
         for d in list(ko_grudge_defender):
             if (1 - d) in recoil_faint_actor:
                 triggers['grudge_recoil_ko'] += 1
+
+    # Truant two-state: Baton Pass copying volatiles['truant'] to a recipient.
+    for side in baton_pass_sides:
+        if pre_has_truant_vol.get(side) and side not in counted_truant_desync_sides:
+            post_mon = _active_mon(post_battle, side)
+            post_spec = toid((post_mon.get('set') or {}).get('species', '')) if post_mon else ''
+            if post_mon and post_spec != pre_active_species.get(side, '') and 'truant' in (post_mon.get('volatiles') or {}):
+                triggers['truant_two_state'] += 1
+                counted_truant_desync_sides.add(side)
+                game_state['truant_desync_this_step'] = True
+
+    # Carry forward suspended faster-entrant Intimidate/Trace runSwitch across Spikes-KO replacement steps.
+    if counted_spikes_ko_this_step:
+        switched_sides = {s for s, _ in pre_move_switches}
+        for surv_side in switched_sides - spikes_ko_sides:
+            surv_mon = _active_mon(post_battle, surv_side)
+            if surv_mon and toid(surv_mon.get('ability', '')) in ('intimidate', 'trace'):
+                game_state['pending_spikes_ko_ability_sides'].add(surv_side)
+    elif had_pending_ability_sides and spikes_ko_sides and not seen_move:
+        # Chain Spikes KO on replacement: keep suspended faster side(s) pending for next replacement.
+        for surv_side in had_pending_ability_sides - spikes_ko_sides - counted_faster_ability_sides:
+            game_state['pending_spikes_ko_ability_sides'].add(surv_side)
 
     # Causes 4 & 5: Simultaneous Turn > 0 double-faint replacements (weather setters; Forecast vs suppressor).
     if both_forced and len(pre_move_switches) >= 2:
@@ -540,7 +673,10 @@ def detect_step_triggers(
             seen_entry_raw = raw
         triggers['equal_speed_switch_in'] += 1
         order_counts['p1_first' if raw == 0 else 'p2_first'] += 1
+        if role == 'drag_entry_tie':
+            order_counts['phazing_drag_ties'] += 1
 
+    game_state['last_step_phazing_drag_ties'] = order_counts['phazing_drag_ties']
     return dict(triggers=triggers, order_counts=order_counts, role_counts=role_counts)
 
 
@@ -555,16 +691,30 @@ def _diff_field_kinds(first_divergence) -> set[str]:
 
 def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state: dict,
                        *, last_audit: list[dict] | None = None) -> str | None:
-    """Attribute a non-matched game's first divergence to one of the 9 causes, or None."""
+    """Attribute a non-matched game's first divergence to one of the fixed causes, or None."""
     status = row.get('status')
     if is_matched_status(status) or status in HARNESS_ERROR_STATUSES or status == 'REQUEST_CAP':
         return None
     fields = _diff_field_kinds(row.get('first_divergence'))
 
+    if last_step_triggers.get('pursuit_destiny_bond_win_check', 0) > 0 and (
+        fields & {'active', 'active_party_indices', 'hp', 'fainted', 'winner', 'done', 'weather', 'boosts'} or not fields
+    ):
+        return 'pursuit_destiny_bond_win_check'
+    if last_step_triggers.get('faster_entrant_ability_on_replacement', 0) > 0:
+        return 'faster_entrant_ability_on_replacement'
+    if game_state.get('faster_ability_followup_sides') and (fields & {'boosts', 'ability', 'hp', 'item'}):
+        return 'faster_entrant_ability_on_replacement'
     if last_step_triggers.get('spikes_ko_simultaneous_replacement', 0) > 0:
         return 'spikes_ko_simultaneous_replacement'
     if game_state.get('spikes_ko_followup_step') and (fields & {'boosts', 'hp', 'weather', 'item', 'active_party_indices'}):
         return 'spikes_ko_simultaneous_replacement'
+    if last_step_triggers.get('truant_two_state', 0) > 0 and (
+        fields & {'hp', 'pp', 'truant_loaf', 'volatile', 'status', 'boosts'} or not fields
+    ):
+        return 'truant_two_state'
+    if game_state.get('truant_desync_followup') and (fields & {'hp', 'pp', 'truant_loaf', 'volatile'}):
+        return 'truant_two_state'
     if last_step_triggers.get('forecast_vs_air_lock_double_faint', 0) > 0:
         return 'forecast_vs_air_lock_double_faint'
     if any(game_state.get('forecast_after_suppressor', {}).values()) and (fields & {'types', 'hp'}):
@@ -587,7 +737,8 @@ def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state
         return 'sleep_skipped_time_switch_out'
     if last_step_triggers.get('grudge_recoil_ko', 0) > 0 and (fields & {'pp', 'legal_actions'} or not fields):
         return 'grudge_recoil_ko'
-    if last_step_triggers.get('equal_speed_switch_in', 0) > 0:
+    # Phazing drag_entry_tie is simulator-side only and never a mismatch cause on its own.
+    if last_step_triggers.get('equal_speed_switch_in', 0) > int(game_state.get('last_step_phazing_drag_ties', 0)):
         return 'equal_speed_switch_in'
     if status == 'UNRESOLVED_CHANCE_ROLE' and last_audit:
         for e in last_audit:
@@ -1146,8 +1297,9 @@ def run_random_play(
 def discover_directed_scenarios(scenario_dir: Path) -> list[tuple[Path, dict]]:
     """Load every effect_probe scenario JSON in scenario_dir (ignoring census/receipt files).
 
-    Each scenario must declare either `pin_cause` (one of the 10 fixed CAUSE_IDS) OR `check_group`
-    (an additional directed check counted under its own heading, e.g. Soundproof dealt sound moves).
+    Each scenario must declare either `pin_cause` (one of the fixed CAUSE_IDS) OR `check_group`
+    (an additional directed check counted under its own heading, e.g. pre-existing defect fixes
+    or Soundproof dealt sound moves).
     """
     from gpu_engine import effect_probe as probe
 
@@ -1331,6 +1483,8 @@ def run_directed_scenarios(
                         if role == 'entry_tie':
                             seen_entry_raw = raw
                         order_counts['p1_first' if raw == 0 else 'p2_first'] += 1
+                        if role == 'drag_entry_tie':
+                            order_counts['phazing_drag_ties'] += 1
                         triggers['equal_speed_switch_in'] += 1
                         eq_ties_in_scenario += 1
             if cause == 'equal_speed_switch_in':
@@ -1404,6 +1558,7 @@ def build_closed_receipt(
     order_counts = dict(
         p1_first=int(rand_ord.get('p1_first', 0)) + int(dir_ord.get('p1_first', 0)),
         p2_first=int(rand_ord.get('p2_first', 0)) + int(dir_ord.get('p2_first', 0)),
+        phazing_drag_ties=int(rand_ord.get('phazing_drag_ties', 0)) + int(dir_ord.get('phazing_drag_ties', 0)),
     )
 
     causes = {}
@@ -1472,6 +1627,7 @@ def build_receipt(
     total_ord = dict(
         p1_first=int(rand_ord.get('p1_first', 0)) + int(dir_ord.get('p1_first', 0)),
         p2_first=int(rand_ord.get('p2_first', 0)) + int(dir_ord.get('p2_first', 0)),
+        phazing_drag_ties=int(rand_ord.get('phazing_drag_ties', 0)) + int(dir_ord.get('phazing_drag_ties', 0)),
     )
 
     causes_table: dict[str, dict] = {}
@@ -1526,6 +1682,8 @@ def build_receipt(
     unattributed = int((random_play or {}).get('unattributed_mismatches', 0))
     total_mm_random = sum(int(v) for v in rand_mm.values()) + unattributed
     total_mm_directed = sum(int(v) for v in dir_mm.values())
+    add_checks = (directed_scenarios or {}).get('additional_directed_checks') or {}
+    total_mm_additional_directed = sum(int(g.get('mismatches', 0)) for g in add_checks.values())
 
     grudge_ok = bool(grudge_census and grudge_census.get('grudge_sets') == 0 and grudge_census.get('conclusion') == 'NO_SET_CARRIES_GRUDGE')
     non_exempt_unchecked = [c for c in causes_not_checked if c not in EXEMPT_BY_CENSUS]
@@ -1535,6 +1693,7 @@ def build_receipt(
         and unattributed == 0
         and total_mm_random == 0
         and total_mm_directed == 0
+        and total_mm_additional_directed == 0
         and not non_exempt_unchecked
         and (grudge_ok or 'grudge_recoil_ko' not in causes_not_checked)
     )
@@ -1571,6 +1730,7 @@ def build_receipt(
             causes_with_mismatches=causes_with_mismatches,
             total_mismatches_random=total_mm_random,
             total_mismatches_directed=total_mm_directed,
+            total_mismatches_additional_directed=total_mm_additional_directed,
             unattributed_mismatches=unattributed,
             harness_errors=harness_errors,
             skips=skips,
@@ -1599,7 +1759,10 @@ def render_receipt_markdown(receipt: dict) -> str:
         extra = ''
         if cid == 'equal_speed_switch_in':
             oc = c['order_counts_total']
-            extra = f" (p1_first={oc['p1_first']}, p2_first={oc['p2_first']})"
+            extra = (
+                f" (p1_first={oc['p1_first']}, p2_first={oc['p2_first']}, "
+                f"phazing_drag_ties={oc.get('phazing_drag_ties', 0)})"
+            )
         lines.append(
             f"| `{cid}`{extra} | {c['triggers_random']} | {c['triggers_directed']} | "
             f"{c['triggers_total']} | {c['mismatches_random']} | {c['mismatches_directed']} | **{c['status']}** |"
@@ -1618,6 +1781,18 @@ def render_receipt_markdown(receipt: dict) -> str:
             f"## Directed scenarios ({ds['scenario_count']} scenarios, {ds['total_cases']} cases, {ds['wall_seconds']}s)",
             f"- Status counts: `{json.dumps(ds['status_counts'], sort_keys=True)}`",
         ]
+        add_checks = ds.get('additional_directed_checks') or {}
+        if add_checks:
+            lines += [
+                '',
+                '## Additional directed checks (non-April-to-December groups)',
+                '| Group | Scenarios | Cases | Triggers | Mismatches |',
+                '|---|---:|---:|---:|---:|',
+            ]
+            for gname, gval in sorted(add_checks.items()):
+                lines.append(
+                    f"| `{gname}` | {gval['scenarios']} | {gval['cases']} | {gval['triggers']} | {gval['mismatches']} |"
+                )
     return '\n'.join(lines) + '\n'
 
 
@@ -1748,6 +1923,8 @@ def main(argv=None):
         passed = bool(closed['verdict']['passed'])
     else:
         (args.out / 'pin_gate_receipt.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        if directed is not None:
+            passed = bool(detail['summary']['gate_pass'])
     print(render_receipt_markdown(detail), flush=True)
     raise SystemExit(0 if (passed and detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0) else 1)
 

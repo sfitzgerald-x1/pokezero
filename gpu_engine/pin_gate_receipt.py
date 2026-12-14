@@ -104,7 +104,7 @@ def directed_key(scenario, case, seed, step, field):
 
 
 def exact_hex(value, lengths=(64,)):
-    return type(value) is str and len(value) in lengths and bool(_HEX_RE.fullmatch(value))
+    return type(value) is str and any(len(value) == n for n in lengths) and bool(_HEX_RE.fullmatch(value))
 
 
 def nonempty_str(value, *, stripped=False, no_wildcards=False):
@@ -185,6 +185,10 @@ def record_digest(record) -> str:
         if kind in (str, int, bool):
             return v
         raise Refused(f'record_digest: unsupported element type {kind.__name__}')
+    top = (tuple.__iter__(record) if type(record) is tuple else (record,))
+    for idx, item in enumerate(top):
+        if type(item) not in _RECORD_VALIDATORS:
+            raise Refused(f'record_digest: element {idx} is not a registered record, got {type(item).__name__}')
     payload = json.dumps(_encode(record), separators=(',', ':'), ensure_ascii=True).encode('utf-8')
     return hashlib.sha256(payload).hexdigest()
 
@@ -303,20 +307,23 @@ PinnedUnreachable = _immutable_record(
     ('cause', 'reason', 'census_path', 'census_sha256', 'showdown_commit', 'census_predicate'),
 )
 
-# Fixed, enumerated list of the ten April -> December (24c80eef) root causes.
-# Cause 10 (sleep_skipped_time_switch_out) is Gen 3 slp moving skippedTime refund from onSwitchIn
-# to onSwitchOut (data/mods/gen3/conditions.ts:20-23, upstream 437926906).
+# Fixed, enumerated list of the April -> December (24c80eef) class (i) mechanics causes.
+# Covers all 14 documented entries (phazing raw-reset-Speed tie is counted as a sub-count
+# of equal_speed_switch_in, not as a separate cause that can mismatch).
 CAUSES = (
-    CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
-    CauseSpec('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
-    CauseSpec('encore_slower_after_moved', 'Slower Encore onto a target that already moved'),
-    CauseSpec('simultaneous_weather_switch_in', 'Simultaneous weather-setter switch-ins'),
-    CauseSpec('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on a double faint'),
+    CauseSpec('pressure_sleep_talk', 'Pressure extra PP from calling move (Sleep Talk)'),
+    CauseSpec('white_herb_intimidate', 'White Herb cures Intimidate drop during switch-in'),
+    CauseSpec('encore_slower_after_moved', 'Encore drops +1 duration when no move is queued for target'),
+    CauseSpec('simultaneous_weather_switch_in', 'Turn > 0 simultaneous weather setters (last surviving setter wins)'),
+    CauseSpec('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on double faint into weather'),
     CauseSpec('spikes_ko_simultaneous_replacement', 'Spikes KO during simultaneous replacement'),
+    CauseSpec('faster_entrant_ability_on_replacement', 'Faster entrant Intimidate or Trace targets Spikes-KO replacement'),
     CauseSpec('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
-    CauseSpec('equal_speed_switch_in', 'Equal-Speed switch-ins'),
-    CauseSpec('grudge_recoil_ko', 'Grudge on a recoil KO'),
+    CauseSpec('equal_speed_switch_in', 'Equal-Speed tied-sort timing and count (with phazing raw-Speed sub-count)'),
+    CauseSpec('grudge_recoil_ko', 'Grudge on zero source HP at Faint'),
     CauseSpec('sleep_skipped_time_switch_out', 'Gen 3 sleep skippedTime refund on switch-out'),
+    CauseSpec('pursuit_destiny_bond_win_check', 'Pursuit + Destiny Bond KO of Pursuer last Pokemon: bench enters before win check'),
+    CauseSpec('truant_two_state', 'Truant two-state volatile check diverging from truantTurn'),
 )
 CAUSE_IDS = tuple(spec.id for spec in CAUSES)
 CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})
@@ -332,7 +339,7 @@ RECEIPT_KEYS = frozenset((
 ADDITIONAL_CHECK_KEYS = frozenset(('scenarios', 'cases', 'triggers', 'mismatches'))
 ROSTER_KEYS = frozenset(('first_game', 'games', 'constructor_range'))
 CAUSE_KEYS = frozenset(('random_triggers', 'directed_triggers', 'mismatches', 'checked'))
-ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first'))
+ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first', 'phazing_drag_ties'))
 UNREACHABLE_FILE_KEYS = frozenset(('schema', 'causes'))
 UNREACHABLE_ENTRY_KEYS = frozenset(('cause', 'reason', 'census_path', 'census_sha256'))
 FIRST_DIVERGENCE_KEYS = frozenset(('pair', 'step', 'field', 'cause'))
@@ -619,6 +626,7 @@ DeclaredRandomMismatch._validator = staticmethod(validate_declared_random_mismat
 DeclaredDirectedMismatch._validator = staticmethod(validate_declared_directed_mismatch)
 DeclaredMismatches._validator = staticmethod(validate_declared_mismatches)
 PinnedUnreachable._validator = staticmethod(validate_pinned_unreachable)
+validate_cause_registry(CAUSES)
 
 
 def check_exact_keys(mapping, expected, loc):
@@ -641,16 +649,16 @@ def reject_nonfinite_tree(value, loc='input'):
         if not math.isfinite(value):
             raise Refused(f'{loc}: non-finite float {value!r} is not admitted')
         return
-    if isinstance(value, dict):
+    if type(value) is dict:
         for k, v in value.items():
             reject_nonfinite_tree(v, f'{loc}.{k}')
-    elif isinstance(value, (list, tuple)):
+    elif any(type(value) is t for t in (list, tuple)):
         for idx, item in enumerate(value):
             reject_nonfinite_tree(item, f'{loc}[{idx}]')
 
 
 def is_matched_status(status):
-    return isinstance(status, str) and (status == 'MATCHED_TERMINAL' or bool(_MATCHED_TURN_RE.fullmatch(status)))
+    return type(status) is str and (status == 'MATCHED_TERMINAL' or bool(_MATCHED_TURN_RE.fullmatch(status)))
 
 
 def file_sha256(path: Path) -> str:
@@ -663,7 +671,7 @@ def file_sha256(path: Path) -> str:
 
 def combine_source_hashes(file_hashes):
     """Return a single 64-hex SHA-256 digest over a non-empty {relpath: sha256} map."""
-    if not isinstance(file_hashes, dict) or not file_hashes:
+    if type(file_hashes) is not dict or not file_hashes:
         raise Refused('file_hashes must be a non-empty mapping of path -> 64-hex sha256')
     for path, digest in file_hashes.items():
         if not nonempty_str(path, stripped=True) or not exact_hex(digest, (64,)):
@@ -673,7 +681,7 @@ def combine_source_hashes(file_hashes):
 
 
 def validate_registered_range(registered_range, loc='registered_range'):
-    if (not isinstance(registered_range, (list, tuple)) or len(registered_range) != 2
+    if (not any(type(registered_range) is t for t in (list, tuple)) or len(registered_range) != 2
             or not exact_nonneg_int(registered_range[0]) or not exact_nonneg_int(registered_range[1])):
         raise Refused(f'{loc}: must be a 2-element [lo, hi] pair of non-negative integers')
     lo, hi = registered_range
@@ -807,7 +815,7 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
     if games != expected_pairs:
         raise Refused(f'{source}: roster.games={games} != expected_pairs={expected_pairs}')
     cr = roster['constructor_range']
-    if not isinstance(cr, list):
+    if type(cr) is not list:
         raise Refused(f'{source}: roster.constructor_range must be a 2-element list')
     lo, hi = validate_registered_range(cr, f'{source}: roster.constructor_range')
     if (lo, hi) != (reg_lo, reg_hi):
@@ -827,11 +835,11 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
         raise Refused(f'{source}: matched ({matched}) + mismatches ({mismatches}) != pairs_completed ({pairs_completed})')
 
     sc = data['status_counts']
-    if not isinstance(sc, dict) or not sc:
+    if type(sc) is not dict or not sc:
         raise Refused(f'{source}: status_counts must be a non-empty object')
     sc_total = sc_matched = sc_nonmatched = 0
     for status, count in sc.items():
-        if not isinstance(status, str) or not _STATUS_RE.fullmatch(status):
+        if type(status) is not str or not _STATUS_RE.fullmatch(status):
             raise Refused(f'{source}: status_counts has malformed status {status!r}')
         if not exact_nonneg_int(count):
             raise Refused(f'{source}: status_counts[{status!r}] must be a non-negative integer')
@@ -859,11 +867,16 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
 
     oc = data['equal_speed_order_counts']
     check_exact_keys(oc, ORDER_COUNT_KEYS, f'{source}: equal_speed_order_counts')
-    if not exact_nonneg_int(oc['p1_first']) or not exact_nonneg_int(oc['p2_first']):
+    if (not exact_nonneg_int(oc['p1_first'])
+            or not exact_nonneg_int(oc['p2_first'])
+            or not exact_nonneg_int(oc['phazing_drag_ties'])):
         raise Refused(f'{source}: equal_speed_order_counts values must be non-negative integers')
     eq = causes['equal_speed_switch_in']
-    if oc['p1_first'] + oc['p2_first'] != eq['random_triggers'] + eq['directed_triggers']:
+    eq_total = eq['random_triggers'] + eq['directed_triggers']
+    if oc['p1_first'] + oc['p2_first'] != eq_total:
         raise Refused(f'{source}: equal_speed_order_counts sum disagrees with equal_speed_switch_in total triggers')
+    if oc['phazing_drag_ties'] > eq_total:
+        raise Refused(f'{source}: phazing_drag_ties ({oc["phazing_drag_ties"]}) exceeds equal_speed_switch_in total ({eq_total})')
 
     unreachable = _validate_unreachable_entries(
         data['unreachable_causes'], f'{source}: unreachable_causes', showdown_commit=data['showdown_commit'],
@@ -1120,14 +1133,26 @@ def make_receipt(
     check_exact_keys(causes, CAUSE_ID_SET, 'causes')
     for cid in CAUSE_IDS:
         c = causes[cid]
-        if not isinstance(c, dict) or set(c) not in (CAUSE_KEYS, CAUSE_KEYS - {'checked'}):
+        if type(c) is not dict or set(c) not in (CAUSE_KEYS, CAUSE_KEYS - {'checked'}):
             check_exact_keys(c, CAUSE_KEYS, f'causes.{cid}')
         rt, dt, mm = c['random_triggers'], c['directed_triggers'], c['mismatches']
         chk = c['checked'] if 'checked' in c else (exact_nonneg_int(rt) and exact_nonneg_int(dt) and (rt + dt) >= MIN_TRIGGERS)
         norm_causes[cid] = dict(random_triggers=rt, directed_triggers=dt, mismatches=mm, checked=chk)
     cr = list(constructor_range)
     reg = list(cr if registered_range is None else registered_range)
-    unreach_list = [u._asdict() if type(u) is UnreachableCause else dict(u) for u in unreachable_causes]
+    if type(unreachable_causes) not in (list, tuple):
+        raise Refused(f'unreachable_causes: expected a list or tuple, got {type(unreachable_causes).__name__}')
+    unreach_list = []
+    for idx, u in enumerate(unreachable_causes):
+        if type(u) is UnreachableCause:
+            unreach_list.append(u._asdict())
+        elif type(u) is dict:
+            unreach_list.append(dict(u))
+        else:
+            raise Refused(f'unreachable_causes[{idx}]: expected UnreachableCause or dict, got {type(u).__name__}')
+    if type(equal_speed_order_counts) is not dict:
+        raise Refused(f'equal_speed_order_counts: expected dict, got {type(equal_speed_order_counts).__name__}')
+    check_exact_keys(equal_speed_order_counts, ORDER_COUNT_KEYS, 'equal_speed_order_counts')
 
     receipt = dict(
         schema=SCHEMA,
