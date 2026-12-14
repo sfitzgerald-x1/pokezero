@@ -28,19 +28,38 @@ class TeacherCollectionTests(unittest.TestCase):
         fixtures.V5SelfplayTests.setUpClass();cls.f=fixtures.V5SelfplayTests()
 
     def setup(self,stack):
+        import hashlib
+        from types import MappingProxyType
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision,set_source
+        from pokezero.v5_phasec import category_binding
         session,old,ledger,calls,indices,history=self.f.setup(stack)
         config=replace(old.config,arm='D')
-        with patch.object(s.base.v5_model,'load',return_value=({},config,{'weights_archive_sha256':'a'*64})):
+        learner_meta={'weights_archive_sha256':'a'*64}
+        set_source.write_declaration(learner_meta,'sets-24c80eef')
+        mechanics_revision.write_declaration(learner_meta,ENGINE_MECHANICS_REVISION)
+        with patch.object(s.base.v5_model,'load',return_value=({},config,learner_meta)):
             learner=s.base.load_actor(session.prepared,'/untrained-contract-only',expected_archive_sha256='a'*64,
                 expected_checkpoint_sha256='b'*64,expected_category_vocabulary_sha256=config.category_vocabulary_sha256,
                 expected_label_vocabulary_sha256=config.label_vocabulary.sha256,enable_v5=True)
-        catalog=s.base.driver._checked(session.prepared)['catalog'];masks=dict(catalog.masks.__dict__)
+        runtime=s.base.driver._checked(session.prepared);catalog=runtime['catalog'];masks=dict(catalog.masks.__dict__)
+        raw_hash=catalog.source.source_hash
+        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
+        if hex16!=raw_hash:
+            catalog=replace(catalog,source=replace(catalog.source,source_hash=hex16))
+            runtime['catalog']=catalog
         masks['opponent_tendency_stats_block']=masks.pop('stats_block')
         public_config=LocalShowdownConfig(showdown_root='/literal-source-only',set_belief_source=True,
             category_vocab=catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             feature_masks=ObservationFeatureMasks(**masks))
-        contract=replace(ActorContract.champion(),category_vocab_sha256=_vocab_sha(catalog.vocabulary),
-            categorical_vocab_size=catalog.vocabulary.size,belief_set_source_hash=catalog.source.source_hash,
+        record=set_source.LINEAGES['sets-24c80eef']._replace(
+            source_hash=hex16,
+            category_vocabulary_sha256=_vocab_sha(catalog.vocabulary),
+            category_vocabulary_binding=category_binding(catalog.vocabulary),
+            category_vocab_size=catalog.vocabulary.size,
+        )
+        stack.enter_context(patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':record})))
+        contract=replace(ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION),
             feature_masks=_mask_values(public_config.feature_masks))
         seed=next(i for i in range(64) if g.Recipe(i).selected(c.DecisionAddress(1,0,0)))
         teacher=p.Provider(session.prepared,public_config,contract,g.Recipe(seed))

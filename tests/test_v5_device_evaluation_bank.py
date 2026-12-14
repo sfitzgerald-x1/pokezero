@@ -62,22 +62,27 @@ def declaration(root):
 
 class DeviceHeldoutBankTests(unittest.TestCase):
     def capture(self, root, enabled, *, encodings=None, catalog=None, tables=None, error=None):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from gpu_engine.v5_device_backend import Prepared
+        from pokezero import mechanics_revision, set_source
 
         _, document, _, labels = declaration(root)
         if enabled:
             document['self_moves'] = True
         document['actors'][1] = dict(archive=dict(path='/unit/second.npz', sha256='3' * 64), checkpoint_sha256='4' * 64)
-        pool = NS(arrays=object(), metadata=lambda: {})
+        dec_meta = dict(source_commit_label=ENGINE_MECHANICS_REVISION)
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        pool = NS(arrays=object(), metadata=lambda: dict(dec_meta))
         prepared = Prepared(
             NS(masks=NS(self_moves=enabled if catalog is None else catalog)),
             NS(metadata=NS(source_hash='5' * 64)), object(),
             NS(belief=NS(self_moves=object() if (enabled if tables is None else tables) else None)),
-            document['pool_sha256'], '{}', json.dumps(dict(source_commit=document['source_commit'],
+            document['pool_sha256'], json.dumps(dec_meta), json.dumps(dict(source_commit=document['source_commit'],
             pool_metadata_sha256='6' * 64)), document['category_vocabulary_sha256'], document['category_count'])
         document['source_sha256'] = prepared.source_sha256
         reference = artifact(root / 'capture.json', document)
-        actors = [({'self_moves': True} if on else {}) for on in (encodings or (enabled, enabled))]
+        actors = [dict(dec_meta, **({'self_moves': True} if on else {})) for on in (encodings or (enabled, enabled))]
         directory = Path(document['output_directory'])
         with ExitStack() as stack:
             stack.enter_context(patch('gpu_engine.source_provenance._pool', return_value={'pool_sha256': prepared.pool_sha256}))

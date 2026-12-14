@@ -441,9 +441,12 @@ class OriginalEvaluationCaptureTests(unittest.TestCase):
             root=Path(temp);ref,document=bank(root);directory=root/'capture';prepared=object();pool=object();vocabulary=object()
             config=NS(category_vocabulary_sha256='b'*64,label_vocabulary=fixture.vocabulary())
             learner=NS(config=config);opponent=NS(config=config);constructed=object();calls=[]
+            from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
             class Public:pass
-            class Contract:pass
+            class Contract:
+                def require_set_source_fields(self):return None
             contract=Contract();contract.category_vocab_sha256='d'*64;contract.feature_masks=();contract.belief_set_source_hash='e'*64
+            contract.set_source='sets-24c80eef';contract.mechanics_revision=ENGINE_MECHANICS_REVISION;contract.showdown_revision=ENGINE_MECHANICS_REVISION
             public=Public();public.set_belief_source=True;public.category_vocab=vocabulary;public.feature_masks=()
             runtime=dict(catalog=NS(vocabulary=vocabulary,source=NS(source_hash='e'*64)),frame_witness_compiled=object())
             def construct(actual,indices,**kwargs):
