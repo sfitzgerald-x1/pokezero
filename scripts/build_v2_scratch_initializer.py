@@ -8,7 +8,7 @@ iteration -1 SNAPSHOT of untrained weights. This tool writes that run root, dete
 - the run's runtime document (path and SHA-256): it supplies the category vocabulary the declaration is checked
   against;
 - the declared arm (for example B0) and an explicit uint32 weight seed;
-- the producer source: the expected commit and the source archive (path and SHA-256) the executing code must match.
+- the producer source: a commit label and the source archive (path and SHA-256) the executing code must match.
 
 The weights are drawn on the CPU under the seed with the model constructor the trainer uses, then loaded into a fresh
 V2 runtime and written as `artifacts/train-initial.pt`. The tool then reads the run root back through the same checks
@@ -23,12 +23,15 @@ The declaration must name the runtime's constructor pool. A training declaration
 plan's digest (the fused worker's segmented route) is refused: such a run registers a separate initializer
 declaration with identical model, loss and train blocks, and builds from that.
 
-Producer source. The executing code must match the declared source archive: every .py file under src/pokezero/ and
-gpu_engine/ (as an exact file set) and this builder file itself must equal the archive's copies, and the archive's
-bytes must hash to the declared digest. The commit is then checked against a clean git checkout of the executing tree
-(`commit_verified_by` "git"); without a git tree (a guarded launcher job) it is the launcher's V2_SOURCE_COMMIT, a
-label (`commit_verified_by` "launcher-declared"), and the archive check is the verification. NOT covered: non-.py data
-files, the Python interpreter and the installed packages. This is not a full environment attestation.
+Producer source. The tool makes one claim, and checks it fully: the files this process imported equal the supplied
+archive. The archive is read once, and that byte snapshot is hashed against the declared SHA-256 and parsed. Its
+member paths must be canonical and relative, and no name may repeat. Under the compared roots only regular files and
+directories are allowed. The executing trees are resolved from the imported modules (pokezero, gpu_engine) and this
+builder's own file, and must contain no symlinked file or directory. Every .py file under src/pokezero/ and
+gpu_engine/, plus this builder, must then equal the archive's copy, as an exact file set. The commit is a label
+declared by the caller (`commit_declared`). Tying it to the archive is the job of the guarded launcher's receipt. NOT
+covered: non-.py data files, the contents of modules already imported, the Python interpreter and the installed
+packages. This is not a full environment attestation.
 
 `result.json` is an ordinary file: the tool records what produced it but cannot attest itself. A registered run binds
 the result through the receipt of the guarded job that produced it.
@@ -41,20 +44,23 @@ the result through the receipt of the guarded job that produced it.
 import argparse
 from dataclasses import asdict
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
-import subprocess
+import stat
 import sys
 import tarfile
 
-RESULT_SCHEMA = 'pokezero.v2_scratch_initializer.v2'
+RESULT_SCHEMA = 'pokezero.v2_scratch_initializer.v3'
 CHECKPOINT = 'artifacts/train-initial.pt'
 SOURCE_PACKAGES = ('src/pokezero', 'gpu_engine')
 SHAPE_NAMES = ('width', 'layers', 'attention_heads', 'expert_width')
 BUILDER = 'scripts/build_v2_scratch_initializer.py'
-SOURCE_NOT_COVERED = 'non-.py data files, the Python interpreter and the installed packages'
+SOURCE_NOT_COVERED = ('non-.py data files, the contents of modules already imported, the Python interpreter and the '
+                      'installed packages')
 
 
 def _sha256_hex(value, what):
@@ -93,47 +99,82 @@ def registered_document(path, sha256, what):
     return document
 
 
-def verify_source(*, commit, archive, archive_sha256):
-    """The code executing this build is the declared producer source. Returns how the commit was verified."""
-    if type(commit) is not str or re.fullmatch('[0-9a-f]{40}', commit) is None:
-        raise ValueError('producer source commit must be 40 lowercase hex')
+def _imported_sources():
+    """The trees this process actually imported, keyed by their archive prefix, and this builder's own file."""
+    import gpu_engine
+    import pokezero
+    return ({'src/pokezero': Path(pokezero.__file__).parent, 'gpu_engine': Path(gpu_engine.__file__).parent},
+            Path(__file__))
+
+
+def _compared(name):
+    return name == BUILDER or any(name.startswith(prefix + '/') for prefix in SOURCE_PACKAGES)
+
+
+def _archived_sources(blob):
+    """{member name: sha256} of the compared .py members of one archive byte snapshot, after the structural checks."""
+    archived, seen = {}, set()
+    with tarfile.open(fileobj=io.BytesIO(blob), mode='r:*') as bundle:
+        for member in bundle.getmembers():
+            stored = member.name
+            name = stored[:-1] if member.isdir() and stored.endswith('/') else stored
+            if (not name or '\\' in name or name.startswith('/') or '..' in name.split('/')
+                    or posixpath.normpath(name) != name):
+                raise ValueError(f'producer source archive member path is not canonical: {stored!r}')
+            if name in seen:
+                raise ValueError(f'producer source archive repeats a member: {name!r}')
+            seen.add(name)
+            under = _compared(name) or name in SOURCE_PACKAGES or any(p.startswith(name + '/') for p in (*SOURCE_PACKAGES, BUILDER))
+            if under and not (member.isreg() or member.isdir()):
+                raise ValueError(f'producer source archive member is not a regular file or directory: {name!r}')
+            if member.isreg() and _compared(name) and name.endswith('.py'):
+                archived[name] = hashlib.sha256(bundle.extractfile(member).read()).hexdigest()
+    return archived
+
+
+def _executing_sources(roots, builder):
+    """{archive name: sha256} of every .py file in the imported trees and the builder, refusing symlinks."""
+    executing = {}
+    for prefix, root in roots.items():
+        if root.is_symlink() or not root.is_dir():
+            raise ValueError(f'imported package root is not a plain directory: {prefix}')
+        for directory, subdirectories, files in os.walk(root, followlinks=False):
+            for entry in (*subdirectories, *files):
+                if (Path(directory) / entry).is_symlink():
+                    raise ValueError(f'imported package tree holds a symlink: {prefix}')
+            subdirectories[:] = [d for d in subdirectories if d != '__pycache__']
+            for entry in files:
+                path = Path(directory) / entry
+                if entry.endswith('.py'):
+                    if not stat.S_ISREG(path.lstat().st_mode):
+                        raise ValueError(f'imported package file is not a regular file: {prefix}')
+                    executing[f'{prefix}/{path.relative_to(root).as_posix()}'] = _file_sha256(path)
+    if builder.is_symlink() or not stat.S_ISREG(builder.lstat().st_mode):
+        raise ValueError('the builder file is not a regular file')
+    executing[BUILDER] = _file_sha256(builder)
+    return executing
+
+
+def verify_source(*, archive, archive_sha256):
+    """The files this process imported (the pokezero and gpu_engine trees and this builder) equal the supplied archive.
+    Returns the number of files compared."""
     _sha256_hex(archive_sha256, 'producer source archive SHA-256')
     if type(archive) is not str or not Path(archive).is_absolute():
         raise ValueError('explicit absolute producer source archive path required')
-    if _file_sha256(archive) != archive_sha256:
+    blob = Path(archive).read_bytes()   # one snapshot: hashed and parsed from the same bytes
+    if hashlib.sha256(blob).hexdigest() != archive_sha256:
         raise ValueError('producer source archive digest differs')
-    import gpu_engine
-    import pokezero
-    roots = {'src/pokezero': Path(pokezero.__file__).resolve().parent, 'gpu_engine': Path(gpu_engine.__file__).resolve().parent}
-    archived = {}
-    with tarfile.open(archive) as bundle:
-        for member in bundle.getmembers():
-            name = member.name[2:] if member.name.startswith('./') else member.name
-            if member.isfile() and name.endswith('.py') and (name == BUILDER or any(name.startswith(p + '/') for p in SOURCE_PACKAGES)):
-                archived[name] = hashlib.sha256(bundle.extractfile(member).read()).hexdigest()
-    executing = {}
-    for package, root in roots.items():
-        for path in root.rglob('*.py'):
-            if '__pycache__' not in path.parts:
-                executing[f'{package}/{path.relative_to(root).as_posix()}'] = _file_sha256(path)
-    executing[BUILDER] = _file_sha256(Path(__file__).resolve())
+    archived = _archived_sources(blob)
+    executing = _executing_sources(*_imported_sources())
     if not archived or archived != executing:
         raise ValueError('executing source differs from the producer source archive')
-    tree = roots['gpu_engine'].parent
-    def git(*args):
-        try:
-            return subprocess.run(['git', '-C', str(tree), *args], capture_output=True, text=True)
-        except OSError:   # no git executable: treated as no git tree
-            return subprocess.CompletedProcess(args, 127, '', '')
-    head = git('rev-parse', 'HEAD')
-    if head.returncode == 0:
-        dirty = git('status', '--porcelain', '--', *SOURCE_PACKAGES, str(Path(__file__).resolve()))
-        if head.stdout.strip() != commit or dirty.returncode != 0 or dirty.stdout.strip():
-            raise ValueError('producer source commit differs from the clean executing tree')
-        return 'git'
-    if os.environ.get('V2_SOURCE_COMMIT') != commit:
-        raise ValueError('producer source commit differs from the launcher-recorded source')
-    return 'launcher-declared'
+    return len(executing)
+
+
+def _commit_label(commit):
+    if type(commit) is not str or re.fullmatch('[0-9a-f]{40}', commit) is None:
+        raise ValueError('producer source commit label must be 40 lowercase hex')
+    return commit
 
 
 def declared_plan(*, declaration, declaration_sha256, runtime, runtime_sha256, arm):
@@ -162,7 +203,8 @@ def build(*, declaration, declaration_sha256, runtime, runtime_sha256, arm=None,
     from pokezero import checkpoint_self_moves, v2_trainer, v5_run, v5_training
     from pokezero.v5_model import build_v5_model
     v5_run._seed(seed)
-    verified_by = verify_source(commit=source_commit, archive=source_archive, archive_sha256=source_archive_sha256)
+    commit = _commit_label(source_commit)
+    compared = verify_source(archive=source_archive, archive_sha256=source_archive_sha256)
     builder_sha256 = _file_sha256(Path(__file__).resolve())
     out = Path(out)
     plan, _, runtime_document = declared_plan(declaration=declaration, declaration_sha256=declaration_sha256,
@@ -194,8 +236,8 @@ def build(*, declaration, declaration_sha256, runtime, runtime_sha256, arm=None,
         raise ValueError('initializer fails the fused start-up configuration checks')
     result = dict(
         schema=RESULT_SCHEMA,
-        producer=dict(commit=source_commit, commit_verified_by=verified_by, source_archive_sha256=source_archive_sha256,
-                      builder_sha256=builder_sha256, not_covered=SOURCE_NOT_COVERED),
+        producer=dict(commit_declared=commit, source_archive_sha256=source_archive_sha256, builder_sha256=builder_sha256,
+                      compared_files=compared, not_covered=SOURCE_NOT_COVERED),
         inputs=dict(declaration_file_sha256=declaration_sha256, runtime_file_sha256=runtime_sha256,
                     store_declaration_sha256=store.events[0]['payload']['declaration_sha256'],
                     runtime_declared_source_commit=runtime_document['source_commit']),
@@ -214,7 +256,7 @@ def main(argv=None):
     parser.add_argument('--runtime-sha256', required=True)
     parser.add_argument('--arm', required=True, help='declared plan arm, for example B0')
     parser.add_argument('--seed', type=int, required=True, help='explicit uint32 weight seed')
-    parser.add_argument('--source-commit', required=True, help='the producer source commit (40 hex)')
+    parser.add_argument('--source-commit', required=True, help='the producer source commit, recorded as a declared label')
     parser.add_argument('--source-archive', required=True, help='the producer source archive (src, gpu_engine)')
     parser.add_argument('--source-archive-sha256', required=True)
     parser.add_argument('--out', required=True, help='fresh run root to write')
