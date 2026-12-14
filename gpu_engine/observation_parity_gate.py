@@ -1030,7 +1030,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                    sim_force_switch=sim['force_switch'], sim_kind=sim['kind'], sim_legal=sim.get('legal_engine') or [],
                    sim_legal_raw=sim['legal'], dev_row=None if dev is None else dev['requested'],
                    dev_kind=None if dev is None else dev['kind'], dev_legal=None if dev is None else dev['legal'],
-                   parity={})
+                   parity={}, pw_skip_applied=False)
         if w is not None and w[1] is not None:
             row['w_refusal'] = dict(kind=w[1].get('kind'), reason=w[1].get('reason'),
                                     first_step=observer.w_first_step[seat], detail=w[1])
@@ -1069,7 +1069,7 @@ def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree, p
                else 'TERMINAL_BOUNDARY'},
             diffs=diffs, sim_requested=sim['requested'], sim_wait=sim['wait'], sim_force_switch=sim['force_switch'],
             sim_kind=sim['kind'], sim_legal=sim['legal'], dev_row=bool(requested[seat]), dev_kind=None, dev_legal=None,
-            parity={},
+            parity={}, pw_skip_applied=False,
             stage1=dict(status='diff' if diffs else 'ok', diffs=diffs,
                         sim={k: sim[k] for k in ('requested', 'wait', 'force_switch', 'kind', 'legal')},
                         dev=dict(view_requested=bool(requested[seat]), collector_status=int(np.asarray(carry.status)[0]),
@@ -1669,7 +1669,8 @@ def main(argv=None):
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], source_hashes=source_hashes,
-            source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors),
+            source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
+            pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
             indent=1, sort_keys=True) + '\n')
     header.update(removed_line_kinds=dict(run_removed), source_binding=run_binding, constructors=run_constructors,
                   finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
