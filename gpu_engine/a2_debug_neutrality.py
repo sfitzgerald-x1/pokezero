@@ -170,6 +170,28 @@ def run_scenario(path, sim, wire, python, admitted, report):
     report['cases'] += len(lanes)
 
 
+def batches(paths, sim, limit=64):
+    """Scenario batches whose literal sources stay within `limit` authored sets per species (the literal source's
+    bound): [(paths, literal_sets)], greedily in path order. Each batch's W compiles over its own literal source."""
+    from gpu_engine import effect_probe as ep
+    from gpu_engine.effect_probe_device import _norm
+    out, current, sets, variants = [], [], [], {}
+    for path in paths:
+        prepared = sim.ask(cmd='prepare', teams=ep.load_scenario(path)['teams'])['sets']
+        mine = {}
+        for team in prepared:
+            for s in team:
+                mine.setdefault(_norm(s['species']), set()).add((tuple(s['moves']), s['ability'] or '', s['item'] or '', int(s['level'])))
+        if current and any(len(variants.get(k, set()) | v) > limit for k, v in mine.items()):
+            out.append((current, sets)); current, sets, variants = [], [], {}
+        current.append(path); sets.append(prepared)
+        for k, v in mine.items():
+            variants.setdefault(k, set()).update(v)
+    if current:
+        out.append((current, sets))
+    return out
+
+
 def run(shard='0/1', out=None, deadline=None):
     from gpu_engine.a2_python_pilot import Simulator, readers
     start = time.monotonic()
@@ -178,32 +200,29 @@ def run(shard='0/1', out=None, deadline=None):
              if not p.name.endswith('.a2_expect.json')][index::count]
     node = os.environ.get('A_NODE', 'node')
     sim = Simulator(node, os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
-    from gpu_engine import effect_probe as ep
-    every = [ep.load_scenario(p) for p in sorted((ROOT / 'gpu_engine/effect_probes').glob('*.json'))
-             if not p.name.endswith('.a2_expect.json')]
-    teams = {json.dumps(x['teams'], sort_keys=True): x['teams'] for x in every}
-    literal_sets = [sim.ask(cmd='prepare', teams=t)['sets'] for _, t in sorted(teams.items())]
     root = os.environ['POKEZERO_SHOWDOWN_ROOT']
-    wire = readers(root, 3, True, literal_sets)
     python = readers(root, 3, True)
     admitted = frozenset(text for _, text in admitted_debug_literals())
     report = dict(schema='pokezero.a2.debug_neutrality.v1', shard=shard, admitted=len(admitted),
-                  wire_binding=wire.binding, python_binding=python.binding, cases=0, compared=0,
+                  python_binding=python.binding, wire_bindings=[], cases=0, compared=0,
                   debug_lines_kept=0, both_refused=dict(W=0, P=0), explained=[], unexplained=[],
                   scenario_errors=[], scenarios=len(paths))
-    for path in paths:
-        if deadline is not None and time.monotonic() - start > deadline:
-            report['scenario_errors'].append(dict(scenario=path.name, error='DEADLINE'))
-            continue
-        try:
-            run_scenario(path, sim, wire, python, admitted, report)
-        except Exception as error:
-            report['scenario_errors'].append(dict(scenario=path.name, error='%s: %s' % (type(error).__name__, str(error)[:400])))
+    for group, literal_sets in batches(paths, sim):
+        wire = readers(root, 3, True, literal_sets)
+        report['wire_bindings'].append(dict(wire.binding, scenarios=len(group)))
+        for path in group:
+            if deadline is not None and time.monotonic() - start > deadline:
+                report['scenario_errors'].append(dict(scenario=path.name, error='DEADLINE'))
+                continue
             try:
-                sim.close()
-            except Exception:
-                pass
-            sim = Simulator(node, os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
+                run_scenario(path, sim, wire, python, admitted, report)
+            except Exception as error:
+                report['scenario_errors'].append(dict(scenario=path.name, error='%s: %s' % (type(error).__name__, str(error)[:400])))
+                try:
+                    sim.close()
+                except Exception:
+                    pass
+                sim = Simulator(node, os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
     report['seconds'] = time.monotonic() - start
     if out:
         Path(out).mkdir(parents=True, exist_ok=True)

@@ -119,8 +119,17 @@ def _valid_terms(state, own, catalog, sides, law_inputs):
     t['cache_ok_after_boundary'] = b(cache_ok2)
     if law_inputs is not None:
         from gpu_engine.set_posterior_features import apply_law
-        _, posterior_ok = apply_law(summary2, law_inputs, beliefs2, catalog.source.device)
+        summary_law, posterior_ok = apply_law(summary2, law_inputs, beliefs2, catalog.source.device)
         t['law_posterior_ok'] = b(posterior_ok)
+        from gpu_engine.public_belief_features import _bits
+        weights = np.asarray(law_inputs.weights)
+        observer = int(np.asarray(sides)[0])
+        selected = np.asarray(_bits(summary_law.effective[jnp.arange(weights.shape[0]), observer], weights.shape[-1]))
+        t['law_weights'] = [dict(slot=k, weight_sum=float(weights[0, k].sum()), nonzero=int((weights[0, k] > 0).sum()),
+                                 selected=int(selected[0, k].sum()),
+                                 lane_mismatch=int(((weights[0, k] > 0) != selected[0, k]).sum()),
+                                 finite=bool(np.isfinite(weights[0, k]).all()))
+                            for k in range(weights.shape[1])]
         try:
             t['law_inputs'] = {k: np.asarray(getattr(law_inputs, k)).tolist() for k in law_inputs._fields
                                if np.asarray(getattr(law_inputs, k)).size <= 64}
@@ -137,11 +146,13 @@ def _admission_trace(state, own, catalog, sides, law_inputs):
     import numpy as np
     from gpu_engine import v4_assembly, v4_encoder
     trace = []
+    last = {}
     def wrap(module, name):
         original = getattr(module, name)
         def traced(result, patch, *args, **kwargs):
             before = bool(np.asarray(result.admitted).all())
             out = original(result, patch, *args, **kwargs)
+            last['attention'] = np.asarray(out.attention_mask)
             frame = inspect.stack()[1]
             admitted = getattr(patch, 'admitted', None)
             trace.append(dict(fn=name, caller='%s:%d' % (frame.filename.rsplit('/', 1)[-1], frame.lineno),
@@ -162,7 +173,8 @@ def _admission_trace(state, own, catalog, sides, law_inputs):
     return dict(base_admitted=trace[0]['before'] if trace else None, overlays=len(trace),
                 cleared=[t for t in trace if t['before'] and not t['after']],
                 refused_patches=[t for t in trace if t['patch_admitted'] is False][:10],
-                final_admitted=bool(np.asarray(out.observation.admitted).all()))
+                final_admitted=bool(np.asarray(out.observation.admitted).all()),
+                opponent_attended=None if 'attention' not in last else last['attention'][0, 7:13].tolist())
 
 
 class WireOwner:
@@ -395,8 +407,7 @@ def main(argv=None):
     literal_sets = None
     if args.literal_source:
         from gpu_engine import effect_probe as ep
-        every = [ep.load_scenario(p) for p in sorted((ROOT / 'gpu_engine/effect_probes').glob('*.json'))
-                 if not p.name.endswith('.a2_expect.json')]
+        every = [ep.load_scenario(p) for p in paths]        # the run's own witness set, as the registered run builds it
         teams = {json.dumps(x['teams'], sort_keys=True): x['teams'] for x in every}
         literal_sets = [sim.ask(cmd='prepare', teams=t)['sets'] for _, t in sorted(teams.items())]
     r = readers(os.environ['POKEZERO_SHOWDOWN_ROOT'], args.law or None, bool(args.self_moves), literal_sets)
