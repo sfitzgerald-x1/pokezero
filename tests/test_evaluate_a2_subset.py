@@ -344,12 +344,23 @@ class EvaluatorTests(unittest.TestCase):
                 'prior_valid_count': 2, 'support_count': 2, 'conflict': 0}
         near = json.loads(json.dumps(want));near['weights']['0'] = 0.75 + 2 ** -25
         self.assertTrue(ev.same_posterior(near, want))
+        self.assertEqual(ev.AUTHORED_LAW_ULPS, 4)
         far = json.loads(json.dumps(want));far['weights']['0'] = 0.75 + 2 ** -18
         self.assertFalse(ev.same_posterior(far, want))
         stray = json.loads(json.dumps(want));stray['weights']['5'] = 1e-9
         self.assertFalse(ev.same_posterior(stray, want))
         tok = json.loads(json.dumps(want));tok['token'] = 24
         self.assertFalse(ev.same_posterior(tok, want))
+
+    def test_authored_law_posterior_refuses_until_registered(self):
+        want = {'token': 23, 'support': [0], 'weights': {'0': 1.0}, 'prior': {'64': 1.0}, 'prior_valid_count': 1,
+                'support_count': 1, 'conflict': 0}
+        rc, v = self.run_belief(lambda fx: self.belief(fx, 'law_posterior', want))
+        self.assertEqual(rc, 2)
+
+    def test_a_conflict_in_a_clean_run_fails(self):
+        def m(fx):fx.runs['clean']['facts'][2]['facts']['W'][0]['own'][0]['belief_conflicts'] = 1
+        self.assert_fails('conflicts', m)
 
     def test_pp_column_helper(self):
         self.assertEqual(ev.pp_column(4, 5), 0.8);self.assertEqual(ev.pp_column(-1, 5), 0.0)

@@ -122,10 +122,14 @@ MOVE_FIELD = ('moves.charged', 'pp.remaining', 'copied')
 SIDE_FIELD = {'sleep_clause_holder': 0, 'sleep_clause_victims': 1}
 # Belief facts of one opponent Pokemon, each compared with the MonFacts attribute of the same name in every reader that
 # records it (a2_records must carry it; a reader whose record lacks it fails). Exact, except law_posterior's float
-# weights and prior lanes, compared within FLOAT32_ULPS float32 ulps.
+# weights and prior lanes against the authored value (AUTHORED_LAW_ULPS, once registered); D and W agree exactly.
 BELIEF_FIELD = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
                 'law_posterior')
-FLOAT32_ULPS = 4
+# The authored-against-reader tolerance on law_posterior's float lanes. It is NOT in force until a ruling registers it:
+# the evaluator refuses to judge an authored law_posterior fact unless --plan hashes to REGISTERED_PLAN_SHA256 (set when
+# the ruling is registered). D against W on law_posterior is always exact.
+AUTHORED_LAW_ULPS = 4
+REGISTERED_PLAN_SHA256 = None
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -143,12 +147,12 @@ def _f32_close(got, want):
     import math
     if not isinstance(got, (int, float)) or not isinstance(want, (int, float)):return False
     ulp = math.ldexp(1.0, math.frexp(want)[1] - 24) if want else math.ldexp(1.0, -149)
-    return abs(got - want) <= FLOAT32_ULPS * ulp
+    return abs(got - want) <= AUTHORED_LAW_ULPS * ulp
 
 
 def same_posterior(got, want):
-    """law_posterior equality: token, support, counts and conflict exact; weights (lanes 0..63, unlisted lanes exactly 0)
-    and prior lanes within FLOAT32_ULPS float32 ulps."""
+    """law_posterior against an authored value: token, support, counts and conflict exact; weights (lanes 0..63, unlisted
+    lanes exactly 0) and prior lanes within AUTHORED_LAW_ULPS float32 ulps."""
     if not isinstance(got, dict) or not isinstance(want, dict):return False
     for k in ('token', 'support', 'prior_valid_count', 'support_count', 'conflict'):
         if got.get(k) != want.get(k):return False
@@ -394,7 +398,7 @@ def _same(got, want):
     return got == want
 
 
-def check_authored(run, expects, collector, capabilities, v, universe=None):
+def check_authored(run, expects, collector, capabilities, v, universe=None, plan_sha256=None):
     """Every authored fact against every reader that holds it; a field with no mapping refuses."""
     cases = {(s, c) for (s, c, _, _) in run.by_key}
     for exp in expects:
@@ -459,8 +463,14 @@ def check_authored(run, expects, collector, capabilities, v, universe=None):
                 if scenarios != universe:
                     v.fail(run.name, 'authored', f'{where}: the run\'s witnesses {sorted(scenarios)} are not exactly the belief universe')
                     continue
+                if field == 'law_posterior' and (REGISTERED_PLAN_SHA256 is None or plan_sha256 != REGISTERED_PLAN_SHA256):
+                    raise Refuse(f'{where}: the authored law_posterior tolerance (AUTHORED_LAW_ULPS) is not registered')
                 readers = run.fact_at.get(('witness', case, step))
                 if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
+                if field == 'law_posterior':
+                    d, w = (_mon(readers[r][obs_seat], fact['side'], fact['physical']) for r in ('D', 'W'))
+                    if d is None or w is None or d.get(field) != w.get(field):
+                        v.fail(run.name, 'authored', f'{where}: D and W law_posterior differ (they must agree exactly)')
                 for reader in READERS:
                     mon = _mon(readers[reader][obs_seat], fact['side'], fact['physical'])
                     if mon is None or field not in mon:
@@ -502,6 +512,17 @@ def check_authored(run, expects, collector, capabilities, v, universe=None):
             else:
                 raise Refuse(f'{where}: authored field {field!r} has no registered mapping')
             v.count('authored.facts')
+
+
+def check_no_conflicts(run, v):
+    """A clean run shows no pin conflict in any reader on any witness: the disjoint-pin injection runs only in its own
+    control run."""
+    for (source, case, step), readers in sorted(run.fact_at.items()):
+        for reader in READERS:
+            for obs in readers[reader]:
+                for mon in (obs.get('opponent') or []) + (obs.get('own') or []):
+                    if isinstance(mon, dict) and mon.get('belief_conflicts'):
+                        v.fail(run.name, 'conflicts', f'{case} step {step}: {reader} shows {mon["belief_conflicts"]} pin conflict(s)')
 
 
 def load_applicability(path):
@@ -617,6 +638,7 @@ def evaluate(args):
             expects.append(e)
     if not expects:raise Refuse('no expect files')
     collector = read_json(args.collector) if args.collector else None
+    plan_sha256 = hashlib.sha256(Path(args.plan).read_bytes()).hexdigest() if args.plan else None
     universe = None
     if args.belief_universe:
         doc = read_json(args.belief_universe)
@@ -633,11 +655,13 @@ def evaluate(args):
         check_identity_and_divergence(run, bridge, v)
         check_refusals_and_parity(run, v)
         check_anchors(run, v)
-        if run.meta['kind'] in ('clean', 'companion'):check_authored(run, expects, collector, capabilities, v, universe)
+        if run.meta['kind'] in ('clean', 'companion'):
+            check_authored(run, expects, collector, capabilities, v, universe, plan_sha256)
+            check_no_conflicts(run, v)
         elif run.meta['kind'] == 'fault' and run.meta['fault'] == 'prior_shared':
             # The common-mode prior control: the authored posterior tail must catch it.
             probe = Verdict();check_authored(run, [e for e in expects if any(f['field'] == 'law_posterior' for f in e['facts'])],
-                                             collector, capabilities, probe, universe)
+                                             collector, capabilities, probe, universe, plan_sha256)
             if not any(f['check'] == 'authored' for f in probe.failures):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
         if module is not None:check_unanchored(run, module, capabilities, v)
@@ -661,6 +685,7 @@ def main(argv=None):
     ap.add_argument('--slice-pairs', required=True)
     ap.add_argument('--expect-dir', action='append', default=[], required=True)
     ap.add_argument('--collector')
+    ap.add_argument('--plan', help='the registered acceptance plan; its sha256 gates the authored law_posterior tolerance')
     ap.add_argument('--belief-universe', help='a2_belief_universe.json: the exact witness universe of the belief facts')
     ap.add_argument('--applicability')
     ap.add_argument('--capabilities')
