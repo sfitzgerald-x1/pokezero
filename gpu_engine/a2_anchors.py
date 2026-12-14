@@ -442,8 +442,9 @@ class AnchorTracker:
                     failed.append(r)
                     continue
                 cu, col, valid = e
-                v = dict(used=min(cu, maxpp), fraction=None if col is None else f32(col),
-                         valid=None if valid is None else bool(valid))
+                terminal = app.is_terminal(b)
+                v = dict(used=min(cu, maxpp), fraction=None if col is None or terminal else f32(col),
+                         valid=None if valid is None or terminal else bool(valid))
                 values[r] = v
                 if (v['used'] != expected['used'] or (v['fraction'] is not None and v['fraction'] != expected['fraction'])
                         or (v['valid'] is not None and v['valid'] is not True)):
@@ -473,8 +474,11 @@ class AnchorTracker:
             if cell['classification'] != app.ANCHORED:
                 return self._classified(b, cell, values)
             failed = []
+            terminal = app.is_terminal(b)
             for r, v in values.items():
                 writes = None if self.manifest is None else bool(self.manifest.writes('opponent', 'numeric', 'ITEM_HELD', r))
+                if terminal:
+                    writes = False if v is None or v['held_col'] is None else None   # no observation: no column
                 want_col = (1.0 if held else 0.0) if writes is not False else None
                 if v is None or v['present'] != held:
                     failed.append(r)

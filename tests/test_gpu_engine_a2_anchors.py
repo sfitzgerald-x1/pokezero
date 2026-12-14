@@ -326,6 +326,24 @@ class SleepAnchorTests(unittest.TestCase):
         self.assertGreater(tracker.identity_failures, 0)
         self.assertTrue([r for r in rows if r['reason'] == 'ANCHOR_IDENTITY'])
 
+    def test_terminal_boundary_compares_carry_only(self):
+        """At the terminal boundary there is no observation: no column cells; the carry is still compared."""
+        bt, bs, _ = self._case()
+        b = bs[3]
+        b.battle['ended'] = True
+        w = list(b.facts['W'])
+        for o in range(2):
+            pf = w[o]
+            strip = lambda f: None if f is None else f._replace(sleep_cols=(None, None, None), item_held_col=None,
+                                                                pp_cols=tuple(None for _ in f.pp_cols))
+            w[o] = pf._replace(opponent=tuple(strip(f) for f in pf.opponent), own=tuple(strip(f) for f in pf.own))
+        bs[3] = b._replace(requests=(None, None), facts={**b.facts, 'W': tuple(w)})
+        rows, _ = self._rows(bs)
+        self.assertFalse(fails(rows), fails(rows)[:3])
+        last = [r for r in rows if r['step'] == 3]
+        self.assertFalse([r for r in last if r['anchor'] in ('S-SLEEP.normalized', 'S-PP.own_fraction')])
+        self.assertTrue([r for r in last if r['anchor'] == 'S-SLEEP.raw' and r['status'] == 'ok'])
+
     def test_hidden_timer_leak_check(self):
         bt, bs, _ = self._case()
         # D's SLEEP_TURNS on the opponent token at the departure boundary follows something other than the public

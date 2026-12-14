@@ -33,7 +33,10 @@ Cells (role = the Pokemon's side relative to the observer):
     reader by capability;
   - S-SLEEP.raw (key `carry`): every asleep own Pokemon and asleep seen opponent;
   - S-SLEEP.normalized, keys SLEEP_TURNS, REST_SLEEP, WAKE_KNOWN: every own Pokemon and every seen opponent at every
-    boundary (0 when not asleep).
+    boundary but the terminal one (0 when not asleep).
+At the terminal boundary (`battle.ended`: no request, no observation) only carry-level values are compared: no
+S-SLEEP.normalized or S-PP.own_fraction cell exists there, and S-PP.effective and S-ITEM.possession compare the
+ledger and the removed flag but no model column.
 """
 import re
 
@@ -336,6 +339,7 @@ def cells(history, b, capabilities, readers=READERS):
     classification (ANCHORED or a CLASSIFICATIONS reason) and the readers it covers."""
     mons = history.mons
     readers = tuple(readers)
+    terminal = is_terminal(b)
     out = []
 
     def add(observer, side, physical, anchor, key, classification=ANCHORED, covers=readers):
@@ -363,7 +367,7 @@ def cells(history, b, capabilities, readers=READERS):
                 # S-SLEEP
                 if m.status == 'slp':
                     add(observer, side, m.physical, 'S-SLEEP.raw', 'carry')
-                for column in SLEEP_COLUMNS:
+                for column in () if terminal else SLEEP_COLUMNS:
                     cls = wake_known(history, m, role)[0] if column == 'WAKE_KNOWN' else ANCHORED
                     add(observer, side, m.physical, 'S-SLEEP.normalized', column, cls)
                 # S-ITEM (opponent only)
@@ -390,6 +394,13 @@ def cells(history, b, capabilities, readers=READERS):
                 add(observer, observer, active.physical if active is not None else None, 'S-PP.own_fraction',
                     f'lane:{lane}:{mk}', cls)
     return out
+
+
+def is_terminal(b):
+    """The terminal boundary (the battle has ended): there is no request and no observation, so it has no
+    model-visible column cells (S-SLEEP.normalized, S-PP.own_fraction, the PP fraction and ITEM_HELD columns); its
+    carry-level cells stay. A boundary kind, not an outcome."""
+    return bool(b.battle.get('ended'))
 
 
 def status_of(classification):
