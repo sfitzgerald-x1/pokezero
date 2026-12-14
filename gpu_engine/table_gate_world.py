@@ -676,10 +676,18 @@ def main(argv=None):
         labels = {side: e.header.get('corpus') or ('a recording, not a stored fixture' if e.header.get('kind') == 'replay'
                                                    else NON_CANONICAL) for side, e in (('base', a), ('head', b))}
         measurement = 'fresh-replay' if a.header.get('kind') == 'replay' else 'stored-state'
-        profile = (a.header.get('regression_profile') or b.header.get('regression_profile')
-                   or (table_gate_fixture.PROFILE_CORPUS if labels['base'] == CANONICAL else table_gate_fixture.PROFILE_TABLES))
-        base_rev = a.header.get('engine_mechanics_revision') or table_gate_fixture.APRIL_SHOWDOWN_COMMIT
-        head_rev = b.header.get('engine_mechanics_revision') or ENGINE_MECHANICS_REVISION
+        raw_profile = a.header.get('regression_profile') if 'regression_profile' in a.header else b.header.get('regression_profile')
+        if raw_profile is not None and type(raw_profile) is not str:
+            raise table_gate.Refused(f'compare: header regression_profile must be exact str, got {type(raw_profile).__name__}')
+        profile = raw_profile or (table_gate_fixture.PROFILE_CORPUS if labels['base'] == CANONICAL else table_gate_fixture.PROFILE_TABLES)
+        raw_base_rev = a.header.get('engine_mechanics_revision')
+        raw_head_rev = b.header.get('engine_mechanics_revision')
+        if raw_base_rev is not None and type(raw_base_rev) is not str:
+            raise table_gate.Refused(f'compare: base engine_mechanics_revision must be exact str, got {type(raw_base_rev).__name__}')
+        if raw_head_rev is not None and type(raw_head_rev) is not str:
+            raise table_gate.Refused(f'compare: head engine_mechanics_revision must be exact str, got {type(raw_head_rev).__name__}')
+        base_rev = raw_base_rev or table_gate_fixture.APRIL_SHOWDOWN_COMMIT
+        head_rev = raw_head_rev or ENGINE_MECHANICS_REVISION
         payload = json.loads(json.dumps(dict(report.summary(), corpus=labels, qualifying=False), default=str))
         envelope = table_gate_fixture.wrap_regression_report(
             payload, profile=profile, measurement=measurement,

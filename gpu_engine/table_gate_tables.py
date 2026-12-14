@@ -248,9 +248,9 @@ def _build_pre_guard_compat(showdown_root, folder):
         vocabulary_size=int(vocabulary.size),
         contract_identity_sha256=_sha_json(dict(
             identity=ActorContract.identity(contract),
-            encoder_masks={k: bool(masks[k]) for k in sorted(masks)},
-            self_moves=bool(contract.self_moves),
-            set_posterior_law=int(contract.set_posterior_law),
+            encoder_masks={k: masks[k] for k in sorted(masks)},
+            self_moves=contract.self_moves,
+            set_posterior_law=contract.set_posterior_law,
         )),
         pool_content_sha256=pool_hasher.hexdigest(),
         k1_prior_sha256=LAW.prior_sha256(prior),
