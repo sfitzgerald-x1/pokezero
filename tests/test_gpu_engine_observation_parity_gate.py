@@ -408,5 +408,26 @@ class EarlyExitTests(unittest.TestCase):
         self.assertFalse(G.completeness_verdict(u2, refusal=dict(code='REFUSE_MECHANICS_CHECKOUT'))['complete'])
 
 
+class HiddenPowerColumnTests(unittest.TestCase):
+    """A typed Hidden Power bucket label matches the request's 'hiddenpower' move on the own token."""
+
+    def test_typed_hidden_power_bucket_is_found(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from gpu_engine import a2_facts as F
+        c = F._columns()
+        tokens = ['species:grumpig', 'move:hiddenpowerfire70', 'move:psychic']
+        catalog = SimpleNamespace(vocabulary=SimpleNamespace(tokens=tokens))
+        num = np.zeros((29, 132), np.float32); cat = np.zeros((29, 41), np.int32)
+        cat[1, c['primary']] = 1
+        cat[1, c['move_offset'] + 0] = 2; num[1, c['pp'] + 0] = 0.5; num[1, c['pp_valid'] + 0] = 1.0
+        cat[1, c['move_offset'] + 1] = 3; num[1, c['pp'] + 1] = 1.0; num[1, c['pp_valid'] + 1] = 1.0
+        view = dict(numeric_features=num, categorical_ids=cat)
+        pp, valid, _, _ = F._columns_for(view, catalog, 1, (('hiddenpower', 0), ('psychic', 0)), opponent=False,
+                                         item_held_written=False)
+        self.assertEqual(pp, (0.5, 1.0))
+        self.assertEqual(valid, (True, True))
+
+
 if __name__ == '__main__':
     unittest.main()
