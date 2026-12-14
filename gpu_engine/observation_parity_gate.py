@@ -406,6 +406,9 @@ class LaneStep(NamedTuple):
     invalid_actions: object # [1] bool: the tick refused the step (input refusal or engine-invalid action)
 
 
+COMPILE_THREADS = 4   # the trainer's compile threads (v2_fused --compile-threads); one level here, so one kernel
+
+
 class CollectorLane:
     """One game on the qualified collector (v2_collector.RefillCollector) with one lane and a one-game roster:
     start() builds the roster block exactly as v5_device_backend._construct and v2_collector.roster_from_blocks do,
@@ -421,6 +424,8 @@ class CollectorLane:
         self.readers, self.v2 = readers, v2_collector
         self.max_requests = max_requests
         self.collector = None
+        self.compiled = False
+        self.compile_seconds = None
 
     def start(self, initialized, truth, *, stream_id, sampling_seed=1):
         import jax
@@ -473,6 +478,17 @@ class CollectorLane:
     def step(self, policy_actions, chance=None):
         import jax
         before = int(self.count)
+        if not _ENGINE.get('eager') and not self.compiled:
+            # Compiled execution goes through the trainer's own entry (v2_collector.RefillCollector.compile, as the
+            # December launch calls it: v2_fused.py collector.compile(tree, threads=...)): explicit lower+compile of
+            # the start, kernel and compactions under its trace memo; start() and kernel() then use the executables.
+            # The first step's parameter tree gives the shapes (forced logits per actor archive, witness chance).
+            started = time.monotonic()
+            with forced_actor(), engine_scope():
+                self.compile_seconds = self.collector.compile(self.params(policy_actions, chance), threads=COMPILE_THREADS)
+            self.compiled = True
+            _timing(dict(case='compile', wall_s=round(time.monotonic() - started, 1), compile_seconds=self.compile_seconds,
+                         trace_memo=getattr(self.collector, 'trace_memo_stats', None)))
         with forced_actor(), engine_scope():
             self.lanes, self.book, self.rows, out, frames = self.collector.kernel(0)(
                 self.lanes, self.book, self.rows, self.roster.device, self.params(policy_actions, chance))
