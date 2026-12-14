@@ -28,6 +28,11 @@ class _SimulatorRules(NamedTuple):
     # f76228a1: data/mods/gen3/scripts.ts excludes Sleep Talk from that charge (no extra PP).
     # 24c80eef: callerMoveForPressure (upstream #12220) charges it to the caller (+1 PP).
     sleep_talk_pressure_charges_caller: bool
+    # A Pokemon whose item Knock Off removed loses any item it holds again each time it switches in.
+    # f76228a1: a knocked-off Pokemon can never receive an item (Trick, Thief and Covet fail), so the
+    # state does not arise. 24c80eef (upstream #12374): it can, and sim/battle-actions.ts switchIn
+    # clears the item (pokemon.itemKnockedOff, gens 3-4).
+    knocked_off_item_lost_on_switch_in: bool
 
 
 # The registered simulator revisions, each with the rules its own Gen 3 code applies. The rule a
@@ -36,8 +41,8 @@ class _SimulatorRules(NamedTuple):
 # (pokezero.live_protocol_actor.CHAMPION_SHOWDOWN_REVISION), the second the engine's mechanics
 # revision (gpu_engine.mechanics_pin.ENGINE_MECHANICS_REVISION); tests bind both.
 _SIMULATOR_RULES: tuple[_SimulatorRules, ...] = (
-    _SimulatorRules("f76228a1354b5d0f307ca2d16101294ad3a2308b", False),
-    _SimulatorRules("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7", True),
+    _SimulatorRules("f76228a1354b5d0f307ca2d16101294ad3a2308b", False, False),
+    _SimulatorRules("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7", True, True),
 )
 REGISTERED_SIMULATOR_REVISIONS: tuple[str, ...] = tuple(rules.revision for rules in _SIMULATOR_RULES)
 
@@ -578,6 +583,9 @@ class PublicBattleBeliefEngine:
         # signal of its own: a `transform_unexpressible` refusal that stops firing does not
         # by itself say the resolution path ever ran.
         self._transform_forme_corrections: dict[str, int] = {}
+        # Belief keys whose held item Knock Off removed (the simulator's ``itemKnockedOff``). Never
+        # cleared: in gens 3-4 the mark lasts the battle (see _SimulatorRules).
+        self._knocked_off: set[str] = set()
 
     @classmethod
     def from_events(
@@ -1269,6 +1277,8 @@ class PublicBattleBeliefEngine:
                 # otherwise discard: the item is gone, but it is now KNOWN.
                 if not belief.item_mutated and not belief.original_public_item:
                     mutation["original_public_item"] = item
+                if "[from] move: Knock Off" in raw_line:
+                    self._knocked_off.add(belief.key)
                 belief = self._replace_belief(belief, **mutation)
             elif "[from] move:" in raw_line:
                 # Hardening (PR #741 review): an -enditem from an UNAUDITED move source
@@ -1452,6 +1462,7 @@ class PublicBattleBeliefEngine:
         twin._variant_pins = dict(self._variant_pins)
         twin._variant_pin_conflicts = dict(self._variant_pin_conflicts)
         twin._transform_forme_corrections = dict(self._transform_forme_corrections)
+        twin._knocked_off = set(self._knocked_off)
         return twin
 
     def snapshot(self) -> BattleBeliefSnapshot:
@@ -1764,6 +1775,15 @@ class PublicBattleBeliefEngine:
                 # (``time += skippedTime`` in ``slp.onSwitchIn``): those turns did not advance the
                 # wake timer, so subtract them from the observed sleep count on re-entry.
                 changes["sleep_turns"] = max(0, belief.sleep_turns - belief.sleep_skipped_turns)
+        if belief.key in self._knocked_off and not belief.item_removed:
+            # A knocked-off Pokemon holding an item again (Trick, Thief or Covet gave it one).
+            # Only some simulator revisions strip it here, so only this state needs the revision.
+            rules = _simulator_rules(
+                self._simulator_revision, needed_for="A knocked-off Pokemon's item at switch-in"
+            )
+            if rules.knocked_off_item_lost_on_switch_in:
+                changes["item_removed"] = True
+                changes["current_public_item"] = None
         # skippedTime is consumed on switch-in in the sim; clear it regardless of the return status.
         changes["sleep_skipped_turns"] = 0
         changes["status_on_exit"] = None

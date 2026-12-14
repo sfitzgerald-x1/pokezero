@@ -4,6 +4,12 @@ How the committed goldens were produced (each from a clean checkout of the named
 
     python tests/fixtures/belief_revision/generate_golden.py <checkout of 0c8cc9fa> > golden_april.json
     python tests/fixtures/belief_revision/generate_golden.py <checkout of 15c095d7> > golden_december.json
+    python tests/fixtures/belief_revision/generate_golden.py <checkout of 0c8cc9fa> transcript_knockoff_trick.txt \
+        > golden_knockoff_trick_april.json
+
+transcript_knockoff_trick.txt carries December wire for one rule no earlier commit implements (a knocked-off
+Pokemon that took an item by Trick loses it at its next switch-in), so it has only an April golden; the test
+requires the December replay to equal it except for that item, named field by field.
 
 0c8cc9fa is main before the simulator pin moved: its ledger replays the April simulator (f76228a1)
 rules. 15c095d7 charged the December simulator (24c80eef) rule on every wire. Neither takes a
@@ -27,8 +33,8 @@ MAX_PP = {"knockoff": 32, "rest": 16, "sleeptalk": 16, "bodyslam": 24, "flamethr
           "encore": 8, "calmmind": 32}
 
 
-def transcript_lines() -> list[str]:
-    return [line for line in (HERE / "transcript.txt").read_text(encoding="utf-8").splitlines()]
+def transcript_lines(name: str = "transcript.txt") -> list[str]:
+    return [line for line in (HERE / name).read_text(encoding="utf-8").splitlines()]
 
 
 def _plain(value):
@@ -58,12 +64,12 @@ def ledger_output(engine, showdown_module) -> dict:
     return {"sides": sides, "pressure_charge_counts": _plain(dict(engine.pressure_charge_counts))}
 
 
-def replay(simulator_revision=None):
+def replay(simulator_revision=None, transcript: str = "transcript.txt"):
     """Replay with the importable pokezero; pass a revision only when one is given."""
     from pokezero import showdown
     from pokezero.belief import PublicBattleBeliefEngine
 
-    events = showdown.parse_showdown_replay(transcript_lines(), battle_id="belief-revision-golden").public_events
+    events = showdown.parse_showdown_replay(transcript_lines(transcript), battle_id="belief-revision-golden").public_events
     kwargs = {} if simulator_revision is None else {"simulator_revision": simulator_revision}
     engine = PublicBattleBeliefEngine(**kwargs)
     for event in events:
@@ -76,7 +82,7 @@ def main(argv: list[str]) -> None:
     sys.path.insert(0, str(root / "src"))
     commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
                             timeout=30, check=True).stdout.strip()
-    output = replay()
+    output = replay(transcript=argv[2] if len(argv) > 2 else "transcript.txt")
     import pokezero
 
     if not Path(pokezero.__file__).resolve().is_relative_to(root):
