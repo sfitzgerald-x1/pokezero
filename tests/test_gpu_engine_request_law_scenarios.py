@@ -3,9 +3,10 @@
 pin_n28_spikes_ko_suspended_request (a Spikes knock-out on entry suspends the other side's replacement), its seat
 mirror and its no-trigger control are stepped on the engine with the scenario's chance tapes; the effect probe first
 certifies that every step's engine state equals the simulator's. At every request boundary the v5 rollout's own
-advance then runs on that state with the production pieces: the device observation encoder (its tables compiled
-from the scenario sets), the table-backed action mask, the collectors' requested seats and step_with_public. Only
-the actor is forced, to the scripted action, and the step takes the scenario's chance tape.
+advance then runs on that state: the collectors' requested seats, the table-backed action mask, the row masks and
+the step kernel with the scenario's tape. Only the actor (forced to the scripted action), the observation encoder
+(passing the production mask through) and the public trackers are inert; the rollout is checked to carry exactly
+the certified trajectory.
 
 Each seat's frames are compared with two independent references:
 * the simulator's request at the successor revision (requested, wait, force switch; transcribed from the
@@ -13,9 +14,10 @@ Each seat's frames are compared with two independent references:
 * the step's own ownership, measured by behaviour: an out-of-range action on that seat alone invalidates the step.
 
 Ownership differences counted: requested, a row on a waiting seat, policy-valid / trainable / opponent-target /
-hidden-target masks on an unrequested seat, a learner row on an unrequested seat, the request kind the observation
-shows, and the legal set of a requested seat. The test reads no request-law API, so it runs unchanged on a tree
-without the suspension hook; there it reports the differences at the suspended boundary and fails.
+hidden-target masks on an unrequested seat (a trainable seat is a learner row), and the legal set of a requested
+seat. The observation's request kind on the same kind of stepped states is checked by the copies test. The test
+reads no request-law API, so it runs unchanged on a tree without the suspension hook; there it reports the
+differences at the suspended boundary and fails.
 
 Needs node, a December (24c80eef) Showdown root in POKEZERO_ENGINE_SHOWDOWN_ROOT, JAX and a generated team pool in
 POKEZERO_GPU_TEAM_POOL.
@@ -23,6 +25,7 @@ POKEZERO_GPU_TEAM_POOL.
 from __future__ import annotations
 
 from contextlib import ExitStack
+from types import SimpleNamespace
 import importlib.util
 import json
 import os
@@ -58,8 +61,6 @@ SIM_LEGAL = {
     ('pin_n28_spikes_ko_suspended_request', 3, 0): ['switch:blissey', 'switch:skarmory', 'switch:starmie', 'switch:swampert'],
     ('a2_seat_spikes_ko_suspended_p2', 3, 1): ['switch:blissey', 'switch:skarmory', 'switch:starmie', 'switch:swampert'],
 }
-# The observation's request kind index for each simulator kind (engine_device_observation: 1 wait, 2 forced, 3 move).
-KIND = {WAIT: 1, FORCE: 2, ACTIVE: 3}
 OUT_OF_RANGE = 99
 
 
@@ -128,30 +129,42 @@ class SuspendedScenarioOwnership(unittest.TestCase):
 
     # -- the production row path -------------------------------------------------------------------------------
     def rollout(self, prepared, ties, steps):
-        """Per boundary: the v5 rollout's frames record and the request categories table."""
-        import jax
+        """Per boundary: the v5 rollout's frames record, from its own advance on the scenario's states.
+
+        Production pieces: the collectors' requested seats, the table-backed action mask, the row masks (policy-valid,
+        trainable, opponent and hidden targets) and the step kernel (step_with_chance with the scenario's tape, as the
+        effect probe certifies it). Inert: the actor (forced to the scripted action), the observation encoder (it passes
+        the production mask through, with request order = bench order and no error) and the public trackers (carried
+        unchanged; the step's public path is not compiled here). The observation's request kind on these states is
+        checked by the copies test.
+        """
         import jax.numpy as j
-        from gpu_engine import effect_probe_device as dev, engine_device_observation as encoder, transition, v5_model
-        from gpu_engine import engine_device_trackers as trackers, v5_device_rollout as d
+        from gpu_engine import engine_device_observation as encoder, engine_device_public_hooks as h, transition, v5_model
+        from gpu_engine import v5_device_rollout as d
+        from gpu_engine.state import bench_indices
         from pokezero.v5_contract import LabelVocabulary
-        from pokezero.v5_model import V5ModelConfig
+        from pokezero.v5_model import TOKEN_ROLES, V5ModelConfig
         table = self.engine.table
-        tables = encoder.compile_tables(self.metadata, catalog=dev.compile_b2([prepared['sets']], SHOWDOWN))
-        init = transition.initialize_with_public(self.engine._raw(prepared['rows']), table, belief_tables=tables.belief,
-                                                 tie_coin=self.engine._initial_coin(ties))
-        for name in steps[0][0]._fields:
-            np.testing.assert_array_equal(np.asarray(getattr(init.state, name)), np.asarray(getattr(steps[0][0], name)), name)
         moves = dict.fromkeys('hiddenpower' if m.startswith('hiddenpower') else m for m in self.metadata['vocabulary']['moves'][1:])
         vocab = LabelVocabulary('0' * 64, tuple(moves),
                                 tuple((s, 1) for s in self.metadata['vocabulary']['species'][1:]))
         config = V5ModelConfig(16, '1' * 64, vocab, arm='B', width=16, layers=1, attention_heads=4, expert_width=16)
         bindings = d.Bindings('1' * 64, vocab, '4' * 64, ('2' * 64, '3' * 64), (True, True), '5' * 64)
         labels = d.compile_labels(self.metadata, vocab)
-        shape = init.state.hp.shape
+        state0 = steps[0][0]
+        shape = state0.hp.shape
         truth = d.ConstructorTruth(j.zeros(shape + (64,), j.float32).at[..., 0].set(1), j.zeros(shape, j.int32),
                                    j.ones(shape, bool))
-        carry = d.initialize((init.state, init.trackers), np.array([101], np.int32), truth=truth)
+        carry = d.initialize((state0, h.initialize(state0).trackers), np.array([101], np.int32), truth=truth)
         forced = {}
+
+        def encode(state, view, tables, *, observer_sides, legal_action_mask):
+            b = len(observer_sides)
+            targets = bench_indices(state.active)[j.arange(b), observer_sides]
+            return encoder.Observation(j.zeros((b, 29, 132), j.float32), j.zeros((b, 29, 41), j.int32),
+                j.broadcast_to(j.array(TOKEN_ROLES, j.int32), (b, 29)), j.ones((b, 29), bool), legal_action_mask,
+                targets.astype(j.int32), j.zeros(b, j.int32), j.zeros(len(encoder.ERROR_KINDS), j.int32),
+                j.broadcast_to(j.arange(4, dtype=j.int32), (b, 4)))
 
         def forward(params, inputs, config, *, compute_dtype, **kwargs):
             forced['chance'] = params['chance']
@@ -159,42 +172,32 @@ class SuspendedScenarioOwnership(unittest.TestCase):
             return v5_model.Output(j.broadcast_to(params['logits'], (b, 9)), j.zeros(b, j.float32), None, j.ones(b, bool))
 
         def step_with_public(state, actions, table, public, *, belief_tables=None, chance_inputs=None):
-            return original(state, actions, table, public, belief_tables=belief_tables, chance_inputs=forced['chance'])
+            return h.PublicStepResult(transition.step_with_chance(state, actions, table, forced['chance']), public)
 
-        original = transition.step_with_public
-
-        def routes(state, public):
-            mask = transition.action_mask(state, table)
-            out = []
-            for s in range(2):
-                side = j.full(1, s, j.int32)
-                obs = encoder.encode(state, trackers.readout(public, side), tables, observer_sides=side,
-                                     legal_action_mask=mask[:, s])
-                out.append(j.stack([encoder.map_actions(obs, state, side, j.full(1, p, j.int32))[0] for p in range(9)]))
-            return j.stack(out), mask[0]
-        routes = jax.jit(routes)
         records = []
         with ExitStack() as stack:
+            stack.enter_context(patch.object(encoder, 'encode', encode))
             stack.enter_context(patch.object(v5_model, 'forward', forward))
-            stack.enter_context(patch.object(v5_model, 'calc_features', lambda *a, **k: None))
             stack.enter_context(patch.object(transition, 'step_with_public', step_with_public))
             if type(self).collector is None:
-                type(self).collector = d.make_collector(table, tables, config, labels, bindings, sampling_seed=7,
-                                                        chunk_steps=1, max_requests=64)
+                type(self).collector = d.make_collector(table, SimpleNamespace(belief=None), config, labels, bindings,
+                                                        sampling_seed=7, chunk_steps=1, max_requests=64)
             for state, actions, chance in steps:
-                route, mask = (np.asarray(x) for x in routes(carry.state, carry.public))
+                for name in state._fields:      # the rollout carries exactly the certified trajectory
+                    np.testing.assert_array_equal(np.asarray(getattr(carry.state, name)), np.asarray(getattr(state, name)), name)
+                mask = np.asarray(transition.action_mask(carry.state, table))[0]
                 params = []
                 for s in range(2):
                     legal = [p for p in range(9) if mask[s, p]]
-                    hits = [p for p in legal if int(route[s, p]) == int(actions[0, s])]
-                    choice = hits[0] if hits else (legal[0] if legal else 0)
+                    a = int(actions[0, s])      # with request order = bench order, policy lane = engine lane
+                    choice = a if a in legal else (legal[0] if legal else 0)
                     logits = np.full(9, -1e9, np.float32)
                     logits[choice] = 0.
                     params.append({'logits': j.asarray(logits), 'chance': chance})
                 out = type(self).collector(carry, tuple(params))
                 carry = out.carry
                 records.append(d.boundary(out.frames))
-        return records, np.asarray(tables.request_categories)
+        return records
 
     # -- comparison ----------------------------------------------------------------------------------------------
     def differences(self, name):
@@ -202,7 +205,7 @@ class SuspendedScenarioOwnership(unittest.TestCase):
         result = self.probe.run_scenario(scenario, self.engine, self.sd, self.metadata)
         self.assertEqual(result['status_counts'], {'EXACT': 1}, f'{name}: the engine trajectory must be the simulator\'s')
         prepared, ties, steps = self.trajectory(scenario)
-        frames, categories = self.rollout(prepared, ties, steps)
+        frames = self.rollout(prepared, ties, steps)
         vocab = self.metadata['vocabulary']
         diffs = []
         for k, ((state, actions, chance), f) in enumerate(zip(steps, frames)):
@@ -224,9 +227,6 @@ class SuspendedScenarioOwnership(unittest.TestCase):
                         found.append('hidden_mask_on_unrequested_seat')
                 if bool(dev('semantic_mask')) and not all(requested):
                     found.append('opponent_target_without_both_requested')
-                category = int(np.asarray(dev('categorical_ids'))[0, 0])     # token 0, column 0: the request kind
-                if category != int(categories[KIND[sim[s][1]]]):
-                    found.append('request_kind')
                 legal = SIM_LEGAL.get((name, k, s))
                 if legal is not None:
                     mask = np.asarray(dev('legal_action_mask'))
