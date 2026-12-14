@@ -109,6 +109,9 @@ A declared pin follows the run from its declaration to every place its checkpoin
   source's catalog and contract: `v5_evaluation._factory`, `v5_foulplay.load_and_run`, `v5_endpoint`, the fused run's
   actor loads and `websocket_ladder.load_raw_factory` (the websocket ladder client's raw factory, CPU only).
   `take_declaration` refuses a mismatch and never takes it.
+- **Search server (part 3).** `scripts/depthn_live_server.py` reads the served archive's set source before building its
+  constructor and builds the root encoder on it (its home): `--set-source NAME --set-source-root ROOT`. An undeclared
+  archive is served exactly as before. Details in `docs/search_tables.md` ("The home set source").
 - **Teams.** For a declared source, a constructor team member that matches no variant of the source is refused
   (`v5_device_rollout.constructor_truth`).
 

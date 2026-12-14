@@ -87,8 +87,8 @@ For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_S
   sealed pin, and compiles the source with it. The pin joins the binding, so bindings, ranges, compile keys and world
   origins never coincide with the default's. There is no registry. A source whose hash is a known non-default pin's but
   which carries no verified pin is refused wherever it is met.
-- **Two sources.** The encoder-bound source is always `pinned`: B2 admits the root against it, and the network's
-  encoder inputs come from it.
+- **Two sources.** The encoder-bound source is the server's home set source (below): `pinned` unless the served archive
+  declares another. B2 admits the root against it, and the network's encoder inputs come from it.
 - **One admission check** (`search_world_source.admit`), at the constructor, at `world_range` and at
   `materialize_protocol`. It requires a default-bound catalog and encoder source, `--set-posterior-law 3` and the
   `model`, `law3` or `law3-uncapped` world prior. It refuses joint plans or generation, a supplied law snapshot, oracle
@@ -112,6 +112,32 @@ For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_S
   environment.
 - **Records.** Response and header records carry the pin's name and digest; the default records are unchanged. Prepare
   workers receive the pin and its checkout explicitly; a default worker payload is exactly the historical one.
+
+**The home set source** (`--set-source NAME --set-source-root ROOT`; `docs/set_source.md`). The set source the root
+encoder is built on is the served V2 archive's own declaration, read before the constructor is built. An archive that
+declares none is served exactly as above (home `pinned`: every refusal, constant, compiled program and record unchanged,
+including `pinned` encoder + another pin's worlds). For a declared archive:
+
+- `--set-source-root` is required (the pin's built checkout, a separate argument from `--showdown-root`, the mechanics
+  checkout; neither is inferred from the other). `--set-source`, when given, must equal the declaration.
+- Every encoder table comes from `set_source.load` (never the shared cached loader): the source, the lineage's category
+  vocabulary (the `--vocabulary` document must be exactly `set_source.vocabulary_document`), the K1 prior. Dex, engine
+  metadata and mechanics stay the mechanics checkout's. The actor contract is `ActorContract.for_set_source(NAME)`, and
+  the owning config's belief source is the verified source object (`local_showdown.DeclaredSourceConfig`).
+- "Default" becomes "home": the home's bound source (`search_world_source.bind_home`) carries a sealed `HomePin`; the
+  known non-default hashes are every registered pin's but the home's (the default pin's included); the genuine encoder
+  source is the home's (source hash and variant-row digest from the lineage record); with world = encoder = home the
+  historical default path runs on the home's K1 prior, team model and generator weights (`search_tables.world_tables` of
+  the home pin), never the module defaults.
+- The worlds default to the home's own source. `--search-tables NAME` naming the home itself is refused; another pin
+  follows the rules above with the home's encoder. Joint generation, oracle requests and public-level worlds are refused
+  under a declared home.
+- `check_v2_binding` compares the catalog with the archive's own vocabulary and refuses an archive whose set source is
+  not the catalog's home, by name.
+- READY and every response carry `set_source` (`{name, sha256}`: the pin and its lineage digest); every request must
+  carry exactly it (`SET_SOURCE_REQUIRED` otherwise). A default server's request contract is unchanged (the key is
+  unexpected there). `depthn_live_actor.Client(..., set_source=NAME)` sends it, and `websocket_owning.search_factory`
+  takes it from the raw factory's contract. The compilation cache is a home-specific subdirectory.
 
 **What changes for the network.**
 - **Invariant by design:** B2's encoding of the root, which the root encoder produces from the owning lines and own request.
