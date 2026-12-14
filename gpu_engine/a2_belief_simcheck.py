@@ -238,13 +238,14 @@ def evaluate(sd, cat, keys, scenario, assignment):
                 key = (s, move)
                 if key not in strike_cache:
                     mslot = case['sets'][side][phys]['moves'].index(move)
-                    recorded, counts = [], []
+                    recorded, counts, by_roll = [], [], []
                     for v in variants:
                         sc = variant_scenario(scenario, side, phys, v, mslot, move)
                         recorded.append(drop_at(sd, sc, assignment, s, side, phys, defender))
-                        counts.append(sum(1 for r in range(16)
-                                          if drop_at(sd, sc, assignment, s, side, phys, defender, roll=r) == observed))
-                    strike_cache[key] = dict(observed=observed, recorded=recorded, counts=counts)
+                        rolls = [drop_at(sd, sc, assignment, s, side, phys, defender, roll=r) for r in range(16)]
+                        by_roll.append(rolls)
+                        counts.append(sum(1 for d in rolls if d == observed))
+                    strike_cache[key] = dict(observed=observed, recorded=recorded, counts=counts, by_roll=by_roll)
                 rec = strike_cache[key]
                 incoming = [i for i, d in enumerate(rec['recorded']) if d == rec['observed']]
                 if incoming:

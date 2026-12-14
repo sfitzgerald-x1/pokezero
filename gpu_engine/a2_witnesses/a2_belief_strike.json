@@ -1,21 +1,9 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_belief_strike",
- "note": "A2 belief witness (universe a2_belief_universe.json): Vaporeon (Leftovers) Surfs Snorlax at the maximum roll on turn 1 (one strike: Leftovers and Mystic Water variants differ in damage), then reveals Rest on turn 2.",
+ "note": "A2 belief witness (universe gpu_engine/a2_registration/a2_belief_universe.json): Vaporeon (Leftovers) Surfs Blissey on turn 1 at a recorded roll whose damage two rolls of the Leftovers variants and one roll of the Mystic Water variant produce (one strike, unequal law weights), then reveals Rest on turn 2.",
  "teams": [
   [
-   {
-    "species": "Snorlax",
-    "level": 75,
-    "ability": "Thick Fat",
-    "item": "Leftovers",
-    "moves": [
-     "splash",
-     "bodyslam",
-     "protect",
-     "rest"
-    ]
-   },
    {
     "species": "Blissey",
     "level": 75,
@@ -26,6 +14,18 @@
      "softboiled",
      "protect",
      "seismictoss"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
     ]
    },
    {
@@ -168,7 +168,7 @@
  },
  "tape_steps": {
   "0": {
-   "draws.1.5": 15
+   "draws.1.5": 11
   }
  }
 }
