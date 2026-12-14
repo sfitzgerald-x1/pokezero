@@ -28,9 +28,11 @@ try:
 except ImportError:  # the nightly installs Torch; without it the Torch cases below cannot run
     torch = None
 
-from _torch_state import restore_after_each_test, torch_state_module_setup
+from _torch_state import restore_after_each_test
 
-setUpModule = torch_state_module_setup()
+# No module set-up here: these tests start nested unittest runs, and unittest keeps module clean-ups on one
+# process-wide stack that every top-level run drains when it ends, so a nested run would execute this module's
+# clean-up early. Each test here restores what it changes instead (setUp clean-ups and the class decorator).
 
 
 def assert_changed(test, outcomes, expected):
@@ -62,8 +64,8 @@ class _Modules:
 EVENTS = []
 
 
-def quietly(names, snapshot=lambda: None):
-    return runner.run_selection(names, snapshot, stream=io.StringIO())
+def quietly(names, snapshot=lambda: None, stream=None):
+    return runner.run_selection(names, snapshot, stream=io.StringIO() if stream is None else stream)
 
 
 class FixtureIsolationTests(unittest.TestCase):
@@ -270,11 +272,13 @@ class TorchSettingsTests(unittest.TestCase):
         class C(unittest.TestCase):
             def test_a(self): change_all()
         """)
-        outcomes = quietly([mods('leaking')], runner.torch_global_state)
+        stream = io.StringIO()
+        outcomes = quietly([mods('leaking')], runner.torch_global_state, stream)
         after = runner.torch_global_state()
         expected = {k: (before.get(k), after.get(k)) for k in ('threads', 'deterministic_algorithms', 'deterministic_warn_only',
                                                                'mkldnn', 'default_dtype')}
-        self.assertTrue(all(old != new for old, new in expected.values()), f'the leaking module changed only some settings: {expected}')
+        self.assertTrue(all(old != new for old, new in expected.values()),
+                        f'the leaking module changed only some settings: {expected}; {outcomes}; {stream.getvalue()[-1500:]}')
         assert_changed(self, outcomes, {mods('leaking'): expected})
 
     def test_the_module_set_up_restores_after_a_passing_failing_erroring_or_skipped_test(self):
@@ -356,6 +360,10 @@ class PortableRestorationTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # Start from warn-only mode ON (deterministic mode off), so a restoration that drops warn_only is visible.
+        outer = (torch.are_deterministic_algorithms_enabled(), torch.is_deterministic_algorithms_warn_only_enabled())
+        cls.addClassCleanup(lambda: torch.use_deterministic_algorithms(outer[0], warn_only=outer[1]))
+        torch.use_deterministic_algorithms(False, warn_only=True)
         cls.start = (torch.backends.mkldnn.enabled, torch.is_deterministic_algorithms_warn_only_enabled(),
                      torch.are_deterministic_algorithms_enabled())
 
@@ -363,9 +371,10 @@ class PortableRestorationTests(unittest.TestCase):
         torch.backends.mkldnn.enabled = False
 
     def test_2_changes_warn_only_mode(self):
-        torch.use_deterministic_algorithms(True, warn_only=not torch.is_deterministic_algorithms_warn_only_enabled())
+        torch.use_deterministic_algorithms(True, warn_only=False)
 
     def test_3_receives_the_original_settings(self):
+        self.assertEqual(self.start[1], True, 'the class must start with warn-only mode on')
         self.assertEqual((torch.backends.mkldnn.enabled, torch.is_deterministic_algorithms_warn_only_enabled(),
                           torch.are_deterministic_algorithms_enabled()), self.start)
 
