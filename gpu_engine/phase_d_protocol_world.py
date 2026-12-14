@@ -1388,7 +1388,8 @@ def diagnostic_inputs(public,detached,*,lines,metadata):
     actual world's refusals/mapper_diagnostics, never count nonfatal PP as a
     blocking refusal or infer CLEAR from an absent diagnostic row.
     """
-    checks=list(tail.inspect_facts(public.context.public_materialization_state.self_request,public.materialization_payload,lines)[0])
+    checks=list(tail.inspect_facts(public.context.public_materialization_state.self_request,public.materialization_payload,lines,
+        simulator_revision=tail.simulator_revision(public))[0])
     try:_carried_root(public,detached,lines,metadata)
     except (ValueError,KeyError,IndexError,TypeError) as error:checks.append(dict(kind=str(error),status='TRIGGERED',fatal=True))
     else:checks.append(dict(kind='OWN_PP_EXACT_CARRY',status='CLEAR',fatal=False))

@@ -207,4 +207,160 @@ class B2ReplacementTransport(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,kind):
                     live.from_b2(adapter,packet,helper.source,helper.metadata,address=DecisionAddress(1,0,owner),defer_sleep=True,protocol_facts=wrong)
 
+
+APRIL='f76228a1354b5d0f307ca2d16101294ad3a2308b'
+DECEMBER='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+
+
+def spikes_ko(owner='p1',peer_installed=False,peer_after=False):
+    """A double faint, then the owner's replacement entrant faints to Spikes: the second request of one replacement
+    phase. peer_installed: the peer's replacement installed before the owner's (its runSwitch still queued at 24c80eef);
+    otherwise the peer's switch shows no line (suspended at 24c80eef). peer_after: an inconsistent window whose peer
+    replacement installs after the owner's Spikes KO."""
+    foe='p2' if owner=='p1' else 'p1'
+    party=[dict(ident=owner+': '+n,details=n+', L100',condition='0 fnt' if i<2 else '100/100',active=i==1,moves=['tackle']) for i,n in enumerate('abcdef')]
+    request=dict(forceSwitch=[True],side=dict(id=owner,pokemon=party))
+    peer=[dict(species='g',active=not peer_installed,condition='0 fnt')]+([dict(species='h',active=True,condition='100/100')] if peer_installed else [])
+    payload=dict(turn=4,selfPlayer=owner,selfRequestKind='force-switch',pendingBatonPassSides=[],wishSetTurns={},
+        sides={owner:dict(pokemon=[dict(species='a',active=False,condition='0 fnt'),dict(species='b',active=True,condition='0 fnt')],volatiles=[]),
+               foe:dict(pokemon=peer,volatiles=[])})
+    lines=('|start',f'|switch|{owner}a: a|a, L100|100/100',f'|switch|{foe}a: g|g, L100|100/100','|turn|3','|upkeep','|turn|4',
+        f'|move|{owner}a: a|Tackle|{foe}a: g',f'|move|{foe}a: g|Explosion|{owner}a: a',f'|-damage|{owner}a: a|0 fnt',f'|faint|{owner}a: a',f'|faint|{foe}a: g','|upkeep')
+    peer_line=(f'|switch|{foe}a: h|h, L100|100/100',)
+    if peer_installed and not peer_after:lines+=peer_line
+    lines+=(f'|switch|{owner}a: b|b, L100|100/100',f'|-damage|{owner}a: b|0 fnt|[from] Spikes',f'|faint|{owner}a: b')
+    if peer_installed and peer_after:lines+=peer_line
+    return request,payload,lines
+
+
+class SpikesKoReplacementQueue(unittest.TestCase):
+    """A Spikes KO inside a simultaneous replacement (24c80eef data/mods/gen3/scripts.ts:16-33 checkFainted,
+    sim/battle-actions.ts:195-206 switchIn, sim/battle.ts:3080-3095 commitChoices)."""
+
+    def test_the_rule_is_read_through_one_lookup_bound_to_both_registered_revisions(self):
+        from types import MappingProxyType
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
+        rule=tail._SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE
+        self.assertIs(type(rule),MappingProxyType)
+        self.assertEqual(tuple(rule),REGISTERED_SIMULATOR_REVISIONS)
+        self.assertEqual((APRIL,DECEMBER),REGISTERED_SIMULATOR_REVISIONS);self.assertEqual(DECEMBER,ENGINE_MECHANICS_REVISION)
+        self.assertIs(tail.spikes_ko_suspends_replacement_queue(DECEMBER),True)
+        self.assertIs(tail.spikes_ko_suspends_replacement_queue(APRIL),False)
+        class Text(str):pass
+        for bad in (None,DECEMBER[:8],DECEMBER.upper(),Text(DECEMBER),DECEMBER.encode(),1):
+            with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED'):
+                tail.spikes_ko_suspends_replacement_queue(bad)
+        with self.assertRaises(TypeError):rule[DECEMBER]=False
+
+    def test_a_suspended_peer_switch_refuses_by_name_at_december(self):
+        for owner in ('p1','p2'):
+            request,payload,lines=spikes_ko(owner)
+            with self.subTest(owner=owner):
+                with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE$'):
+                    tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)
+                checks,result=tail.inspect_facts(request,payload,lines,simulator_revision=DECEMBER)
+                self.assertIsNone(result['replacement'])
+                self.assertIn(dict(kind='PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE',status='TRIGGERED',fatal=True),checks)
+                # Without a revision the rule cannot be read: refused by name, never guessed.
+                with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED$'):
+                    tail.replacement_phase(request,payload,lines)
+                # April: unchanged (both leaves at their defaults).
+                self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+
+    def test_an_installed_peers_queued_run_switch_is_carried_at_december_only(self):
+        for owner in ('p1','p2'):
+            request,payload,lines=spikes_ko(owner,peer_installed=True)
+            peer=2-int(owner[1])
+            with self.subTest(owner=owner):
+                phase=tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)
+                expected=[False,False];expected[peer]=True
+                self.assertEqual(phase['queued_run_switch'],tuple(expected))
+                self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+                with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED$'):
+                    tail.replacement_phase(request,payload,lines)
+                request,payload,lines=spikes_ko(owner,peer_installed=True,peer_after=True)
+                with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE$'):
+                    tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)
+
+    def test_an_ordinary_replacement_needs_no_revision_and_carries_no_queue(self):
+        for owner in ('p1','p2'):
+            for paid in (False,True):
+                request,payload,lines=fixture(owner,paid)
+                for revision in (None,APRIL,DECEMBER):
+                    with self.subTest(owner=owner,paid=paid,revision=revision):
+                        self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=revision)['queued_run_switch'],(False,False))
+
+    def test_restore_writes_the_queue_leaves_from_the_facts_and_refuses_a_malformed_value(self):
+        request,payload,lines=fixture();spec,meta=storage()
+        phase=dict(tail.replacement_phase(request,payload,lines),queued_run_switch=(False,True))
+        projected,cursors=tail.mapping_spec(spec,phase)
+        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2)
+        facts=dict(replacement=phase,fresh_substitutes={},wish_set_turns={},turn=4)
+        state=tail.restore(mapped.state,spec,cursors,facts,metadata=meta,checks=[])
+        self.assertEqual(np.asarray(state.queued_run_switch).tolist(),[[False,True]])
+        self.assertEqual(np.asarray(state.queued_switch_target).tolist(),[[-1,-1]])
+        self.assertEqual(np.asarray(state.forced_switch).tolist(),[[True,False]])
+        from gpu_engine.state import forced_seats
+        self.assertEqual(np.asarray(forced_seats(state)).tolist(),[[True,False]])
+        plain=tail.restore(mapped.state,spec,cursors,dict(facts,replacement=dict(phase,queued_run_switch=(False,False))),metadata=meta,checks=[])
+        self.assertEqual(np.asarray(plain.queued_run_switch).tolist(),[[False,False]])
+        for bad in ((0,1),(False,),[False,True],(False,True,False),(None,True)):
+            with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE'):
+                tail.restore(mapped.state,spec,cursors,dict(facts,replacement=dict(phase,queued_run_switch=bad)),metadata=meta,checks=[])
+        with self.assertRaises(KeyError):
+            stale={k:v for k,v in phase.items() if k!='queued_run_switch'}
+            tail.restore(mapped.state,spec,cursors,dict(facts,replacement=stale),metadata=meta,checks=[])
+
+    def test_facts_reads_the_revision_from_the_public_roots_belief_engine(self):
+        request,payload,lines=spikes_ko('p1',peer_installed=True)
+        def public(revision):
+            return NS(materialization_payload=payload,context=NS(public_materialization_state=NS(belief_engine=NS(simulator_revision=revision))))
+        self.assertEqual(tail.facts(public(DECEMBER),request,lines)['replacement']['queued_run_switch'],(False,True))
+        self.assertEqual(tail.facts(public(APRIL),request,lines)['replacement']['queued_run_switch'],(False,False))
+        with self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED'):
+            tail.facts(NS(materialization_payload=payload),request,lines)
+        request,payload,lines=spikes_ko('p1')
+        with self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE'):
+            tail.facts(public(DECEMBER),request,lines)
+
+
+    @staticmethod
+    def captured(probe,revision):
+        """The owner's channel and request captured from the simulator by playing the named effect probe."""
+        import json
+        from pathlib import Path
+        path=Path(__file__).resolve().parent/'fixtures'/'spikes_ko_replacement'/f'{probe}.{revision[:8]}.json'
+        doc=json.loads(path.read_text())
+        assert doc['simulator_revision']==revision and doc['probe']==probe and doc['other_request_wait'] is True
+        return doc['request'],doc['payload'],tuple(doc['lines']),doc
+
+    def test_the_simulators_own_suspended_request_refuses_by_name(self):
+        # pin_n28_spikes_ko_suspended_request: faster p1 Electrode and p2 Forretress (Explosion) faint together; p1's
+        # Shedinja faints to Spikes and the simulator asks p1 alone while p2's Snorlax stays queued, unseen.
+        request,payload,lines,doc=self.captured('pin_n28_spikes_ko_suspended_request',DECEMBER)
+        self.assertFalse(any(line.startswith('|switch|p2a:') for line in lines[lines.index('|turn|2'):]))
+        self.assertIn('|switch|p2a: Snorlax|Snorlax, M|482/482',doc['continuation'])   # it installs only after p1's next choice
+        with self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE$'):
+            tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)
+        checks,result=tail.inspect_facts(request,payload,lines,simulator_revision=DECEMBER)
+        self.assertIsNone(result['replacement'])
+        self.assertEqual([c['kind'] for c in checks if c['status']=='TRIGGERED'],['PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE'])
+        # The same probe on the April simulator installs Snorlax before Spikes: an ordinary root, unchanged.
+        request,payload,lines,_=self.captured('pin_n28_spikes_ko_suspended_request',APRIL)
+        self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+
+    def test_the_simulators_own_installed_peer_request_queues_its_run_switch(self):
+        # pin_n14_df_faster_intimidate_vs_slower_spikes_ko: faster p1 Gyarados installs, slower p2 Pineco faints to Spikes.
+        # December defers Gyarados' runSwitch (its Intimidate prints after p2's next replacement); April runs it first.
+        request,payload,lines,doc=self.captured('pin_n14_df_faster_intimidate_vs_slower_spikes_ko',DECEMBER)
+        self.assertFalse(any('Intimidate' in line for line in lines[lines.index('|turn|5'):]))
+        self.assertIn('|-ability|p1a: Gyarados|Intimidate|boost',doc['continuation'])
+        phase=tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)
+        self.assertEqual(phase['queued_run_switch'],(True,False))
+        request,payload,lines,_=self.captured('pin_n14_df_faster_intimidate_vs_slower_spikes_ko',APRIL)
+        self.assertTrue(any('Intimidate' in line for line in lines[lines.index('|turn|5'):]))
+        self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=APRIL)['queued_run_switch'],(False,False))
+
+
 if __name__=='__main__':unittest.main()
