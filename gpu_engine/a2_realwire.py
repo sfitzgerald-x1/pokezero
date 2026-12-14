@@ -449,6 +449,9 @@ def main(argv=None):
                   execution=a.execution, request_cap=a.request_cap,
                   capabilities_sha256=hashlib.sha256(Path(a.capabilities).read_bytes()).hexdigest(),
                   capabilities=capabilities_doc,
+                  anchor_files={name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
+                                for name in ('a2_anchors.py', 'a2_applicability.py', 'a2_facts.py',
+                                             'a2_python_view.py', 'a2_records.py')},
                   pw_tolerance={k: (list(v) if isinstance(v, tuple) else v) for k, v in reg.PW_TOLERANCE.items()},
                   registration=dict(base_seed=reg.BASE_SEED, games=reg.GAMES, choice_offset=reg.CHOICE_OFFSET,
                                     choice_rule=reg.CHOICE_RULE),
