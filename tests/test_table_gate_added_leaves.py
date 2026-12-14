@@ -24,11 +24,39 @@ def _encode_identity(obj):
     return np.frombuffer(json.dumps(obj, sort_keys=True).encode(), np.uint8)
 
 
+_REGISTRY_ATTRS = (
+    '_PRESCRIBED_ADDED_LEAVES',
+    '_PRESCRIBED_SNAPSHOT_SCHEMAS',
+    '_PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES',
+    'ADDED_LEAVES',
+    'SNAPSHOT_SCHEMAS',
+    'TRUSTED_HISTORICAL_FIXTURES',
+    'LEGACY_SNAPSHOT_SCHEMA',
+    'CURRENT_SNAPSHOT_SCHEMA',
+)
+_ORIGINAL_REGISTRY_OBJECTS = {attr: getattr(G, attr) for attr in _REGISTRY_ATTRS}
+
+
+def _assert_registry_identities_restored():
+    """Verify every registry global and prescription in ``gpu_engine.table_gate`` holds its exact original object."""
+    for attr, orig in _ORIGINAL_REGISTRY_OBJECTS.items():
+        cur = getattr(G, attr)
+        if cur is not orig:
+            raise AssertionError(
+                f'gpu_engine.table_gate.{attr} was not restored to its original object identity '
+                f'(got id={id(cur)}, expected id={id(orig)})'
+            )
+    G.validate_added_leaves(G.ADDED_LEAVES)
+    G.validate_snapshot_schemas(G.SNAPSHOT_SCHEMAS, G.ADDED_LEAVES)
+    G.validate_trusted_historical_fixtures(
+        G.TRUSTED_HISTORICAL_FIXTURES, G.SNAPSHOT_SCHEMAS, G.ADDED_LEAVES)
+
+
 # The mechanism tests below are the engine sprint's (its second pull request), verbatim. They are written against that
 # pull request's registry (the two queued-switch leaves, layouts v1 and v2). On this branch the module's registry holds
 # the three screen leaves instead (tests/test_gpu_engine_state_schemas.py TableGateScreenRegistryTests checks that
-# registry and the screen leaves on real engine trees), so this class runs the mechanism against the sprint's registry,
-# substituted for the duration of the class through the module's own constructors and validators.
+# registry and the screen leaves on real engine trees), so the module runs the mechanism against the sprint's registry,
+# substituted for the module's duration through table_gate's own constructors and validators, and restored after.
 def _sprint_registry():
     leaves = (('state.queued_switch_target', (2,), 'int32', -1), ('state.queued_run_switch', (2,), 'bool', False))
     v1, v2 = 'pokezero.table_gate.snapshot.v1', 'pokezero.table_gate.snapshot.v2'
@@ -37,11 +65,10 @@ def _sprint_registry():
 
 
 def setUpModule():
-    global _PATCHER
+    _assert_registry_identities_restored()
+    unittest.addModuleCleanup(_assert_registry_identities_restored)      # runs last: after the patch below is stopped
     values = _sprint_registry()
-    _PATCHER = mock.patch.multiple(G, **values)
-    _PATCHER.start()
-    try:
+    with mock.patch.multiple(G, **values):
         added = G.validate_added_leaves(MappingProxyType({p: G.make_added_leaf(p, s, d, f)
                                                           for p, s, d, f in values['_PRESCRIBED_ADDED_LEAVES']}))
         schemas = G.validate_snapshot_schemas(MappingProxyType({n: G.make_snapshot_schema(n, o)
@@ -49,17 +76,14 @@ def setUpModule():
         fixtures = G.validate_trusted_historical_fixtures(MappingProxyType(
             {sha: G.make_trusted_historical_fixture(sha, name) for sha, name in G._PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES}),
             schemas, added)
-        _PATCHER.stop()
-        _PATCHER = mock.patch.multiple(G, ADDED_LEAVES=added, SNAPSHOT_SCHEMAS=schemas, TRUSTED_HISTORICAL_FIXTURES=fixtures,
-                                       **values)
-        _PATCHER.start()
-    except BaseException:
-        _PATCHER.stop()
-        raise
+    patcher = mock.patch.multiple(G, ADDED_LEAVES=added, SNAPSHOT_SCHEMAS=schemas, TRUSTED_HISTORICAL_FIXTURES=fixtures,
+                                  **values)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def tearDownModule():
-    _PATCHER.stop()
+    unittest.doModuleCleanups()
 
 
 class SnapshotAddedLeavesTests(unittest.TestCase):
@@ -119,9 +143,13 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             trusted_reg = MappingProxyType({
                 sha: G.make_trusted_historical_fixture(sha, G.LEGACY_SNAPSHOT_SCHEMA),
             })
-            with mock.patch.object(G, '_PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES', trusted_prescribed), \
-                    mock.patch.object(G, 'TRUSTED_HISTORICAL_FIXTURES', trusted_reg):
+            with mock.patch.multiple(
+                G,
+                _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES=trusted_prescribed,
+                TRUSTED_HISTORICAL_FIXTURES=trusted_reg,
+            ):
                 snap, ident = G.load_snapshot(path, state, public)
+            _assert_registry_identities_restored()
             self.assertEqual(snap.states[0].queued_switch_target.tolist(), [[-1, -1], [-1, -1]])
             self.assertEqual(snap.states[0].queued_run_switch.tolist(), [[False, False], [False, False]])
 
@@ -323,7 +351,230 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             np.savez(path, **self._historical_arrays())
             with self.assertRaises(G.Refused) as caught:
                 G.load_snapshot(path, short_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
-            self.assertIn('template lacks omitted leaf', str(caught.exception))
+            self.assertIn('template lacks registered extension leaf', str(caught.exception))
+            self.assertIn('state.queued_run_switch', str(caught.exception))
+
+    def test_missing_stored_leaf_and_missing_template_leaf_together_refuses(self):
+        """Completeness negative control: deleting a stored extension leaf from a current-stamped snapshot AND passing
+        a template whose field is ``None`` (a supported historical representation in ``gpu_engine/state.py``) or absent
+        MUST refuse; passing an incomplete template against an intact current or historical snapshot MUST also refuse."""
+        S, P, state_tpl, public_tpl = self._templates()
+        S_old = namedtuple('S_old', 'hp')
+        live_state = S(
+            np.full((2, 2), 9, np.int32),
+            np.array([[2, -1], [-1, 4]], np.int32),
+            np.array([[True, False], [False, True]], np.bool_),
+        )
+        live_public = P(np.full((2,), 5, np.int32))
+        snap = G.Snapshot(np.zeros(1, np.int32), np.zeros((1, 2, 2), np.bool_), [live_state], [live_public])
+        with tempfile.TemporaryDirectory() as d:
+            cur_path = Path(d) / 'current.npz'
+            G.save_snapshot(cur_path, snap, schema=G.SCHEMA, games=2)
+            with np.load(cur_path, allow_pickle=False) as data:
+                full = {k: data[k] for k in data.files}
+            # 1. Missing stored leaf AND missing (None or absent) template leaf together under current v2 schema.
+            combined_cases = (
+                ('delete_qst_and_none_tpl', ('0/state.queued_switch_target',),
+                 state_tpl._replace(queued_switch_target=None), 'state.queued_switch_target'),
+                ('delete_qrs_and_none_tpl', ('0/state.queued_run_switch',),
+                 state_tpl._replace(queued_run_switch=None), 'state.queued_run_switch'),
+                ('delete_both_and_both_none_tpl', ('0/state.queued_switch_target', '0/state.queued_run_switch'),
+                 state_tpl._replace(queued_switch_target=None, queued_run_switch=None), 'state.queued_run_switch'),
+                ('delete_qst_and_legacy_tpl', ('0/state.queued_switch_target',),
+                 S_old(state_tpl.hp), 'state.queued_switch_target'),
+                ('delete_both_and_legacy_tpl', ('0/state.queued_switch_target', '0/state.queued_run_switch'),
+                 S_old(state_tpl.hp), 'state.queued_switch_target'),
+            )
+            for label, deleted, bad_tpl, expected_leaf in combined_cases:
+                with self.subTest(case=label):
+                    tampered = {k: v for k, v in full.items() if k not in deleted}
+                    p = Path(d) / f'{label}.npz'
+                    np.savez(p, **tampered)
+                    with self.assertRaises(G.Refused) as caught:
+                        G.load_snapshot(p, bad_tpl, public_tpl)
+                    self.assertIn('template lacks registered extension leaf', str(caught.exception))
+                    self.assertIn(expected_leaf, str(caught.exception))
+            # 2. Intact current v2 file loaded with a template missing any registered extension leaf refuses.
+            for label, bad_tpl, expected_leaf in (
+                ('intact_v2_none_qst_tpl', state_tpl._replace(queued_switch_target=None), 'state.queued_switch_target'),
+                ('intact_v2_none_qrs_tpl', state_tpl._replace(queued_run_switch=None), 'state.queued_run_switch'),
+                ('intact_v2_legacy_tpl', S_old(state_tpl.hp), 'state.queued_switch_target'),
+            ):
+                with self.subTest(case=label):
+                    with self.assertRaises(G.Refused) as caught:
+                        G.load_snapshot(cur_path, bad_tpl, public_tpl)
+                    self.assertIn('template lacks registered extension leaf', str(caught.exception))
+                    self.assertIn(expected_leaf, str(caught.exception))
+            # 3. Historical v1 file loaded with a template whose extension field is None or absent refuses.
+            v1_path = Path(d) / 'v1.npz'
+            np.savez(v1_path, **self._historical_arrays())
+            for label, bad_tpl, expected_leaf in (
+                ('v1_none_qst_tpl', state_tpl._replace(queued_switch_target=None), 'state.queued_switch_target'),
+                ('v1_none_qrs_tpl', state_tpl._replace(queued_run_switch=None), 'state.queued_run_switch'),
+                ('v1_legacy_tpl', S_old(state_tpl.hp), 'state.queued_switch_target'),
+            ):
+                with self.subTest(case=label):
+                    with self.assertRaises(G.Refused) as caught:
+                        G.load_snapshot(v1_path, bad_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
+                    self.assertIn('template lacks registered extension leaf', str(caught.exception))
+                    self.assertIn(expected_leaf, str(caught.exception))
+            # 4. Multi-step v2 snapshot: step 0 complete, step 1 missing an extension leaf -> refuses.
+            snap2 = G.Snapshot(
+                np.array([0, 1], np.int32),
+                np.zeros((2, 2, 2), np.bool_),
+                [live_state, live_state],
+                [live_public, live_public],
+            )
+            p2 = Path(d) / 'two_steps.npz'
+            G.save_snapshot(p2, snap2, schema=G.SCHEMA, games=2)
+            with np.load(p2, allow_pickle=False) as d2:
+                arr2 = {k: d2[k] for k in d2.files}
+            del arr2['1/state.queued_switch_target']
+            p2_bad = Path(d) / 'two_steps_missing_s1.npz'
+            np.savez(p2_bad, **arr2)
+            with self.assertRaises(G.Refused) as caught:
+                G.load_snapshot(p2_bad, state_tpl, public_tpl)
+            self.assertIn('missing required leaf 1/state.queued_switch_target', str(caught.exception))
+
+    def test_incomplete_or_malformed_current_writer_input_refuses(self):
+        """Writer completeness negative control: ``save_snapshot`` must verify that every step carries the complete
+        current registered extension-leaf set with declared shapes, dtypes and positive consistent batch dimensions
+        BEFORE stamping or creating the output file."""
+        S, P, state_tpl, public_tpl = self._templates()
+        S_old = namedtuple('S_old', 'hp')
+        steps = np.zeros(1, np.int32)
+        req = np.zeros((1, 2, 2), np.bool_)
+        hp = np.full((2, 2), 7, np.int32)
+        turn = np.full((2,), 3, np.int32)
+        good_state = S(hp, np.full((2, 2), -1, np.int32), np.zeros((2, 2), np.bool_))
+        good_pub = P(turn)
+        cases = [
+            ('none_qst', G.Snapshot(steps, req, [good_state._replace(queued_switch_target=None)], [good_pub]),
+             'missing required extension leaf'),
+            ('none_qrs', G.Snapshot(steps, req, [good_state._replace(queued_run_switch=None)], [good_pub]),
+             'missing required extension leaf'),
+            ('both_none', G.Snapshot(steps, req, [S(hp, None, None)], [good_pub]),
+             'missing required extension leaf'),
+            ('legacy_tree_omitting_ext', G.Snapshot(steps, req, [S_old(hp)], [good_pub]),
+             'missing required extension leaf'),
+            ('step1_missing_ext', G.Snapshot(
+                np.array([0, 1], np.int32), np.zeros((2, 2, 2), np.bool_),
+                [good_state, good_state._replace(queued_run_switch=None)], [good_pub, good_pub]),
+             'step 1 is missing required extension leaf'),
+            ('wrong_dtype_int64', G.Snapshot(
+                steps, req, [S(hp, np.full((2, 2), -1, np.int64), np.zeros((2, 2), np.bool_))], [good_pub]),
+             'expected registered dtype'),
+            ('wrong_dtype_float32', G.Snapshot(
+                steps, req, [S(hp, np.full((2, 2), -1.0, np.float32), np.zeros((2, 2), np.bool_))], [good_pub]),
+             'expected registered dtype'),
+            ('wrong_dtype_int32_for_bool', G.Snapshot(
+                steps, req, [S(hp, np.full((2, 2), -1, np.int32), np.zeros((2, 2), np.int32))], [good_pub]),
+             'expected registered dtype'),
+            ('wrong_shape_suffix', G.Snapshot(
+                steps, req, [S(hp, np.full((2, 3), -1, np.int32), np.zeros((2, 2), np.bool_))], [good_pub]),
+             'expected shape'),
+            ('inconsistent_batch', G.Snapshot(
+                steps, req, [S(hp, np.full((3, 2), -1, np.int32), np.zeros((2, 2), np.bool_))], [good_pub]),
+             'disagrees with surrounding batch'),
+            ('empty_batch_ext_only', G.Snapshot(
+                steps, req, [S(hp, np.empty((0, 2), np.int32), np.zeros((2, 2), np.bool_))], [good_pub]),
+             'batch dimension must be positive'),
+            ('empty_batch_everywhere', G.Snapshot(
+                steps, np.zeros((1, 0, 2), np.bool_),
+                [S(np.empty((0, 2), np.int32), np.empty((0, 2), np.int32), np.empty((0, 2), np.bool_))],
+                [P(np.empty((0,), np.int32))]),
+             'batch dimension must be positive'),
+            ('empty_steps', G.Snapshot(np.zeros(0, np.int32), np.zeros((0, 2, 2), np.bool_), [], []),
+             'non-empty 1-D array'),
+            ('step_count_mismatch', G.Snapshot(np.array([0, 1], np.int32), np.zeros((2, 2, 2), np.bool_),
+                                               [good_state], [good_pub]),
+             'must match 2 step'),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            for label, bad_snap, msg in cases:
+                with self.subTest(writer_case=label):
+                    out = Path(d) / f'{label}.npz'
+                    with self.assertRaises(G.Refused) as caught:
+                        G.save_snapshot(out, bad_snap, schema=G.SCHEMA)
+                    self.assertIn(msg, str(caught.exception))
+                    self.assertFalse(out.exists(), f'refused save_snapshot must not write {out}')
+
+    def test_present_extension_with_agreeing_malformed_template_and_stored_array_refuses(self):
+        """Declaration-vs-template negative control: a present extension leaf whose malformed stored array AND
+        caller-supplied template AGREE (wrong dtype, wrong shape suffix, inconsistent batch, or empty batch) MUST still
+        refuse against the ``ADDED_LEAVES`` declaration."""
+        S, P, state_tpl, public_tpl = self._templates()
+        base_v2 = self._historical_arrays({'schema': G.SCHEMA, 'snapshot_schema': 'pokezero.table_gate.snapshot.v2'})
+        base_v2['0/state.queued_switch_target'] = np.full((2, 2), -1, np.int32)
+        base_v2['0/state.queued_run_switch'] = np.zeros((2, 2), np.bool_)
+        agreeing_cases = (
+            ('qst_int64', '0/state.queued_switch_target', 'queued_switch_target',
+             np.full((2, 2), -1, np.int64), 'expected registered dtype'),
+            ('qst_float32', '0/state.queued_switch_target', 'queued_switch_target',
+             np.full((2, 2), -1.0, np.float32), 'expected registered dtype'),
+            ('qst_bool', '0/state.queued_switch_target', 'queued_switch_target',
+             np.zeros((2, 2), np.bool_), 'expected registered dtype'),
+            ('qrs_int32', '0/state.queued_run_switch', 'queued_run_switch',
+             np.zeros((2, 2), np.int32), 'expected registered dtype'),
+            ('qst_wrong_suffix', '0/state.queued_switch_target', 'queued_switch_target',
+             np.full((2, 3), -1, np.int32), 'expected shape'),
+            ('qrs_wrong_rank', '0/state.queued_run_switch', 'queued_run_switch',
+             np.zeros((2, 2, 1), np.bool_), 'expected shape'),
+            ('qst_inconsistent_batch', '0/state.queued_switch_target', 'queued_switch_target',
+             np.full((3, 2), -1, np.int32), 'disagrees with surrounding batch'),
+            ('qrs_inconsistent_batch', '0/state.queued_run_switch', 'queued_run_switch',
+             np.zeros((3, 2), np.bool_), 'disagrees with surrounding batch'),
+            ('qst_empty_batch', '0/state.queued_switch_target', 'queued_switch_target',
+             np.empty((0, 2), np.int32), 'batch dimension must be positive'),
+        )
+        with tempfile.TemporaryDirectory() as d:
+            for label, stored_key, field_name, bad_arr, msg in agreeing_cases:
+                with self.subTest(agreeing=label):
+                    arrays = dict(base_v2)
+                    arrays[stored_key] = bad_arr
+                    bad_tpl = state_tpl._replace(**{field_name: bad_arr})
+                    path = Path(d) / f'{label}.npz'
+                    np.savez(path, **arrays)
+                    with self.assertRaises(G.Refused) as caught:
+                        G.load_snapshot(path, bad_tpl, public_tpl)
+                    self.assertIn(msg, str(caught.exception))
+            # Empty batch (B=0) agreeing across EVERY array (requested, hp, turn, and both extension leaves).
+            with self.subTest(agreeing='all_empty_batch'):
+                empty_arrays = dict(
+                    steps=np.zeros(1, np.int32),
+                    requested=np.zeros((1, 0, 2), np.bool_),
+                    identity=_encode_identity({'schema': G.SCHEMA, 'snapshot_schema': 'pokezero.table_gate.snapshot.v2'}),
+                    **{
+                        '0/state.hp': np.empty((0, 2), np.int32),
+                        '0/state.queued_switch_target': np.empty((0, 2), np.int32),
+                        '0/state.queued_run_switch': np.empty((0, 2), np.bool_),
+                        '0/public.turn': np.empty((0,), np.int32),
+                    },
+                )
+                empty_st_tpl = S(np.empty((0, 2), np.int32), np.empty((0, 2), np.int32), np.empty((0, 2), np.bool_))
+                empty_pub_tpl = P(np.empty((0,), np.int32))
+                p_empty = Path(d) / 'all_empty.npz'
+                np.savez(p_empty, **empty_arrays)
+                with self.assertRaises(G.Refused) as caught:
+                    G.load_snapshot(p_empty, empty_st_tpl, empty_pub_tpl)
+                self.assertIn('batch dimension must be positive', str(caught.exception))
+            # Historical v1 load where template extension leaf has wrong dtype, wrong shape, inconsistent or empty batch.
+            v1_path = Path(d) / 'v1.npz'
+            np.savez(v1_path, **self._historical_arrays())
+            for label, bad_tpl, msg in (
+                ('v1_tpl_int64', state_tpl._replace(queued_switch_target=np.full((2, 2), -1, np.int64)),
+                 'expected registered dtype'),
+                ('v1_tpl_wrong_suffix', state_tpl._replace(queued_switch_target=np.full((2, 3), -1, np.int32)),
+                 'expected shape'),
+                ('v1_tpl_inconsistent_batch', state_tpl._replace(queued_switch_target=np.full((3, 2), -1, np.int32)),
+                 'disagrees with surrounding batch'),
+                ('v1_tpl_empty_batch', state_tpl._replace(queued_switch_target=np.empty((0, 2), np.int32)),
+                 'batch dimension must be positive'),
+            ):
+                with self.subTest(v1_malformed_tpl=label):
+                    with self.assertRaises(G.Refused) as caught:
+                        G.load_snapshot(v1_path, bad_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
+                    self.assertIn(msg, str(caught.exception))
 
     def test_present_added_leaf_with_wrong_dtype_or_shape_refuses(self):
         _, _, state_tpl, public_tpl = self._templates()
@@ -331,14 +582,15 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         base_v2['0/state.queued_switch_target'] = np.full((2, 2), -1, np.int32)
         base_v2['0/state.queued_run_switch'] = np.zeros((2, 2), np.bool_)
         cases = (
-            ('0/state.queued_switch_target', np.full((2, 2), -1, np.int64)),
-            ('0/state.queued_switch_target', np.full((2, 2), False, np.bool_)),
-            ('0/state.queued_switch_target', np.full((2, 3), -1, np.int32)),
-            ('0/state.queued_run_switch', np.zeros((2, 2), np.int32)),
-            ('0/state.queued_run_switch', np.zeros((2, 2), np.uint8)),
-            ('0/state.queued_run_switch', np.zeros((2, 3), np.bool_)),
+            ('0/state.queued_switch_target', np.full((2, 2), -1, np.int64), 'expected registered dtype'),
+            ('0/state.queued_switch_target', np.full((2, 2), False, np.bool_), 'expected registered dtype'),
+            ('0/state.queued_switch_target', np.full((2, 3), -1, np.int32), 'expected shape'),
+            ('0/state.queued_run_switch', np.zeros((2, 2), np.int32), 'expected registered dtype'),
+            ('0/state.queued_run_switch', np.zeros((2, 2), np.uint8), 'expected registered dtype'),
+            ('0/state.queued_run_switch', np.zeros((2, 3), np.bool_), 'expected shape'),
+            ('0/state.hp', np.full((2, 2), 7, np.int64), 'differs from the template'),
         )
-        for key, bad in cases:
+        for key, bad, msg in cases:
             with self.subTest(key=key, shape=bad.shape, dtype=str(bad.dtype)), tempfile.TemporaryDirectory() as d:
                 arrays = dict(base_v2)
                 arrays[key] = bad
@@ -346,7 +598,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                 np.savez(path, **arrays)
                 with self.assertRaises(G.Refused) as caught:
                     G.load_snapshot(path, state_tpl, public_tpl)
-                self.assertIn('differs from the template', str(caught.exception))
+                self.assertIn(msg, str(caught.exception))
         # Historical v1 load against a template whose added leaf disagrees with ADDED_LEAVES also refuses.
         S = type(state_tpl)
         bad_tpl = S(state_tpl.hp, np.full((2, 2), -1, np.int64), state_tpl.queued_run_switch)
@@ -355,7 +607,8 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             np.savez(path, **self._historical_arrays())
             with self.assertRaises(G.Refused) as caught:
                 G.load_snapshot(path, bad_tpl, public_tpl, expected_schema=G.LEGACY_SNAPSHOT_SCHEMA)
-            self.assertIn('differs from ADDED_LEAVES', str(caught.exception))
+            self.assertIn('ADDED_LEAVES', str(caught.exception))
+            self.assertIn('expected registered dtype', str(caught.exception))
 
     def test_digests_omit_only_neutral_added_leaves_and_refuse_malformed_extensions(self):
         """Finding C checks:
@@ -370,13 +623,18 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         turn = np.full((2,), 3, np.int32)
         steps, req = np.zeros(1, np.int32), np.zeros((1, 2, 2), np.bool_)
         old_state = S_old(hp)
+        none_state = S_new(hp, None, None)
         neutral_state = S_new(hp, np.full((2, 2), -1, np.int32), np.zeros((2, 2), np.bool_))
         old_snap = G.Snapshot(steps, req, [old_state], [P(turn)])
+        none_snap = G.Snapshot(steps, req, [none_state], [P(turn)])
         neutral_snap = G.Snapshot(steps, req, [neutral_state], [P(turn)])
-        # Legacy stream preserved identically for neutral extension leaves across all three digests.
+        # Legacy stream preserved identically for neutral extension leaves (and None representation) across all three digests.
         self.assertEqual(G.snapshot_digest(neutral_snap), G.snapshot_digest(old_snap))
         self.assertEqual(G._digest(neutral_state), G._digest(old_state))
         self.assertEqual(discrete_snapshot_digest(neutral_snap), discrete_snapshot_digest(old_snap))
+        self.assertEqual(G.snapshot_digest(none_snap), G.snapshot_digest(old_snap))
+        self.assertEqual(G._digest(none_state), G._digest(old_state))
+        self.assertEqual(discrete_snapshot_digest(none_snap), discrete_snapshot_digest(old_snap))
         # Integer 0 in a fill=-1 leaf (both single 0 and all-zeros!) and True in bool leaf are LIVE and hashed.
         single_zero_qst = S_new(hp, np.array([[0, -1], [-1, -1]], np.int32), np.zeros((2, 2), np.bool_))
         all_zero_qst = S_new(hp, np.zeros((2, 2), np.int32), np.zeros((2, 2), np.bool_))
@@ -449,8 +707,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         active_p = np.zeros((2, 2, 2), np.int32)
         active_p[0, 0, 0] = 4
         steps, req = np.zeros(1, np.int32), np.zeros((1, 2, 2), np.bool_)
-        with mock.patch.object(G, '_PRESCRIBED_ADDED_LEAVES', custom_prescribed), \
-                mock.patch.object(G, 'ADDED_LEAVES', custom_leaves):
+        with mock.patch.multiple(G, _PRESCRIBED_ADDED_LEAVES=custom_prescribed, ADDED_LEAVES=custom_leaves):
             old_snap = G.Snapshot(steps, req, [S_old(hp)], [P_old(turn)])
             neutral_snap = G.Snapshot(steps, req, [S_ext(hp, zeros_s, zeros_s)], [P_ext(turn, zeros_p)])
             self.assertEqual(G.snapshot_digest(neutral_snap), G.snapshot_digest(old_snap))
@@ -475,6 +732,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             snap_step1 = G.Snapshot(steps2, req2, [S_only(zeros_s), S_only(active_s)], [P_empty(), P_empty()])
             self.assertNotEqual(G.snapshot_digest(snap_step0), G.snapshot_digest(snap_step1))
             self.assertNotEqual(discrete_snapshot_digest(snap_step0), discrete_snapshot_digest(snap_step1))
+        _assert_registry_identities_restored()
         # Ambiguous bare untyped tree refuses when both state.dup and public.dup exist, while snapshots resolve by prefix.
         dup_prescribed = (('state.dup', (2,), 'int32', 0), ('public.dup', (2,), 'int32', 0))
         dup_leaves = MappingProxyType({
@@ -482,8 +740,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             'public.dup': G.make_added_leaf('public.dup', (2,), 'int32', 0),
         })
         T_dup = namedtuple('T_dup', 'dup')
-        with mock.patch.object(G, '_PRESCRIBED_ADDED_LEAVES', dup_prescribed), \
-                mock.patch.object(G, 'ADDED_LEAVES', dup_leaves):
+        with mock.patch.multiple(G, _PRESCRIBED_ADDED_LEAVES=dup_prescribed, ADDED_LEAVES=dup_leaves):
             with self.assertRaises(G.Refused) as caught:
                 G._digest(T_dup(zeros_s))
             self.assertIn('ambiguous added leaf path', str(caught.exception))
@@ -491,6 +748,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             s_b = G.Snapshot(steps, req, [T_dup(zeros_s)], [T_dup(active_s)])
             self.assertNotEqual(G.snapshot_digest(s_a), G.snapshot_digest(s_b))
             self.assertNotEqual(discrete_snapshot_digest(s_a), discrete_snapshot_digest(s_b))
+        _assert_registry_identities_restored()
 
     def test_nested_and_cross_prefix_same_name_impostors_never_match(self):
         """Full-path matching only: a nested field with the same attribute name, a dict entry with the same key, and
@@ -521,11 +779,11 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         custom_leaves = MappingProxyType({
             'public.side_screens': G.make_added_leaf('public.side_screens', (2, 2), 'int32', 0),
         })
-        with mock.patch.object(G, '_PRESCRIBED_ADDED_LEAVES', custom_prescribed), \
-                mock.patch.object(G, 'ADDED_LEAVES', custom_leaves):
+        with mock.patch.multiple(G, _PRESCRIBED_ADDED_LEAVES=custom_prescribed, ADDED_LEAVES=custom_leaves):
             cross_state_snap = G.Snapshot(steps, req, [S_cross(hp, np.zeros((2, 2, 2), np.int32))], [P_plain(turn)])
             self.assertNotEqual(G.snapshot_digest(cross_state_snap), G.snapshot_digest(base_snap))
             self.assertNotEqual(discrete_snapshot_digest(cross_state_snap), discrete_snapshot_digest(base_snap))
+        _assert_registry_identities_restored()
 
     def test_no_reachable_mutable_backing_dict_and_prescribed_registry_negatives(self):
         """Finding B checks: no reachable mutable backing dict in ``gpu_engine.table_gate``, and missing-key,
@@ -578,9 +836,9 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
         v2 = G.make_snapshot_schema('pokezero.table_gate.snapshot.v2', ())
         schema_negatives = [
             ('missing_v1', MappingProxyType({v2.name: v2})),
-            ('extra_v3', MappingProxyType({
+            ('extra_v99', MappingProxyType({
                 v1.name: v1, v2.name: v2,
-                'pokezero.table_gate.snapshot.v3': G.make_snapshot_schema('pokezero.table_gate.snapshot.v3', ()),
+                'pokezero.table_gate.snapshot.v99': G.make_snapshot_schema('pokezero.table_gate.snapshot.v99', ()),
             })),
             ('changed_v1_omission_set', MappingProxyType({
                 v1.name: G.make_snapshot_schema(v1.name, ('state.queued_switch_target',)),
@@ -954,13 +1212,35 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
             ('unknown_legacy_schema', {'schema': 'pokezero.table_gate.v99'}),
         ]
 
-        # ------------------------------------------------------------------ introspective record method adversary
+        # ------------------------------------------------------------------ introspective record method adversary (Rules 6, 7, 9, 9b)
+        class _LeafOverrideEq(G.AddedLeaf):
+            __slots__ = ()
+            __hash__ = G.AddedLeaf.__hash__
+
+            def __eq__(self, other):
+                return True
+
+        class _SchemaOverrideEq(G.SnapshotSchema):
+            __slots__ = ()
+            __hash__ = G.SnapshotSchema.__hash__
+
+            def __eq__(self, other):
+                return True
+
+        class _FixtureOverrideEq(G.TrustedHistoricalFixture):
+            __slots__ = ()
+            __hash__ = G.TrustedHistoricalFixture.__hash__
+
+            def __eq__(self, other):
+                return True
+
         self.assertEqual(sorted(n for n in dir(G.AddedLeaf) if not n.startswith('_')),
                          ['count', 'dtype', 'fill', 'index', 'path', 'shape_suffix'])
         for label, bad in malformed_leaves:
             if type(bad) is G.AddedLeaf:
                 for attr in ('path', 'shape_suffix', 'dtype', 'fill', 'count', 'index',
-                             '_asdict', '_replace', '__hash__', '__eq__', '__ne__'):
+                             '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                             '__eq__fwd', '__eq__rev', '__ne__fwd', '__ne__rev'):
                     with self.subTest(record='AddedLeaf', leaf=label, attr=attr):
                         with self.assertRaises(G.Refused):
                             if attr in ('path', 'shape_suffix', 'dtype', 'fill'):
@@ -973,19 +1253,92 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                                 bad._asdict()
                             elif attr == '_replace':
                                 bad._replace(fill=-1)
+                            elif attr == '__repr__':
+                                repr(bad)
+                            elif attr == '__getnewargs__':
+                                bad.__getnewargs__()
                             elif attr == '__hash__':
                                 hash(bad)
-                            elif attr == '__eq__':
+                            elif attr == '__eq__fwd':
                                 _ = bad == valid_leaf
-                            elif attr == '__ne__':
+                            elif attr == '__eq__rev':
+                                _ = valid_leaf == bad
+                            elif attr == '__ne__fwd':
                                 _ = bad != valid_leaf
+                            elif attr == '__ne__rev':
+                                _ = valid_leaf != bad
+        # Rule 9b: unbound foreign receivers (None, plain tuple) & __eq__-overriding subclass on every method/property.
+        leaf_sub_valid_fields = tuple.__new__(_LeafOverrideEq, ('state.queued_switch_target', (2,), 'int32', -1))
+        leaf_sub_bad_fields = tuple.__new__(_LeafOverrideEq, ('state.queued_switch_target', (2,), 'int32', False))
+        for rlabel, recv in (
+            ('none', None),
+            ('plain_tuple', ('state.queued_switch_target', (2,), 'int32', -1)),
+            ('override_eq_sub_valid_fields', leaf_sub_valid_fields),
+            ('override_eq_sub_bad_fields', leaf_sub_bad_fields),
+        ):
+            for attr in ('path', 'shape_suffix', 'dtype', 'fill', 'count', 'index',
+                         '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                         '__eq__valid', '__eq__self', '__ne__valid', '__ne__self'):
+                with self.subTest(rule='9b', record='AddedLeaf', receiver=rlabel, attr=attr):
+                    with self.assertRaises(G.Refused):
+                        if attr in ('path', 'shape_suffix', 'dtype', 'fill'):
+                            getattr(G.AddedLeaf, attr).fget(recv)
+                        elif attr == 'count':
+                            G.AddedLeaf.count(recv, -1)
+                        elif attr == 'index':
+                            G.AddedLeaf.index(recv, 'state.queued_switch_target')
+                        elif attr == '_asdict':
+                            G.AddedLeaf._asdict(recv)
+                        elif attr == '_replace':
+                            G.AddedLeaf._replace(recv, fill=-1)
+                        elif attr == '__repr__':
+                            G.AddedLeaf.__repr__(recv)
+                        elif attr == '__getnewargs__':
+                            G.AddedLeaf.__getnewargs__(recv)
+                        elif attr == '__hash__':
+                            G.AddedLeaf.__hash__(recv)
+                        elif attr == '__eq__valid':
+                            G.AddedLeaf.__eq__(recv, valid_leaf)
+                        elif attr == '__eq__self':
+                            G.AddedLeaf.__eq__(recv, recv)
+                        elif attr == '__ne__valid':
+                            G.AddedLeaf.__ne__(recv, valid_leaf)
+                        elif attr == '__ne__self':
+                            G.AddedLeaf.__ne__(recv, recv)
+        for slabel, sub in (('valid_fields', leaf_sub_valid_fields), ('bad_fields', leaf_sub_bad_fields)):
+            for attr in ('path', 'shape_suffix', 'dtype', 'fill', 'count', 'index',
+                         '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                         'ne_fwd', 'ne_rev'):
+                with self.subTest(rule='9b_inherited', record='AddedLeaf', sub=slabel, attr=attr):
+                    with self.assertRaises(G.Refused):
+                        if attr in ('path', 'shape_suffix', 'dtype', 'fill'):
+                            getattr(sub, attr)
+                        elif attr == 'count':
+                            sub.count(-1)
+                        elif attr == 'index':
+                            sub.index('state.queued_switch_target')
+                        elif attr == '_asdict':
+                            sub._asdict()
+                        elif attr == '_replace':
+                            sub._replace(fill=-1)
+                        elif attr == '__repr__':
+                            repr(sub)
+                        elif attr == '__getnewargs__':
+                            sub.__getnewargs__()
+                        elif attr == '__hash__':
+                            hash(sub)
+                        elif attr == 'ne_fwd':
+                            _ = sub != valid_leaf
+                        elif attr == 'ne_rev':
+                            _ = valid_leaf != sub
 
         self.assertEqual(sorted(n for n in dir(G.SnapshotSchema) if not n.startswith('_')),
                          ['count', 'index', 'name', 'omitted_leaves'])
         for label, bad in malformed_schemas:
             if type(bad) is G.SnapshotSchema:
                 for attr in ('name', 'omitted_leaves', 'count', 'index',
-                             '_asdict', '_replace', '__hash__', '__eq__', '__ne__'):
+                             '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                             '__eq__fwd', '__eq__rev', '__ne__fwd', '__ne__rev'):
                     with self.subTest(record='SnapshotSchema', schema=label, attr=attr):
                         with self.assertRaises(G.Refused):
                             if attr in ('name', 'omitted_leaves'):
@@ -998,19 +1351,91 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                                 bad._asdict()
                             elif attr == '_replace':
                                 bad._replace(omitted_leaves=())
+                            elif attr == '__repr__':
+                                repr(bad)
+                            elif attr == '__getnewargs__':
+                                bad.__getnewargs__()
                             elif attr == '__hash__':
                                 hash(bad)
-                            elif attr == '__eq__':
+                            elif attr == '__eq__fwd':
                                 _ = bad == valid_v1
-                            elif attr == '__ne__':
+                            elif attr == '__eq__rev':
+                                _ = valid_v1 == bad
+                            elif attr == '__ne__fwd':
                                 _ = bad != valid_v1
+                            elif attr == '__ne__rev':
+                                _ = valid_v1 != bad
+        schema_sub_valid_fields = tuple.__new__(_SchemaOverrideEq, ('pokezero.table_gate.snapshot.v1', v1_omitted))
+        schema_sub_bad_fields = tuple.__new__(_SchemaOverrideEq, ('pokezero.table_gate.snapshot.v1', list(v1_omitted)))
+        for rlabel, recv in (
+            ('none', None),
+            ('plain_tuple', ('pokezero.table_gate.snapshot.v1', v1_omitted)),
+            ('override_eq_sub_valid_fields', schema_sub_valid_fields),
+            ('override_eq_sub_bad_fields', schema_sub_bad_fields),
+        ):
+            for attr in ('name', 'omitted_leaves', 'count', 'index',
+                         '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                         '__eq__valid', '__eq__self', '__ne__valid', '__ne__self'):
+                with self.subTest(rule='9b', record='SnapshotSchema', receiver=rlabel, attr=attr):
+                    with self.assertRaises(G.Refused):
+                        if attr in ('name', 'omitted_leaves'):
+                            getattr(G.SnapshotSchema, attr).fget(recv)
+                        elif attr == 'count':
+                            G.SnapshotSchema.count(recv, v1_omitted)
+                        elif attr == 'index':
+                            G.SnapshotSchema.index(recv, 'pokezero.table_gate.snapshot.v1')
+                        elif attr == '_asdict':
+                            G.SnapshotSchema._asdict(recv)
+                        elif attr == '_replace':
+                            G.SnapshotSchema._replace(recv, omitted_leaves=())
+                        elif attr == '__repr__':
+                            G.SnapshotSchema.__repr__(recv)
+                        elif attr == '__getnewargs__':
+                            G.SnapshotSchema.__getnewargs__(recv)
+                        elif attr == '__hash__':
+                            G.SnapshotSchema.__hash__(recv)
+                        elif attr == '__eq__valid':
+                            G.SnapshotSchema.__eq__(recv, valid_v1)
+                        elif attr == '__eq__self':
+                            G.SnapshotSchema.__eq__(recv, recv)
+                        elif attr == '__ne__valid':
+                            G.SnapshotSchema.__ne__(recv, valid_v1)
+                        elif attr == '__ne__self':
+                            G.SnapshotSchema.__ne__(recv, recv)
+        for slabel, sub in (('valid_fields', schema_sub_valid_fields), ('bad_fields', schema_sub_bad_fields)):
+            for attr in ('name', 'omitted_leaves', 'count', 'index',
+                         '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                         'ne_fwd', 'ne_rev'):
+                with self.subTest(rule='9b_inherited', record='SnapshotSchema', sub=slabel, attr=attr):
+                    with self.assertRaises(G.Refused):
+                        if attr in ('name', 'omitted_leaves'):
+                            getattr(sub, attr)
+                        elif attr == 'count':
+                            sub.count(v1_omitted)
+                        elif attr == 'index':
+                            sub.index('pokezero.table_gate.snapshot.v1')
+                        elif attr == '_asdict':
+                            sub._asdict()
+                        elif attr == '_replace':
+                            sub._replace(omitted_leaves=())
+                        elif attr == '__repr__':
+                            repr(sub)
+                        elif attr == '__getnewargs__':
+                            sub.__getnewargs__()
+                        elif attr == '__hash__':
+                            hash(sub)
+                        elif attr == 'ne_fwd':
+                            _ = sub != valid_v1
+                        elif attr == 'ne_rev':
+                            _ = valid_v1 != sub
 
         self.assertEqual(sorted(n for n in dir(G.TrustedHistoricalFixture) if not n.startswith('_')),
                          ['count', 'fixture_sha256', 'index', 'schema_name'])
         for label, bad in malformed_fixtures:
             if type(bad) is G.TrustedHistoricalFixture:
                 for attr in ('fixture_sha256', 'schema_name', 'count', 'index',
-                             '_asdict', '_replace', '__hash__', '__eq__', '__ne__'):
+                             '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                             '__eq__fwd', '__eq__rev', '__ne__fwd', '__ne__rev'):
                     with self.subTest(record='TrustedHistoricalFixture', fixture=label, attr=attr):
                         with self.assertRaises(G.Refused):
                             if attr in ('fixture_sha256', 'schema_name'):
@@ -1023,12 +1448,83 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                                 bad._asdict()
                             elif attr == '_replace':
                                 bad._replace(schema_name='pokezero.table_gate.snapshot.v1')
+                            elif attr == '__repr__':
+                                repr(bad)
+                            elif attr == '__getnewargs__':
+                                bad.__getnewargs__()
                             elif attr == '__hash__':
                                 hash(bad)
-                            elif attr == '__eq__':
+                            elif attr == '__eq__fwd':
                                 _ = bad == valid_fix
-                            elif attr == '__ne__':
+                            elif attr == '__eq__rev':
+                                _ = valid_fix == bad
+                            elif attr == '__ne__fwd':
                                 _ = bad != valid_fix
+                            elif attr == '__ne__rev':
+                                _ = valid_fix != bad
+        fix_sub_valid_fields = tuple.__new__(_FixtureOverrideEq, (canon_sha, 'pokezero.table_gate.snapshot.v1'))
+        fix_sub_bad_fields = tuple.__new__(_FixtureOverrideEq, ('Z' * 64, 'pokezero.table_gate.snapshot.v1'))
+        for rlabel, recv in (
+            ('none', None),
+            ('plain_tuple', (canon_sha, 'pokezero.table_gate.snapshot.v1')),
+            ('override_eq_sub_valid_fields', fix_sub_valid_fields),
+            ('override_eq_sub_bad_fields', fix_sub_bad_fields),
+        ):
+            for attr in ('fixture_sha256', 'schema_name', 'count', 'index',
+                         '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                         '__eq__valid', '__eq__self', '__ne__valid', '__ne__self'):
+                with self.subTest(rule='9b', record='TrustedHistoricalFixture', receiver=rlabel, attr=attr):
+                    with self.assertRaises(G.Refused):
+                        if attr in ('fixture_sha256', 'schema_name'):
+                            getattr(G.TrustedHistoricalFixture, attr).fget(recv)
+                        elif attr == 'count':
+                            G.TrustedHistoricalFixture.count(recv, canon_sha)
+                        elif attr == 'index':
+                            G.TrustedHistoricalFixture.index(recv, canon_sha)
+                        elif attr == '_asdict':
+                            G.TrustedHistoricalFixture._asdict(recv)
+                        elif attr == '_replace':
+                            G.TrustedHistoricalFixture._replace(recv, schema_name='pokezero.table_gate.snapshot.v1')
+                        elif attr == '__repr__':
+                            G.TrustedHistoricalFixture.__repr__(recv)
+                        elif attr == '__getnewargs__':
+                            G.TrustedHistoricalFixture.__getnewargs__(recv)
+                        elif attr == '__hash__':
+                            G.TrustedHistoricalFixture.__hash__(recv)
+                        elif attr == '__eq__valid':
+                            G.TrustedHistoricalFixture.__eq__(recv, valid_fix)
+                        elif attr == '__eq__self':
+                            G.TrustedHistoricalFixture.__eq__(recv, recv)
+                        elif attr == '__ne__valid':
+                            G.TrustedHistoricalFixture.__ne__(recv, valid_fix)
+                        elif attr == '__ne__self':
+                            G.TrustedHistoricalFixture.__ne__(recv, recv)
+        for slabel, sub in (('valid_fields', fix_sub_valid_fields), ('bad_fields', fix_sub_bad_fields)):
+            for attr in ('fixture_sha256', 'schema_name', 'count', 'index',
+                         '_asdict', '_replace', '__repr__', '__getnewargs__', '__hash__',
+                         'ne_fwd', 'ne_rev'):
+                with self.subTest(rule='9b_inherited', record='TrustedHistoricalFixture', sub=slabel, attr=attr):
+                    with self.assertRaises(G.Refused):
+                        if attr in ('fixture_sha256', 'schema_name'):
+                            getattr(sub, attr)
+                        elif attr == 'count':
+                            sub.count(canon_sha)
+                        elif attr == 'index':
+                            sub.index(canon_sha)
+                        elif attr == '_asdict':
+                            sub._asdict()
+                        elif attr == '_replace':
+                            sub._replace(schema_name='pokezero.table_gate.snapshot.v1')
+                        elif attr == '__repr__':
+                            repr(sub)
+                        elif attr == '__getnewargs__':
+                            sub.__getnewargs__()
+                        elif attr == '__hash__':
+                            hash(sub)
+                        elif attr == 'ne_fwd':
+                            _ = sub != valid_fix
+                        elif attr == 'ne_rev':
+                            _ = valid_fix != sub
 
         # ------------------------------------------------------------------ Rule 7/8 explicit public callable table
         public_callable_table = {

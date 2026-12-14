@@ -202,6 +202,30 @@ class TableGateScreenRegistryTests(unittest.TestCase):
             self._write(path, live, dict(schema=g.SCHEMA), drop=screens[1:])   # a partial old layout refuses
             with self.assertRaises(g.Refused):g.load_snapshot(path, *templates, expected_schema=g.LEGACY_SNAPSHOT_SCHEMA)
 
+    def test_the_current_layout_is_the_registered_one_not_the_templates(self):
+        """The reviewer's counterexample on these optional fields: a current-stamped snapshot with its screen arrays
+        deleted, loaded against templates whose screen fields are None, refuses; and save_snapshot refuses to stamp
+        the current layout over states or carries without the screen leaves."""
+        import tempfile
+        from gpu_engine import table_gate as g
+        live = self.snap(self.state(reflect_turns=np.array([[2, 0]], np.int32)))
+        screens = ('state.reflect_turns', 'state.light_screen_turns', 'public.side_screens')
+        bare_state = self.state(reflect_turns=None, light_screen_turns=None)
+        bare_carry = self.carry(side_screens=None)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 's.npz'
+            self._write(path, live, dict(schema=g.SCHEMA, snapshot_schema=g.CURRENT_SNAPSHOT_SCHEMA), drop=screens)
+            for templates in ((bare_state, bare_carry), (bare_state, self.carry()), (self.state(), bare_carry)):
+                with self.subTest(state_none=templates[0] is bare_state, carry_none=templates[1] is bare_carry):
+                    with self.assertRaises(g.Refused):g.load_snapshot(path, *templates)
+                    with self.assertRaises(g.Refused):
+                        g.load_snapshot(path, *templates, expected_schema=g.CURRENT_SNAPSHOT_SCHEMA)
+            for state, carry in ((bare_state, bare_carry), (bare_state, self.carry()), (self.state(), bare_carry)):
+                snap = g.Snapshot(np.zeros(1, np.int32), np.zeros((1, 1, 2), bool), [state], [carry])
+                with self.subTest(save_state_none=state is bare_state, save_carry_none=carry is bare_carry):
+                    with self.assertRaises(g.Refused):g.save_snapshot(Path(d) / 'out.npz', snap, schema=g.SCHEMA)
+                    self.assertFalse((Path(d) / 'out.npz').exists())
+
 
 if __name__ == '__main__':
     unittest.main()
