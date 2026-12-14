@@ -10,7 +10,10 @@ serialized battle at every boundary) and journals (each owner's raw stream). The
   recomputed here; the cases where it would matter are reported);
 - value = hazard_exposure(count, Spikes layers on that count's side) = min(1, count * {0, 1/8, 1/6, 1/4}[layers] / 6),
   rounded once to float32.
-Usage: python scripts/a2_realwire_hazard_check.py RUN_DIR
+DISCRIMINATING decisions: Spikes on the counted opponent side and a seen, live, non-Flying, benched member whose true
+ability is Levitate but publicly unrevealed; for each, W's and P's values, the value with that member counted grounded
+or immune, and (with SET_SOURCE_ROOT) whether W's set-posterior support is a Levitate singleton.
+Usage: python scripts/a2_realwire_hazard_check.py RUN_DIR [SET_SOURCE_ROOT]
 """
 import collections
 import gzip
@@ -45,14 +48,15 @@ def fainted(p):
     return bool(p.get('fainted')) or p.get('hp') == 0
 
 
-def main(run):
+def main(run, source_root=None):
     run = Path(run)
     token0 = collections.defaultdict(dict)
     for line in open(run / 'token0.jsonl'):
         r = json.loads(line)
         token0[r['case']][(r['step'], r['seat'])] = r
     report = collections.Counter()
-    mismatches, unexplained, hidden_levitate, hidden_seen = [], [], [], []
+    mismatches, unexplained, hidden_levitate, hidden_seen, discriminating = [], [], [], [], []
+    sources = _load_sources(source_root, run)
     for case, decisions in sorted(token0.items()):
         name = case.replace(':', '_')
         with gzip.open(run / 'snapshots' / f'{name}.jsonl.gz', 'rt') as f:
@@ -124,6 +128,24 @@ def main(run):
                             report[f'immune_nonzero_explained_{cell}'] += 1
                         elif len(unexplained) < 8:
                             unexplained.append(dict(case=case, step=step, seat=seat, cell=cell, count=count))
+                # DISCRIMINATING: Spikes on the counted (opponent) side, and a seen, live, non-Flying, not publicly
+                # active member whose true ability is Levitate but publicly unrevealed. Is W's law posterior a Levitate
+                # singleton there, and which count do W and P actually use?
+                opp_layers = layers_of(battle, opp)
+                disc = [h for h in hidden if not h.endswith('(unseen)')]
+                if opp_layers > 0 and disc:
+                    report['discriminating_decisions'] += 1
+                    excl = exposure(opp_count - len(disc), opp_layers)
+                    entry = dict(case=case, step=step, seat=seat, members=disc, layers=opp_layers,
+                                 w=r['w']['OPP_HAZARD_EXPECTED'], p=r['p']['OPP_HAZARD_EXPECTED'],
+                                 counted_grounded=exposure(opp_count, opp_layers), counted_immune=excl,
+                                 w_equals_p=r['w']['OPP_HAZARD_EXPECTED'] == r['p']['OPP_HAZARD_EXPECTED'],
+                                 levitate_singleton={h: _levitate_singleton(r, h, sources) for h in disc})
+                    report['discriminating_w_eq_p'] += entry['w_equals_p']
+                    report['discriminating_w_uses_grounded'] += np.float32(entry['w']) == np.float32(entry['counted_grounded'])
+                    report['discriminating_w_uses_immune'] += np.float32(entry['w']) == np.float32(excl)
+                    if len(discriminating) < 20:
+                        discriminating.append(entry)
                 seen_hidden = [h for h in hidden if not h.endswith('(unseen)')]
                 if seen_hidden and len(hidden_seen) < 12:
                     hidden_seen.append(dict(case=case, step=step, seat=seat, observer=me, opponent_side=them,
@@ -138,8 +160,42 @@ def main(run):
                     if len(hidden_levitate) < 8:
                         hidden_levitate.append(dict(case=case, step=step, seat=seat, opponents=hidden))
     print(json.dumps(dict(report=dict(sorted(report.items())), mismatches=mismatches, unexplained=unexplained,
-                          hidden_levitate_examples=hidden_levitate, hidden_seen_examples=hidden_seen), indent=1))
+                          hidden_levitate_examples=hidden_levitate, hidden_seen_examples=hidden_seen,
+                          discriminating=discriminating), indent=1, default=str))
+
+
+def _load_sources(source_root, run):
+    """{species toid: [variant ability toids in source order]} from the recipe's declared set source, and the category
+    vocabulary's tokens (to name W's opponent tokens), or None without a source root."""
+    if not source_root:
+        return None
+    from pokezero import set_source
+    source = set_source.load('sets-24c80eef', set_source_root=source_root, mechanics_root=source_root).world.source
+    abilities = {toid(k): [toid(v.ability) for v in u.variants] for k, u in source.universes.items()}
+    vocab = json.load(open(Path(run) / 'vocab.json'))['tokens'] if (Path(run) / 'vocab.json').exists() else []
+    return dict(abilities=abilities, vocab=vocab)
+
+
+def _levitate_singleton(r, species, sources):
+    """Whether W's set-posterior support for that opponent is all-Levitate (None if it cannot be determined)."""
+    if sources is None:
+        return None
+    lanes = sources['abilities'].get(species)
+    if not lanes:
+        return None
+    for entry in r.get('w_law_posterior') or ():
+        if entry is None:
+            continue
+        cat = entry['species_category']
+        labels = [sources['vocab'][i] for i in (cat, cat - 1) if 0 <= i < len(sources['vocab'])]
+        if any(toid(lab).endswith(species) for lab in labels):
+            support = entry['support']
+            if not support:
+                return dict(support=[], singleton=False)
+            abil = sorted({lanes[i] for i in support if i < len(lanes)})
+            return dict(support=support, abilities=abil, singleton=abil == ['levitate'])
+    return dict(support=None, note='no posterior token found for the species')
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
