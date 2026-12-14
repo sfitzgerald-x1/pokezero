@@ -38,11 +38,14 @@ LEGACY_EVALUATION_INTERVAL_GAMES = 500_000
 RUN_SHAPES = ((512, 3, 8, 512), (512, 6, 8, 2048))
 ORIGINAL_RUN_SHAPE = RUN_SHAPES[0]
 RUN_SHAPE_FIELDS = ('width', 'layers', 'attention_heads', 'expert_width')
+# SHA-256 of RUN_SHAPES as compact JSON ([[512,3,8,512],[512,6,8,2048]]). The reader recomputes it, so an edit that adds,
+# drops, duplicates or changes an entry is refused until this pin is changed with it in a reviewed change.
+RUN_SHAPES_SHA256 = '28253e03fd48ddec68182fc74c04d7995b783a2c4ab11fb3e8dfa5769e195196'
 
 
-def checked_run_shapes(shapes=None):
-    """RUN_SHAPES re-validated before use: an exact nonempty tuple of exact 4-tuples of exact positive ints."""
-    shapes = RUN_SHAPES if shapes is None else shapes
+def _check_shapes(shapes):
+    """Structure of a run-shape registry: an exact nonempty tuple of distinct exact 4-tuples of exact positive ints,
+    whose compact-JSON SHA-256 is RUN_SHAPES_SHA256."""
     if type(shapes) is not tuple or not shapes:
         raise ValueError('RUN_SHAPES must be a nonempty tuple')
     for entry in shapes:
@@ -50,7 +53,17 @@ def checked_run_shapes(shapes=None):
             raise ValueError('each RUN_SHAPES entry must be a tuple of four dimensions')
         if any(type(value) is not int or value <= 0 for value in entry):
             raise ValueError('each RUN_SHAPES dimension must be a positive int')
+    if len(set(shapes)) != len(shapes):
+        raise ValueError('RUN_SHAPES repeats an entry')
+    digest = hashlib.sha256(json.dumps([list(entry) for entry in shapes], separators=(',', ':')).encode()).hexdigest()
+    if digest != RUN_SHAPES_SHA256:
+        raise ValueError('RUN_SHAPES differs from its reviewed pin RUN_SHAPES_SHA256')
     return shapes
+
+
+def checked_run_shapes():
+    """The registered RUN_SHAPES, re-validated (structure and reviewed pin) before it is used."""
+    return _check_shapes(RUN_SHAPES)
 
 
 def run_shape(model):

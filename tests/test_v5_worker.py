@@ -2,6 +2,7 @@
 from contextlib import ExitStack,redirect_stdout
 from dataclasses import replace
 import hashlib
+import inspect
 import io
 import json
 import sys
@@ -144,7 +145,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(run.ORIGINAL_RUN_SHAPE, expected[0])
 
     def test_the_shape_registry_reader_refuses_malformed_registries(self):
+        """checked_run_shapes() takes no argument: it re-validates the registered RUN_SHAPES. Each patched registry
+        below stands for a future edit of the registry that breaks it; rebinding the module global is not modelled as
+        an attack. The reviewed pin RUN_SHAPES_SHA256 is recomputed here from a value spelled out independently."""
         from collections import UserList
+        import hashlib
 
         class Int(int):
             pass
@@ -154,8 +159,15 @@ class WorkerTests(unittest.TestCase):
 
         good = ((512, 3, 8, 512), (512, 6, 8, 2048))       # spelled out independently of run.RUN_SHAPES
         self.assertEqual(run.checked_run_shapes(), good)
-        self.assertIs(run.checked_run_shapes(good), good)
+        self.assertIs(run.checked_run_shapes(), run.RUN_SHAPES)
+        self.assertEqual(run.RUN_SHAPES_SHA256, hashlib.sha256(b'[[512,3,8,512],[512,6,8,2048]]').hexdigest())
+        self.assertEqual(list(inspect.signature(run.checked_run_shapes).parameters), [])
         bad = {
+            'a shape not registered today': good + ((512, 3, 8, 2048),),
+            'a missing entry': good[:1],
+            'a duplicated entry': (good[0], good[1], good[1]),
+            'a changed dimension': (good[0], (512, 6, 8, 1024)),
+            'reordered entries': (good[1], good[0]),
             'a list registry': [good[0], good[1]],
             'a tuple subclass registry': Shapes(good),
             'a list-like registry': UserList(good),
@@ -170,12 +182,12 @@ class WorkerTests(unittest.TestCase):
             'a str dimension': (('512', 3, 8, 512), good[1]),
             'a zero dimension': ((512, 0, 8, 512), good[1]),
         }
+        carrier = NS(width=512, layers=3, attention_heads=8, expert_width=512)
         for label, registry in bad.items():
             with self.subTest(label):
-                refuses(self, 'RUN_SHAPES', lambda: run.checked_run_shapes(registry))
-        with patch.object(run, 'RUN_SHAPES', [good[0], good[1]]):
-            refuses(self, 'RUN_SHAPES must be a nonempty tuple',
-                    lambda: run.declared_run_shape(NS(width=512, layers=3, attention_heads=8, expert_width=512)))
+                with patch.object(run, 'RUN_SHAPES', registry):
+                    refuses(self, 'RUN_SHAPES', run.checked_run_shapes)
+                    refuses(self, 'RUN_SHAPES', lambda: run.declared_run_shape(carrier))
 
     def test_run_shape_validates_every_dimension(self):
         class Int(int):
