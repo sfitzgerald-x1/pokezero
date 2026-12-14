@@ -530,6 +530,8 @@ class OpaqueHandleAndIntrospectiveAdversaryTests(unittest.TestCase):
         'build_regression_calc_tables': ('taker', 'world'),
         'compile_regression_catalog': ('taker', 'world'),
         'compile_independent_regression_bundle': ('taker', 'world'),
+        'verify_8game_regression_fixture': ('non_taker', 'takes work_dir, simulator_root, and output path'),
+        'main': ('non_taker', 'CLI entry point taking argv list'),
     }
 
     def test_opaque_handles_are_not_tuples_and_block_direct_construction_copy_pickle(self):
@@ -749,6 +751,89 @@ class AuthoritySeparationAndPreGuardTests(unittest.TestCase):
             os.symlink(FIXTURE, head_t / rel)
             with self.assertRaises(F.RegressionFixtureError):
                 F.require_identical_committed_fixtures(base_t, head_t)
+
+    def test_verify_8game_regression_fixture_diagnose_contract_and_refusals(self):
+        """Verify the registered 8-game verification entry point against diagnose (exit 4)
+        and its envelope & Rule 2b checks without requiring GPU compilation."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        good_diag = dict(
+            schema='pokezero.table_gate.v1',
+            profile='complete',
+            identical=True,
+            states=128,
+            bytes_compared=4096,
+            differing_bytes=0,
+            qualifying=False,
+            label='diagnostic, not a qualifying comparison',
+            corpus=dict(a='a recording, not a stored fixture', b='a recording, not a stored fixture'),
+        )
+
+        def _run_case(diag_rc, diag_payload):
+            with tempfile.TemporaryDirectory() as td:
+                wdir = Path(td) / 'work'
+                env_out = Path(td) / 'envelope.json'
+                calls = []
+
+                def fake_run(cmd, **kwargs):
+                    calls.append(cmd)
+                    sub = cmd[4]
+                    if sub == 'diagnose':
+                        json_path = Path(cmd[cmd.index('--json') + 1])
+                        json_path.write_text(json.dumps(diag_payload), encoding='utf-8')
+                        return SimpleNamespace(returncode=diag_rc, stdout='', stderr='')
+                    return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+                with mock.patch.object(F, 'verify_april_simulator_root', lambda r: dict(root=str(r), commit=EXPECTED_APRIL_COMMIT)), \
+                        mock.patch('subprocess.run', side_effect=fake_run):
+                    res = F.verify_8game_regression_fixture(
+                        wdir, simulator_root='/data/showdown-april', envelope_out=env_out, compare_mode='diagnose',
+                    )
+                    written = F.read_regression_envelope(
+                        env_out.read_text(encoding='utf-8'),
+                        expected_profile=F.PROFILE_TABLES,
+                        expected_measurement='fresh-replay',
+                        expected_payload_schema='pokezero.table_gate.v1',
+                    )
+                    return res, written, calls
+
+        res, written, calls = _run_case(4, good_diag)
+        self.assertEqual([c[4] for c in calls], ['record', 'replay', 'diagnose'])
+        self.assertEqual(res['comparison_exit_code'], 4)
+        self.assertEqual(res['profile'], 'tables-24')
+        self.assertEqual(res['measurement'], 'fresh-replay')
+        self.assertEqual(res['differing_bytes'], 0)
+        self.assertEqual(written.purpose, EXPECTED_PURPOSE)
+        self.assertEqual(written.qualification, EXPECTED_QUALIFICATION)
+
+        # diagnose exit 0 (never valid for diagnose) or exit 5 (DIAGNOSE_DIFFERENT) must refuse
+        for bad_rc in (0, 2, 5):
+            with self.subTest(bad_rc=bad_rc):
+                with self.assertRaises(F.RegressionFixtureError):
+                    _run_case(bad_rc, good_diag)
+
+        # qualifying=True, differing_bytes!=0, bool-as-int (Rule 2b), vacuous states=0 must refuse
+        for label, bad_payload in (
+            ('qualifying_true', dict(good_diag, qualifying=True)),
+            ('identical_false', dict(good_diag, identical=False)),
+            ('differing_nonzero', dict(good_diag, differing_bytes=1)),
+            ('bool_as_int_diff', dict(good_diag, differing_bytes=False)),
+            ('bool_as_int_states', dict(good_diag, states=True)),
+            ('vacuous_states', dict(good_diag, states=0)),
+        ):
+            with self.subTest(bad_payload=label):
+                with self.assertRaises(F.RegressionFixtureError):
+                    _run_case(4, bad_payload)
+
+        # Exclusive envelope_out: existing file must refuse
+        with tempfile.TemporaryDirectory() as td:
+            existing = Path(td) / 'existing.json'
+            existing.write_text('{}\n')
+            with self.assertRaises(F.RegressionFixtureError):
+                F.verify_8game_regression_fixture(
+                    Path(td) / 'w', simulator_root='/data/showdown-april', envelope_out=existing, compare_mode='diagnose',
+                )
 
 
 @requires_showdown('requires the clean registered April Showdown checkout')
