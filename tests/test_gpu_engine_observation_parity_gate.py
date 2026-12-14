@@ -131,36 +131,50 @@ class ParityTests(unittest.TestCase):
 
 
 class OrderedProjectionTests(unittest.TestCase):
-    """The channel projection is byte-preserving and ordered: only whole FROZEN_REMOVALS lines are removed."""
+    """The channel projection is byte-preserving and ordered: only whole lines under a frozen removal (the |debug|
+    kind, and two authored-set literals) are removed; on bridge pairs only |debug| may be removed."""
 
     def check_projection(self, lines):
         from collections import Counter
         removed = Counter()
         out = G.project_channel(lines, removed)
-        self.assertEqual(out, [x for x in lines if x not in G.FROZEN_REMOVALS])
+        self.assertEqual(out, [x for x in lines if G.removal_key(x) is None])
         it = iter(lines)
         for line in out:                      # an ordered subsequence of the input, every kept line byte-identical
             self.assertTrue(any(line == x for x in it))
         self.assertEqual(sum(removed.values()), len(lines) - len(out))
-        self.assertTrue(set(removed) <= set(G.FROZEN_REMOVALS))
         return out, removed
 
-    def test_minimal_frozen_set(self):
-        self.assertEqual(len(G.FROZEN_REMOVALS), 2)
-        lines = ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40', G.FROZEN_REMOVALS[1],
-                 '|move|p1a: A|Splash|p1a: A', '|-nothing', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1']
+    def test_frozen_set(self):
+        self.assertEqual(G.FROZEN_REMOVAL_KINDS, ('debug',))
+        self.assertEqual(len(G.FROZEN_REMOVAL_LINES), 2)
+        self.assertEqual(G.BRIDGE_REMOVAL_KINDS, frozenset({'debug'}))
+        lines = ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40', '|debug|BP: 60',
+                 G.FROZEN_REMOVAL_LINES[1], '|move|p1a: A|Splash|p1a: A', '|-nothing', '|-nothing ', '|bigerror|other',
+                 '|turn|2', '|win|p1', '|debugx|kept']
         out, removed = self.check_projection(lines)
-        self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40',
-                               '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1'])
-        self.assertEqual(sum(removed.values()), 2)
+        self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>',
+                               '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1',
+                               '|debugx|kept'])
+        self.assertEqual(dict(removed), {'debug': 2, 'bigerror:ev-limit': 1, '-nothing': 1})
+        # On a bridge pair only the debug kind may be removed: the other two keys refuse the pair.
+        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror:ev-limit'])
+        _, debug_only = self.check_projection(['|debug|x', '|turn|1', '|debug|y'])
+        self.assertEqual(set(debug_only) - G.BRIDGE_REMOVAL_KINDS, set())
 
-    def test_every_committed_scenario_script_line_is_kept_unless_frozen(self):
-        """Every literal line authored in a committed effect-probe scenario (expected Showdown lines) projects as the
-        ordered projection; the simulator transcripts themselves are checked at run time by the runner."""
-        for path in sorted((ROOT / 'gpu_engine/effect_probes').glob('*.json')):
-            document = json.loads(path.read_text())
-            for lines in (document.get('showdown_lines') or {}).values():
-                self.check_projection(list(lines))
+    def test_every_committed_scenario_script_line_projects(self):
+        """Every literal line authored in a committed scenario (expected simulator lines) projects as the ordered
+        projection; the simulator transcripts themselves are projected and counted at run time by the runner."""
+        for directory in G.WITNESS_DIRS:
+            for path in sorted((ROOT / 'gpu_engine' / directory).glob('*.json')):
+                try:
+                    document = json.loads(path.read_text())
+                except ValueError:
+                    continue
+                if not isinstance(document, dict):
+                    continue
+                for lines in (document.get('showdown_lines') or {}).values():
+                    self.check_projection(list(lines))
 
     def test_terminal_controls_are_consumed_not_fed(self):
         fed = []

@@ -45,6 +45,7 @@ BRIDGE_MODULUS, BRIDGE_RESIDUE = 10, 3
 FORCED_LOGIT = -1.0e30                # every policy action except the forced one; softmax gives it probability 1
 FIRST_DIFF_CAP = 64                   # first differences kept per decision row (the count is always kept)
 RECIPE_KEYS = ('self_moves', 'set_posterior_law', 'learner', 'category_vocabulary')
+RECIPE_OPTIONAL = {'set_source': 'sets-24c80eef'}     # the recipe's declared set-source pin (set_source.LINEAGES)
 # Fixed, non-secret placeholders for the actor archive identities a one-game roster needs (no archive is loaded).
 FORCED_ARCHIVES = ('a2' * 32, 'a3' * 32)
 
@@ -77,8 +78,9 @@ def load_recipe(path):
     """{'self_moves': bool, 'set_posterior_law': None|2|3, 'learner': 'selfplay'|'historical_p1'|'historical_p2',
     'category_vocabulary': {'path', 'sha256'}}: every key required, nothing else admitted."""
     document = json.loads(Path(path).read_text())
-    if type(document) is not dict or set(document) != set(RECIPE_KEYS):
-        raise ValueError(f'recipe needs exactly {RECIPE_KEYS}')
+    if type(document) is not dict or not set(RECIPE_KEYS) <= set(document) <= set(RECIPE_KEYS) | set(RECIPE_OPTIONAL):
+        raise ValueError(f'recipe needs exactly {RECIPE_KEYS} (optionally {sorted(RECIPE_OPTIONAL)})')
+    document = dict(RECIPE_OPTIONAL, **document)
     if type(document['self_moves']) is not bool:
         raise ValueError('recipe self_moves must be a bool')
     if document['set_posterior_law'] not in (None, 2, 3) or type(document['set_posterior_law']) is bool:
@@ -150,7 +152,6 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.local_showdown import LocalShowdownConfig
     from pokezero.observation import ObservationFeatureMasks
-    from pokezero.randbat import load_gen3_randbat_source_cached
     from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
     from pokezero.v5_contract import LabelVocabulary
     from pokezero.v5_model import V5ModelConfig
@@ -164,11 +165,19 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     vocabulary = CategoryVocabulary(tuple(doc['tokens']), doc['oov_buckets'], doc['aliases'])
     dex = load_showdown_dex_cached(showdown_root)
     # A witness run's belief source is the literal source of its authored sets (effect-probe device mode).
-    real = load_gen3_randbat_source_cached(showdown_root)
-    # The champion contract binds the April public source; the December recipe's set source is the December
-    # simulator's own (its declared binding is pending the merged head). Bind the contract to the source actually
-    # loaded from the run's simulator root, and record it.
+    # The recipe's set source: its declared pin, loaded fresh and content-verified from the run's simulator checkout
+    # (set_source.load_source), and asserted against the pin's lineage (source hash and category vocabulary). The
+    # champion contract's April source and the plain from-root source are both refused.
+    from pokezero import set_source as SS
     import pokezero.live_protocol_actor as live
+    lineage = SS.lineage(recipe['set_source'])
+    real = SS.load_source(recipe['set_source'], showdown_root)
+    if real.metadata.source_hash != lineage.source_hash:
+        raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
+    if live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256 or vocabulary.size != lineage.category_vocab_size:
+        raise ValueError('category vocabulary differs from the set-source lineage')
+    from . import device_set_posterior
+    device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
     contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
                        category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
     if source is None:
@@ -380,24 +389,40 @@ class CollectorLane:
         return LaneStep(record, rows, carry.state, status, refused)
 
 
-# The frozen permitted removals (extension 5): whole lines, compared byte for byte. Both occur only with authored
-# witness sets, never in a Random Battle game: Splash's '|-nothing' message (no public fact; the owner wire has no
-# consumer for it) and the start-of-battle EV-limit warning for authored EVs. Nothing else is removed: the Custom Game
-# setup lines and the simulator's debug lines go to the owner wire as they are (public_annotations admits them), and
-# |win|/|tie| are consumed as terminal lifecycle controls (feed_owner), not removed.
-FROZEN_REMOVALS = ('|-nothing', "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other player is.")
+# The frozen permitted removals (extension 5 and its note on |debug| lines): whole lines only, as an ordered
+# byte-preserving projection.
+# - The whole |debug| KIND, on every Custom Game run: lines emitted only under the format's debugMode (at the pin,
+#   sim/battle.ts:221 and 3223-3227; "[Gen 3] Custom Game" sets debug: true, "[Gen 3] Random Battle" has none).
+#   a2_wire.debug_producer_check binds this to the pin: no unconditional debug producer may exist there.
+# - Two exact lines that occur only with authored witness sets, never in a Random Battle game: Splash's '|-nothing'
+#   message and the start-of-battle EV-limit warning for authored EVs.
+# Nothing else is removed: the Custom Game tier and rule box go to the owner wire as they are (public_annotations
+# admits them), and |win|/|tie| are consumed as terminal lifecycle controls (feed_owner), not removed.
+FROZEN_REMOVAL_KINDS = ('debug',)
+FROZEN_REMOVAL_LINES = ('|-nothing', "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other "
+                        "player is.")
+BRIDGE_REMOVAL_KINDS = frozenset({'debug'})      # on slice and bridge pairs, any other removal refuses the pair
+
+
+def removal_key(line):
+    """The removal a line falls under ('debug' for the whole kind, the exact line for the two literals), or None."""
+    if line.startswith('|debug|') or line == '|debug':
+        return 'debug'
+    if line in FROZEN_REMOVAL_LINES:
+        return '-nothing' if line == '|-nothing' else 'bigerror:ev-limit'
+    return None
 
 
 def project_channel(lines, removed):
-    """The byte-preserving ordered projection of one owner channel: the input with only whole lines equal to a
-    FROZEN_REMOVALS entry removed, order kept, every other line byte-identical. Counts removals by line into
-    `removed` (a Counter keyed by the removed line)."""
+    """The byte-preserving ordered projection of one owner channel: the input with only whole lines under a frozen
+    removal taken out, order kept, every other line byte-identical. Counts removals by key into `removed`."""
     out = []
     for line in lines:
-        if line in FROZEN_REMOVALS:
-            removed[line] += 1
-        else:
+        key = removal_key(line)
+        if key is None:
             out.append(line)
+        else:
+            removed[key] += 1
     return out
 
 
@@ -1130,7 +1155,7 @@ class BridgeWorker:
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
         mismatched = sorted(k for k, (a, b) in compared.items() if bound is None or a != b)
-        adapted_outside = sorted(obs.removed_kinds)        # no removal is permitted in a Random Battle game
+        adapted_outside = sorted(set(obs.removed_kinds) - BRIDGE_REMOVAL_KINDS)
         identity_ok = (bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
                        and not adapted_outside)
         first_ineligible, reason = eligible_steps(bound if bound is not None else record)
@@ -1150,7 +1175,7 @@ class BridgeWorker:
             request_steps=record['request_steps'], status=record['status'],
             game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
             channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
-            wire_adaptation_removed=dict(obs.removed_kinds), wire_adaptation_outside_bridge_set=adapted_outside, first_divergence_step=first_ineligible if diverged else None,
+            removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside, first_divergence_step=first_ineligible if diverged else None,
             eligibility_reason=reason,
             counts=dict(counts), fault=self.fault, source_tree=self.source_tree,
             seconds=round(time.monotonic() - obs.started, 3))
@@ -1326,7 +1351,7 @@ class WitnessWorker:
                               source_tree=self.source_tree)
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
                         game_identity='ok' if not obs.display_violations else 'refused',
-                        display_violations=obs.display_violations, wire_adaptation_removed=dict(obs.removed_kinds), first_divergence_step=first_divergence,
+                        display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds), first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
                         seconds=round(time.monotonic() - obs.started, 3))
         return case_row, rows
@@ -1455,9 +1480,10 @@ def main(argv=None):
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
                   harness_disclosures=[percent_hp_prelude.__doc__.strip(),
                       'owner readers are fed the byte-preserving ordered projection of each channel '
-                      '(observation_parity_gate.project_channel: only whole FROZEN_REMOVALS lines removed, none '
-                      'permitted on bridge games); |win|/|tie| are consumed as terminal lifecycle controls'],
-                  frozen_removals=list(FROZEN_REMOVALS),
+                      '(observation_parity_gate.project_channel: whole |debug| lines on Custom Game runs, plus two '
+                      'authored-set literals on witnesses; on bridge pairs only |debug| may be removed); |win|/|tie| '
+                      'are consumed as terminal lifecycle controls'],
+                  frozen_removals=dict(kinds=list(FROZEN_REMOVAL_KINDS), lines=list(FROZEN_REMOVAL_LINES)),
                   execution=a.execution, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     from .device_observation_parity import AgreementParity
     parity = AgreementParity(source_bindings=dict(source_tree=source_tree, recipe_sha256=recipe['recipe_sha256']),
@@ -1507,6 +1533,7 @@ def main(argv=None):
     summary = Counter()
     run_started = time.monotonic()
     witness_w_refusals = 0
+    run_removed = Counter()
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
@@ -1534,6 +1561,7 @@ def main(argv=None):
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         summary.update(pair_row['counts'])
+                        run_removed.update(pair_row['removed_line_kinds'])
                         print(json.dumps(dict(pair=pair, identity=pair_row['game_identity'], status=pair_row['status'],
                                               counts=pair_row['counts'], seconds=pair_row['seconds'])), flush=True)
                 finally:
@@ -1576,6 +1604,7 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         summary.update(case_row['counts'])
+                        run_removed.update(case_row['removed_line_kinds'])
                         witness_w_refusals += sum(1 for r in rows if r['class'] == 'W_REFUSED')
                         print(json.dumps(dict(case=case_row['case'], status=case_row['status'],
                             counts=case_row['counts'], ownership_diffs=sorted({d for r in rows
@@ -1588,7 +1617,7 @@ def main(argv=None):
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt),
             indent=1, sort_keys=True) + '\n')
-    header.update(finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
+    header.update(removed_line_kinds=dict(run_removed), finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
                   files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
                                                                        'run.json')})
