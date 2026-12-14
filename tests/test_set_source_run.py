@@ -371,9 +371,11 @@ class DeviceRuntimeTests(unittest.TestCase):
         tables = NS(category_vocabulary=built, source=None)
         runtime = dict(showdown=dict(root='/unit/showdown'), set_source=dict(name=DEC, root='/unit/december'))
         with mock.patch.object(set_source, 'load', return_value=tables), \
+                mock.patch.object(set_source, 'checked_tables', side_effect=lambda t: t) as checked, \
                 mock.patch('gpu_engine.device_set_posterior.register_source') as register:
             self.assertIs(w.declared_tables(runtime, dict(tokens=['a'], oov_buckets=1, aliases={})), tables)
             register.assert_called_once()
+            checked.assert_called_once_with(tables)   # the carrier is re-validated before any part is used
             with self.assertRaises(ValueError) as caught:
                 w.declared_tables(runtime, dict(tokens=['b'], oov_buckets=1, aliases={}))
         self.assertIn(f"set source '{DEC}': the runtime's category vocabulary is not the one its lineage builds",

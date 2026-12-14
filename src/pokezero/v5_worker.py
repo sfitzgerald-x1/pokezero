@@ -304,7 +304,9 @@ def declared_tables(runtime,vocabulary):
     from . import set_source as declared_source
     name,root=declared_source.runtime_declaration(runtime)
     if name is None:return None
-    tables=declared_source.load(name,set_source_root=root,mechanics_root=runtime['showdown']['root'])
+    # A carrier from load, re-validated before any part is used (set_source.checked_tables: the registered record retrieved
+    # independently, the vocabulary's live lookup and identities, the label vocabulary, the source).
+    tables=declared_source.checked_tables(declared_source.load(name,set_source_root=root,mechanics_root=runtime['showdown']['root']))
     built=tables.category_vocabulary
     if (tuple(vocabulary['tokens']),vocabulary['oov_buckets'],dict(vocabulary['aliases']))!=(tuple(built.tokens),built.oov_buckets,dict(built.aliases)):
         raise ValueError(f"set source '{name}': the runtime's category vocabulary is not the one its lineage builds")
