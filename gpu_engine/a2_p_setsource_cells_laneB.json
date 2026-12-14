@@ -1,0 +1,995 @@
+{
+ "schema": "pokezero.a2.p_setsource_cells.v1",
+ "recipe": "sm_law3",
+ "baseline_sha": "7b8b6c40",
+ "manifest_sha256": null,
+ "status": "FRAGMENT (tokens 7-12, lane B); merged and frozen with the manifest",
+ "cells": [
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    9,
+    9
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    10,
+    10
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    11,
+    11
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    12,
+    12
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    13,
+    13
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    14,
+    14
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    15,
+    15
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    17,
+    17
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    18,
+    18
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    19,
+    19
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    20,
+    20
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    21,
+    21
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    22,
+    22
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    23,
+    23
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    24,
+    24
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    25,
+    25
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    26,
+    26
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    27,
+    27
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    28,
+    28
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    29,
+    29
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_categories"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    26,
+    26
+   ],
+   "reads": [
+    "gpu_engine/public_exact.py:142-147@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40"
+   ],
+   "note": "N68-F5"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    28,
+    28
+   ],
+   "reads": [
+    "gpu_engine/public_exact.py:142-147@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40"
+   ],
+   "note": "opp_trapper"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    43,
+    43
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_set_source"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    44,
+    44
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_set_source"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    45,
+    45
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_set_source"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    46,
+    46
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_set_source"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    47,
+    47
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_belief_set_source"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    53,
+    53
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    54,
+    54
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    55,
+    55
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    56,
+    56
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    57,
+    57
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    58,
+    58
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    59,
+    59
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    60,
+    60
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    61,
+    61
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    62,
+    62
+   ],
+   "reads": [
+    "gpu_engine/public_expected_stats.py:180@7b8b6c40",
+    "gpu_engine/public_expected_stats.py:188-207@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:7270@7b8b6c40"
+   ],
+   "note": "opp_expected_stats"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    63,
+    63
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    64,
+    64
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    65,
+    65
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    66,
+    66
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    67,
+    67
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    68,
+    68
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    69,
+    69
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    70,
+    70
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    71,
+    71
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    79,
+    79
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    80,
+    80
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    81,
+    81
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    82,
+    82
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    83,
+    83
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    84,
+    84
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    85,
+    85
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    86,
+    86
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    87,
+    87
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:537@7b8b6c40",
+    "gpu_engine/v4_encoder.py:555@7b8b6c40",
+    "gpu_engine/public_belief_features.py:159@7b8b6c40",
+    "gpu_engine/public_belief_features.py:172-182@7b8b6c40",
+    "gpu_engine/public_belief_features.py:199-201@7b8b6c40",
+    "gpu_engine/set_posterior_features.py:188@7b8b6c40",
+    "src/pokezero/belief.py:2063-2096@7b8b6c40",
+    "src/pokezero/showdown.py:6800-6803@7b8b6c40",
+    "src/pokezero/set_posterior_law_fold.py:128-143@7b8b6c40"
+   ],
+   "note": "opp_pp"
+  }
+ ]
+}

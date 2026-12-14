@@ -114,20 +114,20 @@
    "observer": 1,
    "fact": "side 0 Kangaskhan declares Splash: lexical rank 3 of its single literal variant"
   },
-  "a2_rb_pp_pressure_sleeptalk/base/1": {
-   "where": "scott/a2-witnesses @ a0433f69 (randbat-legal)",
-   "observer": null,
-   "fact": "obs 1: Snorlax reveals Curse (5 variants left, one item, Curse at bucket 1); obs 0: Suicune reveals Surf (bucket 6 of its 7-move union under the hard support)"
-  },
   "a2_rb_pp_pressure_sleeptalk/base/0": {
    "where": "scott/a2-witnesses @ a0433f69 (randbat-legal)",
    "observer": null,
    "fact": "real bound source, first view: obs 1 sees Snorlax (6 variants: abilities immunity/thickfat, items choiceband/leftovers, 7 moves); obs 0 sees Suicune (4 variants, 7 moves)"
   },
+  "a2_rb_pp_pressure_sleeptalk/base/1": {
+   "where": "scott/a2-witnesses @ a0433f69 (randbat-legal)",
+   "observer": null,
+   "fact": "obs 1: Snorlax reveals Curse (5 variants left, one item, Curse at bucket 1); obs 0: Suicune reveals Surf (bucket 6 of its 7-move union under the hard support)"
+  },
   "a2_rb_pp_pressure_sleeptalk/base/2": {
    "where": "scott/a2-witnesses @ a0433f69 (randbat-legal)",
-   "observer": 1,
-   "fact": "Snorlax reveals Rest: 3 variants, 5-move union"
+   "observer": null,
+   "fact": "obs 1: Snorlax reveals Rest (3 variants, 5-move union); obs 0: opponent Suicune at +1 SpA and +1 SpD after its first Calm Mind (+1 more at each of steps 3-5)"
   },
   "a2_rb_pp_pressure_sleeptalk/base/3": {
    "where": "scott/a2-witnesses @ a0433f69 (randbat-legal)",
@@ -163,6 +163,11 @@
    "where": "scott/a2-witnesses @ 61e81f2e (randbat-legal)",
    "observer": 0,
    "fact": "Charizard seen: 5 possible items (choiceband, leftovers, lumberry, petayaberry, salacberry) fill item buckets 0-4"
+  },
+  "a2_rb_coverage_girafarig_mirror/base/1": {
+   "where": "scott/a2-witnesses @ 2d3dd9e4 (randbat-legal)",
+   "observer": 1,
+   "fact": "side 0 Girafarig reveals Thunder Wave: 4 consistent variants, 7-move union, Thunder Wave at bucket 5 (hard support; the full-union rank 10 is not the bucket position)"
   },
   "a2_trapper_alive/base/2": {
    "where": "scott/a2-witnesses @ d3d06a53",
@@ -225,10 +230,10 @@
    "outstanding": 7
   },
   "P": {
-   "witness": 253,
+   "witness": 259,
    "zero": 191,
    "delegated": 69,
-   "outstanding": 12,
+   "outstanding": 6,
    "unreachable": 525
   }
  },
@@ -5485,7 +5490,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -5517,7 +5522,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -14963,7 +14968,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -14992,7 +14997,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -24267,7 +24272,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -24295,7 +24300,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -25605,7 +25610,10 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_girafarig_mirror/base/1"
+    ],
+    "default": "0"
    },
    "family": "opp_pp",
    "names": [
@@ -25993,7 +26001,10 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_girafarig_mirror/base/1"
+    ],
+    "default": "0"
    },
    "family": "opp_pp",
    "names": [
@@ -27881,7 +27892,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -27913,7 +27924,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -37359,7 +37370,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -37388,7 +37399,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -46663,7 +46674,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -46691,7 +46702,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -48001,7 +48012,10 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_girafarig_mirror/base/1"
+    ],
+    "default": "0"
    },
    "family": "opp_pp",
    "names": [
@@ -48389,7 +48403,10 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_girafarig_mirror/base/1"
+    ],
+    "default": "0"
    },
    "family": "opp_pp",
    "names": [
@@ -50277,7 +50294,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -50309,7 +50326,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -60473,7 +60490,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -60502,7 +60519,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -70483,7 +70500,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -70511,7 +70528,7 @@
    "set_source_reads": [],
    "evidence": {
     "witness": [
-     "a2_rb_pp_pressure_sleeptalk/base/1"
+     "a2_rb_pp_pressure_sleeptalk/base/2"
     ],
     "default": "0"
    },
@@ -71855,7 +71872,11 @@
     "src/pokezero/set_posterior_law_fold.py:128-143"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_girafarig_mirror/base/1"
+    ],
+    "default": "0",
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -72273,7 +72294,11 @@
     "src/pokezero/set_posterior_law_fold.py:128-143"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_girafarig_mirror/base/1"
+    ],
+    "default": "0",
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -74508,18 +74533,6 @@
    "recipe": "off",
    "role": "opponent",
    "kind": "numeric",
-   "column": 68,
-   "names": [
-    "OPP_MOVE_PP+5"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
    "column": 71,
    "names": [
     "OPP_MOVE_PP+8"
@@ -74527,18 +74540,6 @@
    "reader": "P",
    "family": "opp_pp",
    "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 84,
-   "names": [
-    "OPP_MOVE_PP_VALID+5"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
   },
   {
    "recipe": "off",
@@ -74604,18 +74605,6 @@
    "recipe": "sm",
    "role": "opponent",
    "kind": "numeric",
-   "column": 68,
-   "names": [
-    "OPP_MOVE_PP+5"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
    "column": 71,
    "names": [
     "OPP_MOVE_PP+8"
@@ -74623,18 +74612,6 @@
    "reader": "P",
    "family": "opp_pp",
    "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 84,
-   "names": [
-    "OPP_MOVE_PP_VALID+5"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
   },
   {
    "recipe": "sm",
@@ -74724,18 +74701,6 @@
    "recipe": "sm_law3",
    "role": "opponent",
    "kind": "numeric",
-   "column": 68,
-   "names": [
-    "OPP_MOVE_PP+5"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
    "column": 71,
    "names": [
     "OPP_MOVE_PP+8"
@@ -74743,18 +74708,6 @@
    "reader": "P",
    "family": "opp_pp",
    "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 84,
-   "names": [
-    "OPP_MOVE_PP_VALID+5"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 5 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
   },
   {
    "recipe": "sm_law3",
@@ -74768,5 +74721,6 @@
    "family": "opp_pp",
    "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
   }
- ]
+ ],
+ "pw_structural_asymmetries": []
 }
