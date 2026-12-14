@@ -503,6 +503,206 @@
    "field": "wake_known",
    "value": 0,
    "citation": "data/mods/gen3/conditions.ts:30-32 (awake: not asleep, the column is not defined)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "data/rulesets.ts:1373 (only living sleepers count: pokemon.hp) (the sleeper fainted)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 0,
+   "citation": "data/rulesets.ts:1373 (only living sleepers count: pokemon.hp) (the sleeper fainted)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "data/rulesets.ts:1373 (only living sleepers count: pokemon.hp) (the sleeper fainted)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 0,
+   "citation": "data/rulesets.ts:1373 (only living sleepers count: pokemon.hp) (the sleeper fainted)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (time <= 0: cureStatus, the move proceeds); sim/pokemon.ts:1697 (cureStatus)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (time <= 0: cureStatus, the move proceeds); sim/pokemon.ts:1697 (cureStatus)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (time <= 0: cureStatus, the move proceeds); sim/pokemon.ts:1697 (cureStatus)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:30-32 (time <= 0: cureStatus, the move proceeds); sim/pokemon.ts:1697 (cureStatus)"
   }
  ],
  "authored_by": "hand-authored from simulator source"

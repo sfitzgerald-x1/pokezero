@@ -663,6 +663,126 @@
    "field": "sleep.units",
    "value": 0,
    "citation": "data/mods/gen3/conditions.ts:20-40 (no handler runs while benched: the bench timer is unchanged)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 0,
+   "citation": "data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 0,
+   "citation": "data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally); data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally); data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally); data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally); data/rulesets.ts:1373-1376 (a self-inflicted sleep, Rest, does not count for Sleep Clause Mod)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": 1,
+   "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
   }
  ],
  "authored_by": "hand-authored from simulator source"

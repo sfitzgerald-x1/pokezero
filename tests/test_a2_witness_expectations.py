@@ -11,7 +11,8 @@ Field meanings (step = the index of the request decided at the boundary: 0 initi
   'switch:<species>'), trainable and aux_targets (stated only where the request alone settles them);
 - sleep: status; sleep_raw.sleep_turns, the public count of blocked sleep attempts minus the Sleep Talk/Snore
   attempts refunded at a departure; sleep_raw.rest, Rest origin; wake_known, whether the observer can know the wake
-  attempt from public lines; and expectation-only simulator facts: sleep.timer (the remaining timer),
+  attempt from public lines; sleep_clause_holder and sleep_clause_victims (side-scoped, physical null: the stable
+  index of the living Pokemon on that side asleep from a foe or -1, and their count); and expectation-only simulator facts: sleep.timer (the remaining timer),
   sleep.attempts (blocked attempts, refunds not subtracted) and sleep.units (timer units consumed net of refunds);
 - pp: per revealed slot {move_id: value}: moves.charged (raw charge, unclamped), pp.remaining (clamped at 0), pp.max;
   copied (move ids in copied slots);
@@ -32,11 +33,13 @@ SIMULATOR = '24c80eef'
 AUTHORED_BY = 'hand-authored from simulator source'
 FIELDS = {
     'seat': {'requested', 'wait', 'force_switch', 'kind', 'trainable', 'aux_targets', 'legal'},
-    'sleep': {'status', 'sleep_raw.sleep_turns', 'sleep_raw.rest', 'wake_known', 'sleep.timer', 'sleep.attempts', 'sleep.units'},
+    'sleep': {'status', 'sleep_raw.sleep_turns', 'sleep_raw.rest', 'wake_known', 'sleep.timer', 'sleep.attempts', 'sleep.units',
+              'sleep_clause_holder', 'sleep_clause_victims'},
     'pp': {'moves.charged', 'pp.remaining', 'pp.max', 'copied'},
     'item': {'item.possession', 'item.removed', 'item.knocked', 'item.revealed'},
 }
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
+SIDE_SCOPED = {'sleep_clause_holder', 'sleep_clause_victims'}
 CITE = re.compile(r'((?:sim|data)/[A-Za-z0-9_./-]+\.ts):(\d+)(?:-(\d+))?((?:,\d+(?:-\d+)?)*)')
 
 
@@ -102,7 +105,11 @@ class A2WitnessExpectationTest(unittest.TestCase):
                     self.assertTrue(0 <= fact['step'] <= last_step, fact)
                     self.assertIn(fact['seat_observer'], (0, 1))
                     self.assertIn(fact['side'], (0, 1))
-                    if fact['family'] == 'seat':
+                    if fact['field'] in SIDE_SCOPED:
+                        self.assertIsNone(fact['physical'])
+                        self.assertIs(type(fact['value']), int)
+                        self.assertGreaterEqual(fact['value'], -1 if fact['field'] == 'sleep_clause_holder' else 0)
+                    elif fact['family'] == 'seat':
                         self.assertIsNone(fact['physical'])
                         self.assertEqual(fact['side'], fact['seat_observer'])
                     else:
