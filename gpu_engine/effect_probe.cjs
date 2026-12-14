@@ -235,6 +235,50 @@ function main() {
       if (device) out.channels = battles.map(b => playerChannels(env, b));
       return out;
     },
+    // Guard-witness state edits (effect_probe.py check_guard_edit / apply_engine_edits): the same edits on every live
+    // case, at a decision boundary, with no protocol line. A PP edit re-makes the pending request, so its move mask
+    // reflects the edited PP.
+    edit(cmd) {
+      const STATS = ['atk', 'def', 'spa', 'spd', 'spe'];
+      const results = battles.map((b, i) => {
+        if (!cmd.live[i]) return null;
+        let error = null;
+        try {
+          let ppEdited = false;
+          for (const e of cmd.edits) {
+            const p = b.sides[e.side].pokemon.find(x => x.pzIndex === e.physical);
+            if (!p) throw new Error(`GUARD_EDIT: no member ${e.side}:${e.physical}`);
+            if (p.fainted || p.hp <= 0) throw new Error(`GUARD_EDIT: member ${e.side}:${e.physical} has fainted`);
+            if (e.hp !== undefined) {
+              if (e.hp < 1 || e.hp > p.maxhp) throw new Error(`GUARD_EDIT: hp ${e.hp} outside 1..${p.maxhp}`);
+              p.hp = e.hp;
+            }
+            if (e.status !== undefined) {
+              p.status = e.status;
+              const state = {id:e.status, target:p};
+              if (e.status === 'slp') {state.time = e.status_counter; state.startTime = e.status_counter;}
+              if (e.status === 'tox') state.stage = e.status_counter;
+              p.statusState = b.initEffectState(e.status ? state : {});
+            }
+            for (const [stat, value] of Object.entries(e.stats || {})) {
+              if (!STATS.includes(stat)) throw new Error(`GUARD_EDIT: stat ${stat}`);
+              p.storedStats[stat] = value;
+            }
+            for (const [move, value] of Object.entries(e.pp || {})) {
+              if (p.transformed) throw new Error('GUARD_EDIT: PP of a transformed member is not edited');
+              const k = p.baseMoveSlots.findIndex(m => m.id === move);
+              if (k < 0 || value > p.baseMoveSlots[k].maxpp) throw new Error(`GUARD_EDIT: pp ${move}=${value}`);
+              p.baseMoveSlots[k].pp = value;
+              if (p.moveSlots[k] && p.moveSlots[k].id === move) p.moveSlots[k].pp = value;
+              ppEdited = true;
+            }
+          }
+          if (ppEdited && b.requestState === 'move') b.makeRequest();
+        } catch (e) {error = String(e && e.message || e);}
+        return {snapshot:snapshot(b), error};
+      });
+      return {results};
+    },
     step(cmd) {
       const results = battles.map((b, i) => {
         if (!cmd.live[i]) return null;
