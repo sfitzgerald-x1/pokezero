@@ -302,8 +302,14 @@ class DeclaredDeviceSourceTests(unittest.TestCase):
         for label, source, compiled in (('compiled_source.source_hash', self.source, bad_compiled),
                                         ('source.metadata.source_hash', bad_source, self.compiled)):
             with self.subTest(case=label):
-                with self.assertRaisesRegex(ValueError, 'same original compiled constructor-label source required'):
+                try:
                     self.construct(source, compiled)
+                except Exception as error:   # the module's own refusal, never a sentinel's comparison
+                    caught = error
+                else:
+                    caught = None
+                self.assertIsInstance(caught, ValueError, f'not refused by name: {caught!r}')
+                self.assertIn('same original compiled constructor-label source required', str(caught))
 
     # ------------------------------------------------------------------ (1) the recorded encoder's wire-fold prior
 

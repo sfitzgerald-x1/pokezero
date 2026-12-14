@@ -941,6 +941,7 @@ class ArchiveTests(unittest.TestCase):
         key = id(catalog)
         probe = weakref.ref(catalog)
         self.assertIn(key, protocol._ISSUED_CATALOGS)
+        self.assertIsInstance(protocol._ISSUED_CATALOGS[key][0], weakref.ref)
         self.assertIs(protocol._ISSUED_CATALOGS[key][0](), catalog)
         saved_entry = protocol._ISSUED_CATALOGS[key]
         del catalog
@@ -1003,8 +1004,13 @@ class ArchiveTests(unittest.TestCase):
         )
         for label, call in cases:
             with self.subTest(case=label):
-                with self.assertRaises(ValueError):
+                try:
                     call()
+                except Exception as error:   # the module's own refusal, never a sentinel's comparison
+                    caught = error
+                else:
+                    caught = None
+                self.assertIsInstance(caught, ValueError, f'not refused by name: {caught!r}')
 
 
 @unittest.skipUnless(HAS_TORCH, 'requires torch')
@@ -2103,7 +2109,10 @@ class RunAgreementTests(unittest.TestCase):
         # a calculator layer on an archive that declares nothing else, under a run that declares nothing: the
         # undeclared evaluation, unchanged (its legacy v5 layer is the archive's own); beside a declared set source the
         # same layer is compared with the run's commitment
-        self.check(archive=dict(v5_calc={'layer': 'unit'}))
+        try:
+            self.check(archive=dict(v5_calc={'layer': 'unit'}))
+        except Exception as error:
+            self.fail(f'an undeclared archive with a legacy calculator was refused: {error!r}')
         self.refused(f"the run declares calculator commitment None, but its archive carries '{self.CALC}'",
                      run=set_source.write_declaration({}, DEC),
                      runtime=dict(set_source=dict(name=DEC, root='/unit/december')),
@@ -2132,8 +2141,11 @@ class RunAgreementTests(unittest.TestCase):
             protocol_document = dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64), model_sha256='e' * 64)
             with mock.patch.object(evaluation, '_check_request_binding', return_value={}), \
                     mock.patch.object(evaluation.Artifact, 'document', return_value=runtime_document):
-                evaluation._check_request(NS(archive_path=archive, snapshot=NS(archive_sha256=digest)),
-                                          protocol_document, NS(sha256='0' * 64), 'd' * 64)
+                try:
+                    evaluation._check_request(NS(archive_path=archive, snapshot=NS(archive_sha256=digest)),
+                                              protocol_document, NS(sha256='0' * 64), 'd' * 64)
+                except Exception as error:
+                    self.fail(f'a real undeclared v5-calculator archive was refused: {error!r}')
                 self.assertEqual(evaluation._run_agreement({}, protocol_document, runtime_document, archive, digest),
                                  dict(set_source=None, mechanics_revision=None, v5_calc_sha256=None, law=(None, None)))
 

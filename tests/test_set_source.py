@@ -972,9 +972,14 @@ class VocabularyBuilderTests(unittest.TestCase):
             __hash__ = tuple.__hash__
         hostile = copy_category_vocabulary(vocabulary)
         object.__setattr__(hostile, 'extension', Hostile())
-        with self.assertRaises(SetSourceError) as caught:
+        try:
             set_source.checked_lookup(hostile)
-        self.assertIn('must be a plain base CategoryVocabulary', str(caught.exception))
+        except Exception as error:   # the module's own refusal, never a sentinel's comparison
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, SetSourceError, f'not refused by name: {caught!r}')
+        self.assertIn('must be a plain base CategoryVocabulary', str(caught))
 
     def test_nothing_else_passes_a_set_list_root_to_the_vocabulary_helpers(self):
         repo = Path(__file__).resolve().parents[1]

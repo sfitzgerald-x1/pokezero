@@ -1461,9 +1461,12 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
             v2.load_checkpoint(path, enable_v5=True, set_source=DEC, set_posterior_law=3, law_warm_start=True,
                                pre_layer=proof)
         self.assertIn('checkpoint resume: set_posterior_law declaration (None, None) differs', str(caught.exception))
-        self.assertEqual(v2.load_checkpoint(self.run.root / first.checkpoint, enable_v5=True, set_source=DEC,
-                                            set_posterior_law=3, law_warm_start=True,
-                                            pre_layer=proof).set_posterior_law, 3)
+        try:
+            restored = v2.load_checkpoint(self.run.root / first.checkpoint, enable_v5=True, set_source=DEC,
+                                          set_posterior_law=3, law_warm_start=True, pre_layer=proof)
+        except Exception as error:
+            self.fail(f'the proven initializer checkpoint was refused: {error!r}')
+        self.assertEqual(restored.set_posterior_law, 3)
 
     def test_a_declared_direct_warm_start_takes_only_the_layer_its_proof_covers(self):
         # A cooldown parent that declares the law proves its archives predate only the calculator: a law warm start
@@ -1483,8 +1486,11 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
             v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC, set_posterior_law=3,
                                calc_warm_start=True, **calc)
         self.assertIn("a declared run's warm start needs a layer provenance proof", str(caught.exception))
-        runtime = v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC,
-                                     set_posterior_law=3, calc_warm_start=True, pre_layer=proof, **calc)
+        try:
+            runtime = v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_source=DEC,
+                                         set_posterior_law=3, calc_warm_start=True, pre_layer=proof, **calc)
+        except Exception as error:
+            self.fail(f'the proven pre-calculator parent checkpoint was refused: {error!r}')
         self.assertEqual(runtime.v5_calc_sha256, self.run.commitment_for(3))
         with self.assertRaises(ValueError) as caught:   # an undeclared restore takes no proof
             v2.load_checkpoint(self.run.root / history.checkpoint, enable_v5=True, set_posterior_law=3,
@@ -1611,7 +1617,10 @@ class InitializerExportTests(unittest.TestCase):
         event = dict(sequence=len(existing), previous=last['sha256'], kind='CHECKPOINT', payload=record)
         event['sha256'] = _event_sha(event)
         (journal / f'{len(existing):09d}.json').write_text(json.dumps(event))
-        snapshot = self.store().snapshot(record, iteration=0)
+        try:
+            snapshot = self.store().snapshot(record, iteration=0)
+        except Exception as error:
+            self.fail(f'a declared law-carrying iteration-0 checkpoint was refused: {error!r}')
         self.assertEqual(snapshot.iteration, 0)
         self.assertEqual(snapshot.checkpoint_sha256, receipt['sha256'])
         self.assertTrue((self.run.root / snapshot.archive).exists())
@@ -1626,12 +1635,30 @@ class InitializerExportTests(unittest.TestCase):
             def get(self, *args, **kwargs):
                 raise RuntimeError('compared')
         store = self.store()
-        with self.assertRaisesRegex(ValueError, "declared run snapshot: the checkpoint record's iteration"):
+        try:
             store.snapshot(self.checkpoint, iteration=_Sentinel())
-        with self.assertRaisesRegex(ValueError, "declared run snapshot: the checkpoint record's iteration"):
+        except Exception as error:   # the module's own refusal, never a sentinel's comparison
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, ValueError, f'not refused by name: {caught!r}')
+        self.assertIn("declared run snapshot: the checkpoint record's iteration", str(caught))
+        try:
             store.snapshot(dict(self.checkpoint, iteration=_Sentinel()), iteration=-1)
-        with self.assertRaisesRegex(ValueError, 'declared run snapshot: checkpoint record must be an exact dict'):
+        except Exception as error:   # the module's own refusal, never a sentinel's comparison
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, ValueError, f'not refused by name: {caught!r}')
+        self.assertIn("declared run snapshot: the checkpoint record's iteration", str(caught))
+        try:
             store.snapshot(_SubDict(self.checkpoint), iteration=-1)
+        except Exception as error:   # the module's own refusal, never a sentinel's comparison
+            caught = error
+        else:
+            caught = None
+        self.assertIsInstance(caught, ValueError, f'not refused by name: {caught!r}')
+        self.assertIn('declared run snapshot: checkpoint record must be an exact dict', str(caught))
 
 
 @unittest.skipUnless(HAS_TORCH, 'requires torch')
