@@ -280,13 +280,61 @@ NODE_CHILDREN = dict(checked=False, record=None)
 # The hazard field cells the reviewer requires on every counted decision (token 0 numeric 117 / 118), with activation.
 HAZARD_CELLS = {'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118}
 HAZARD = dict(compared=0, readers={r: {name: 0 for name in HAZARD_CELLS} for r in ('D', 'W', 'P')},
-              p_compared=0, first_difference=None)
+              p_compared=0, first_difference=None, discriminating={})
+
+
+def discriminating_levitate(battle, seat, history):
+    """For the observer `seat`, per hazard cell (117: own side, 118: opponent side): the side's bench members that make
+    the decision DISCRIMINATING — the side has Spikes layers > 0 and a seen, live, non-Flying bench member whose TRUE
+    ability (the simulator's serialized battle) is Levitate, not yet publicly revealed in this seat's lines. None when
+    the cell is not discriminating at this boundary."""
+    import re
+    out = {}
+    if not battle or not battle.get('sides'):
+        return out
+    for column, side in ((117, seat), (118, 1 - seat)):
+        sd = battle['sides'][side]
+        layers = int((((sd.get('sideConditions') or {}).get('spikes') or {}).get('layers')) or 0)
+        found = []
+        if layers > 0:
+            tag = f'p{side + 1}'
+            for m in sd.get('pokemon') or ():
+                if not isinstance(m, dict) or m.get('isActive') or m.get('fainted') or (m.get('hp') or 0) <= 0:
+                    continue
+                if 'Flying' in (m.get('types') or ()) or m.get('ability') != 'levitate':
+                    continue
+                species = wire.toid(re.sub(r'^\[Species:|\]$', '', str(m.get('species') or '')))
+                name = (m.get('set') or {}).get('name') or species
+                seen = side == seat or any(
+                    line.split('|')[1:2] and line.split('|')[1] in ('switch', 'drag', 'replace')
+                    and line.split('|')[2].startswith(tag)
+                    and wire.toid(line.split('|')[3].split(',')[0]) == species for line in history if line.count('|') >= 3)
+                revealed = any('Levitate' in line and tag in line and (name in line or species in wire.toid(line))
+                               for line in history)
+                if seen and not revealed:
+                    found.append(dict(species=species, layers=layers))
+        out[column] = found or None
+    return out
 
 
 def note_hazard(row, views, diffs_dw):
     """hazard_activation: per compared D/W decision, count non-zero 117/118 per reader and keep the first D/W
     difference on either cell (first_diffs compares both exactly on every compared row)."""
     HAZARD['compared'] += 1
+    disc = row.get('discriminating') or {}
+    for name, column in HAZARD_CELLS.items():
+        if not disc.get(column) and not disc.get(str(column)):
+            continue
+        entry = HAZARD['discriminating'].setdefault(name, dict(decisions=0, dw_differences=0, first=[]))
+        entry['decisions'] += 1
+        differs = any(d.get('field') == 'numeric_features' and d.get('token') == 0 and d.get('column') == column
+                      for d in diffs_dw)
+        entry['dw_differences'] += int(differs)
+        if len(entry['first']) < 5:
+            entry['first'].append(dict(case=row.get('case'), step=row.get('step'), seat=row.get('seat'),
+                                       members=disc.get(column) or disc.get(str(column)),
+                                       values={r: (None if v is None else float(np.asarray(v['numeric_features'])[0, column]))
+                                               for r, v in views.items()}))
     for reader, view in views.items():
         if view is None:
             continue
@@ -1278,6 +1326,7 @@ class PairObserver:
         self.channel_mismatch = []
         self.display_violations = []
         self.log_seen = 0
+        self.public_history = ([], [])            # each seat's channel lines so far (seen / revealed, for Levitate)
         self.physical_species = None
         self.stream_chunks = []                   # captured player-stream chunks per boundary (bridge)
         self.game_inputs = []                     # per step: the actions (and witness chance tapes) the driver used
@@ -1549,6 +1598,9 @@ class PairObserver:
         sim = [wire.sim_seat_facts(request[s]) for s in (0, 1)]
         w_views = [None, None]
         lines = (list(self.delta[0]), list(self.delta[1]))
+        for seat in (0, 1):
+            self.public_history[seat].extend(lines[seat])
+        discr = [discriminating_levitate(battle, seat, self.public_history[seat]) for seat in (0, 1)]
         p_views = [None, None]
         for seat in (0, 1):
             public = project_channel(self.delta[seat], self.removed_kinds)
@@ -1594,7 +1646,7 @@ class PairObserver:
                     tensor_sha256=_tensor_digest(pending['observations'][seat]),
                     rows_sha256=_tensor_digest({str(k): r for k, r in enumerate(lane_rows)}))
             stream_line = getattr(self.streams[seat], 'request_line', None) if getattr(self, 'streams', None) else None
-            self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat],
+            self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat], discr=discr[seat],
                                   stream_request_sha256=None if stream_line is None else _sha(stream_line),
                                   lines=lines[seat], w=w_views[seat], p=p_views[seat], pending=pending))
         if pending is not None:
@@ -2045,6 +2097,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
             routed = routed_switch_diff(d_view_, w[0], item['request'], item['pending']['state'], seat, observer.vocab)
             if routed is not None:
                 diffs_dw.append(routed);n += 1
+            row['discriminating'] = {str(k): v for k, v in (item.get('discr') or {}).items() if v} or None
             row['parity'] = parity_summary(diffs_dw)
             row['parity_detail'] = dict(dw=dict(n_diffs=n, first_diffs=diffs_dw))
             note_hazard(row, dict(D=d_view_, W=w[0], P=p_view),
@@ -3074,7 +3127,8 @@ def main(argv=None):
             run_addresses_sha256=roster_addresses_sha256(_bridge_pairs(a.pairs)) if a.pairs else None,
             hazard_activation=dict(cells=HAZARD_CELLS, compared_decisions=HAZARD['compared'],
                                    p_compared_decisions=HAZARD['p_compared'], nonzero=HAZARD['readers'],
-                                   first_difference=HAZARD['first_difference']), p_constructed=_P_CONSTRUCTED['record'],
+                                   first_difference=HAZARD['first_difference'],
+                                   discriminating=HAZARD['discriminating']), p_constructed=_P_CONSTRUCTED['record'],
             dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
