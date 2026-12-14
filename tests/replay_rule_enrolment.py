@@ -78,7 +78,7 @@ HAND = {
     ('knocked_off_item', 'src/pokezero/v5_calc.py'): ('unrelated match', "ko_uses' knockoff flag (:91-107, :603-675) prices the hit's item removal, not receiving an item"),
     ('knocked_off_item', 'src/pokezero/v5_contract.py'): ('unrelated match', 'no rows removed (:150) is an error message'),
     ('knocked_off_item', 'src/pokezero/v5_loss.py'): ('unrelated match', 'clipping is removed (:69) is an error message'),
-    ('spikes_ko_replacement', 'gpu_engine/phase_d_tail.py'): ('pending migration', 'part 2', 'builds a replacement root by writing the forced-switch leaf from fainted actives; a queued Spikes knock-out replacement must stay suspended'),
+    ('spikes_ko_replacement', 'gpu_engine/phase_d_tail.py'): ('reads the registry or the law', "_replacement_queue compares the registry record's spikes_ko_replacement (replay_rules_of, the root ledger's revision) with 'queued_replacement': a suspended Spikes knock-out replacement root refuses by name, an installed peer's runSwitch is carried as queued_run_switch", 'tests.test_phase_d_tail.SpikesKoReplacementQueue.test_the_rule_is_read_from_the_replay_rule_registry_for_both_described_revisions'),
     ('revision', 'gpu_engine/phase_d_protocol_constructor.py'): ('identity', 'compares the checkout head with the contract revision and refuses a mismatch; an April-only carve-out to classify, not relax'),
     ('encore_without_queued_move', 'gpu_engine/chance_consumers.py'): ('identity', 'pins the engine kernel modules (DOMAIN_MODULES, line 61) and names their draws (lines 31-40, 233-244); no duration rule'),
     ('encore_without_queued_move', 'gpu_engine/chance_hooks.cjs'): ('off-model audit', "gate tape hook binds Showdown's Encore duration draw to the engine coordinate (lines 176-347)"),

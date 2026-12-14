@@ -261,14 +261,13 @@ class SpikesKoReplacementQueue(unittest.TestCase):
         from pokezero import replay_rules
         self.assertEqual((APRIL,DECEMBER),replay_rules.DESCRIBED_REVISIONS)
         for revision in replay_rules.DESCRIBED_REVISIONS:
-            expected=replay_rules.described_rules(revision).spikes_ko_replacement=='queued_replacement'
-            self.assertIs(tail.spikes_ko_suspends_replacement_queue(revision),expected)
-        self.assertIs(tail.spikes_ko_suspends_replacement_queue(DECEMBER),True)
-        self.assertIs(tail.spikes_ko_suspends_replacement_queue(APRIL),False)
+            self.assertIs(tail.replay_rules_of(revision),replay_rules.described_rules(revision))
+        self.assertEqual(tail.replay_rules_of(DECEMBER).spikes_ko_replacement,'queued_replacement')
+        self.assertEqual(tail.replay_rules_of(APRIL).spikes_ko_replacement,'skips_other_entry')
         class Text(str):pass
         for bad in (None,DECEMBER[:8],DECEMBER.upper(),Text(DECEMBER),DECEMBER.encode(),1):
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED'):
-                tail.spikes_ko_suspends_replacement_queue(bad)
+                tail.replay_rules_of(bad)
 
     def test_a_suspended_peer_switch_refuses_by_name_at_december(self):
         for owner in ('p1','p2'):

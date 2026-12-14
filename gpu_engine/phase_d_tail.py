@@ -5,16 +5,14 @@ import numpy as np
 from pokezero.dex import normalize_id
 
 
-def spikes_ko_suspends_replacement_queue(simulator_revision):
-    """The one reader of the Spikes-KO replacement rule: whether a Spikes KO during a simultaneous replacement leaves
-    the other side's replacement queued (replay rule ``spikes_ko_replacement``: 'queued_replacement' at 24c80eef,
-    'skips_other_entry' at f76228a1; src/pokezero/replay_rules.py cites the simulator source). The revision is the
-    one the root's ledger replays, which its actor contract bound when the root was captured. An unregistered or
-    missing revision is refused by name."""
+def replay_rules_of(simulator_revision):
+    """The one lookup of this module's replay rules: the registry record of the revision the root's ledger replays
+    (its actor contract bound it when the root was captured). The Spikes-KO replacement rule is that record's
+    ``spikes_ko_replacement`` field ('queued_replacement' at 24c80eef, 'skips_other_entry' at f76228a1;
+    src/pokezero/replay_rules.py cites the simulator source). An unregistered or missing revision is refused by name."""
     from pokezero import replay_rules
-    try:rules=replay_rules.described_rules(simulator_revision)
+    try:return replay_rules.described_rules(simulator_revision)
     except replay_rules.ReplayRuleError:raise ValueError('PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED') from None
-    return rules.spikes_ko_replacement=='queued_replacement'
 
 
 def _replacement_queue(window,owner,payload,simulator_revision):
@@ -41,8 +39,8 @@ def _replacement_queue(window,owner,payload,simulator_revision):
     if last==0 or own_events[last-1][1]!='faint' or not any(kind=='faint' for _,kind in own_events[last+1:]):return tuple(queued)
     foe_faints=[i for i in rows(foe,('faint',)) if i<entered]
     if not foe_faints:return tuple(queued)
-    suspends=spikes_ko_suspends_replacement_queue(simulator_revision)   # the registry's rule value, not the revision
-    if not suspends:return tuple(queued)
+    rules=replay_rules_of(simulator_revision)
+    if rules.spikes_ko_replacement!='queued_replacement':return tuple(queued)
     installed=[i for i in rows(foe,('switch',)) if i>foe_faints[-1]]
     if not installed:raise ValueError('PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE')
     members=[row for row in payload['sides'][foe]['pokemon'] if row.get('active')is True]
