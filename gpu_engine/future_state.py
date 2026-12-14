@@ -168,7 +168,7 @@ CONDITIONS = ("aurora_veil", "crafty_shield", "healing_wish", "light_screen", "l
     "lunar_dance", "mat_block", "mist", "protect", "quick_guard", "reflect", "safeguard",
     "spikes", "stealth_rock", "sticky_web", "tailwind", "toxic_count", "toxic_spikes", "wide_guard")
 DURATIONS = ("confusion", "encore", "lockedmove", "slowstart", "taunt", "yawn")
-VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain", 64: "destinybond", 128: "attract"}
+VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain", 64: "destinybond", 128: "attract", 256: "truant"}
 MON_FIELDS = ("id", "level", "type0", "type1", "base_type0", "base_type1", "hp", "maxhp",
     "ability", "base_ability", "item", "nature", "evs", "attack", "defense", "special_attack",
     "special_defense", "speed", "status", "rest_turns", "sleep_turns", "weight_kg")

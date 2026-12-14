@@ -12,7 +12,7 @@ import numpy as np
 
 from pokezero.dex import normalize_id
 from pokezero.poke_engine_adapter import BattleSpec
-from .state import BattleState, empty_state, LEECH_SEED, DESTINY_BOND, ATTRACT
+from .state import BattleState, empty_state, LEECH_SEED, DESTINY_BOND, ATTRACT, TRUANT
 
 PERISH=('perish1','perish2','perish3')   # Showdown never shows perish4 (the use prints a silent perish3)
 
@@ -154,7 +154,9 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
             if held_volatiles and 'attract' in side.volatile_statuses:arrays['volatile'][0,seat,active]|=ATTRACT
             for name in PERISH:
                 if held_volatiles and name in side.volatile_statuses:arrays['perish_counter'][0,seat,active]=int(name[-1])
-            arrays['truant_loaf'][0,seat,active]='truant' in side.volatile_statuses
+            has_truant='truant' in side.volatile_statuses
+            arrays['truant_loaf'][0,seat,active]=has_truant
+            if has_truant:arrays['volatile'][0,seat,active]|=TRUANT
             arrays['wish_counter'][0,seat],arrays['wish_amount'][0,seat]=side.wish
             for slot,mon in enumerate(side.pokemon):
                 if any(type(value) is not int for value in (mon.level,mon.hp,mon.maxhp,mon.attack,

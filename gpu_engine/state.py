@@ -20,6 +20,11 @@ FOCUS_LOST = 32   # direct damaging hit landed since that preparation
 # switch-out (depart zeroes volatile) and at a faint; never Baton-passed.
 DESTINY_BOND = 64
 ATTRACT = 128  # noCopy; source is the opposing active, cleared on its departure
+# Showdown 24c80eef (commit 477b52cd0, data/mods/gen3/abilities.ts:248-264, data/abilities.ts:5207):
+# volatiles['truant'] mirrors truantTurn on native Truant SwitchIn and order-27 Residual, is cleared by
+# clearVolatile on switch-out/faint (unlike truantTurn), is copied by Baton Pass (no noCopy), and is
+# what Gen 3 onBeforeMove (inherited from gen4/abilities.ts:570) and Pursuit (gen3/moves.ts:491) check.
+TRUANT = 256  # volatile bit 8
 
 
 class BattleState(NamedTuple):
