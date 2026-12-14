@@ -191,8 +191,10 @@ def _own_from_request(out, request, side, physical_species, view, catalog, item_
         condition = str(entry.get('condition', '')).split()
         status = next((x for x in condition[1:] if x in STATUS_OF_CONDITION), '') if len(condition) > 1 else ''
         if held is not None:
+            # Own status is the request's (the own side's truth): a fainted member ('0 fnt') has none, never the
+            # public ledger's pre-faint status.
             out[physical] = held._replace(moves=moves, pp_cols=pp, pp_valid_cols=valid, sleep_cols=sleep_cols,
-                                          status=held.status or status)
+                                          status=status)
         else:
             out[physical] = R.MonFacts(physical, species, moves, pp, valid, (), item_col, '', False, None,
                                        (0, 0, False, 0), sleep_cols, status)

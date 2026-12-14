@@ -237,6 +237,28 @@ class A2ReplayUnitTests(unittest.TestCase):
             self.assertEqual(rp.build_receipt([leg_f], head='deadbeef', replay_tool_sha256=tool_sha,
                                               backends={'W': _hex('W'), 'P': _hex('P')})['verdict'], 'FAIL')
 
+    def test_own_from_request_clears_fainted_status(self):
+        from gpu_engine import a2_facts
+        from gpu_engine import a2_records as R
+
+        phys = (('pikachu', 'snorlax', 'zapdos', 'gengar', 'skarmory', 'swampert'),
+                ('blissey', 'tyranitar', 'metagross', 'salamence', 'celebi', 'suicune'))
+        held = [None] * 6
+        # Simulate public ledger holding pre-faint 'tox' on physical 5 (swampert) and live 'par' on physical 1.
+        held[5] = R.MonFacts(5, 'swampert', (('surf', 1),), (None,), (None,), (), None, '', False, None,
+                             (0, 0, False, 0), (None, None, None), 'tox')
+        held[1] = R.MonFacts(1, 'snorlax', (('bodyslam', 0),), (None,), (None,), (), None, '', False, None,
+                             (0, 0, False, 0), (None, None, None), 'par')
+        request = {'side': {'pokemon': [
+            {'details': 'Swampert, L80', 'condition': '0 fnt', 'moves': ['surf']},
+            {'details': 'Snorlax, L78', 'condition': '200/400 par', 'moves': ['bodyslam']},
+        ]}}
+        out = a2_facts._own_from_request(held, request, 0, phys, None, None, False)
+        # Fainted own member ('0 fnt') must have cleared status "", never the public ledger's pre-faint 'tox'.
+        self.assertEqual(out[5].status, '')
+        # Live own member keeps its request status.
+        self.assertEqual(out[1].status, 'par')
+
 
 if __name__ == '__main__':
     unittest.main()
