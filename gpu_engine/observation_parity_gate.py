@@ -1367,6 +1367,18 @@ def refusal_reason(text):
     return text
 
 
+def w_constructed_record(readers, out, kind):
+    """run.json's w_constructed[kind] (gpu_engine/a2_constructed.py); the leaf schema goes to its own file beside
+    run.json, named in the record with its sha256."""
+    from . import a2_constructed
+    record, schema_doc = a2_constructed.split_schema(a2_constructed.w_constructed(readers))
+    name = f'w_constructed.{kind}.schema.json'
+    blob = json.dumps(schema_doc, indent=1, sort_keys=True) + '\n'
+    (Path(out) / name).write_text(blob)
+    record['schema_file'] = dict(path=name, sha256=hashlib.sha256(blob.encode()).hexdigest())
+    return record
+
+
 def _tree_digest(tree):
     from .a2_digest import tree_digest
     return tree_digest(tree)
@@ -2309,6 +2321,7 @@ def main(argv=None):
     units = dict(expected=0, done=0, row_count_mismatches=[], step_limited=[])
     source_hashes = {}
     run_binding, run_constructors = SOURCE_BINDING, {}
+    run_constructed = {}      # w_constructed per reader set ('bridge', 'witness'): what W's constructor produced
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
@@ -2323,6 +2336,7 @@ def main(argv=None):
                 raise SystemExit(4)
             source_hashes['real'] = readers.source.metadata.source_hash
             run_binding, run_constructors['bridge'] = readers.source_binding, readers.constructors
+            run_constructed['bridge'] = w_constructed_record(readers, out, 'bridge')
             if readers.law_prior is not None or readers.law_prior_sha256 is not None:
                 raise SystemExit('refused: a bridge or slice run uses the real public source and its hash-pinned K1 '
                                  'law prior; the uniform literal prior is for witnesses only')
@@ -2392,6 +2406,7 @@ def main(argv=None):
                 readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
                 source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 run_constructors['witness'] = readers.constructors
+                run_constructed['witness'] = w_constructed_record(readers, out, 'witness')
                 if a.probe_lines:
                     (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
                         readers, json.loads(Path(a.probe_lines).read_text())), indent=1) + '\n')
@@ -2457,6 +2472,7 @@ def main(argv=None):
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
+            w_constructed=run_constructed or None,
             pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
             first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
             coverage_file='coverage.json',
