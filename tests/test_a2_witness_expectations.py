@@ -19,7 +19,9 @@ Field meanings (step = the index of the request decided at the boundary: 0 initi
 - pp: per revealed slot {move_id: value}: moves.charged (raw charge, unclamped), pp.remaining (clamped at 0), pp.max;
   copied (move ids in copied slots);
 - item: item.possession (current possession), item.removed (publicly lost), item.knocked (the knocked-off mark),
-  item.revealed (the revealed item history).
+  item.revealed (the revealed item history);
+- encore: encore_turns (the elapsed Encore turns on the observer's channel), encore_state (the simulator's
+  volatiles.encore {move, duration}, or null).
 """
 import itertools
 import json
@@ -46,6 +48,7 @@ FIELDS = {
     'belief': {'belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_effective', 'belief_conflicts',
                'law_posterior'},
     'field': {'present', 'species'},
+    'encore': {'encore_turns', 'encore_state'},
 }
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
 SIDE_SCOPED = {'sleep_clause_holder', 'sleep_clause_victims'}

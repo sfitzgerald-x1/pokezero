@@ -18,7 +18,8 @@ semantic chance tape, as gpu_engine.a2_expect_simrun does) and reports, from the
 - ``--write-expect``: PP facts for each key's owner member at its firing boundary and the boundary before it, written
   as gpu_engine/a2_expect/<dir>/<game>.a2_expect.json with the game's matched variant ids. Each value is the simulator
   snapshot's own, cited to it and to the simulator source lines that charge it. Nothing here reads a reader, and
-  nothing here checks legality (scripts/check_a2_legality.py is the one checker).
+  nothing here checks legality (scripts/check_a2_legality.py is the one checker). A game tagged ENCORE_NONPP also
+  gets the encored member's encore_turns and encore_state from its Encore's start to its firing step.
 
 usage: python -m gpu_engine.a2_legal_owner_stream --out DIR [--write-expect] [--variants LEGALITY_RECEIPT] FILES ...
 Exit 0 when every key of every game fires.
@@ -101,9 +102,36 @@ PRESSURE_CITE = ('; data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure ext
                  'user, mustpressure uses all foes)')
 
 
-def facts_for(scenario, case):
+def _line(root, rel, pattern, after=None, within=200):
+    """'rel:N' for the first line matching pattern (after the line matching ``after``, within ``within`` lines)."""
+    lines = (Path(root) / rel).read_text().splitlines()
+    start = 0
+    if after is not None:
+        start = next(i for i, l in enumerate(lines) if re.search(after, l))
+    for i in range(start, min(len(lines), start + within)):
+        if re.search(pattern, lines[i]):
+            return i + 1
+    raise LookupError(f'{rel}: no line matching {pattern!r}')
+
+
+def encore_cites(root):
+    start = _line(root, 'data/moves.ts', r"'-start', target, 'Encore'", after=r'^\tencore: \{')
+    end = _line(root, 'data/moves.ts', r"'-end', target, 'Encore'", after=r'^\tencore: \{')
+    head = _line(root, 'data/moves.ts', r'^\tencore: \{')
+    gen3 = _line(root, 'data/mods/gen3/moves.ts', r'^\tencore: \{')
+    turn = _line(root, 'sim/battle.ts', r"this\.add\('turn', this\.turn\)")
+    return dict(
+        turns=(f"the owner's own protocol channel up to this boundary (24c80eef): Encore begins at data/moves.ts:{start} "
+               f"(-start Encore) and ends at data/moves.ts:{end} (-end Encore); each sim/battle.ts:{turn} (|turn|) "
+               f"since the start is one elapsed turn"),
+        state=(f"simulator snapshot at this boundary (24c80eef, the encored member's volatiles.encore move and duration); "
+               f"data/moves.ts:{head} (Encore), data/mods/gen3/moves.ts:{gen3} (Gen 3 Encore)"))
+
+
+def facts_for(scenario, case, root=None):
     """PP facts for each key's owner member at its firing boundary and the one before, read from the simulator
-    snapshot (the values) and cited to the simulator source lines that charge them."""
+    snapshot (the values) and cited to the simulator source lines that charge them; for an ENCORE_NONPP game, the
+    encored member's Encore facts at every boundary from the Encore's start to its firing step."""
     facts, seen = [], set()
     b = case['boundaries']
     for key in scenario.get('a2_guard_keys', []):
@@ -116,6 +144,24 @@ def facts_for(scenario, case):
             cite = PP_CITE + (PRESSURE_CITE if key['context'] == 'pressure' else '')
             facts.append(dict(step=step, seat_observer=side, side=side, physical=phys, family='pp',
                               field='pp.remaining', value=dict(zip(mon['moves'], mon['pp'])), citation=cite))
+    sem = [x for x in scenario.get('a2_semantic_keys') or [] if isinstance(x, dict) and x.get('id') == 'ENCORE_NONPP']
+    if sem:
+        cites = encore_cites(root)
+        enc_keys = [x for x in scenario.get('a2_guard_keys', []) if x['branch'] == 'ENCORED']
+        for x in sem:
+            for key in enc_keys:
+                side, phys = key['side'], key['physical']
+                for step in range(max(0, x['firing_step'] - 1), key['firing_step'] + 1):
+                    mon = b[step]['snapshot']['sides'][side]['mons'][phys]
+                    enc = mon['volatiles']['encore']
+                    turns, _ = S.sim_value(dict(seat_observer=side, side=side, physical=phys, field='encore_turns'),
+                                           case, step)
+                    facts.append(dict(step=step, seat_observer=side, side=side, physical=phys, family='encore',
+                                      field='encore_turns', value=turns, citation=cites['turns']))
+                    facts.append(dict(step=step, seat_observer=side, side=side, physical=phys, family='encore',
+                                      field='encore_state',
+                                      value=None if enc is None else dict(move=enc['move'], duration=enc['duration']),
+                                      citation=cites['state']))
     return facts
 
 
@@ -159,7 +205,7 @@ def main(argv=None):
             all_fired &= res['verdict'] == 'FIRED'
         all_fired &= not case['errors']
         if args.write_expect:
-            facts = facts_for(scenario, case)
+            facts = facts_for(scenario, case, args.showdown_root)
             rel = path.resolve().parent.relative_to(ROOT / 'gpu_engine')
             doc = dict(schema='pokezero.a2.expect.v1', dir=rel.as_posix(), scenario=name, case_id='base',
                        simulator='24c80eef', authored_by=AUTHORED_BY,
