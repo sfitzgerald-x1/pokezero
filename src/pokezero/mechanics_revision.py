@@ -120,6 +120,16 @@ def require_supported(set_source: Any, revision: Any, *, context: str) -> None:
                       f"mechanics (for example sets-24c80eef with 24c80eef)")
 
 
+def require_launch(set_source: Any, revision: Any, *, context: str) -> None:
+    """A TRAINING LAUNCH that declares a set source must also declare its mechanics revision. December sets on the
+    champion's (April) mechanics stay constructible for tests of the set-source mechanism, but no run trains on that
+    pairing: main's engine follows the engine's own revision, so a launch declaring only the set source is refused by
+    name here, at the fused trainer's admission."""
+    if set_source is not None and check(revision, context=context) is None:
+        raise _refuse(f"{context}: set source '{set_source}' is declared without a mechanics revision; a training launch "
+                      f"declares both (December sets on the champion's mechanics are for tests of the mechanism only)")
+
+
 def require_equal(recorded: Any, expected: Any, *, context: str) -> None:
     """Refuse a consumer whose mechanics revision differs from the producer's, naming both (absent on both sides is
     equal)."""

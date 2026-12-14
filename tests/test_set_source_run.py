@@ -647,6 +647,45 @@ class TrainerTests(unittest.TestCase):
                         self.assertFalse({'set_source', 'set_source_sha256'} & set(metadata))
 
 
+class TrainingLaunchTests(unittest.TestCase):
+    """A training launch declaring a set source must declare its mechanics revision: December sets on the champion's
+    mechanics are constructible for tests of the mechanism, never admitted by the fused trainer."""
+
+    def test_the_config_launch_refuses_a_set_source_without_mechanics_before_reading_anything(self):
+        from gpu_engine import v2_fused
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'config.json'
+            config.write_text(json.dumps({'set_source': DEC, 'runtime': {}, 'labels': {}, 'bank': {}}))
+            args = NS(config=str(config), arm='B', iterations=1)
+            with mock.patch('pokezero.v5_worker._record', side_effect=_past('runtime read')), \
+                    self.assertRaises(ValueError) as caught:
+                v2_fused.prepare(args)
+        self.assertIn(f"training launch: set source '{DEC}' is declared without a mechanics revision", str(caught.exception))
+
+    def test_the_declaration_launch_refuses_a_set_source_without_mechanics_before_preparing(self):
+        from gpu_engine import v2_fused
+        inputs = NS(plan=NS(set_source=DEC, mechanics_revision=None), runtime={}, gender_policy=None)
+        args = NS(config=None, material=None, declaration='/unit/d.json', declaration_sha256='a' * 64, runtime='/unit/r.json',
+                  runtime_sha256='b' * 64, plan_arm='B0')
+        with mock.patch('pokezero.v5_worker.load_inputs', return_value=inputs), \
+                mock.patch('pokezero.v5_worker._probe', side_effect=_past('runtime probed')), \
+                self.assertRaises(ValueError) as caught:
+            v2_fused.prepare(args)
+        self.assertIn(f"training launch: set source '{DEC}' is declared without a mechanics revision", str(caught.exception))
+
+    def test_both_declared_and_neither_declared_are_admitted_past_the_check(self):
+        from gpu_engine import v2_fused
+        args = NS(config=None, material=None, declaration='/unit/d.json', declaration_sha256='a' * 64, runtime='/unit/r.json',
+                  runtime_sha256='b' * 64, plan_arm='B0')
+        with _registered(REV):
+            for set_source_name, revision in ((None, None), (DEC, REV)):
+                inputs = NS(plan=NS(set_source=set_source_name, mechanics_revision=revision), runtime={}, gender_policy=None)
+                with self.subTest(set_source=set_source_name, mechanics=revision), \
+                        mock.patch('pokezero.v5_worker.load_inputs', return_value=inputs), \
+                        mock.patch('pokezero.v5_worker._probe', side_effect=_Stop), self.assertRaises(_Stop):
+                    v2_fused.prepare(args)
+
+
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class FusedActorTests(unittest.TestCase):
     def test_the_fused_actor_load_passes_the_plans_set_source_to_the_choke_point(self):

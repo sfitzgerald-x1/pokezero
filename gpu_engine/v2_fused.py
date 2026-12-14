@@ -78,6 +78,10 @@ def prepare(args):
     material = None
     if args.config:
         blob = Path(args.config).read_bytes();config = json.loads(blob)
+        from pokezero import mechanics_revision as declared_mechanics
+        if type(config) is not dict:raise ValueError('a fused-run config is a JSON object')
+        # A training launch declaring a set source declares its mechanics revision too, refused here before anything is read.
+        declared_mechanics.require_launch(config.get('set_source'), config.get('mechanics_revision'), context='training launch')
         runtime = worker._record(config['runtime']);labels = contract.LabelVocabulary(**worker._record(config['labels']))
         profile, vocabulary, gender, category = worker._runtime_metadata(runtime, expected_pool_sha256=config['bank']['pool_sha256'])
         if gender is None:raise ValueError('original gender metadata for declared pool required')
@@ -99,6 +103,9 @@ def prepare(args):
         inputs = worker.load_inputs(declaration=args.declaration, expected_declaration_sha256=args.declaration_sha256,
             runtime=args.runtime, expected_runtime_sha256=args.runtime_sha256, arm=args.plan_arm, enable_v5=True, **options)
         plan = inputs.plan;runtime = inputs.runtime;gender = inputs.gender_policy
+        from pokezero import mechanics_revision as declared_mechanics
+        declared_mechanics.require_launch(getattr(plan, 'set_source', None), getattr(plan, 'mechanics_revision', None),
+                                          context='training launch')
         declared = dict(declaration_sha256=args.declaration_sha256, runtime_sha256=args.runtime_sha256, plan_arm=args.plan_arm)
     try:worker._probe(runtime)
     except ValueError as error:
