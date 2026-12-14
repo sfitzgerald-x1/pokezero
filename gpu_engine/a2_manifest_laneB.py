@@ -338,8 +338,8 @@ PP_INDEX_REAL = {0: 'a2_rb_item_knockoff_trick/base/1', 1: 'a2_rb_item_knockoff_
 PP_INDEX_REAL_HARD = {4: 'a2_rb_item_knockoff_trick/base/2', 6: 'a2_rb_pp_pressure_sleeptalk/base/1',
                       5: 'a2_rb_coverage_girafarig_mirror/base/1', 7: 'a2_rb_coverage_opponent/base/4',
                       8: 'a2_rb_coverage_opponent_2/base/1'}
-LAW_CONFLICT_WITNESS = dict(case='pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)',
-                            step=None, seat=None, status='planned',
+LAW_CONFLICT_WITNESS = dict(case='a2_witnesses/a2_belief_law3_conflict/base', step=1, seat=0, side=1, token=23, column=131,
+                            status='planned',
                             expected='1 where every variant of the struck species omits the true set and the strike fits none; '
                                      '0 on its control that adds the true set back')
 PLANNED = {'a2_rb_coverage_opponent_2/base/1': dict(case='effect_probes/a2_rb_coverage_opponent_2/base', step=1, seat=0,
