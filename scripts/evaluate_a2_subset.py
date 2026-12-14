@@ -894,7 +894,9 @@ GUARD_CONTEXT_SUFFIX = {'pressure': '_PRESSURE', 'plain': '_PLAIN', '-': ''}
 # sha256 of the canonical JSON without the top-level a2_status key, which the receipt pointer itself lives in)
 # must have every member exact and no problem; its Node must be a registered Node (version and an arch sha from the
 # runtime registration) and its set_root a registered dex root. Otherwise REFUSE_LEGALITY_RECEIPT.
-REGISTERED_LEGALITY_CHECKER_SHA256 = None   # registered at the freeze (the scenario_digest checker, 6008677a...)
+REGISTERED_LEGALITY_CHECKER_SHA256 = None   # registered by the lead at the freeze
+# Superseded legality checkers (any length move-set matching replaced them): receipts from these always refuse.
+REFUSED_LEGALITY_CHECKER_PREFIXES = ('4b454b5f', '5a63aec4', '6008677a')
 LEGALITY_SCHEMA = 'pokezero.a2.legality_receipt.v1'
 
 
@@ -918,6 +920,8 @@ class Legality:
         if not isinstance(ptr, str) or not ptr:refuse('no a2_status.legality receipt')
         rec = self.receipts.get(Path(ptr).name)
         if rec is None:refuse(f'receipt {Path(ptr).name} is not among --legality-receipts')
+        if str(rec.get('checker_sha256') or '').startswith(REFUSED_LEGALITY_CHECKER_PREFIXES):
+            refuse(f'the receipt is from a superseded checker {rec["checker_sha256"][:8]}')
         if not self.unregistered:
             if rec.get('checker_sha256') != REGISTERED_LEGALITY_CHECKER_SHA256:refuse('the receipt is not from the registered checker')
             if rec.get('node_version') != NODE_VERSION or rec.get('node_sha256') not in set(self.node_shas.values()):
