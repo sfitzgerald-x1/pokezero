@@ -103,6 +103,31 @@ class Part1ReaderGuard(unittest.TestCase):
                         consts = [o.value for o in [node.left] + node.comparators if isinstance(o, ast.Constant)]
                         self.assertTrue(consts and set(consts) <= choices, ast.unparse(node))
 
+    def test_no_module_compares_a_rule_field_with_a_value_it_does_not_have(self):
+        """Anywhere in the production tree: a registry field compared with a string must be compared with one of that
+        field's current choices. A stale value name (one renamed away) would otherwise compare false forever."""
+        from pathlib import Path
+        from pokezero import replay_rules
+        choices = {spec.name: set(spec.choices) for spec in replay_rules.FIELDS}
+        root = Path(__file__).resolve().parents[1]
+        stale = []
+        for folder in ('src', 'gpu_engine', 'scripts'):
+            for path in sorted((root / folder).rglob('*.py')):
+                try:
+                    tree = ast.parse(path.read_text(encoding='utf-8'))
+                except SyntaxError:
+                    continue
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.Compare):
+                        continue
+                    operands = [node.left] + node.comparators
+                    fields = {o.attr for o in operands if isinstance(o, ast.Attribute) and o.attr in choices}
+                    values = {o.value for o in operands if isinstance(o, ast.Constant) and isinstance(o.value, str)}
+                    for field in fields:
+                        for value in values - choices[field]:
+                            stale.append(f'{path.relative_to(root)}:{node.lineno} {field} == {value!r}')
+        self.assertEqual(stale, [])
+
     def test_the_former_ledger_tables_are_gone(self):
         from pokezero import belief, replay_rules
         from gpu_engine import public_moves

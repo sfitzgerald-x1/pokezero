@@ -318,6 +318,63 @@ class SleepTalkPressureRevisionTests(unittest.TestCase):
                     carry(START, request('Snorlax', rqid=1), revision)
 
 
+class SleepTalkCallerValueTests(unittest.TestCase):
+    """December's Sleep Talk caller extra on the December line form (`[from] move: Sleep Talk`), checked against the
+    registry's own value names. A reader that compares the rule with a value the registry no longer has (a stale name
+    from before a rename) silently never charges the extra. Mutants of own_moves and own_pp_carry that compare with the
+    stale name must fail the December check."""
+
+    STALE = 'pp_bearing_caller'
+
+    def lines(self):
+        return _sleep_talk_then('|move|p1a: Snorlax|Body Slam|p2a: Absol|[from] move: Sleep Talk',
+                                '|move|p2a: Absol|Whirlwind|p1a: Snorlax', '|drag|p1a: Starmie|Starmie, L80|300/300',
+                                '|turn|3'), request('Starmie', rqid=3)
+
+    def own_moves_sleep_talk(self, module, revision):
+        lines, current = self.lines()
+        rows = {r.ident: r for r in module.own_move_states(tuple(lines) + (line(current),), current, maximum_pp=maximum,
+                                                            pressure_species=APRIL_PRESSURE_SPECIES,
+                                                            simulator_revision=revision)}
+        return dict(zip(rows['snorlax'].moves, rows['snorlax'].pp))['sleeptalk']
+
+    def carry_sleep_talk(self, function, revision):
+        lines, current = self.lines()
+        rows = function(tuple(lines) + (line(current),), current, MAX, simulator_revision=revision,
+                        pressure_species=APRIL_PRESSURE_SPECIES)
+        return rows[0][dict(TEAM)['Snorlax'].index('sleeptalk')]
+
+    def test_the_readers_compare_with_a_value_the_registry_has(self):
+        from pokezero import replay_rules
+        self.assertIn('charged_to_pp_bearing_caller', replay_rules.SPECS['pressure_extra_pp'].choices)
+        self.assertNotIn(self.STALE, replay_rules.SPECS['pressure_extra_pp'].choices)
+        from pokezero import own_moves
+        from gpu_engine.phase_d_constructor_rules import own_pp_carry
+        for revision, expected in ((APRIL, 15), (DECEMBER, 14)):
+            with self.subTest(revision=revision[:8]):
+                self.assertEqual(self.own_moves_sleep_talk(own_moves, revision), expected)
+                self.assertEqual(self.carry_sleep_talk(own_pp_carry, revision), expected)
+
+    def test_a_reader_comparing_with_a_stale_value_name_fails(self):
+        import importlib.util
+        import inspect
+        from pokezero import own_moves
+        from gpu_engine import phase_d_constructor_rules
+        for module, quote in ((own_moves, '"'), (phase_d_constructor_rules, "'")):
+            source = inspect.getsource(module)
+            current = f'{quote}charged_to_pp_bearing_caller{quote}'
+            self.assertEqual(source.count(current), 1, module.__name__)
+            spec = importlib.util.spec_from_loader(f'{module.__name__}_stale', loader=None)
+            mutant = importlib.util.module_from_spec(spec)
+            mutant.__package__ = module.__package__
+            exec(compile(source.replace(current, f'{quote}{self.STALE}{quote}'), f'<{module.__name__} stale>', 'exec'),
+                 mutant.__dict__)
+            got = (self.own_moves_sleep_talk(mutant, DECEMBER) if module is own_moves
+                   else self.carry_sleep_talk(mutant.own_pp_carry, DECEMBER))
+            with self.subTest(mutant=module.__name__):
+                self.assertNotEqual(got, 14)
+
+
 class PursuitInterceptTests(unittest.TestCase):
     """Our Pursuit hitting a switching foe. December prints the intercept as `|move|..|Pursuit|..|[from] Pursuit` and
     charges the user's own Pursuit 1 PP plus Pressure's extra. The user is dragged out before any request can show that
