@@ -922,6 +922,45 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
                                 separators=(',', ':'))
         self.assertNotEqual(v6.V6Declaration((hail,), historical).v6_digest, genuine.v6_digest)   # a historical base
 
+    def test_the_store_guards_a_reused_id_and_a_late_cleanup(self):
+        """The private store's two guards, made deterministic: every record gets the same id, and cleanup is deferred
+        until the test runs it. (1) A record whose id is taken by another, live record fetches nothing. (2) A late
+        cleanup of a dead record does not remove the entry a new record has since written under the same id. (3)
+        Cleanup is never run at interpreter exit."""
+        deferred = []
+
+        class Cleanup:
+            atexit = True
+
+        def finalize(record, callback, *args):
+            cleanup = Cleanup()
+            deferred.append((cleanup, callback, args))
+            return cleanup
+
+        class Record:
+            __slots__ = ('__weakref__',)
+
+        register, fetch = v6._record_store(id_of=lambda record: 1, finalize=finalize)
+        first, second = Record(), Record()
+        register(first, ('first',))
+        self.assertEqual(fetch(first), ('first',))
+        self.assertIsNone(fetch(second))   # the same id, but the entry is the first record's
+        del first   # collected now; its cleanup is still queued
+        register(second, ('second',))
+        _, callback, args = deferred[0]
+        callback(*args)   # the first record's late cleanup (the second record's own cleanup stays queued)
+        self.assertEqual(fetch(second), ('second',))
+        self.assertEqual([cleanup.atexit for cleanup, _, _ in deferred], [False, False])
+
+    def test_typed_run_json_refuses_both_records(self):
+        """The one stricter change at a v5 path: the run journal's JSON encoder turned the earlier dataclass records into
+        dicts; it refuses the opaque records."""
+        from pokezero import v5_run
+        for record in (v6.v0_catalogue_block('slot.v1'), catalogue()):
+            with self.subTest(record=type(record).__name__):
+                self.assertRefuses(TypeError, 'typed run JSON required', v5_run._json, record)
+                self.assertRefuses(TypeError, 'typed run JSON required', v5_run._sha, {'block': record})
+
     def test_the_catalogue_accessor_checks_the_registry(self):
         block = v6.v0_catalogue_block('state.hail.v1')
         self.assertIs(block, v6.V0_CATALOGUE[5])
