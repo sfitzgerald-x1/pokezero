@@ -862,7 +862,8 @@ REGISTERED_GUARD_SHA256 = None
 # REGISTERED_REGISTRATION_SHA256, the same value as the consumed check's own constant. No second copy is kept here.
 NODE_VERSION = 'v22.22.2'
 NODE_ARCHES = ('x86-64', 'arm64')
-REGISTERED_REGISTRATION_SHA256 = None
+# Registered by the lead at 19:48Z: registration/A2-CONSUMED-REGISTRATION.371eb125.json (the consumed check's own constant).
+REGISTERED_REGISTRATION_SHA256 = '371eb125d5f44cdb2839d31f348b527e9a3865e0f1e0bb434bc6894249034210'
 REGISTRATION_SCHEMA = 'pokezero.a2.consumed_registration.v1'
 # The dex root the Python reader consumed (the lead, 18:28Z): run.json dex_root (the consumption-time record, from P's
 # actual dex-cache lookup) = {path, head, compiled_tree_sha256, node_path, node_sha256} must match the registered
