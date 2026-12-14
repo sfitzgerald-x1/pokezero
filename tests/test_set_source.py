@@ -10,6 +10,7 @@ Oracles independent of the module under test:
 - Names a December vocabulary must hold are written out in this file (Psybeam and Hidden Power Water, from the census
   of the December generator), not read from the module.
 """
+import dataclasses
 import hashlib
 import inspect
 import json
