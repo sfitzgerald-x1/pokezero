@@ -893,6 +893,34 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
             ua, ub = np.asarray(a), np.asarray(b)
             self.assertEqual((ua.shape, ua.dtype, ua.tobytes()), (ub.shape, ub.dtype, ub.tobytes()))
 
+    def test_a_worktree_root_on_a_branch_reads_its_commit_from_the_common_dir(self):
+        """A worktree root's .git is a gitdir pointer; a HEAD on a branch resolves through the worktree's common dir
+        (loose ref, then packed refs), and an unresolvable ref or a missing common dir refuses by name."""
+        commit = EXPECTED_APRIL_COMMIT
+        with tempfile.TemporaryDirectory(prefix='april-worktree-') as td:
+            main, root = Path(td) / 'main' / '.git', Path(td) / 'root'
+            gitdir = main / 'worktrees' / 'root'
+            gitdir.mkdir(parents=True)
+            root.mkdir()
+            (root / '.git').write_text(f'gitdir: {gitdir}\n')
+            (gitdir / 'commondir').write_text('../..\n')
+            (gitdir / 'HEAD').write_text('ref: refs/heads/april\n')
+            (main / 'refs' / 'heads').mkdir(parents=True)
+            (main / 'refs' / 'heads' / 'april').write_text(commit + '\n')
+            self.assertEqual(F._read_git_head_pure(root), commit)
+            (main / 'refs' / 'heads' / 'april').unlink()
+            (main / 'packed-refs').write_text(f'# pack-refs with: peeled\n{commit} refs/heads/april\n')
+            self.assertEqual(F._read_git_head_pure(root), commit)
+            (main / 'packed-refs').unlink()
+            with self.assertRaisesRegex(F.RegressionFixtureError, 'cannot resolve git ref'):
+                F._read_git_head_pure(root)
+            (gitdir / 'commondir').write_text('../../../missing\n')
+            with self.assertRaisesRegex(F.RegressionFixtureError, 'worktree common git dir'):
+                F._read_git_head_pure(root)
+            (gitdir / 'commondir').unlink()
+            (gitdir / 'HEAD').write_text(commit + '\n')          # detached, as tonight's verified roots are
+            self.assertEqual(F._read_git_head_pure(root), commit)
+
     def test_simulator_root_refuses_dirty_substituted_and_wrong_commit_checkouts(self):
         src = Path(self.root).resolve()
         # Copy the simulator source/dist trees into a temporary checkout copy and verify the
@@ -918,7 +946,19 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
                 # When git is installed, initialise a real git checkout matching the April commit check
                 # only for pure-python/file checks by copying real .git when available.
                 shutil.rmtree(sim / '.git')
-                shutil.copytree(src / '.git', sim / '.git')
+                if (src / '.git').is_dir():
+                    shutil.copytree(src / '.git', sim / '.git')
+                else:
+                    # A worktree checkout (the verified roots are: .git is a gitdir pointer file). Never write through
+                    # it: give the copy its own repository sharing the root's objects, at the root's commit, with its
+                    # index read from that commit (the copied files are then clean).
+                    import subprocess
+                    with tempfile.TemporaryDirectory(prefix='april-sim-clone-') as clone:
+                        subprocess.run(['git', 'clone', '--quiet', '--shared', '--no-checkout', str(src), clone + '/c'],
+                                       check=True, capture_output=True)
+                        shutil.move(clone + '/c/.git', sim / '.git')
+                    (sim / '.git' / 'HEAD').write_text(EXPECTED_APRIL_COMMIT + '\n')
+                    subprocess.run(['git', '-C', str(sim), 'read-tree', 'HEAD'], check=True, capture_output=True)
                 verified = F.verify_april_simulator_root(sim)
                 self.assertEqual(verified['commit'], EXPECTED_APRIL_COMMIT)
 
@@ -1715,6 +1755,78 @@ class StoredStatesAcrossMechanicsTests(unittest.TestCase):
         marks = P.seat_law_marks(self.snap, law)
         self.assertEqual(len(marks), len(self.snap.steps) * np.asarray(self.snap.states[0].done).shape[0] * 2)
         self.assertTrue(all(marks[k] == ((k[2] == 1), False) for k in marks))
+
+
+    # ---- the fixture's two revisions: April inputs, the engine's replayed battle
+
+    def _replay_registry(self):
+        import importlib
+        import importlib.util
+        if importlib.util.find_spec('pokezero.replay_rules') is None:
+            return None
+        return importlib.import_module('pokezero.replay_rules')
+
+    def test_the_world_states_its_input_and_replay_revisions(self):
+        """The world states each part's revision: its inputs (set source, dex, vocabulary, teams, contract) and stored
+        states are April's; the battle its tables replay is the current engine's (on a tree without the replay-rule
+        registry, the April world's, since catalogs there carry no simulator revision)."""
+        registry = self._replay_registry()
+        parts = F.regression_world_parts(self.world)
+        self.assertEqual(parts['input_revision'], EXPECTED_APRIL_COMMIT)
+        self.assertEqual(parts['contract'].showdown_revision, EXPECTED_APRIL_COMMIT)
+        if registry is None:
+            self.assertIsNone(F.ENGINE_REPLAY_REVISION)
+            self.assertEqual(parts['replay_revision'], EXPECTED_APRIL_COMMIT)
+        else:
+            self.assertEqual(F.ENGINE_REPLAY_REVISION, registry.engine_rules().revision)
+            self.assertEqual(parts['replay_revision'], registry.engine_rules().revision)
+            self.assertEqual(parts['catalog'].moves.device.rules.revision, registry.engine_rules().revision)
+            self.assertEqual(F.compile_regression_catalog(self.world).moves.device.rules.revision,
+                             registry.engine_rules().revision)
+        # Encoding the stored states reads no replay rule: the registered stored-state digests do not move.
+        self.assertEqual(F.stored_state_field_digests(self.stored), {name: sha for name, _, sha in EXPECTED_STORED_STATE_FIELDS})
+
+    def test_a_production_mixed_path_refuses_by_name(self):
+        """Production's device belief tables (engine_device_belief.compile_tables, unchanged) refuse a catalog bound to
+        the April simulator revision by name: April inputs with an April ledger cannot drive the engine's battle."""
+        import inspect
+        from gpu_engine import public_belief, v4_encoder
+        registry = self._replay_registry()
+        parts = F.regression_world_parts(self.world)
+        if registry is None:
+            # No revision binding exists on this tree: the encoder takes no simulator revision, so there is no mix.
+            self.assertNotIn('simulator_revision', inspect.signature(v4_encoder.compile_encoder).parameters)
+            return
+        from gpu_engine import engine_device_belief, public_moves
+        contract = parts['contract']
+        april = v4_encoder.compile_encoder(public_belief.compile_source(parts['source']), parts['dex'], parts['vocabulary'],
+            simulator_revision=parts['input_revision'], checkpoint_sha256=contract.checkpoint_sha256,
+            feature_masks=contract.encoder_masks())
+        with self.assertRaises(public_moves.SimulatorRevisionMismatch) as caught:
+            engine_device_belief.compile_tables(parts['metadata'], april)
+        self.assertIn(EXPECTED_APRIL_COMMIT, str(caught.exception))
+        # The catalog binding excludes the replay rules: the April-bound and the engine-bound catalogs bind alike.
+        self.assertEqual(F.catalog_binding_sha256(april), F.catalog_binding_sha256(parts['catalog']))
+
+    def test_a_catalog_built_outside_the_fixture_cannot_reach_the_gates_tables(self):
+        """The gate's tables come only from a registered world (prepare_regression_fixture compiles its own catalog): a
+        catalog built outside it from the same inputs is refused by every fixture entry and by production's admitted
+        builder (the April belief source cannot run on the engine)."""
+        import inspect
+        from gpu_engine import mechanics_guard, public_belief, v4_encoder
+        parts = F.regression_world_parts(self.world)
+        contract = parts['contract']
+        options = dict(checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+        if 'simulator_revision' in inspect.signature(v4_encoder.compile_encoder).parameters:
+            options['simulator_revision'] = parts['replay_revision']
+        outside = v4_encoder.compile_encoder(public_belief.compile_source(parts['source']), parts['dex'],
+                                             parts['vocabulary'], **options)
+        for entry in (F.prepare_regression_fixture, F.unwrap_regression_tables, F.compile_regression_catalog,
+                      F.regression_world_parts, F.validate_regression_prepared):
+            with self.assertRaises(F.RegressionFixtureError, msg=entry.__name__):
+                entry(outside)
+        with self.assertRaises(mechanics_guard.EngineMechanicsMismatch):
+            mechanics_guard.compile_admitted_tables(parts['metadata'], outside, context='outside catalog')
 
 
 # ------------------------------------------------------------------------------------------------ mutation rows
