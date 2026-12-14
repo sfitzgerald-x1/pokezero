@@ -74,7 +74,7 @@ REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED', 'D_ERROR', 'GAME_IDENTITY_REFUSED')
 REGISTERED_DUP_SPECIES_SHA256 = '3b99f23d011f90144f57b885780a3aff5e586ae9d0d29f528d359649d9bc8670'
 CELL_ROLES = ('field', 'own', 'opponent', 'actions', 'stats')
 CELL_KINDS = ('numeric', 'categorical')
-KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion')
+KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix')
 FAMILIES = ('pp', 'item', 'sleep', 'seat')
 ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep'}
 CLASSIFIED = ('UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
@@ -300,7 +300,11 @@ class Run:
         if self.meta['kind'] not in KINDS:raise Refuse(f'{d}/run.json: kind {self.meta["kind"]!r}')
         if self.meta['family'] is not None and self.meta['family'] not in FAMILIES:
             raise Refuse(f'{d}/run.json: family {self.meta["family"]!r}')
-        if self.meta['kind'] in ('fault', 'overlay', 'nseat') and not self.meta['witnesses']:
+        if self.meta['kind'] in ('before_fix', 'after_fix'):
+            commits = self.meta.get('extraction_commits')
+            if not isinstance(commits, list) or not commits or not all(isinstance(c, str) and c for c in commits):
+                raise Refuse(f'{d}/run.json: a before/after control names its extraction_commits')
+        if self.meta['kind'] in ('fault', 'overlay', 'nseat', 'before_fix', 'after_fix') and not self.meta['witnesses']:
             raise Refuse(f'{d}/run.json: a control declares its witnesses')
         if self.meta['prior'] not in PRIORS:raise Refuse(f'{d}/run.json: prior {self.meta["prior"]!r}')
         self.name = self.meta['name']
@@ -900,7 +904,7 @@ def stage1_diffs(row):
     return sorted(set(diffs or []))
 
 
-def check_controls(runs, v, nseat=None):
+def check_controls(runs, v, nseat=None, expects=(), collector=None, capabilities=None, universe=None, plan_sha256=None):
     by_kind = {}
     for r in runs:by_kind.setdefault(r.meta['kind'], []).append(r)
     for run in by_kind.get('fault', []):
@@ -919,6 +923,22 @@ def check_controls(runs, v, nseat=None):
             if not fails:v.fail(run.name, 'controls', f'S-PP does not catch the omission in reader {reader}')
             v.count(f'control.{run.name}.{reader}', len(fails))
         if not by_kind.get('companion'):v.fail(run.name, 'controls', 'the overlay has no clean companion run')
+    # Before/after extraction controls: the authored facts must catch the pre-fix extraction (DETECTED) and pass after
+    # the fixes (CLEAN), on the same declared witnesses.
+    befores, afters = by_kind.get('before_fix', []), by_kind.get('after_fix', [])
+    for b in befores:
+        if not any(sorted(a.meta['witnesses']) == sorted(b.meta['witnesses']) for a in afters):
+            v.fail(b.name, 'controls', 'a before-fix control has no after-fix partner on the same witnesses')
+    for run in befores + afters:
+        probe = Verdict()
+        check_authored(run, [e for e in expects if f"{e['dir']}/{e['scenario']}/{e['case_id']}" in run.meta['witnesses']],
+                       collector, capabilities, probe, universe, plan_sha256)
+        caught = [f for f in probe.failures if f['check'] == 'authored']
+        outcome = 'DETECTED' if caught else 'CLEAN'
+        v.counts[f'control.{run.name}'] = f'{outcome} ({", ".join(run.meta["extraction_commits"])})'
+        want = 'DETECTED' if run.meta['kind'] == 'before_fix' else 'CLEAN'
+        if outcome != want:v.fail(run.name, 'controls', f'{run.meta["kind"]}: {outcome}, expected {want}'
+                                  + (f'; first: {caught[0]["detail"]}' if caught else ''))
     for run in by_kind.get('nseat', []):
         # The historical negative (the pre-fix tree): DETECTED means exactly the frozen differing Stage 1 fields.
         if nseat is None:raise Refuse(f'{run.name}: the seat control needs --nseat-expected')
@@ -1048,7 +1068,7 @@ def evaluate(args):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
         if module is not None:check_unanchored(run, module, capabilities, v, own_pp_readers)
         if manifest_obj is not None:check_pp_validity(run, manifest_obj, v)
-    check_controls(runs, v, nseat)
+    check_controls(runs, v, nseat, expects, collector, capabilities, universe, plan_sha256)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')

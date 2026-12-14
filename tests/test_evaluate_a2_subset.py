@@ -27,7 +27,8 @@ class M:
     def __init__(s, cells):s.cells = set(cells)
     def writes_token(s, token, kind, column, reader):return f"{reader}|{token}:{kind}:{column}" in s.cells
     def writes(s, role, kind, name, reader):return f"{reader}|{role}:{kind}:{name}" in s.cells
-def load(path):return M(json.load(open(path)).get('written', []))
+def load(path):
+    with open(path) as f:return M(json.load(f).get('written', []))
 def p_setsource_cells(manifest, recipe=None):return []
 '''
 APPLICABILITY = '''
@@ -737,6 +738,27 @@ class EvaluatorTests(unittest.TestCase):
     def test_omitted_only_for_own_terminal_cells(self):
         self.assert_fails('classified', lambda fx: fx.runs['clean']['anchors'].append(
             anchor(WIT, 1, name='S-PP.raw', status='omitted', reason='terminal')))
+
+    def before_after(self, fx, before_value=2, after_value=1):
+        for name, kind, value in (('before', 'before_fix', before_value), ('after', 'after_fix', after_value)):
+            r = fx.witness_run(name, kind, 'sleep', [WIT])
+            r['meta']['extraction_commits'] = ['abc1234']
+            r['anchors'].append(anchor(WIT, 1, name='S-PP.effective', key='move:rest', expected={'pp.remaining': 4, 'pp.max': 5},
+                                       d=4, w=4, p=4))
+            for f in r['facts']:
+                for reader in ev.READERS:f['facts'][reader][1]['opponent'][0]['sleep_raw'][0] = value
+            fx.runs[name] = r
+
+    def test_before_after_extraction_control(self):
+        rc, v, err = self.run_eval(lambda fx: self.before_after(fx))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        self.assert_fails('controls', lambda fx: self.before_after(fx, before_value=1))
+        self.assert_fails('controls', lambda fx: self.before_after(fx, after_value=2))
+
+    def test_refuses_a_before_after_control_without_commits(self):
+        def m(fx):
+            self.before_after(fx);fx.runs['before']['meta'].pop('extraction_commits')
+        self.assert_refuses(m, 'extraction_commits')
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')
