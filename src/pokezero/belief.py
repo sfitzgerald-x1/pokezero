@@ -13,8 +13,7 @@ from dataclasses import dataclass, replace
 import math
 import random
 import re
-from types import MappingProxyType
-from typing import Any, Mapping, NamedTuple, Optional, Protocol, Sequence
+from typing import Any, Mapping, Optional, Protocol, Sequence
 
 from . import replay_rules as _replay_rules
 
@@ -27,20 +26,6 @@ class SimulatorRevisionError(ValueError):
 # record per described simulator revision. A ledger knows only the revision of the world it reads and looks its
 # rules up from the registry; it keeps no rule of its own. The registered revisions are the registry's.
 REGISTERED_SIMULATOR_REVISIONS: tuple[str, ...] = _replay_rules.DESCRIBED_REVISIONS
-
-# When a sleeping Pokemon's trailing Sleep Talk/Snore attempts (slp ``skippedTime``) are given back
-# to its wake timer (``time += skippedTime``; one unit per attempt, even under Early Bird), per
-# registered revision. True: at departure. f76228a1 data/mods/gen3/conditions.ts:20-23 refunds in
-# slp.onSwitchIn, when the sleeper next enters; 24c80eef data/mods/gen3/conditions.ts:20-23 in
-# slp.onSwitchOut, when a living sleeper departs (a switch, a drag or Baton Pass;
-# sim/battle-actions.ts:100 runs SwitchOut for each). Kept beside _SIMULATOR_RULES rather than in
-# its rows, whose arity other readers check; read only through sleep_refund_at_departure.
-_SLEEP_REFUND_AT_DEPARTURE = MappingProxyType({
-    "f76228a1354b5d0f307ca2d16101294ad3a2308b": False,
-    "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": True,
-})
-if tuple(_SLEEP_REFUND_AT_DEPARTURE) != REGISTERED_SIMULATOR_REVISIONS:
-    raise ImportError("the sleep refund rule must name exactly the registered simulator revisions")
 
 
 def _registered_simulator_revision(revision: Any) -> Optional[str]:
@@ -71,11 +56,12 @@ def replay_rules_of(revision: Any, *, needed_for: str) -> "_replay_rules.ReplayR
 
 
 def sleep_refund_at_departure(revision: Any) -> bool:
-    """The sleep-refund rule of ``revision``: True refunds skippedTime when the sleeper departs,
-    False when it next enters. The one lookup every reader of this rule calls; refuses a missing or
-    unregistered revision."""
+    """The sleep-refund rule of ``revision``, the registry's ``sleep_skipped_time_refund``: True refunds
+    skippedTime when the sleeper departs (``switch_out``), False when it next enters (``switch_in``). The one
+    lookup every reader of this rule calls; refuses a missing or unregistered revision."""
 
-    return _SLEEP_REFUND_AT_DEPARTURE[_simulator_rules(revision, needed_for="The sleep skippedTime refund").revision]
+    rules = replay_rules_of(revision, needed_for="The sleep skippedTime refund")
+    return rules.sleep_skipped_time_refund == "switch_out"
 
 
 @dataclass(frozen=True)
