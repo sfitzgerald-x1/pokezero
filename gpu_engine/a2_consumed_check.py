@@ -22,6 +22,7 @@ found nothing moved. Each failure refuses by name (``ConsumedRefusal.code``):
     REFUSE_CONSUMED_NODE          the Node binary: path, sha256, version or build
     REFUSE_CONSUMED_PRIOR         the K1 prior W's host fold reads, D's law tables, or the prior registries
     REFUSE_CONSUMED_ACTOR         the actor contract, pairing or padding
+    REFUSE_CONSUMED_ISOLATION     a witness run's process has registered the declared source (or its priors)
     REFUSE_CONSUMED_MUTATED       anything sealed moved, was mutated, or a cache entry was substituted after the check
     REFUSE_CONSUMED_INCOMPLETE    final(): not every expected item / P owner was checked
 
@@ -81,7 +82,7 @@ EXPECTED_ITEMS = MappingProxyType({
     'declared': _COMMON + ('binding.coverage', 'source.hash', 'source.payload', 'source.census', 'source.registry',
                            'source.labels', 'pin.record', 'prior.w_fold', 'prior.d_tables', 'prior.registry'),
     # Witness runs: the literal source of their authored sets under the uniform literal prior (disclosed).
-    'witness': _COMMON + ('source.witness_literal', 'prior.witness'),
+    'witness': _COMMON + ('source.witness_literal', 'prior.witness', 'process.isolation'),
 })
 # Per P owner (both seats of every unit with P on).
 P_ITEMS = ('p.dex', 'p.belief_source', 'p.vocabulary', 'p.node', 'p.contract')
@@ -93,7 +94,7 @@ class ConsumedRefusal(Exception):
         self.code, self.item, self.detail = code, item, str(detail)
 
 
-_CODES = dict(registration='REFUSE_CONSUMED_REGISTRATION', lineage='REFUSE_CONSUMED_PIN', pin='REFUSE_CONSUMED_PIN',
+_CODES = dict(process='REFUSE_CONSUMED_ISOLATION', registration='REFUSE_CONSUMED_REGISTRATION', lineage='REFUSE_CONSUMED_PIN', pin='REFUSE_CONSUMED_PIN',
               binding='REFUSE_CONSUMED_BINDING', source='REFUSE_CONSUMED_SOURCE', dex='REFUSE_CONSUMED_DEX',
               node='REFUSE_CONSUMED_NODE', prior='REFUSE_CONSUMED_PRIOR', actor='REFUSE_CONSUMED_ACTOR')
 
@@ -308,6 +309,9 @@ class Seal:
         self.p_owners = []
         self.rechecks = 0
         self.cluster = self.node_path = None
+        self._owners = []               # this unit's (P owner, its record): rechecked against the dex it recorded
+        self.unit_watch = {}            # this unit's P-owner seals
+        self.p_sealed_rechecked = 0
         self.refusal = None
 
     # -- bookkeeping
@@ -324,14 +328,16 @@ class Seal:
             self._fail(item, detail)
         self._pass(item, **record)
 
-    def _seal(self, name, getter, digest):
+    def _seal(self, name, getter, digest, *, unit_scoped=False):
+        """Seal an object by its slot, id and digest. A unit-scoped seal (a P owner's: it lives for one unit) is
+        rechecked once, at the end of its unit, then released, so no owner outlives its unit through the seal."""
         obj = getter()
-        self.watch[name] = (getter, id(obj), digest, digest(obj))
+        (self.unit_watch if unit_scoped else self.watch)[name] = (getter, id(obj), digest, digest(obj))
 
     # -- recheck
     def recheck(self, unit=None):
         """Every sealed object is still the one checked (same id through its slot) with the same content."""
-        for name, (getter, ident, digest, value) in self.watch.items():
+        for name, (getter, ident, digest, value) in list(self.watch.items()) + list(self.unit_watch.items()):
             try:
                 obj = getter()
                 now = digest(obj)
@@ -342,7 +348,26 @@ class Seal:
                           + ('' if obj is not None and id(obj) == ident else ': another object in its slot'))
                 self.refusal = self.refusal or dict(code='REFUSE_CONSUMED_MUTATED', item=name, detail=detail)
                 raise ConsumedRefusal('REFUSE_CONSUMED_MUTATED', name, detail)
+        self._recheck_dex_consumption(unit)
+        self.p_sealed_rechecked += len(self.unit_watch)
+        self.unit_watch, self._owners = {}, []      # the unit's P owners are released here
         self.rechecks += 1
+
+    def _recheck_dex_consumption(self, unit):
+        """Where the Python reader records every dex it was handed (a2_python_constructed.dex_consumption: site, key,
+        resolved root, id), every record must be the sealed dex of the registered root."""
+        try:
+            from gpu_engine.a2_python_constructed import dex_consumption
+        except ImportError:
+            return
+        for index, (owner, record) in enumerate(self._owners):
+            for call in dex_consumption(owner):
+                if str(call.get('resolved')) != self.registration['dex']['roots'].get(self.cluster) \
+                        or call.get('id') != id(self.consumed.dex):
+                    detail = f'P owner {index} read another dex at {call.get("site")} ({call.get("resolved")})'
+                    self.refusal = self.refusal or dict(code='REFUSE_CONSUMED_DEX', item='p.dex', detail=detail)
+                    raise ConsumedRefusal('REFUSE_CONSUMED_DEX', 'p.dex', detail)
+            record['dex_consumption_rechecks'] = record.get('dex_consumption_rechecks', 0) + 1
 
     def final(self, *, p_owners_expected):
         """The record for run.json. ``complete`` only when every expected item and P owner was checked and passed and
@@ -361,6 +386,8 @@ class Seal:
         p_ok = [o for o in self.p_owners if all(o['items'].get(i, {}).get('ok') for i in P_ITEMS)]
         if type(p_owners_expected) is not int or len(self.p_owners) != p_owners_expected or len(p_ok) != p_owners_expected:
             reasons.append('REFUSE_CONSUMED_INCOMPLETE')
+        if self.p_sealed_rechecked != 2 * len(self.p_owners):     # every P owner's two seals rechecked once
+            reasons.append('REFUSE_CONSUMED_INCOMPLETE')
         if self.refusal and self.refusal['code'] not in reasons:
             reasons.append(self.refusal['code'])
         return dict(schema=SCHEMA, mode=self.consumed.mode, lineage=REGISTERED_LINEAGE['lineage'],
@@ -370,7 +397,7 @@ class Seal:
                     p_items=list(P_ITEMS), p_owners_expected=p_owners_expected, p_owners_checked=len(p_ok),
                     p_owners=[dict(case=o['case'], owner=o['owner'], ok=o in p_ok) for o in self.p_owners],
                     sealed={name: dict(digest=w[3]) for name, w in sorted(self.watch.items())},
-                    rechecks=self.rechecks, refusal=self.refusal, reasons=sorted(set(reasons)),
+                    rechecks=self.rechecks, p_sealed_rechecked=self.p_sealed_rechecked, refusal=self.refusal, reasons=sorted(set(reasons)),
                     complete=not reasons)
 
     # -- P owners
@@ -382,6 +409,7 @@ class Seal:
         record = dict(case=str(case if case is not None else getattr(owner, 'case', None)),
                       owner=getattr(owner, 'owner', None), items={})
         self.p_owners.append(record)
+        self._owners.append((owner, record))
         key = f'p{len(self.p_owners) - 1}'
 
         def check(item, condition, detail):
@@ -399,7 +427,8 @@ class Seal:
         check('p.dex', registered_root is not None and str(root) == registered_root and cached is c.dex,
               f'P reads the dex of {root} (cache object {"the checked one" if cached is c.dex else "another"}), '
               f'registered {registered_root}')
-        self._seal(f'{key}.dex_slot', slot, dex_content_sha256)
+        # The slot must keep handing out the checked object; its content is sealed once, as 'dex'.
+        self._seal(f'{key}.dex_slot', slot, id, unit_scoped=True)
         source = env._belief_set_source
         from pokezero import local_showdown as LS
         declared_config = getattr(LS, 'DeclaredSourceConfig', None)
@@ -410,11 +439,16 @@ class Seal:
                   and source.metadata.source_hash == REGISTERED_LINEAGE['source_hash']
                   and _source_payload_sha256(source) == REGISTERED_LINEAGE['source_payload_sha256'])
         else:
-            ok = source is c.source
+            # Witness runs: P keeps the checkout's cached default source (W reads the literal source); it must be the
+            # lineage's by recomputed content.
+            ok = (source is not None and source.metadata.source_hash == REGISTERED_LINEAGE['source_hash']
+                  and _source_payload_sha256(source) == REGISTERED_LINEAGE['source_payload_sha256'])
         check('p.belief_source', ok, f'P\'s config is a {type(env.config).__name__}; its belief set source is '
               + ('absent' if source is None else f'{source.metadata.source_hash} '
                  f'({"the" if source is c.source else "NOT the"} object W and D read)'))
-        self._seal(f'{key}.belief_source', lambda: env._belief_set_source, _source_payload_sha256)
+        # Declared: the same object as W's, whose content is sealed once ('source'); otherwise its own content.
+        self._seal(f'{key}.belief_source', lambda: env._belief_set_source,
+                   id if source is c.source else _source_payload_sha256, unit_scoped=True)
         check('p.vocabulary', env.config.category_vocab is c.vocabulary,
               'P\'s category vocabulary is not the object checked for W')
         node = env.config.node_binary
@@ -586,6 +620,7 @@ def _check(seal, consumed, registration, registration_sha256):
         _check_declared_prior(seal, c)
     else:
         _check_witness_prior(seal, c)
+        _check_isolation(seal, c)
 
     # actor: contract, pairing, padding
     _check_actor(seal, c, reg)
@@ -655,6 +690,28 @@ def _check_witness_prior(seal, c):
                   and slot is c.law_prior and tables_ok,
                   f'the witness prior (W and D) is not the uniform literal prior ({digest})', sha256=digest)
     seal._seal('prior.witness_slot', lambda: EDB._LAW_PRIORS.get(c.source.metadata.source_hash), prior_sha256)
+
+
+def _declared_keys():
+    """Where the declared source could be registered in this process: (registry name, the dict, its keys naming the
+    lineage's source hash)."""
+    from gpu_engine import device_set_posterior as DSP, engine_device_belief as EDB
+    from pokezero import recorded_encoder_runner as RER
+    h = REGISTERED_LINEAGE['source_hash']
+    return (('device_set_posterior._SOURCES', DSP._SOURCES, lambda k: k == h),
+            ('engine_device_belief._LAW_PRIORS', EDB._LAW_PRIORS, lambda k: k == h),
+            ('recorded_encoder_runner._K1_PRIORS', RER._K1_PRIORS, lambda k: isinstance(k, tuple) and k and k[0] == h))
+
+
+def _check_isolation(seal, c):
+    """Witness (custom-set) runs: the registries and caches the check seals belong to a process that never registered
+    the declared source (its source, its K1 prior, a law prior under its hash). Sealed: a later registration refuses."""
+    found = [name for name, registry, names_it in _declared_keys() if any(names_it(k) for k in list(registry))]
+    seal._require('process.isolation', not found and c.source.metadata.source_hash != REGISTERED_LINEAGE['source_hash'],
+                  f'the declared source is registered in this process: {found}', registries=[n for n, _, _ in _declared_keys()])
+    for name, registry, names_it in _declared_keys():
+        seal._seal(f'process.{name}', lambda registry=registry: registry,
+                   lambda r, names_it=names_it: sorted(repr(k) for k in list(r) if names_it(k)))
 
 
 def _check_actor(seal, c, reg):

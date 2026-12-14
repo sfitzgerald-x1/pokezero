@@ -364,16 +364,44 @@ def _uniform(source):
             for k, u in source.universes.items()}
 
 
-def test_witness_mode_counts_its_list_and_seals_the_literal_prior(real, env, monkeypatch):
-    from gpu_engine import engine_device_belief as EDB
-    prior = _uniform(real.source)
-    monkeypatch.setitem(EDB._LAW_PRIORS, real.source.metadata.source_hash, prior)
-    c = consumed(real, mode='witness', law=3, law_prior=prior, belief_tables=_law_tables(real, prior))
-    seal = CC.check_consumed(c, env.reg)
+@pytest.fixture
+def witness(real, env, monkeypatch):
+    """A literal source (the real one under another hash, as a custom-set run's literal source is) in a process where
+    the declared source was never registered."""
+    import dataclasses
+    from gpu_engine import device_set_posterior as DSP, engine_device_belief as EDB, public_belief
+    literal = dataclasses.replace(real.source, metadata=dataclasses.replace(real.source.metadata,
+                                                                            source_hash='0123456789abcdef'))
+    monkeypatch.delitem(DSP._SOURCES, real.source.metadata.source_hash)
+    monkeypatch.setitem(DSP._SOURCES, '0123456789abcdef', literal)
+    prior = _uniform(literal)
+    monkeypatch.setitem(EDB._LAW_PRIORS, '0123456789abcdef', prior)
+    compiled = public_belief.compile_source(literal)
+    sub = SimpleNamespace(compiled=compiled)
+    c = consumed(real, mode='witness', law=3, law_prior=prior, source=literal, compiled_source=compiled,
+                 belief_tables=_law_tables(sub, prior))
+    c.contract.belief_set_source_hash = '0123456789abcdef'
+    return SimpleNamespace(c=c, literal=literal, prior=prior, DSP=DSP, EDB=EDB)
+
+
+def test_witness_mode_counts_its_list_and_seals_the_literal_prior(real, env, witness, monkeypatch):
+    seal = CC.check_consumed(witness.c, env.reg)
     record = seal.final(p_owners_expected=0)
-    assert record['complete'] and record['checked_count'] == len(CC.EXPECTED_ITEMS['witness'])
-    monkeypatch.setitem(EDB._LAW_PRIORS, real.source.metadata.source_hash, dict(prior))
+    assert record['complete'], record['reasons']
+    assert record['checked_count'] == len(CC.EXPECTED_ITEMS['witness'])
+    monkeypatch.setitem(witness.EDB._LAW_PRIORS, '0123456789abcdef', dict(witness.prior))
     refuses('REFUSE_CONSUMED_MUTATED', 'prior.witness_slot', lambda: seal.recheck('case-1'))
+
+
+def test_witness_refuses_a_process_that_registered_the_declared_source(real, env, witness, monkeypatch):
+    monkeypatch.setitem(witness.DSP._SOURCES, real.source.metadata.source_hash, real.source)
+    refuses('REFUSE_CONSUMED_ISOLATION', 'process.isolation', lambda: CC.check_consumed(witness.c, env.reg))
+
+
+def test_witness_refuses_the_declared_source_registered_after_the_check(real, env, witness, monkeypatch):
+    seal = CC.check_consumed(witness.c, env.reg)
+    monkeypatch.setitem(witness.DSP._SOURCES, real.source.metadata.source_hash, real.source)
+    refuses('REFUSE_CONSUMED_MUTATED', 'process.device_set_posterior._SOURCES', lambda: seal.recheck('case-1'))
 
 
 # ----------------------------------------------------------------------------------------------------- every slot
