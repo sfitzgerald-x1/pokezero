@@ -45,6 +45,9 @@ class Simulator:
 
 def readers(encoder_root, set_posterior_law, self_moves):
     from dataclasses import replace
+    import jax
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
     from pokezero.dex import load_showdown_dex_cached
     from pokezero.randbat import load_gen3_randbat_source_cached
     from pokezero.randbat_vocab import gen3_category_vocabulary
