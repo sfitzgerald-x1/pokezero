@@ -22,6 +22,8 @@ import operator
 import struct
 from typing import Any
 
+from pokezero import replay_rules
+
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -177,6 +179,8 @@ MON_FIELDS = ("id", "level", "type0", "type1", "base_type0", "base_type1", "hp",
 INT_MON = frozenset(("level", "hp", "maxhp", "attack", "defense", "special_attack",
     "special_defense", "speed", "rest_turns", "sleep_turns"))
 CONDITIONAL_LAST = frozenset(("encore", "fakeout"))
+# Moves by which a knocked-off Pokemon can receive an item where the engine record allows it (Trick, Thief, Covet).
+ITEM_GIVING_MOVES = frozenset(("trick", "thief", "covet"))
 CONDITIONAL_DAMAGE = frozenset(("counter", "mirrorcoat", "focuspunch"))
 DYNAMIC_INVENTORY = frozenset(("transform", "mimic", "sketch", "metronome", "assist", "mirrormove", "naturepower"))
 SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hidden_power_power",
@@ -426,6 +430,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
                         "The native infatuation's source is the opposing active; a departed source awaiting its Update has no native representation")
     inventory = {_move(metadata, data, side, p, move) for side in range(2) for p in range(6)
                  for move in data["moves"][side][p]}
+    # The engine's own record (the carry is an engine state): whether a knocked-off Pokemon can receive an item again.
+    receives = replay_rules.engine_rules().knocked_off_item == "stripped_on_switch_in"
     use_last = bool(inventory & CONDITIONAL_LAST)
     use_damage = bool(inventory & CONDITIONAL_DAMAGE)
     if boundary == "suspended" and (use_last or use_damage):
@@ -508,6 +514,13 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             knocked = data.get("item_knocked", ((False,)*6,)*2)[side][p]
             if knocked not in (0, 1):
                 add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "Expected an explicit boolean knocked-off flag")
+            elif knocked and receives:
+                # The engine's record lets a knocked-off Pokemon hold a received item, which its next switch-in strips; the
+                # native engine has no itemKnockedOff, so it keeps the item there.
+                if data["item"][side][p]:
+                    add(path+".item_knocked", "KNOCKED_ITEM_STRIP_UNREPRESENTED", "Native has no itemKnockedOff; the received item of a knocked-off holder survives its next native switch-in, which Showdown strips")
+                elif inventory & ITEM_GIVING_MOVES:
+                    add(path+".item_knocked", "KNOCKED_ITEM_STRIP_UNREPRESENTED", "Native has no itemKnockedOff; an item this knocked-off Pokemon receives in-tree survives its next native switch-in, which Showdown strips")
             elif knocked and data["item"][side][p]:
                 add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "A knocked-off Pokemon holds no item")
             elif knocked and "trick" in inventory:

@@ -388,5 +388,37 @@ class ConstructorKnockedHolderTests(unittest.TestCase):
         with self.assertRaises(public_moves.SimulatorRevisionMismatch):cw.carry_tables({'vocabulary': {}}, catalog)
 
 
+
+# The native carry ------------------------------------------------------------------------------------------------------
+class NativeCarryKnockedTests(unittest.TestCase):
+    """future_state's native correspondence (native_input_from_jax, the production entry) for a knocked-off member under each
+    engine record. The native engine has no itemKnockedOff: under the successor's record a knocked-off holder of a received
+    item (or an in-tree item giver beside a knocked member) refuses as unrepresented; under the champion's record the state is
+    invalid and Trick beside a knocked member refuses as before."""
+
+    def codes(self, *, holding, giver, revision):
+        from pokezero import replay_rules
+        from gpu_engine import future_state as f
+        from test_gpu_engine_future_state import FAKE, fixture
+        data, meta = fixture()
+        meta['vocabulary']['moves'] = list(meta['vocabulary']['moves']) + ['trick']
+        data['item_knocked'][1][1] = True                                   # side 2's benched member, knocked off
+        if holding:data['item'][1][1] = 1                                   # ... and holding a received item
+        if giver:data['moves'][0][0] = [len(meta['vocabulary']['moves']) - 1, 1, 1, 1]
+        with patch.object(replay_rules, 'ENGINE_REVISION', revision):
+            out = f.native_input_from_jax(data, None, meta, module=FAKE)
+        return {g.code for g in out.gaps if g.field.endswith('item_knocked')} if isinstance(out, f.Refused) else set()
+
+    def test_the_successor_record_refuses_a_knocked_holder_as_unrepresented(self):
+        self.assertEqual(self.codes(holding=True, giver=False, revision=DECEMBER), {'KNOCKED_ITEM_STRIP_UNREPRESENTED'})
+        self.assertEqual(self.codes(holding=False, giver=True, revision=DECEMBER), {'KNOCKED_ITEM_STRIP_UNREPRESENTED'})
+        self.assertEqual(self.codes(holding=False, giver=False, revision=DECEMBER), set())
+
+    def test_the_champion_record_keeps_its_refusals(self):
+        self.assertEqual(self.codes(holding=True, giver=False, revision=APRIL), {'INVALID_KNOCKED_ITEM'})
+        self.assertEqual(self.codes(holding=False, giver=True, revision=APRIL), {'KNOCKED_ITEM_TRICK_UNREPRESENTED'})
+        self.assertEqual(self.codes(holding=False, giver=False, revision=APRIL), set())
+
+
 if __name__ == '__main__':
     unittest.main()
