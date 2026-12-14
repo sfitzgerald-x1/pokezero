@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import random
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable
 
 
 WIN, NATURAL_DRAW, LOSS, CAP = 1.0, 0.5, 0.0, 0.0
@@ -47,45 +47,70 @@ def _number(value: Any) -> bool:
     return type(value) is float or type(value) is int
 
 
+def _fields(value: Any, kind: type, names: tuple[str, ...]) -> tuple:
+    """The instance's own field values, read once from its ``__dict__`` after an exact-type check (a class attribute
+    cannot stand in for a field), for the caller to validate and then use."""
+    if type(value) is not kind:
+        raise ScorerError(f'scorer: a {kind.__name__} is required, not a {type(value).__name__}')
+    values = object.__getattribute__(value, '__dict__')
+    if type(values) is not dict or set(values) != set(names):
+        raise ScorerError(f'scorer: the {kind.__name__} does not carry exactly its fields')
+    return tuple(values[name] for name in names)
+
+
+def _spec(draws: Any, seed: Any, level: Any, order: Any) -> tuple[int, int, int, int]:
+    """(draws, seed, low, high), validated; every consumer reads these returned values."""
+    if not (_int(draws) and draws >= 2 and _int(seed) and seed >= 0):
+        raise ScorerError('scorer: the bootstrap needs an int draw count of at least two and a non-negative int seed')
+    if type(level) is not float or not 0 < level < 1:
+        raise ScorerError('scorer: the interval level is a float strictly between 0 and 1')
+    if type(order) is not tuple or len(order) != 2 or not all(map(_int, order)):
+        raise ScorerError('scorer: the interval order indices are two ints')
+    low, high = order
+    if not (0 <= low < high < draws and low + high == draws - 1):
+        raise ScorerError('scorer: the order indices must be symmetric within the draws')
+    if abs(low - draws * (1 - level) / 2) > .5:
+        raise ScorerError('scorer: the order indices do not give the declared interval level')
+    return draws, seed, low, high
+
+
+_SPEC_FIELDS = ('draws', 'seed', 'level', 'order')
+
+
 @dataclass(frozen=True)
 class ScorerSpec:
-    """The plan's scorer block, checked: the fixed score convention and the bootstrap's draws, seed and order indices."""
+    """The plan's scorer block, checked: the fixed score convention and the bootstrap's draws, seed and order indices.
+    Consumers re-read and re-check the instance's own values at each use (``_checked_spec``)."""
     draws: int
     seed: int
     level: float
     order: tuple[int, int]
 
     def __post_init__(self):
-        if not (_int(self.draws) and self.draws >= 2 and _int(self.seed) and self.seed >= 0):
-            raise ScorerError('scorer: the bootstrap needs an int draw count of at least two and a non-negative int seed')
-        if type(self.level) is not float or not 0 < self.level < 1:
-            raise ScorerError('scorer: the interval level is a float strictly between 0 and 1')
-        if type(self.order) is not tuple or len(self.order) != 2 or not all(map(_int, self.order)):
-            raise ScorerError('scorer: the interval order indices are two ints')
-        low, high = self.order
-        if not (0 <= low < high < self.draws and low + high == self.draws - 1):
-            raise ScorerError('scorer: the order indices must be symmetric within the draws')
-        if abs(low - self.draws * (1 - self.level) / 2) > .5:
-            raise ScorerError('scorer: the order indices do not give the declared interval level')
+        _checked_spec(self)
 
     @classmethod
     def from_plan(cls, block: Any) -> 'ScorerSpec':
         """A spec from the plan's scorer block, refusing any key, convention or type other than the declared ones."""
-        if type(block) is not dict or set(block) != set(SPEC_KEYS):
-            found = sorted(block) if type(block) is dict else []
-            raise ScorerError(f'scorer: the plan block must carry exactly {list(SPEC_KEYS)}, not {found}')
+        if type(block) is not dict or not all(type(key) is str for key in block) or set(block) != set(SPEC_KEYS):
+            raise ScorerError(f'scorer: the plan block must be a dict carrying exactly {list(SPEC_KEYS)}')
         convention = dict(win=WIN, natural_draw=NATURAL_DRAW, loss=LOSS, cap=CAP)
         for key, expected in convention.items():
             if not _number(block[key]) or block[key] != expected:
-                raise ScorerError(f'scorer: {key} scores {expected}, not {block[key]!r}')
-        if (block['cluster_score'] != 'mean_of_two_seats' or block['interval'] != 'percentile_bootstrap_whole_cluster'
-                or block['bootstrap_generator'] != GENERATOR):
-            raise ScorerError('scorer: only the two-seat cluster mean and the whole-cluster percentile bootstrap are '
-                              'implemented')
+                raise ScorerError(f'scorer: {key} scores {expected}')
+        named = dict(cluster_score='mean_of_two_seats', interval='percentile_bootstrap_whole_cluster',
+                     bootstrap_generator=GENERATOR)
+        if any(type(block[key]) is not str or block[key] != value for key, value in named.items()):
+            raise ScorerError('scorer: only the two-seat cluster mean and the whole-cluster percentile bootstrap from '
+                              'random.Random are implemented')
         order = block['interval_order_indices']
-        if type(order) is not list:
+        if type(order) is not list or not all(map(_int, order)):
             raise ScorerError('scorer: the interval order indices are a list of two ints')
         return cls(block['bootstrap_draws'], block['bootstrap_seed'], block['interval_level'], tuple(order))
+
+
+def _checked_spec(spec: Any) -> tuple[int, int, int, int]:
+    return _spec(*_fields(spec, ScorerSpec, _SPEC_FIELDS))
 
 
 @dataclass(frozen=True)
@@ -98,39 +123,54 @@ class Game:
     winner: int | None
 
 
-def game_score(game: Game) -> float:
-    """The candidate's score of one terminal game; a refused or malformed game is refused, never scored."""
-    if type(game) is not Game or not _int(game.cluster) or game.seat not in (0, 1) or type(game.seat) is not int:
-        raise ScorerError('scorer: a game is a Game with an int cluster and seat 0 or 1')
-    if game.status not in TERMINAL:
-        raise ScorerError(f'scorer: cluster {game.cluster} seat {game.seat} ended {game.status!r}; a refused or '
+_GAME_FIELDS = ('cluster', 'seat', 'status', 'winner')
+
+
+def _game(game: Any) -> tuple[int, int, str, float]:
+    """(cluster, seat, status, score) of one terminal game, read once and checked (exact types before any comparison);
+    a refused or malformed game is refused, never scored."""
+    cluster, seat, status, winner = _fields(game, Game, _GAME_FIELDS)
+    if not _int(cluster) or not _int(seat) or seat not in (0, 1) or type(status) is not str:
+        raise ScorerError('scorer: a game has an int cluster, seat 0 or 1 and a str status')
+    if status not in TERMINAL:
+        raise ScorerError(f'scorer: cluster {cluster} seat {seat} did not end COMPLETE or CAPPED; a refused or '
                           f'unfinished game leaves the match unscored')
-    if game.status == 'CAPPED':
-        if game.winner is not None:
-            raise ScorerError(f'scorer: capped game at cluster {game.cluster} seat {game.seat} records a winner')
-        return CAP
-    if type(game.winner) is not int or game.winner not in (0, 1, NATURAL_DRAW_WINNER):
-        raise ScorerError(f'scorer: complete game at cluster {game.cluster} seat {game.seat} has no valid winner')
-    if game.winner == NATURAL_DRAW_WINNER:
-        return NATURAL_DRAW
-    return WIN if game.winner == game.seat else LOSS
+    if status == 'CAPPED':
+        if winner is not None:
+            raise ScorerError(f'scorer: capped game at cluster {cluster} seat {seat} records a winner')
+        return cluster, seat, status, CAP
+    if not _int(winner) or winner not in (0, 1, NATURAL_DRAW_WINNER):
+        raise ScorerError(f'scorer: complete game at cluster {cluster} seat {seat} has no valid winner')
+    if winner == NATURAL_DRAW_WINNER:
+        return cluster, seat, status, NATURAL_DRAW
+    return cluster, seat, status, WIN if winner == seat else LOSS
+
+
+def game_score(game: Game) -> float:
+    """The candidate's score of one terminal game."""
+    return _game(game)[3]
+
+
+def _clusters(clusters: Iterable[int]) -> list[int]:
+    expected = list(clusters)
+    if not expected or not all(map(_int, expected)) or len(set(expected)) != len(expected):
+        raise ScorerError('scorer: the clusters are distinct ints, at least one')
+    return expected
 
 
 def cluster_scores(games: Iterable[Game], clusters: Iterable[int]) -> dict[int, float]:
     """{cluster: mean of its two seats} for exactly the expected clusters, each with one game per seat."""
-    expected = list(clusters)
-    if not expected or not all(map(_int, expected)) or len(set(expected)) != len(expected):
-        raise ScorerError('scorer: the expected clusters are distinct ints, at least one')
+    expected = _clusters(clusters)
     wanted = set(expected)
     seats: dict[int, dict[int, float]] = {}
     for game in games:
-        score = game_score(game)
-        if game.cluster not in wanted:
-            raise ScorerError(f'scorer: unexpected game at cluster {game.cluster}')
-        pair = seats.setdefault(game.cluster, {})
-        if game.seat in pair:
-            raise ScorerError(f'scorer: duplicate game at cluster {game.cluster} seat {game.seat}')
-        pair[game.seat] = score
+        cluster, seat, _, score = _game(game)
+        if cluster not in wanted:
+            raise ScorerError(f'scorer: unexpected game at cluster {cluster}')
+        pair = seats.setdefault(cluster, {})
+        if seat in pair:
+            raise ScorerError(f'scorer: duplicate game at cluster {cluster} seat {seat}')
+        pair[seat] = score
     missing = sorted(c for c in expected if set(seats.get(c, ())) != {0, 1})
     if missing:
         raise ScorerError(f'scorer: {len(missing)} clusters lack a game on a seat (first {missing[0]}); the match is '
@@ -140,17 +180,13 @@ def cluster_scores(games: Iterable[Game], clusters: Iterable[int]) -> dict[int, 
 
 def caps(games: Iterable[Game]) -> int:
     """How many games stopped at the request cap (scored 0 and reported separately)."""
-    count = 0
-    for game in games:
-        game_score(game)
-        count += game.status == 'CAPPED'
-    return count
+    return sum(_game(game)[2] == 'CAPPED' for game in games)
 
 
-def _rows(columns: tuple[Mapping[int, float], ...], clusters: Iterable[int]) -> list[tuple[float, ...]]:
-    order = sorted(clusters)
-    if not order or len(set(order)) != len(order) or not all(map(_int, order)):
-        raise ScorerError('scorer: the bootstrap needs distinct int clusters, at least one')
+def _rows(columns: tuple[Any, ...], clusters: Iterable[int]) -> list[tuple[float, ...]]:
+    if not all(type(column) is dict and all(map(_int, column)) for column in columns):
+        raise ScorerError('scorer: cluster scores are a dict of int cluster to score')
+    order = sorted(_clusters(clusters))
     rows = []
     for c in order:
         if any(c not in column for column in columns):
@@ -162,42 +198,39 @@ def _rows(columns: tuple[Mapping[int, float], ...], clusters: Iterable[int]) -> 
     return rows
 
 
-def _bootstrap(rows: list[tuple[float, ...]], spec: ScorerSpec) -> list[list[float]]:
-    """Per column, the sorted resampled means: one ``randrange(n)`` per resampled cluster, shared by every column."""
-    if type(spec) is not ScorerSpec:
-        raise ScorerError('scorer: a ScorerSpec is required')
+def _bootstrap(rows: list[tuple[float, ...]], draws: int, seed: int) -> list[list[float]]:
+    """Per column, the resampled means: one ``randrange(n)`` per resampled cluster, shared by every column."""
     n, width = len(rows), len(rows[0])
-    rng = random.Random(spec.seed)
-    draws: list[list[float]] = [[] for _ in range(width)]
-    for _ in range(spec.draws):
+    rng = random.Random(seed)
+    resampled: list[list[float]] = [[] for _ in range(width)]
+    for _ in range(draws):
         sums = [0.0] * width
         for _ in range(n):
             row = rows[rng.randrange(n)]
             for i in range(width):
                 sums[i] += row[i]
         for i in range(width):
-            draws[i].append(sums[i] / n)
-    return draws
+            resampled[i].append(sums[i] / n)
+    return resampled
 
 
-def summary(scores: Mapping[int, float], spec: ScorerSpec) -> dict[str, Any]:
+def summary(scores: dict[int, float], spec: ScorerSpec) -> dict[str, Any]:
     """Point score (mean of the cluster scores) and its whole-cluster percentile interval."""
-    rows = _rows((scores,), scores)
-    resampled, = _bootstrap(rows, spec)
-    ordered = sorted(resampled)
-    low, high = spec.order
+    draws, seed, low, high = _checked_spec(spec)
+    rows = _rows((scores,), list(scores) if type(scores) is dict else ())
+    ordered = sorted(_bootstrap(rows, draws, seed)[0])
     return dict(score=math.fsum(r[0] for r in rows) / len(rows), interval=[ordered[low], ordered[high]],
                 clusters=len(rows))
 
 
-def paired_difference(candidate: Mapping[int, float], reference: Mapping[int, float], clusters: Iterable[int],
+def paired_difference(candidate: dict[int, float], reference: dict[int, float], clusters: Iterable[int],
                       spec: ScorerSpec) -> dict[str, Any]:
     """Candidate minus reference on exactly ``clusters`` (each must be scored on both sides), with the same bootstrap:
     each draw resamples whole clusters once, and the difference is that draw's candidate mean minus its reference
     mean. The two sides' own intervals come from the same draws."""
+    draws, seed, low, high = _checked_spec(spec)
     rows = _rows((reference, candidate), clusters)
-    ref_draws, cand_draws = _bootstrap(rows, spec)
-    low, high = spec.order
+    ref_draws, cand_draws = _bootstrap(rows, draws, seed)
 
     def interval(values):
         ordered = sorted(values)
@@ -211,10 +244,10 @@ def paired_difference(candidate: Mapping[int, float], reference: Mapping[int, fl
                 reference=dict(score=ref_mean, interval=interval(ref_draws)), clusters=n)
 
 
-def common_clusters(*sides: Mapping[int, float]) -> list[int]:
+def common_clusters(*sides: dict[int, float]) -> list[int]:
     """The clusters scored on every side, ascending."""
-    if not sides:
-        raise ScorerError('scorer: at least one side is required')
+    if not sides or not all(type(side) is dict and all(map(_int, side)) for side in sides):
+        raise ScorerError('scorer: each side is a dict of int cluster to score')
     common = set(sides[0])
     for side in sides[1:]:
         common &= set(side)

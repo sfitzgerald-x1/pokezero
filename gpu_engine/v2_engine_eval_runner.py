@@ -313,10 +313,16 @@ def _refuse_declared_run(request):
                                       f'evaluate_declared, never by the original panels')
 
 
+_EXPECTATION_FIELDS = ('set_source', 'mechanics_revision', 'compiled_tree_sha256', 'dex_sha256',
+                       'category_vocabulary_binding', 'category_vocab_size', 'label_vocabulary_sha256',
+                       'set_posterior_law', 'set_posterior_law_sha256', 'self_moves', 'v5_calc_sha256')
+
+
 @dataclass(frozen=True)
 class DeclaredExpectations:
     """What a declared match must find, from the frozen plan, the run declaration and the verified runtime (never from
-    an archive). Every field is required and exactly typed; ``identity()`` is recorded in every receipt."""
+    an archive). Every field is required and exactly typed. Consumers never read these attributes: ``_expected`` reads
+    the instance's own values once, checks them, and returns the plain dict every consumer of one call uses."""
     set_source: str
     mechanics_revision: str
     compiled_tree_sha256: str
@@ -330,46 +336,68 @@ class DeclaredExpectations:
     v5_calc_sha256: str
 
     def __post_init__(self):
-        from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law
-        from pokezero import set_source as declared_source
-        context = 'declared expectations'
-        if (declared_source.check(self.set_source, context=context) is None
-                or declared_mechanics.check(self.mechanics_revision, context=context) is None):
-            raise DeclaredEvaluationError(f'{context}: a set source and a mechanics revision are both required')
-        if not all(_hex(getattr(self, name)) for name in _DIGESTS):
-            raise DeclaredEvaluationError(f'{context}: every digest is an exact sha256 hex str')
-        if (type(self.category_vocab_size) is not int or self.category_vocab_size <= 0
-                or type(self.self_moves) is not bool or law.check(self.set_posterior_law, context=context) is None):
-            raise DeclaredEvaluationError(f'{context}: a positive int vocabulary size, a bool self_moves and a declared '
-                                          f'posterior law are required')
-        if law.run_declaration(self.set_posterior_law, self.set_source) != (self.set_posterior_law,
-                                                                            self.set_posterior_law_sha256):
-            raise DeclaredEvaluationError(f'{context}: the posterior law hash is not the one its law and set source give')
-        record = declared_source.lineage(self.set_source)
-        if (self.category_vocabulary_binding, self.category_vocab_size, self.label_vocabulary_sha256) != (
-                record.category_vocabulary_binding, record.category_vocab_size, record.label_vocabulary_sha256):
-            raise DeclaredEvaluationError(f"{context}: the vocabularies are not set source '{self.set_source}''s lineage's")
-
-    def identity(self):
-        return asdict(self)
+        _expected(self)
 
     @classmethod
     def from_plan(cls, world, model_bindings, *, dex_sha256):
         """From a frozen plan's world and model-binding blocks and the verified runtime's dex digest."""
+        if type(world) is not dict or type(model_bindings) is not dict:
+            raise DeclaredEvaluationError('declared expectations: the plan blocks are dicts')
         b = model_bindings
         return cls(world['set_source'], world['mechanics_revision'], world['simulator_compiled_tree_sha256'],
                    dex_sha256, b['category_vocabulary_binding'], b['category_vocab_size'], b['label_vocabulary_sha256'],
                    b['set_posterior_law'], b['set_posterior_law_sha256'], b['self_moves'], b['v5_calc_sha256'])
 
 
+def _expected(expectations):
+    """The expectations' own values (the instance ``__dict__``, after an exact-type check), checked with exact types
+    before any comparison, as a fresh plain dict: what every consumer of the call reads."""
+    from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law
+    from pokezero import set_source as declared_source
+    context = 'declared expectations'
+    if type(expectations) is not DeclaredExpectations:
+        raise DeclaredEvaluationError(f'{context}: DeclaredExpectations are required')
+    values = object.__getattribute__(expectations, '__dict__')
+    if type(values) is not dict or set(values) != set(_EXPECTATION_FIELDS):
+        raise DeclaredEvaluationError(f'{context}: the expectations do not carry exactly their fields')
+    e = {name: values[name] for name in _EXPECTATION_FIELDS}
+    if type(e['set_source']) is not str or type(e['mechanics_revision']) is not str:
+        raise DeclaredEvaluationError(f'{context}: a set source and a mechanics revision are both required, as strs')
+    if not all(_hex(e[name]) for name in _DIGESTS):
+        raise DeclaredEvaluationError(f'{context}: every digest is an exact sha256 hex str')
+    if (type(e['category_vocab_size']) is not int or e['category_vocab_size'] <= 0 or type(e['self_moves']) is not bool
+            or type(e['set_posterior_law']) is not int):
+        raise DeclaredEvaluationError(f'{context}: a positive int vocabulary size, a bool self_moves and an int '
+                                      f'posterior law are required')
+    declared_source.check(e['set_source'], context=context)
+    declared_mechanics.check(e['mechanics_revision'], context=context)
+    law.check(e['set_posterior_law'], context=context)
+    if law.run_declaration(e['set_posterior_law'], e['set_source']) != (e['set_posterior_law'],
+                                                                        e['set_posterior_law_sha256']):
+        raise DeclaredEvaluationError(f'{context}: the posterior law hash is not the one its law and set source give')
+    record = declared_source.lineage(e['set_source'])
+    if (e['category_vocabulary_binding'], e['category_vocab_size'], e['label_vocabulary_sha256']) != (
+            record.category_vocabulary_binding, record.category_vocab_size, record.label_vocabulary_sha256):
+        raise DeclaredEvaluationError(f"{context}: the vocabularies are not set source '{e['set_source']}''s lineage's")
+    return e
+
+
+_PLAIN = (str, int, bool, type(None))
+
+
+def _shown(value):
+    """A value for a refusal message: shown only when it is exactly a plain scalar, else by its type's name."""
+    return repr(value) if type(value) in _PLAIN else f'a {type(value).__name__}'
+
+
 def _require_equal(checks):
     for where, name, found, expected in checks:
         if type(found) is not type(expected) or found != expected:
-            raise DeclaredEvaluationError(f'declared evaluation: the {where} has {name} {found!r}, but the expectation '
-                                          f'is {expected!r}')
+            raise DeclaredEvaluationError(f'declared evaluation: the {where} has {name} {_shown(found)}, but the '
+                                          f'expectation is {_shown(expected)}')
 
 
-def _verify_world(expectations, declaration, runtime, checkout):
+def _verify_world(expected, declaration, runtime, checkout):
     """(effective binding, declared model): every binding of the run declaration, the runtime document and the verified
     checkout equals the expectation (an absence on either side refuses), and so does the effective binding built from
     them against the registries."""
@@ -377,32 +405,32 @@ def _verify_world(expectations, declaration, runtime, checkout):
     from pokezero import declared_binding, mechanics_revision as declared_mechanics, posterior_law_flag as law
     from pokezero import set_source as declared_source
     from pokezero.v5_model import V5ModelConfig
-    e = expectations
-    if type(e) is not DeclaredExpectations:
-        raise DeclaredEvaluationError('declared evaluation: DeclaredExpectations are required')
+    e = expected   # the dict _expected returned, in this call
+    if type(e) is not dict:
+        raise DeclaredEvaluationError('declared evaluation: the checked expectations are required')
     source, revision = _declarations(declaration, context='run declaration')
     run_law = law.read_declaration(declaration, context='run declaration')
     model = V5ModelConfig.from_metadata(declaration['model'])
     run = SimpleNamespace(model=model, set_source=source, mechanics_revision=revision, set_posterior_law=run_law[0],
                           v5_calc_sha256=declaration.get('v5_calc_sha256'))
     _require_equal([
-        ('run declaration', 'set_source', source, e.set_source),
-        ('run declaration', 'mechanics_revision', revision, e.mechanics_revision),
-        ('run declaration', 'set_posterior_law', run_law[0], e.set_posterior_law),
-        ('run declaration', 'set_posterior_law_sha256', run_law[1], e.set_posterior_law_sha256),
-        ('run declaration', 'self_moves', declaration.get('self_moves', False), e.self_moves),
-        ('run declaration', 'v5_calc_sha256', run.v5_calc_sha256, e.v5_calc_sha256),
+        ('run declaration', 'set_source', source, e['set_source']),
+        ('run declaration', 'mechanics_revision', revision, e['mechanics_revision']),
+        ('run declaration', 'set_posterior_law', run_law[0], e['set_posterior_law']),
+        ('run declaration', 'set_posterior_law_sha256', run_law[1], e['set_posterior_law_sha256']),
+        ('run declaration', 'self_moves', declaration.get('self_moves', False), e['self_moves']),
+        ('run declaration', 'v5_calc_sha256', run.v5_calc_sha256, e['v5_calc_sha256']),
         ('run declaration', 'category_vocabulary_binding', model.category_vocabulary_sha256,
-         e.category_vocabulary_binding),
-        ('run declaration', 'category_vocab_size', model.category_vocab_size, e.category_vocab_size),
-        ('run declaration', 'label_vocabulary_sha256', model.label_vocabulary.sha256, e.label_vocabulary_sha256),
-        ('runtime', 'set_source', declared_source.runtime_declaration(runtime)[0], e.set_source),
+         e['category_vocabulary_binding']),
+        ('run declaration', 'category_vocab_size', model.category_vocab_size, e['category_vocab_size']),
+        ('run declaration', 'label_vocabulary_sha256', model.label_vocabulary.sha256, e['label_vocabulary_sha256']),
+        ('runtime', 'set_source', declared_source.runtime_declaration(runtime)[0], e['set_source']),
         ('runtime', 'mechanics_revision', declared_mechanics.read_declaration(runtime, context='runtime'),
-         e.mechanics_revision),
-        ('runtime', 'compiled_tree_sha256', runtime['showdown']['compiled_tree_sha256'], e.compiled_tree_sha256),
-        ('verified checkout', 'revision', checkout.revision, e.mechanics_revision),
-        ('verified checkout', 'compiled_tree_sha256', checkout.compiled_tree_sha256, e.compiled_tree_sha256),
-        ('verified checkout', 'dex_sha256', checkout.dex_sha256, e.dex_sha256),
+         e['mechanics_revision']),
+        ('runtime', 'compiled_tree_sha256', runtime['showdown']['compiled_tree_sha256'], e['compiled_tree_sha256']),
+        ('verified checkout', 'revision', checkout.revision, e['mechanics_revision']),
+        ('verified checkout', 'compiled_tree_sha256', checkout.compiled_tree_sha256, e['compiled_tree_sha256']),
+        ('verified checkout', 'dex_sha256', checkout.dex_sha256, e['dex_sha256']),
     ])
     binding = declared_binding.effective_binding(run, checkout, context='declared evaluation')
     identity = binding.identity()
@@ -417,16 +445,16 @@ def _verify_world(expectations, declaration, runtime, checkout):
     return binding, model
 
 
-def _world_identity(binding, expectations, *, belief_source_hash, constructor_tree_sha256):
+def _world_identity(binding, expected, *, belief_source_hash, constructor_tree_sha256):
     """Every binding of one declared world: the effective binding's identity plus the law hash, the belief source and
     the constructor metadata's compiled tree."""
-    return dict(binding.identity(), set_posterior_law_sha256=expectations.set_posterior_law_sha256,
+    return dict(binding.identity(), set_posterior_law_sha256=expected['set_posterior_law_sha256'],
                 belief_source_hash=belief_source_hash, constructor_compiled_tree_sha256=constructor_tree_sha256)
 
 
 @dataclass(frozen=True, eq=False)
 class _World:
-    expectations: object
+    expected: dict
     identity: dict
     contract: object
     model: object
@@ -438,32 +466,32 @@ class _World:
     engine: object
 
 
-def _declared_prepare(config, expectations, declaration):
+def _declared_prepare(config, expected, declaration):
     """The declared world, verified against the expectations. No champion is read or loaded."""
     from pokezero import declared_binding, v5_worker as worker
     from pokezero.category_vocab import CategoryVocabulary
     from pokezero.live_protocol_actor import ActorContract, _vocab_sha
     from pokezero.v5_phasec import category_binding
     from . import public_belief, transition
-    e = expectations
+    e = expected
     runtime = _artifact(config['runtime']).document()
     show = runtime['showdown']
     node = _artifact(show['node']).verify()
     if node.name != 'node':
         raise ValueError('pinned Node executable must have its normal name')
     os.environ['PATH'] = os.pathsep.join((str(node.parent), os.environ['PATH']))
-    contract = ActorContract.for_set_source(e.set_source, e.mechanics_revision)
+    contract = ActorContract.for_set_source(e['set_source'], e['mechanics_revision'])
     checkout = declared_binding.verify_mechanics_checkout(runtime, contract, context='declared evaluation runtime')
     binding, model = _verify_world(e, declaration, runtime, checkout)
     metadata = _artifact(config['constructor_metadata']).document()
     _require_equal([('constructor metadata', 'compiled tree', metadata['compiled_tree']['sha256'],
-                     e.compiled_tree_sha256)])
+                     e['compiled_tree_sha256'])])
     document = _artifact(runtime['category_vocabulary']).document()
     vocabulary = CategoryVocabulary(tuple(document['tokens']), document['oov_buckets'], document['aliases'])
     _require_equal([('runtime vocabulary', 'tokens digest', _vocab_sha(vocabulary), contract.category_vocab_sha256),
                     ('runtime vocabulary', 'category binding', category_binding(vocabulary),
-                     e.category_vocabulary_binding),
-                    ('runtime vocabulary', 'size', vocabulary.size, e.category_vocab_size)])
+                     e['category_vocabulary_binding']),
+                    ('runtime vocabulary', 'size', vocabulary.size, e['category_vocab_size'])])
     # set_source.load: every table rebuilt from the pin and the verified checkout and compared with the lineage
     source = worker.declared_tables(runtime, document, checkout=checkout).world.source
     _require_equal([('belief source', 'source hash', source.metadata.source_hash, contract.belief_set_source_hash)])
@@ -542,28 +570,28 @@ def _declared_actor(request, world, cache, *, role):
     from pokezero.checkpoint_self_moves import archive_self_moves
     from . import v5_model
     from .v5_live_protocol import archive_mechanics_revision, archive_set_source
-    e = world.expectations
+    e = world.expected
     context = f'declared {role} archive'
     # The archive's own declarations, read unbound only to refuse a difference by name before anything is loaded; the
     # bound comparison (digest, lineage vocabularies, calculator commitment) is v5_model.load's.
-    declared_source.require_equal(archive_set_source(request.archive_path), e.set_source, context=context)
-    declared_mechanics.require_equal(archive_mechanics_revision(request.archive_path), e.mechanics_revision,
+    declared_source.require_equal(archive_set_source(request.archive_path), e['set_source'], context=context)
+    declared_mechanics.require_equal(archive_mechanics_revision(request.archive_path), e['mechanics_revision'],
                                      context=context)
     params, model_config, actor = v5_model.load(request.archive_path,
         expected_archive_sha256=request.snapshot.archive_sha256,
         expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,
-        expected_category_vocabulary_sha256=e.category_vocabulary_binding,
-        expected_label_vocabulary_sha256=e.label_vocabulary_sha256, enable_v5=True,
-        expected_set_source=e.set_source, expected_mechanics_revision=e.mechanics_revision,
-        expected_v5_calc_sha256=e.v5_calc_sha256)
+        expected_category_vocabulary_sha256=e['category_vocabulary_binding'],
+        expected_label_vocabulary_sha256=e['label_vocabulary_sha256'], enable_v5=True,
+        expected_set_source=e['set_source'], expected_mechanics_revision=e['mechanics_revision'],
+        expected_v5_calc_sha256=e['v5_calc_sha256'])
     if model_config != world.model or v5_run._sha(model_config.metadata()) != request.snapshot.model_sha256:
         raise DeclaredEvaluationError(f'{context}: the model differs from the run declaration or the milestone')
     law.require_equal_declaration(law.read_declaration(actor, context=context),
-                                  (e.set_posterior_law, e.set_posterior_law_sha256), context=context)
-    _require_equal([(role + ' archive', 'self_moves', archive_self_moves(actor), e.self_moves)])
+                                  (e['set_posterior_law'], e['set_posterior_law_sha256']), context=context)
+    _require_equal([(role + ' archive', 'self_moves', archive_self_moves(actor), e['self_moves'])])
     contract = replace(world.contract, checkpoint_sha256=request.snapshot.checkpoint_sha256,
-                       model_config_sha256=request.snapshot.model_sha256, self_moves=e.self_moves,
-                       set_posterior_law=e.set_posterior_law)
+                       model_config_sha256=request.snapshot.model_sha256, self_moves=e['self_moves'],
+                       set_posterior_law=e['set_posterior_law'])
     tables = cache.tables(world, contract)
     choose = None if role == 'candidate' else _v5_opponent(model_config, tables.device)
     return _Side(_canon(world.identity), choose, params, model_config, contract, tables, asdict(request.snapshot))
@@ -642,20 +670,25 @@ def _attempt_state(path):
         present[0] if present else None, 'open')
 
 
+def _holder(lease):
+    """The owner token a match's owner file names, or None when it has none."""
+    try:
+        record = _read(lease)
+    except FileNotFoundError:
+        return None
+    if type(record) is not dict or set(record) != {'owner'} or type(record['owner']) is not str:
+        raise DeclaredEvaluationError(f'{lease.parent.name}: the owner file is malformed')
+    return record['owner']
+
+
 def _release(attempt):
     lease = attempt.match_dir / OWNER_FILE
-    try:
-        if _read(lease)['owner'] == attempt.owner:
-            lease.unlink()
-    except FileNotFoundError:
-        pass
+    if _holder(lease) == attempt.owner:
+        lease.unlink(missing_ok=True)
 
 
 def _owned(attempt):
-    try:
-        holder = _read(attempt.match_dir / OWNER_FILE)['owner']
-    except FileNotFoundError:
-        holder = None
+    holder = _holder(attempt.match_dir / OWNER_FILE)
     if holder != attempt.owner or _attempt_state(attempt.path) != 'open':
         raise DeclaredEvaluationError(f'{attempt.path.name}: no longer owned by {attempt.owner!r} (now {holder!r}); '
                                       f'its outcome is not published')
@@ -667,29 +700,32 @@ def begin_attempt(match_dir, identity, *, owner, reclaim=None):
     Another live owner is a conflict, reported by name. ``reclaim`` names a previous owner the caller knows has ended;
     its open attempt is then kept and marked interrupted, never merged. A complete or failed attempt ends the match:
     it is never rerun. An attempt with another identity belongs to another evaluator or milestone and refuses."""
-    if type(owner) is not str or not re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', owner) or reclaim == owner:
-        raise DeclaredEvaluationError('attempt: an owner is a short token of letters, digits and ._:-, not the reclaimed one')
+    token = re.compile(r'[A-Za-z0-9._:-]{1,128}')
+    if (type(owner) is not str or not token.fullmatch(owner)
+            or reclaim is not None and (type(reclaim) is not str or not token.fullmatch(reclaim) or reclaim == owner)):
+        raise DeclaredEvaluationError('attempt: an owner (and a reclaimed owner) is a short token of letters, digits '
+                                      'and ._:-, and the two differ')
     match_dir = Path(match_dir)
     match_dir.mkdir(parents=True, exist_ok=True)
     lease = match_dir / OWNER_FILE
     if reclaim is not None:
-        try:
-            holder = _read(lease)['owner']
-        except FileNotFoundError:
-            raise DeclaredEvaluationError(f'match {match_dir.name}: nothing to reclaim, it has no owner') from None
+        holder = _holder(lease)
+        if holder is None:
+            raise DeclaredEvaluationError(f'match {match_dir.name}: nothing to reclaim, it has no owner')
         if holder != reclaim:
             raise DeclaredEvaluationError(f'match {match_dir.name}: owned by {holder!r}, not by {reclaim!r}')
         lease.unlink()
     try:
         _write_once(lease, dict(owner=owner))
     except FileExistsError:
-        raise DeclaredEvaluationError(f"match {match_dir.name}: owned by {_read(lease)['owner']!r}; an overlapping job "
-                                      f"is refused") from None
+        raise DeclaredEvaluationError(f'match {match_dir.name}: owned by {_holder(lease)!r}; an overlapping job '
+                                      f'is refused') from None
     attempt = Attempt(match_dir, match_dir, 0, owner)
     try:
         attempts = _attempts(match_dir)
         for number, path in attempts:
-            if (path / 'start.json').exists() and _read(path / 'start.json')['identity'] != identity:
+            start = _read(path / 'start.json') if (path / 'start.json').exists() else None
+            if start is not None and (type(start) is not dict or start.get('identity') != identity):
                 raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
             state = _attempt_state(path)
             if state in ('complete', 'failed'):
@@ -742,10 +778,15 @@ def scored_attempt(match_dir, identity):
         if _attempt_state(path) != 'complete':
             continue
         receipt, start = _read(path / 'receipt.json'), _read(path / 'start.json')
+        clusters = receipt.get('clusters') if type(receipt) is dict else None
+        if (type(start) is not dict or type(clusters) is not list or len(clusters) != 2
+                or not all(type(c) is int for c in clusters) or type(receipt.get('games')) is not list
+                or not all(type(g) is dict for g in receipt['games'])):
+            raise DeclaredEvaluationError(f'{path.name}: the attempt record or receipt is malformed')
         if (receipt.get('schema') != DECLARED_RECEIPT_SCHEMA or receipt.get('identity') != identity
                 or start['identity'] != identity or receipt.get('attempt') != dict(number=number, owner=start['owner'])):
             raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
-        if _score(receipt['games'], range(*receipt['clusters']), receipt['scorer']) != receipt['result']:
+        if _score(receipt['games'], range(*clusters), receipt.get('scorer')) != receipt.get('result'):
             raise DeclaredEvaluationError(f'{path.name}: its result does not re-score from its terminal evidence')
         return receipt
     return None
@@ -761,10 +802,11 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_s
     import jax
     from pokezero import v5_deferred_evaluation as deferred
     start = time.perf_counter()
-    if type(expectations) is not DeclaredExpectations:
-        raise DeclaredEvaluationError('declared evaluation: DeclaredExpectations are required')
-    bindings = {} if bindings is None else bindings
-    if type(bindings) is not dict or not all(type(k) is str and _hex(v) for k, v in bindings.items()):
+    expected = _expected(expectations)   # read and checked once; everything below reads this dict
+    if bindings is not None and type(bindings) is not dict:
+        raise DeclaredEvaluationError('declared evaluation: bindings map names to sha256 hex strs')
+    bindings = {} if bindings is None else dict(bindings)
+    if not all(type(k) is str and _hex(v) for k, v in bindings.items()):
         raise DeclaredEvaluationError('declared evaluation: bindings map names to sha256 hex strs')
     request = deferred.read_owned_milestone(dispatch)
     match_dir = Path(match_dir).resolve()
@@ -777,7 +819,7 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_s
         raise DeclaredEvaluationError('declared evaluation: an anchor is an earlier milestone of the same run')
     identity = dict(dispatch_sha256=dispatch.sha256, opponent_dispatch_sha256=None if opponent is None else
                     opponent.sha256, config_sha256=config_ref.sha256, engine_source_sha=source_sha, precision='float32',
-                    batch_size=batch_size, expectations=expectations.identity(), bindings=bindings)
+                    batch_size=batch_size, expectations=dict(expected), bindings=bindings)
     if receipt := scored_attempt(match_dir, identity):
         return receipt
     declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
@@ -793,7 +835,7 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_s
         raise DeclaredEvaluationError('declared evaluation: a positive int request cap and an int first cluster')
     from .eval_scorer import ScorerSpec
     ScorerSpec.from_plan(config['scorer'])   # refuse a malformed scorer before anything is built
-    world = _declared_prepare(config, expectations, declaration)
+    world = _declared_prepare(config, expected, declaration)
     cache = _TableCache(_compile_declared_tables)
     candidate = _declared_actor(request, world, cache, role='candidate')
     rival = _max_damage_side(world) if anchor is None else _declared_actor(anchor, world, cache, role='anchor')

@@ -123,13 +123,13 @@ class _Checkouts(unittest.TestCase):
 
     def verify(self, label, *, declaration=None, runtime=None, expectations=None):
         with mock.patch('pokezero.v5_model.V5ModelConfig.from_metadata', return_value=_model()):
-            return runner._verify_world(expectations or self.expectations(label),
+            return runner._verify_world(runner._expected(expectations or self.expectations(label)),
                                         declaration or _declaration(self.heads[label]),
                                         runtime or self.runtime(label), self.checkout(label))
 
     def world(self, label):
         binding, _ = self.verify(label)
-        identity = runner._world_identity(binding, self.expectations(label),
+        identity = runner._world_identity(binding, runner._expected(self.expectations(label)),
                                           belief_source_hash=set_source.LINEAGES[DEC].source_hash,
                                           constructor_tree_sha256=TREE)
         return NS(identity=identity, engine=NS(struggle=0), metadata={'vocabulary': {'moves': []}}, dex=self.dex)
@@ -145,7 +145,7 @@ class ExpectationTests(unittest.TestCase):
     def test_every_binding_is_required_and_exactly_typed(self):
         with _registered(REV):
             expected = _expectations()
-            self.assertEqual(expected.identity()['mechanics_revision'], REV)
+            self.assertEqual(runner._expected(expected)['mechanics_revision'], REV)
             bad = {
                 'no set source': dict(set_source=None), 'no mechanics revision': dict(revision=None),
                 'an unregistered revision': dict(revision=OTHER_REV), 'no compiled tree': dict(compiled_tree_sha256=None),
@@ -159,6 +159,35 @@ class ExpectationTests(unittest.TestCase):
             for label, overrides in bad.items():
                 with self.subTest(label=label), self.assertRaises(ValueError):
                     _expectations(**overrides)
+
+    def test_consumers_read_the_checked_values_not_the_attributes(self):
+        class Name(str):
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+            __hash__ = str.__hash__
+
+        with _registered(REV):
+            expected = _expectations()
+            with mock.patch.object(runner.DeclaredExpectations, 'set_source', property(lambda self: 'other'),
+                                   create=True):
+                self.assertEqual(expected.set_source, 'other')                  # visible to attribute access
+                self.assertEqual(runner._expected(expected)['set_source'], DEC)  # never read by a consumer
+            changed = _expectations()
+            object.__setattr__(changed, 'dex_sha256', 'D' * 64)
+            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'every digest'):
+                runner._expected(changed)
+            extra = _expectations()
+            object.__setattr__(extra, 'extra', 1)
+            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'exactly their fields'):
+                runner._expected(extra)
+            for label, overrides in (('a str-subclass set source', dict(set_source=Name(DEC))),
+                                     ('a str-subclass revision', dict(revision=Name(REV)))):
+                with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                    _expectations(**overrides)
+            with self.assertRaises(runner.DeclaredEvaluationError):
+                runner._expected(NS(**{k: getattr(expected, k) for k in runner._EXPECTATION_FIELDS}))
+            self.assertEqual(runner._shown(object()), 'a object')
+            self.assertEqual(runner._shown('x'), "'x'")
 
     def test_expectations_from_the_plan_blocks(self):
         with _registered(REV):
@@ -206,7 +235,7 @@ class WorldVerificationTests(_Checkouts):
         with mock.patch('pokezero.v5_model.V5ModelConfig.from_metadata',
                         return_value=NS(**dict(vars(_model()), category_vocab_size=916))):
             with self.assertRaisesRegex(ValueError, 'run declaration has category_vocab_size 916'):
-                runner._verify_world(self.expectations('a'), decl, rt, self.checkout('a'))
+                runner._verify_world(runner._expected(self.expectations('a')), decl, rt, self.checkout('a'))
 
 
 class RoutingTests(unittest.TestCase):
@@ -227,7 +256,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_an_april_archive_is_refused_in_declared_mode_before_any_load(self):
         from gpu_engine import v5_model
-        world = NS(expectations=_expectations())
+        world = NS(expected=runner._expected(_expectations()))
         cases = {'an April archive': ({}, "built on set source 'pinned'"),
                  'December sets on April mechanics': (self.declared_metadata(None), "built on mechanics revision the champion's"),
                  'another mechanics revision': (self.declared_metadata(OTHER_REV), f'built on mechanics revision {OTHER_REV}')}

@@ -4,6 +4,7 @@ and the whole-cluster bootstrap's determinism. Pure Python; no engine, model or 
 import math
 import random
 import unittest
+import unittest.mock
 
 from gpu_engine import eval_scorer as S
 from gpu_engine.eval_scorer import Game, ScorerError, ScorerSpec
@@ -181,9 +182,10 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(first, again)   # insertion order does not matter: clusters are resampled in ascending order
         self.assertEqual(S.summary(scores, _small(bootstrap_seed=TEST_SEED + 1))['score'], first['score'])
         rows = [(scores[c],) for c in sorted(scores)]
-        draws = S._bootstrap(rows, _small())
-        self.assertEqual(draws, S._bootstrap(rows, _small()))
-        self.assertNotEqual(draws, S._bootstrap(rows, _small(bootstrap_seed=TEST_SEED + 1)))
+        spec = _small()
+        draws = S._bootstrap(rows, spec.draws, spec.seed)
+        self.assertEqual(draws, S._bootstrap(rows, spec.draws, spec.seed))
+        self.assertNotEqual(draws, S._bootstrap(rows, spec.draws, spec.seed + 1))
 
     def test_the_registered_draw_count_and_indices_are_used(self):
         scores = self.scores(count=11)
@@ -246,6 +248,64 @@ class PairedDifferenceTests(unittest.TestCase):
     def test_a_spec_is_required(self):
         with self.assertRaisesRegex(ScorerError, 'ScorerSpec is required'):
             S.paired_difference({1: 1.0}, {1: 1.0}, [1], _block())
+
+
+class HostileInputTests(unittest.TestCase):
+    """Consumers read the values that were validated, in the same call: exact types before any comparison, fields read
+    from the instance itself, and no representation of an untrusted value in a refusal."""
+
+    def test_a_class_attribute_cannot_stand_in_for_a_games_field(self):
+        game, mirror = Game(1, 1, 'COMPLETE', 1), Game(1, 0, 'COMPLETE', 0)
+        with unittest.mock.patch.object(Game, 'winner', property(lambda self: 2), create=True):
+            self.assertEqual(game.winner, 2)                 # the shadow is visible to attribute access
+            self.assertEqual(S.game_score(game), 1.0)        # but the score reads the game's own value
+            self.assertEqual(S.cluster_scores([game, mirror], [1]), {1: 1.0})
+
+    def test_a_spec_changed_after_validation_is_refused_at_use(self):
+        spec = _small()
+        object.__setattr__(spec, 'order', (0, 199))
+        with self.assertRaisesRegex(ScorerError, 'interval level'):
+            S.summary({1: 1.0}, spec)
+        spec = _small()
+        object.__setattr__(spec, 'extra', 1)
+        with self.assertRaisesRegex(ScorerError, 'exactly its fields'):
+            S.paired_difference({1: 1.0}, {1: 1.0}, [1], spec)
+
+    def test_subclasses_and_non_exact_values_are_refused(self):
+        class Status(str):
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+            __hash__ = str.__hash__
+
+        class Scores(dict):
+            def __getitem__(self, key):
+                return 1.0
+
+        class Hostile:
+            def __repr__(self):
+                raise RuntimeError('represented')
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+            __hash__ = object.__hash__
+
+        def sub_game():
+            return type('SubGame', (Game,), {})(1, 0, 'COMPLETE', 0)
+
+        refused = {
+            'a str-subclass status': lambda: S.game_score(Game(1, 0, Status('COMPLETE'), 0)),
+            'a Game subclass': lambda: S.game_score(sub_game()),
+            'a dict-subclass score map': lambda: S.summary(Scores({1: .5}), _small()),
+            'a non-int cluster key': lambda: S.summary({Hostile(): .5}, _small()),
+            'a hostile winner': lambda: S.game_score(Game(1, 0, 'COMPLETE', Hostile())),
+            'a hostile plan key': lambda: ScorerSpec.from_plan({Hostile(): 1, **_block()}),
+            'a hostile plan value': lambda: ScorerSpec.from_plan(_block(interval=Hostile())),
+            'a hostile generator': lambda: ScorerSpec.from_plan(_block(bootstrap_generator=Status(S.GENERATOR))),
+            'hostile order indices': lambda: ScorerSpec.from_plan(_block(interval_order_indices=[Hostile(), 3799])),
+            'a hostile common side': lambda: S.common_clusters({Hostile(): 1.0}),
+        }
+        for label, call in refused.items():
+            with self.subTest(label=label), self.assertRaises(ScorerError):
+                call()
 
 
 if __name__ == '__main__':
