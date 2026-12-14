@@ -27,6 +27,7 @@ class Role(NamedTuple):
     role: str                         # the template role substituted (OURS, FOE, ...)
     precondition: str                 # a name in PRECONDITIONS
     slot_wise: bool = False           # one unit per qualifying slot of the variant (the slot's move fills MOVE)
+    pick: str = ''                    # else: a SLOT_PRECONDITIONS name whose FIRST qualifying slot fills MOVE
 
 
 class Branch(NamedTuple):
@@ -91,6 +92,7 @@ PRECONDITIONS: Mapping[str, Callable] = {
     'curse_nonghost': lambda row, census: 'curse' in row['moves'] and 'Ghost' not in (row.get('types') or ()),
     'hidden_power': lambda row, census: any(m.startswith('hiddenpower') for m in row['moves']),
     'recoil_user': lambda row, census: bool({'doubleedge', 'volttackle'} & set(row['moves'])),
+    'sleep_talker_with_call': lambda row, census: 'sleeptalk' in row['moves'],
     'rough_skin': lambda row, census: row['ability'] == 'roughskin',
     'encorer': lambda row, census: 'encore' in row['moves'],
     'sun_setter': lambda row, census: row['ability'] == 'drought' or 'sunnyday' in row['moves'],
@@ -116,6 +118,9 @@ SLOT_PRECONDITIONS: Mapping[str, Callable] = {
     'cost_allyteam': lambda row, census, m: _plain_move(census, m) and 'pressure:none(allyTeam)' in _classes(census, m),
     'cost_mustpressure': lambda row, census, m: _plain_move(census, m) and 'pressure:mustpressure' in _classes(census, m),
     'cost_foeside': lambda row, census, m: _plain_move(census, m) and 'pressure:none(foeSide)' in _classes(census, m),
+    'recoil_move': lambda row, census, m: m in ('doubleedge', 'volttackle'),
+    'hidden_power_slot': lambda row, census, m: m.startswith('hiddenpower'),
+    'talk_any_call': lambda row, census, m: _talkable(census, m),
     'talk_foe_call': lambda row, census, m: _talkable(census, m) and _foe_paid(row, census, m),
     'talk_nonfoe_call': lambda row, census, m: _talkable(census, m) and not _foe_paid(row, census, m),
 }
@@ -138,7 +143,7 @@ BRANCHES = (
            'a foe-side move flagged mustpressure (Spikes): pays Pressure', 'S-PP.effective own, Spikes into Pressure'),
     Branch('MOVE_COST_FOESIDE', 'MOVE_COST_FOESIDE', (Role('OURS', 'any', True),), P,
            'a foe-side move without mustpressure: no Pressure charge', 'S-PP.effective own'),
-    Branch('MOVE_COST_HIDDENPOWER', 'MOVE_COST_HIDDENPOWER', (Role('OURS', 'hidden_power'),), P,
+    Branch('MOVE_COST_HIDDENPOWER', 'MOVE_COST_HIDDENPOWER', (Role('OURS', 'hidden_power', True),), P,
            "Hidden Power: the move line says 'Hidden Power', the request id is 'hiddenpower'", 'S-PP.effective own, Hidden Power'),
     Branch('CURSE_GHOST', 'CURSE_GHOST', (Role('OURS', 'curse_ghost'),), P,
            'Curse used by a Ghost targets the foe (pays Pressure)', 'S-PP.effective own, Ghost Curse'),
@@ -146,7 +151,7 @@ BRANCHES = (
            'Curse used by a non-Ghost retargets to the user (no Pressure)', 'S-PP.effective own, non-Ghost Curse'),
     # acquisition and loss
     Branch('ACQUIRED_PRESSURE_GAIN_TRANSFORM', 'ACQUIRED_PRESSURE_GAIN_TRANSFORM',
-           (Role('FOE', 'transform_user_nonholder'), Role('OURS', 'holder_with_plain_pressure_move')), ('-',),
+           (Role('FOE', 'transform_user_nonholder'), Role('OURS', 'holder_with_plain_pressure_move', pick='cost_target')), ('-',),
            'a foe Transforms into our Pressure holder (silent), we attack it and faint before the next request',
            'S-PP.effective own after a foe Transform, fainted member'),
     Branch('ACQUIRED_PRESSURE_LOSS_TRANSFORM', 'ACQUIRED_PRESSURE_LOSS_TRANSFORM',
@@ -162,7 +167,7 @@ BRANCHES = (
            (Role('OURS', 'tracer'), Role('FOE2', 'transform_user_nonholder')), ('-',),
            'our tracer copies a foe Pressure (announced); a foe Transform user then copies it from us silently; '
            'our next attack pays two, and we faint', 'S-PP.effective own, Trace then Transform'),
-    Branch('TRACE_PRESSURE', 'TRACE_PRESSURE', (Role('FOE', 'tracer'), Role('OURS', 'holder_with_plain_pressure_move')), ('-',),
+    Branch('TRACE_PRESSURE', 'TRACE_PRESSURE', (Role('FOE', 'tracer'), Role('OURS', 'holder_with_plain_pressure_move', pick='cost_target')), ('-',),
            'a foe Trace holder copies our Pressure (announced before turn 1)', 'S-PP.effective own after Trace'),
     Branch('ACQUISITION_RESET', 'ACQUISITION_RESET', (Role('FOE', 'transform_user_nonholder'),), ('-',),
            'a foe that acquired Pressure switches out and back: Pressure gone', 'S-PP.effective own'),
@@ -195,12 +200,12 @@ BRANCHES = (
            'Sleep Talk calls a foe-targeted move: the caller pays (plus Pressure); the call pays nothing', 'S-PP.effective own, Sleep Talk'),
     Branch('CALLER_SLEEPTALK_NONFOE_CALL', 'CALLER_SLEEPTALK_NONFOE_CALL', (Role('OURS', 'sleep_talker', True),), P,
            'Sleep Talk calls a self or status move', 'S-PP.effective own, Sleep Talk'),
-    Branch('CALLER_SLEEPTALK_ZERO_PP', 'CALLER_SLEEPTALK_ZERO_PP', (Role('OURS', 'sleep_talker'),), P,
+    Branch('CALLER_SLEEPTALK_ZERO_PP', 'CALLER_SLEEPTALK_ZERO_PP', (Role('OURS', 'sleep_talker', True),), P,
            'Sleep Talk picks a move with no PP (cant nopp)', 'S-PP.effective own'),
     Branch('PURSUIT_SWITCH', 'PURSUIT_SWITCH', (Role('OURS', 'pursuer'),), P,
            'our Pursuit hits a switching foe ([from] Pursuit), faint before the next request', 'S-PP.effective own, Pursuit'),
     Branch('ENCORED', 'ENCORED', (Role('FOE', 'encorer'),), ('-',), 'our Pokemon is encored, then faints', 'S-PP.effective own'),
-    Branch('INTERRUPT_RECOIL', 'INTERRUPT_RECOIL', (Role('OURS', 'recoil_user'),), P,
+    Branch('INTERRUPT_RECOIL', 'INTERRUPT_RECOIL', (Role('OURS', 'recoil_user', True),), P,
            'our recoil move KOs us after paying', 'S-PP.effective own, fainted'),
     Branch('INTERRUPT_CONTACT', 'INTERRUPT_CONTACT', (Role('FOE', 'rough_skin'),), ('-',),
            'Rough Skin KOs our attacker after paying', 'S-PP.effective own, fainted'),
@@ -214,6 +219,8 @@ SLOT_RULE = {
     'MOVE_COST_TARGET': 'cost_target', 'MOVE_COST_SELF': 'cost_self', 'MOVE_COST_ALLYTEAM': 'cost_allyteam',
     'MOVE_COST_MUSTPRESSURE': 'cost_mustpressure', 'MOVE_COST_FOESIDE': 'cost_foeside',
     'CALLER_SLEEPTALK_FOE_CALL': 'talk_foe_call', 'CALLER_SLEEPTALK_NONFOE_CALL': 'talk_nonfoe_call',
+    'CALLER_SLEEPTALK_ZERO_PP': 'talk_any_call', 'INTERRUPT_RECOIL': 'recoil_move',
+    'MOVE_COST_HIDDENPOWER': 'hidden_power_slot',
 }
 
 
@@ -245,6 +252,11 @@ def fillers(branch: Branch, census) -> list[tuple]:
             if role.slot_wise:
                 rule = SLOT_PRECONDITIONS[SLOT_RULE[branch.name]]
                 options += [(role.role, row_id(row), move) for move in row['moves'] if rule(row, census, move)]
+            elif role.pick:
+                rule = SLOT_PRECONDITIONS[role.pick]
+                first = next((m for m in row['moves'] if rule(row, census, m)), None)
+                if first is not None:
+                    options.append((role.role, row_id(row), first))
             else:
                 options.append((role.role, row_id(row), None))
         choices.append(options)

@@ -138,6 +138,45 @@ class CensusInputError(ValueError):
     pass
 
 
+NODE_VERSION = 'v22.22.2'
+
+
+def node_identity() -> dict:
+    """The Node that runs the simulator, selected by ABSOLUTE PATH at NODE_VERSION (POKEZERO_NODE, else the PATH node,
+    which must be the same binary: the source verification's own Node calls use the PATH one). Refused otherwise."""
+    import os
+    import shutil
+    import subprocess
+    declared = os.environ.get('POKEZERO_NODE')
+    found = shutil.which('node')
+    path = declared or found
+    if not path or not Path(path).is_absolute() and declared:
+        raise CensusInputError('REFUSE_NODE_IDENTITY: no Node selected by absolute path')
+    path = str(Path(path).resolve())
+    if found is None or str(Path(found).resolve()) != path:
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: the PATH node is not {path}')
+    try:
+        version = subprocess.run([path, '--version'], capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: {path} does not run ({type(error).__name__})') from None
+    if version != NODE_VERSION:
+        raise CensusInputError(f'REFUSE_NODE_IDENTITY: {path} is {version}, not {NODE_VERSION}')
+    return {'node_path': path, 'node_sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(), 'node_version': version}
+
+
+def _run_node(node: Mapping, script: str, *args: str) -> Any:
+    import subprocess
+    failures = []
+    for attempt, timeout in enumerate((120, 240), 1):
+        try:
+            result = subprocess.run([node['node_path'], '-e', script, *args], check=True, capture_output=True, text=True,
+                                    timeout=timeout)
+            return json.loads(result.stdout)
+        except (subprocess.SubprocessError, OSError, ValueError) as error:
+            failures.append(f'attempt {attempt}: {type(error).__name__}')
+    raise CensusInputError('the effect scan failed: ' + '; '.join(failures))
+
+
 def _sha(value: Any) -> str:
     text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(text.encode()).hexdigest()
@@ -251,7 +290,6 @@ def move_classes(signature: Mapping) -> list[str]:
 
 
 def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage=None) -> dict:
-    from pokezero.node_json import run_node_json
     rows = []
     for key, universe in source.universes.items():
         species_weights = weights.species[key] if weights is not None else None
@@ -271,10 +309,8 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
               'items': sorted({r['item'] for r in rows if r['item']})}
     if not (mechanics_root / 'dist' / 'sim' / 'index.js').is_file():
         raise CensusInputError('the mechanics root has no built simulator')
-    try:
-        scanned = run_node_json(_SCRIPT, str(mechanics_root), json.dumps(wanted), what='gen3 effect signatures')
-    except Exception as error:   # noqa: BLE001
-        raise CensusInputError(f'the effect scan failed ({type(error).__name__})') from None
+    node = node_identity()
+    scanned = _run_node(node, _SCRIPT, str(mechanics_root), json.dumps(wanted))
     executed = bind_executed(mechanics_root, set_root, scanned.pop('loaded', []))
     effects = scanned['effects']
     tokens = {'moves': {}, 'abilities': {}, 'items': {}}
@@ -311,6 +347,7 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
                            'classes': (entry['signature'] or {}).get('classes') if entry else None}
     zero = sum(1 for r in rows if r['positive_contexts'] == 0)
     return {'schema': SCHEMA, 'source_hash': source.metadata.source_hash, 'binding': lineage, 'executed': executed,
+            'node': node,
             'counts': {'species': len(source.universes), 'variant_rows': len(rows), 'zero_weight_rows': zero,
                        'positive_rows': len(rows) - zero, 'moves': len({m for r in rows for m in r['moves']}),
                        'abilities': len(wanted['abilities']), 'items': len(wanted['items'])},

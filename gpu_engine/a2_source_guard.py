@@ -240,10 +240,14 @@ def expand(template: Mapping, assignment: Sequence[tuple], rows: Mapping, census
         old_moves = _role_moves(spec)
         new_moves = list(row['moves'])
         slot_map = {}
-        if move is not None and move_role.get('holder') == role:
-            old_slot = int(move_role['slot'])
+        slot_role = _substituted_slot_role(template)
+        if move is not None and slot_role.get('holder') == role:
+            old_slot = int(slot_role['slot'])
             new_slot = new_moves.index(move)
             slot_map[old_moves[old_slot]] = new_moves[new_slot]
+        for old in old_moves:   # a move the substitute also carries keeps its role (the precondition names it)
+            if old not in slot_map and old in new_moves and old not in slot_map.values():
+                slot_map[old] = old
         subs[spec['nickname']] = dict(role=role, spec=spec, row=row, old=old_moves, new=new_moves, slot_map=slot_map,
                                       move=move)
     lines = []
@@ -258,25 +262,51 @@ def expand(template: Mapping, assignment: Sequence[tuple], rows: Mapping, census
             if sub is None:
                 truth[nick] = {m: list(v) for m, v in slots.items()}
                 continue
-            deficits = {m: v[1] - v[0] for m, v in slots.items()}
+            deficits = {_key(m): v[1] - v[0] for m, v in slots.items()}
+            empty = {_key(m) for m, v in slots.items() if v[0] == 0}   # a PP boundary: a slot recorded at zero stays at zero
             moved = {}
             used_old = [m for m, d in deficits.items() if d]
             for m in sub['new']:
                 old = next((o for o, n in sub['slot_map'].items() if n == m), None)
-                d = deficits.get(old, 0) if old is not None else 0
+                d = deficits.get(_key(old), 0) if old is not None else 0
                 top = maxpp(m)
+                if old is not None and _key(old) in empty:
+                    moved[m] = [0, top]
+                    continue
                 if d > top:
                     raise ExpansionDrift(f'{template["branch"]}: deficit {d} exceeds {m} maxpp {top}')
                 moved[m] = [top - d, top]
-            unmapped = [o for o in used_old if o not in sub['slot_map']]
+            unmapped = [o for o in used_old if o not in {_key(x) for x in sub['slot_map']}]
             if unmapped:
                 raise ExpansionDrift(f'{template["branch"]}: a charged slot {unmapped} of the recording has no substitute')
             truth[nick] = moved
-        _substitute_request(request, subs, truth, effects_name)
-        lines[boundary['line']] = '|request|' + json.dumps(request, sort_keys=True)
+        if subs:
+            _substitute_request(request, subs, truth, effects_name)
+            # the simulator's own serialisation (JSON.stringify: insertion order, no spaces)
+            lines[boundary['line']] = '|request|' + json.dumps(request, separators=(',', ':'), ensure_ascii=False)
         boundaries.append({'line': boundary['line'], 'request': request, 'truth': truth})
     members = {nick: list(slots) for nick, slots in boundaries[-1]['truth'].items()} if boundaries else {}
     return Unit(template['branch'], template.get('context', '-'), tuple(assignment), None, lines, boundaries, members)
+
+
+def _substituted_slot_role(template) -> dict:
+    """The role whose slot a slot-wise substitution replaces: CALL (the move Sleep Talk calls) where the template names
+    it, else MOVE. A Sleep Talk template without CALL names the called move by its '[from] move: Sleep Talk' line."""
+    roles = template['roles']
+    if 'CALL' in roles:
+        return roles['CALL']
+    move = roles.get('MOVE') or {}
+    if move.get('id') == 'sleeptalk':
+        holder = roles[move['holder']]
+        ident = f"{holder['side']}a: {holder['nickname']}"
+        for line in template['lines']:
+            parts = line.split('|')
+            if len(parts) > 4 and parts[1] == 'move' and parts[2] == ident and 'Sleep Talk' in '|'.join(parts[4:]):
+                called = _id(parts[3])
+                names = [_id(m) for m in holder['moves']]
+                if called in names:
+                    return {'holder': move['holder'], 'slot': names.index(called), 'id': called}
+    return move
 
 
 def _substitute_line(line, subs, move_role, effects_name):
@@ -316,8 +346,10 @@ def _substitute_request(request, subs, truth, effects_name):
         if row.get('active') and request.get('active'):
             moves = request['active'][0].get('moves') or []
             if moves and all('pp' in m for m in moves):
+                targets = {G_id: m.get('target', 'normal') for G_id, m in ((x.get('id'), x) for x in moves)}
                 request['active'][0]['moves'] = [{'move': effects_name(m), 'id': _key(m), 'pp': truth[nick][m][0],
-                                                  'maxpp': truth[nick][m][1], 'target': moves[0].get('target', 'normal'),
+                                                  'maxpp': truth[nick][m][1],
+                                                  'target': targets.get(_key(m), moves[0].get('target', 'normal')),
                                                   'disabled': False} for m in sub['new']]
             elif moves:   # a locked or recharge request names one move without PP: map it by the slot map
                 for m in moves:
@@ -677,10 +709,14 @@ def run(set_source: str, root: str, mechanics_root: str | None, out_dir: Path) -
             source, weights, binding = C.bound_source(set_source, root_path)
             census = C.build(source, mechanics, root_path, weights=weights, lineage=binding)
         except C.CensusInputError as error:
+            if str(error).startswith('REFUSE_NODE_IDENTITY'):
+                document.update(refusals=['REFUSE_NODE_IDENTITY'], error=str(error), modules=imported_modules())
+                return REFUSE, document
             raise GuardInputError(str(error)) from None
         census_path = out_dir / 'source_census.json'
         census_path.write_text(json.dumps(census, sort_keys=True) + '\n')
         document.update(source_hash=census['source_hash'], binding=census['binding'], executed=census['executed'],
+                        node=census['node'],
                         census_sha256=_file_sha(census_path))
         allowlist, impossible = load_allowlist(), load_impossible()
         document.update(allowlist_sha256=allowlist['sha256'], impossible_sha256=impossible['sha256'])
