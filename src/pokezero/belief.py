@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 import math
 import random
 import re
-from typing import Any, Mapping, NamedTuple, Optional, Protocol, Sequence
+from typing import Any, Mapping, Optional, Protocol, Sequence
 
 from . import replay_rules as _replay_rules
 
@@ -53,20 +53,6 @@ def replay_rules_of(revision: Any, *, needed_for: str) -> "_replay_rules.ReplayR
             "engine with the simulator_revision of the world it replays"
         )
     return _replay_rules.described_rules(_registered_simulator_revision(revision))
-
-
-class _KnockedOffRule(NamedTuple):
-    revision: str
-    knocked_off_item_lost_on_switch_in: bool
-
-
-def _simulator_rules(revision: Any, *, needed_for: str) -> _KnockedOffRule:
-    """TRANSITIONAL, for the three item readers still to migrate (public_items, the device hooks'
-    knocked_item_lost_on_switch_in, constructor_worlds.knocked_holder_admitted): their knocked-off rule,
-    read from the registry record. Remove it with the last of them."""
-
-    rules = replay_rules_of(revision, needed_for=needed_for)
-    return _KnockedOffRule(rules.revision, rules.knocked_off_item == "stripped_on_switch_in")
 
 
 @dataclass(frozen=True)

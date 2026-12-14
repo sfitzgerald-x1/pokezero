@@ -2,8 +2,8 @@
 
 Showdown 24c80eef (sim/battle-actions.ts switchIn, gens 3-4): a Pokemon whose item Knock Off removed can receive an item
 again (Trick, Thief, Covet); each switch-in, drag-in included, then clears it, printing only a -hint. At f76228a1 Trick,
-Thief and Covet fail on a knocked-off Pokemon, so the state never arises. The rule is pokezero.belief's
-_SimulatorRules.knocked_off_item_lost_on_switch_in, read by each reader through one lookup:
+Thief and Covet fail on a knocked-off Pokemon, so the state never arises. The rule is the replay-rule registry's
+knocked_off_item ('never_received' at f76228a1, 'stripped_on_switch_in' at 24c80eef), read by each reader through one lookup:
 - the compiled wire fold (v4_encoder over public_wire / public_inputs / public_context / public_items) by the WORLD's
   revision, its move catalog's PP ledger rule: public_items.knocked_item_lost_on_switch_in;
 - the device public hooks by the ENGINE's revision: engine_device_public_hooks.knocked_item_lost_on_switch_in;
