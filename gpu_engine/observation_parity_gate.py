@@ -1624,6 +1624,43 @@ def w_constructed_record(readers, out, kind):
     return record
 
 
+def open_p_lifecycle(out, p_factory):
+    """With P on, open p_lifecycle.jsonl beside run.json as the Python owner's lifecycle sink (every PythonOwner event:
+    init, feed, request, view, refuse, calls on a refused stream, close; keyed by case, owner and sequence)."""
+    if p_factory is None:
+        return None
+    from . import a2_python_view
+    stream = open(Path(out) / 'p_lifecycle.jsonl', 'w', encoding='utf-8')
+    a2_python_view.LIFECYCLE_SINK['stream'] = stream
+    return stream
+
+
+def p_runtime_record(out, p_factory, p_lifecycle):
+    """run.json's p_runtime: P's runtime identity from this process's import record at the end of the run (module
+    origins and sha256, the P callables' origins; the full list in p_runtime_identity.json) and the lifecycle file."""
+    if p_factory is None:
+        return None
+    from . import a2_python_view, a2_runtime_identity
+    record = {}
+    if p_lifecycle is not None:
+        a2_python_view.LIFECYCLE_SINK['stream'] = None
+        p_lifecycle.close()
+        blob = (Path(out) / 'p_lifecycle.jsonl').read_bytes()
+        record['lifecycle_file'] = dict(path='p_lifecycle.jsonl', sha256=hashlib.sha256(blob).hexdigest(),
+                                        events=blob.count(b'\n'))
+    try:
+        identity = a2_runtime_identity.identity()
+        text = json.dumps(identity, indent=1, sort_keys=True) + '\n'
+        (Path(out) / 'p_runtime_identity.json').write_text(text)
+        record.update(identity_file=dict(path='p_runtime_identity.json', sha256=hashlib.sha256(text.encode()).hexdigest()),
+                      modules_sha256=identity['modules_sha256'], module_count=identity['module_count'],
+                      callables_sha256=identity['callables_sha256'],
+                      callable_errors=sorted(k for k, v in identity['callables'].items() if 'error' in v))
+    except Exception as error:
+        record['identity_error'] = f'{type(error).__name__}: {error}'[:500]
+    return record
+
+
 def _tree_digest(tree):
     from .a2_digest import tree_digest
     return tree_digest(tree)
@@ -2634,6 +2671,7 @@ def main(argv=None):
     source_hashes = {}
     run_binding, run_constructors = SOURCE_BINDING, {}
     run_constructed = {}      # w_constructed per reader set ('bridge', 'witness'): what W's constructor produced
+    p_lifecycle = open_p_lifecycle(out, p_factory)     # P's ordered per-stream lifecycle, as it happens
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
@@ -2816,6 +2854,7 @@ def main(argv=None):
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             w_constructed=run_constructed or None,
+            p_runtime=p_runtime_record(out, p_factory, p_lifecycle),
             pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
             first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
             coverage_file='coverage.json',
