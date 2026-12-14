@@ -23,10 +23,12 @@ code, and the test files whose assertions are evidence. Each failing record is:
   that contains written text and original text counts as written.
 - ``SUSPECT`` (never approvable) when a frame's position is incomplete in a file the mutation changed: its provenance is
   ambiguous.
-- ``DETECTED`` when every exception in the graph is an assertion failure raised by the tests: its innermost frame inside
-  the repository lies in a test file (frames of unittest, the standard library and installed packages are passed over,
-  so an assertion library a test calls counts as the test). An assertion failure raised anywhere else (the mutated
-  module, a helper it calls) is not the tests' evidence; it is treated as any other exception.
+- ``DETECTED`` when every exception in the graph is an assertion failure that is the named test's own evidence: raised
+  by the test's own assertions or a designated assertion helper, with no production frame between the named test and
+  the asserting frame (frames of unittest, the standard library and installed packages are passed over, so an
+  assertion library a test calls counts as the test). An assertion failure raised anywhere else (the mutated module, a
+  helper it calls, or a test callback, fixture or fake reached through production code) is not the test's evidence;
+  it is treated as any other exception.
 - otherwise it holds exceptions not raised by the tests' assertions. It is ``DETECTED`` only through an approval bound to
   its exact commitment (``commitment``): a digest over the site (the original guard or consumer and its rewrite, the
   consumer's source, the harness's mutation text), the named test's source, the subtest, and for each such exception
@@ -237,10 +239,12 @@ class Mutant:
     filenames the mutation wrote entirely (the harness's bootstrap file). ``passthrough``: positions
     (filename, line, col, end_line, end_col) of calls in written text that only hand control to unmodified code (a
     wrapper calling the original consumer); an exception passing through one is classified by its other frames.
-    ``test_files``: files whose assertion failures are the tests' evidence."""
+    ``test_files``: the test files; ``helpers``: qualified names of the designated assertion helpers in them (see
+    ``by_test``)."""
 
-    def __init__(self, *, root, test_files, sources=None, written=None, whole=(), passthrough=()):
+    def __init__(self, *, root, test_files, helpers=(), sources=None, written=None, whole=(), passthrough=()):
         self.root = os.path.realpath(root)
+        self.helpers = frozenset(helpers)
         self.test_files = {file_key(str(f)) for f in test_files}
         self.sources = {file_key(str(k)): v for k, v in (sources or {}).items()}
         self.written = {file_key(str(k)): list(v) for k, v in (written or {}).items()}
@@ -305,12 +309,29 @@ class Mutant:
         relative = os.path.relpath(file_key(filename), self.root)
         return None if relative.startswith(os.pardir) else relative
 
-    def by_test(self, link):
-        """Whether an assertion failure was raised by the tests: its innermost frame inside the repository (frames of
-        unittest, the standard library and installed packages, such as an assertion library a test calls, are passed
-        over) lies in a test file."""
-        inner = next((f for f in reversed(link['frames']) if self.relative(f['file']) is not None), None)
-        return link['assertion'] and inner is not None and file_key(inner['file']) in self.test_files
+    def by_test(self, link, test):
+        """Whether an assertion failure is the named test's own evidence: raised by the test's own assertions or a
+        designated assertion helper (``helpers``), with no production frame between the named test and the asserting
+        frame. From the named test's frame (its qualified name, in a test file) inward, every frame inside the
+        repository must be in a test file and be the test itself, code nested in it, or a designated helper; frames
+        outside the repository (unittest, the standard library, an assertion library) are passed over. An assertion in
+        a test callback reached through production code, a fixture or an undesignated helper does not count."""
+        if not link['assertion']:
+            return False
+        named = '.'.join(test.split('.')[-2:])
+        frames = link['frames']
+        start = next((i for i, f in enumerate(frames)
+                      if f['function'] == named and file_key(f['file']) in self.test_files), None)
+        if start is None:
+            return False
+        for frame in frames[start:]:
+            if self.relative(frame['file']) is None:
+                continue
+            function = frame['function']
+            if file_key(frame['file']) not in self.test_files or not (
+                    function == named or function.startswith(named + '.<locals>.') or function in self.helpers):
+                return False
+        return True
 
 
 def normalised(message, root):
@@ -419,7 +440,7 @@ def classify_record(record, mutant, approvals, site, test_sources):
                 ambiguous.append(f"{frame['file']}:{frame['line']}")
     if ambiguous:
         return 'SUSPECT', dict(finding, reason='incomplete positions in changed files: ' + ', '.join(ambiguous))
-    others = [link for link in chain if not mutant.by_test(link)]
+    others = [link for link in chain if not mutant.by_test(link, record['test'])]
     if not others:
         return 'DETECTED', dict(finding, reason="assertion failures raised by the tests")
     links = []

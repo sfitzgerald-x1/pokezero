@@ -1597,6 +1597,9 @@ _MUTATION_BOOTSTRAP = evidence.BOOTSTRAP_PREFIX + evidence.RECORDER + _MUTATION_
 # bootstrap is the mutant's own text.
 _PASSTHROUGH = evidence.call_positions(_MUTATION_BOOTSTRAP, 'mutated', 'original')
 _TEST_FILES = sorted(str(path) for path in (REPO / 'tests').rglob('*.py'))
+# The designated assertion helpers: an assertion failure counts as a test's own evidence only when raised by the test's
+# own assertions or by one of these, with no production frame between (tests/_mutation_evidence.py, Mutant.by_test).
+ASSERTION_HELPERS = ('RefusalAssertions.assertRefuses',)
 _THIS_TEXT = Path(__file__).read_text()
 
 
@@ -1879,7 +1882,8 @@ def run_site_mutation(site):
         sources[path] = '\n'.join(text)
         written.setdefault(path, []).append((entry['line'], *evidence.line_span(entry['old'], entry['new'])))
     sources[bootstrap] = _MUTATION_BOOTSTRAP
-    mutant = evidence.Mutant(root=REPO, test_files=_TEST_FILES, sources=sources, written=written, whole=[bootstrap],
+    mutant = evidence.Mutant(root=REPO, test_files=_TEST_FILES, helpers=ASSERTION_HELPERS, sources=sources,
+                             written=written, whole=[bootstrap],
                              passthrough=[(bootstrap, *position) for position in _PASSTHROUGH])
     consumer = evidence.function_source((REPO / site['path']).read_text(), site['qualname'])
     own = [entry['old'].strip() for entry in lines if (entry['path'], entry['line']) == (site['path'], site['line'])]

@@ -1891,7 +1891,8 @@ def run_batch_mutation(site):
         if not Path(out).exists():
             return dict(site, cls='BROKEN', findings=[dict(reason='no report')], output=process.stdout + process.stderr)
         report = json.loads(Path(out).read_text())
-    mutant = evidence.Mutant(root=REPO, test_files=_TEST_FILES, sources={bootstrap: _MUTATION_BOOTSTRAP},
+    mutant = evidence.Mutant(root=REPO, test_files=_TEST_FILES, helpers=contract.ASSERTION_HELPERS,
+                             sources={bootstrap: _MUTATION_BOOTSTRAP},
                              whole=[bootstrap], passthrough=[(bootstrap, *position) for position in _PASSTHROUGH])
     consumer = evidence.function_source((REPO / site['path']).read_text(), site['qualname'])
     material = dict(harness='data', path=site['path'], qualname=site['qualname'], behaviour=site['behaviour'],

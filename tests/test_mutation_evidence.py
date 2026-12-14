@@ -49,6 +49,12 @@ TOY = textwrap.dedent('''
         return x
 
 
+    def logged(log):
+        debug_count = 1
+        log(debug_count)
+        return 1
+
+
     def admit_strictly(x):
         if type(x) is not int:
             raise ValueError('strictly, an exact int is required')
@@ -58,6 +64,10 @@ TOY = textwrap.dedent('''
 TOY_TESTS = textwrap.dedent('''
     import unittest
     import toy
+
+
+    def check_two(value):
+        assert value == 2, 'not two'
 
 
     class Refusals(unittest.TestCase):
@@ -101,6 +111,14 @@ TOY_TESTS = textwrap.dedent('''
             self.assertEqual(toy.admit_strictly(4), 4)   # control
             self.assertRefuses(ValueError, 'exact int', toy.admit_strictly, 'a')
 
+        def test_logged(self):
+            def log(n):
+                assert type(n) is int
+            self.assertEqual(toy.logged(log), 1)
+
+        def test_checked(self):
+            check_two(toy.admit(1))
+
         @unittest.skip('a real skip')
         def test_skipped(self):
             pass
@@ -115,7 +133,7 @@ with open(sys.argv[1], 'w') as handle:
 '''
 
 NAMES = ('test_refusal_by_assertion', 'test_refusal_reached_downstream', 'test_three_subtests', 'test_double',
-         'test_scaled', 'test_label', 'test_strict_refusal')
+         'test_scaled', 'test_label', 'test_strict_refusal', 'test_logged', 'test_checked')
 TESTS = [f'test_toy.Refusals.{name}' for name in NAMES]
 GUARD = 'if type(x) is not int or x < LIMIT:'
 RAISE = "raise ValueError('an exact int is required')"
@@ -137,7 +155,8 @@ def run(edits, tests=TESTS, approvals=evidence.EMPTY, tests_text=TOY_TESTS):
                        capture_output=True, text=True, timeout=120)
         report = json.loads(out.read_text())
         toy = root / 'toy.py'
-        mutant = evidence.Mutant(root=root, test_files=[root / 'test_toy.py'], sources={toy: text},
+        mutant = evidence.Mutant(root=root, test_files=[root / 'test_toy.py'], helpers=['Refusals.assertRefuses'],
+                                 sources={toy: text},
                                  written={toy: evidence.written_spans(TOY, text)})
         site = evidence.Site('toy:' + json.dumps(edits), 'toy.py', ' / '.join(new for _, new in edits),
                              dict(edits=edits, module=evidence.sha256_text(TOY)))
@@ -288,6 +307,34 @@ class AdversaryTests(unittest.TestCase):
         self.assertEqual(cls, 'SUSPECT')
         self.assertIn('builtins.AssertionError from', findings[0]['summary'])
         self.assertIn('toy.py:strict', findings[0]['summary'])
+
+    def test_an_assertion_in_a_test_callback_reached_through_production_is_not_the_tests(self):
+        """The test's fake logger asserts its argument is an int; the mutant changes the counter it is given to 1.0.
+        The fixture's assertion fails before the named assertion runs, with production code (logged) between the test
+        and the asserting callback: not the test's own evidence, SUSPECT until reviewed."""
+        cls, findings, report = mutate('debug_count = 1', 'debug_count = 1.0', tests=['test_toy.Refusals.test_logged'])
+        frames = [frame['function'] for frame in report['records'][0]['chain'][0]['frames']
+                  if frame['file'].endswith(('toy.py', 'test_toy.py'))]
+        self.assertEqual(frames, ['Refusals.test_logged', 'logged', 'Refusals.test_logged.<locals>.log'])
+        self.assertEqual(cls, 'SUSPECT')
+        self.assertIn('builtins.AssertionError from `type(n) is int` in test_toy.py:Refusals.test_logged.<locals>.log',
+                      findings[0]['summary'])
+
+    def test_only_the_tests_own_and_designated_assertions_count(self):
+        """The mutant returns x + 2. The named test's own assertEqual fails, and the designated helper assertRefuses
+        fails ('did not raise' for 1.5): the tests' own evidence. A helper in the test file that is not designated
+        (check_two) is not: SUSPECT until reviewed."""
+        cls, findings, _ = mutate('return x + 1', 'return x + 2',
+                                  tests=['test_toy.Refusals.test_refusal_by_assertion', 'test_toy.Refusals.test_logged',
+                                         'test_toy.Refusals.test_checked'])
+        named = {f['test'].split('.')[-1]: f for f in findings}
+        self.assertEqual(sorted(named), ['test_checked', 'test_refusal_by_assertion'])
+        self.assertEqual(named['test_refusal_by_assertion']['reason'], 'assertion failures raised by the tests')
+        self.assertEqual(named['test_checked']['verdict'], 'SUSPECT')
+        self.assertEqual(cls, 'SUSPECT')
+        cls, findings, _ = mutate(GUARD, 'if type(x) is str:', tests=['test_toy.Refusals.test_three_subtests'])
+        helper = next(f for f in findings if f['subtest'].endswith("(value='1.5')"))
+        self.assertEqual(helper['reason'], 'assertion failures raised by the tests')
 
     def test_both_cause_and_context_are_followed(self):
         """The mutant raises an assertion from an explicit assertion cause while handling a NameError of its own. The
