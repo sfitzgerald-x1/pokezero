@@ -55,6 +55,7 @@ import gzip
 import hashlib
 import importlib.util
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -906,6 +907,7 @@ class Legality:
         self.receipts = {}
         if receipts_dir is not None:
             for f in sorted(Path(receipts_dir).glob('*.json')):self.receipts[f.name] = read_json(f, LEGALITY_SCHEMA)
+        if receipts_dir is not None and not self.receipts:raise Refuse(f'--legality-receipts {receipts_dir}: no receipts')
         self.unregistered = []
         if REGISTERED_LEGALITY_CHECKER_SHA256 is None:self.unregistered.append('the legality checker sha256')
         if record is None:self.unregistered.append('the runtime registration (Node and dex roots)')
@@ -916,10 +918,17 @@ class Legality:
         path = Path(scenario_path)
         if path in self.done:return
         def refuse(detail):raise Refuse(f'REFUSE_LEGALITY_RECEIPT {path.name}: {detail}')
-        ptr = (read_json(path).get('a2_status') or {}).get('legality')
-        if not isinstance(ptr, str) or not ptr:refuse('no a2_status.legality receipt')
-        rec = self.receipts.get(Path(ptr).name)
-        if rec is None:refuse(f'receipt {Path(ptr).name} is not among --legality-receipts')
+        scenario = read_json(path)
+        ptr = (scenario.get('a2_status') or {}).get('legality')
+        m = re.search(r'checker ([0-9a-f]{8})', ptr) if isinstance(ptr, str) else None
+        if m is None:refuse('a2_status.legality does not name a checker (\'... checker <sha8>\')')
+        # Receipts are found by the scenario's digest, never by a path (a2_status names none).
+        sha = scenario_digest(scenario)
+        hits = [(rec, e) for rec in self.receipts.values() for e in rec.get('scenarios') or () if e.get('scenario_digest') == sha]
+        if len(hits) != 1:refuse(f'{len(hits)} receipt entries match this scenario\'s digest (exactly one is required)')
+        rec, e = hits[0]
+        if not str(rec.get('checker_sha256') or '').startswith(m.group(1)):
+            refuse(f'a2_status names checker {m.group(1)}, the receipt is from {str(rec.get("checker_sha256"))[:8]}')
         if str(rec.get('checker_sha256') or '').startswith(REFUSED_LEGALITY_CHECKER_PREFIXES):
             refuse(f'the receipt is from a superseded checker {rec["checker_sha256"][:8]}')
         if not self.unregistered:
@@ -927,10 +936,6 @@ class Legality:
             if rec.get('node_version') != NODE_VERSION or rec.get('node_sha256') not in set(self.node_shas.values()):
                 refuse('the receipt\'s Node is not a registered Node')
             if rec.get('set_root') not in set(self.record['roots'].values()):refuse('the receipt\'s set_root is not a registered dex root')
-        sha = scenario_digest(read_json(path))
-        entries = [e for e in rec.get('scenarios') or () if e.get('scenario_digest') == sha]
-        if len(entries) != 1:refuse('the receipt has no entry for this exact scenario file')
-        e = entries[0]
         if e.get('problems') or not e.get('members') or any(not m.get('matches') or m.get('claimed') not in m['matches'] for m in e['members']):
             refuse(f'not every member is exact ({(e.get("problems") or ["unclaimed member"])[:2]})')
         self.done[path] = True
@@ -960,7 +965,11 @@ def legal_guard_tags(root):
                         or type(t['firing_step']) is not int or t['side'] not in (0, 1, None) \
                         or not (t['physical'] is None or t['physical'] in range(6)):
                     raise Refuse(f'{f}: a2_guard_keys entries need branch, context, firing_step, side, physical, move')
-                tags.setdefault((t['branch'], t['context']), []).append(dict(t, prefix=f'{d}/{f.stem}/', file=str(f)))
+                case_id = t.get('case_id')
+                if case_id is not None and (not isinstance(case_id, str) or not case_id or '/' in case_id):
+                    raise Refuse(f'{f}: a2_guard_keys case_id {case_id!r}')
+                tags.setdefault((t['branch'], t['context']), []).append(
+                    dict(t, prefix=f'{d}/{f.stem}/', case=None if case_id is None else f'{d}/{f.stem}/{case_id}', file=str(f)))
     return tags
 
 
@@ -971,7 +980,8 @@ def production_anchor(runs, tag, own):
         cc = r.meta.get('consumed_check')
         if r.meta['kind'] not in CLEAN_KINDS or is_custom(r) or not isinstance(cc, dict) or cc.get('complete') is not True:continue
         for a in r.anchors:
-            if (a['case'].startswith(tag['prefix']) and a['anchor'].startswith('S-PP.') and a['status'] == 'ok'
+            if ((a['case'] == tag['case'] if tag['case'] else a['case'].startswith(tag['prefix']))
+                    and a['anchor'].startswith('S-PP.') and a['status'] == 'ok'
                     and a['step'] >= tag['firing_step'] and (a['observer'] == a['side']) == own
                     and tag['side'] in (None, a['side']) and tag['physical'] in (None, a['physical'])
                     and (tag['move'] is None or a['key'] == f'move:{tag["move"]}')
@@ -1031,6 +1041,8 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v, legal_root=None, l
             found = []
             for tag in legal_tags.get((name, ctx), ()):
                 legality.require(tag['file'])
+                if tag['case'] and not any(k[1] == tag['case'] for r in runs for k in r.by_key):
+                    raise Refuse(f'{tag["file"]}: a2_guard_keys case_id names {tag["case"]}, which no run holds')
                 hit = production_anchor(runs, tag, own)
                 if hit is None:v.fail('-', 'guard_tags', f'{tag["file"]}: tag {name}/{ctx} at step >= {tag["firing_step"]} has no D/W/P PP comparison equal to the simulator')
                 else:found.append(hit)

@@ -90,7 +90,7 @@ def consumed(**kw):
 CHECKER = 'ab' * 32
 
 
-def legal_setup(root, tags=None, receipt_mutate=lambda r: None, pointer='leg.json'):
+def legal_setup(root, tags=None, receipt_mutate=lambda r: None, pointer=f'held receipt 20261214T190000Z (tree 0123456789ab), checker {CHECKER[:8]}'):
     """The legal scenario a2_witnesses/a2_slp_x.json (optionally tagged) with its legality receipt; the extra args."""
     legal = Path(root) / 'legal' / 'a2_witnesses';legal.mkdir(parents=True, exist_ok=True)
     doc = {'a2_status': {'legality': pointer}}
@@ -994,7 +994,9 @@ class EvaluatorTests(unittest.TestCase):
             mutate(fx, guard, table, scen)
             args = fx.write()
             g = Path(d) / 'guard_scenarios';g.mkdir()
-            extra = legal_setup(d, scen.pop('__legal__'), scen.pop('__receipt__', lambda r: None), scen.pop('__pointer__', 'leg.json'))
+            ptr = scen.pop('__pointer__', None)
+            extra = legal_setup(d, scen.pop('__legal__'), scen.pop('__receipt__', lambda r: None),
+                                **({} if ptr is None else {'pointer': ptr}))
             for n, doc in scen.items():(g / f'{n}.json').write_text(json.dumps(doc))
             (Path(d) / 'guard.json').write_text(json.dumps(guard));(Path(d) / 'branches.json').write_text(json.dumps(table))
             out = Path(d) / 'v.json';err = io.StringIO()
@@ -1024,16 +1026,24 @@ class EvaluatorTests(unittest.TestCase):
         def extra_tag(fx, g, t, sc):sc['__legal__'].append(dict(sc['__legal__'][0], firing_step=2))   # a tag nothing verifies
         rc, err, v = self.run_guard(extra_tag);self.assertEqual(rc, 1);self.assertIn('guard_tags', {f['check'] for f in v['failures']})
         for name, m, want in (
-                ('checker', lambda r: r.update(checker_sha256='cd' * 32), 'registered checker'),
+                ('checker', lambda r: r.update(checker_sha256='cd' * 32), 'names checker abababab'),
                 ('node', lambda r: r.update(node_sha256='e' * 64), 'registered Node'),
                 ('set root', lambda r: r.update(set_root='/elsewhere'), 'registered dex root'),
                 ('member', lambda r: r['scenarios'][0]['members'][0].update(matches=['v2']), 'exact'),
-                ('file changed', lambda r: r['scenarios'][0].update(scenario_digest='0' * 64), 'exact scenario file')):
+                ('file changed', lambda r: r['scenarios'][0].update(scenario_digest='0' * 64), '0 receipt entries')):
             with self.subTest(name):
                 rc, err, _ = self.run_guard(lambda fx, g, t, sc, m=m: sc.update(__receipt__=m))
                 self.assertEqual(rc, 2);self.assertIn('REFUSE_LEGALITY_RECEIPT', err);self.assertIn(want, err)
-        rc, err, _ = self.run_guard(lambda fx, g, t, sc: sc.update(__pointer__='other.json'))
-        self.assertEqual(rc, 2);self.assertIn('not among --legality-receipts', err)
+        rc, err, _ = self.run_guard(lambda fx, g, t, sc: sc.update(__pointer__='held receipt x (tree y), checker 99999999'))
+        self.assertEqual(rc, 2);self.assertIn('names checker 99999999', err)
+        rc, err, _ = self.run_guard(lambda fx, g, t, sc: sc.update(__pointer__='runs/held/x/receipt.json'))
+        self.assertEqual(rc, 2);self.assertIn('does not name a checker', err)
+        def twice(fx, g, t, sc):sc['__receipt__'] = lambda r: r['scenarios'].append(dict(r['scenarios'][0]))
+        rc, err, _ = self.run_guard(twice);self.assertEqual(rc, 2);self.assertIn('2 receipt entries', err)
+        def case_ok(fx, g, t, sc):sc['__legal__'][0]['case_id'] = 'base'
+        rc, err, v = self.run_guard(case_ok);self.assertEqual(rc, 0, err)
+        def case_other(fx, g, t, sc):sc['__legal__'][0]['case_id'] = 'other'
+        rc, err, _ = self.run_guard(case_other);self.assertEqual(rc, 2);self.assertIn('which no run holds', err)
         def stray_tag(fx, g, t, sc):sc['__legal__'].append(dict(sc['__legal__'][0], branch='NOPE'))
         rc, err, _ = self.run_guard(stray_tag);self.assertEqual(rc, 2);self.assertIn('not in the table', err)
         def any_member(fx, g, t, sc):
