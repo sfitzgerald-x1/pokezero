@@ -1,5 +1,6 @@
 """An infatuation's source on constructed worlds: bound from the world's own coordinates, or the world refuses."""
 from dataclasses import replace
+import re
 import unittest
 from unittest.mock import patch
 
@@ -100,7 +101,7 @@ class HelperTests(unittest.TestCase):
         from pathlib import Path
         root = Path(attract.__file__).resolve().parent
         users = sorted(path.name for path in root.glob('*.py')
-                       if path.name != 'attract_world_source.py' and 'attract_world_source' in path.read_text())
+                       if re.search(rb'^\s*(from|import)\b[^\n]*\battract_world_source\b', path.read_bytes(), re.M))
         self.assertEqual(users, ['device_public_world_state.py', 'phase_d_protocol_world.py', 'v5_hypothetical_state.py'])
 
 
