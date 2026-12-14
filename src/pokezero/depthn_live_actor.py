@@ -635,9 +635,10 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
         if writer is not None and pending['timer'].enabled:writer.submit(blob)
         else:write(blob)
     def backend(contract,*,env_config,**identity):
-        from .live_protocol_actor import require_contract_simulator_revision
-        require_contract_simulator_revision(contract,showdown_root=env_config.resolved_showdown_root(),
-                                            context='depthn_live_actor.backend')
+        if env_config is not None:   # a backend with a simulator checkout replays it at the contract's revision
+            from .live_protocol_actor import require_contract_simulator_revision
+            require_contract_simulator_revision(contract,showdown_root=env_config.resolved_showdown_root(),
+                                                context='depthn_live_actor.backend')
         pending.clear();pending['index']=0
         provider=raw_factory.backend_factory(contract,env_config=env_config,**identity)
         timer=pending['timer']=TimerState(required=client is not None and client.ladder_timer)
