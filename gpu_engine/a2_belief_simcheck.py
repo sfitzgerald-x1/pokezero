@@ -77,6 +77,7 @@ def f32(x):
 
 
 PRIORS = {}          # species -> [Fraction] in lane order, for a universe bound to the registered (legal) source
+VIDS = {}            # species -> [variant_id] in lane order (the source-bound identities of the Python candidates)
 
 
 def logp_row(prior):
@@ -101,6 +102,7 @@ def scenario_dir(universe):
 def catalog(sd, universe):
     from fractions import Fraction
     PRIORS.clear()
+    VIDS.clear()
     if universe.get('legal_catalog'):
         # the registered source's own variants, in source (lane) order, with the pin's K1 prior
         doc = json.loads((REGISTRATION / universe['legal_catalog']).read_text())
@@ -108,6 +110,7 @@ def catalog(sd, universe):
         for sp, variants in doc['catalog'].items():
             rows[sp] = [(tuple(v['moves']), v['ability'] or '', v['item'] or '', int(v['level'])) for v in variants]
             PRIORS[sp] = [Fraction(v['p1']) for v in variants]
+            VIDS[sp] = [v['variant_id'] for v in variants]
         return rows
     rows = {}
     for name in universe['scenarios']:
@@ -406,7 +409,7 @@ def evaluate(sd, cat, keys, scenario, assignment):
             belief_hard=hard, visible_hard=hard,
             belief_pin={'active': pin is not None, 'lanes': pin}, visible_pin={'active': pin is not None, 'lanes': pin},
             belief_conflicts=conflicts, belief_effective=effective,
-            belief_candidates_python=[f'probe-{sp}-{i}' for i in hard],
+            belief_candidates_python=[VIDS[sp][i] if sp in VIDS else f'probe-{sp}-{i}' for i in hard],
             NUMERIC_UNCERTAINTY=1 if reason == 2 else None,
             law_posterior=dict(token=TAIL_TOKEN0 + slot, support=support, weights={str(i): weights[i] for i in support},
                                prior={str(64 + i): lanes[i] for i in range(len(variants))},
