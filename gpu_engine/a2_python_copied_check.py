@@ -45,7 +45,7 @@ def run_case(path, sim, r, rows):
     started = sim.ask(cmd='start', format=scenario['format'], seed=scenario['seed'], cases=len(cases),
                       sets=prepared['sets'], initial_ties=ties, device=True)
     lanes = [dict(name='%s/%s' % (scenario['move'], c['case_id']), live=True, last=None,
-                  P=[pv.PythonOwner(r, s, '%s/%s' % (scenario['move'], c['case_id'])) for s in (0, 1)],
+                  P=[pv.PythonOwner(r, s, '%s/%s' % (scenario['move'], c['case_id']), allow_undeclared=True) for s in (0, 1)],
                   base=[{}, {}], ever={}) for c in cases]
 
     def boundary(lane, step, channels, requests, snapshot):

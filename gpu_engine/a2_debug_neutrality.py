@@ -84,7 +84,7 @@ def run_scenario(path, sim, wire, python, admitted, report):
         lanes.append(dict(name=name, live=not any(e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED') for e in started['audit']),
                           last=None,
                           W={v: [WireOwner(wire, s, name + ':' + v) for s in (0, 1)] for v in ('present', 'removed')},
-                          P={v: [pv.PythonOwner(python, s, name + ':' + v) for s in (0, 1)] for v in ('present', 'removed')}))
+                          P={v: [pv.PythonOwner(python, s, name + ':' + v, allow_undeclared=True) for s in (0, 1)] for v in ('present', 'removed')}))
 
     def boundary(lane, step, channels, requests, ended):
         latest = [None, None]

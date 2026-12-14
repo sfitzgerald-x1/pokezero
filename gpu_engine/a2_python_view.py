@@ -61,7 +61,7 @@ def _bindings(readers, python_config):
 class PythonOwner:
     """One owning stream of the production Python encoder over a seat's own channel."""
 
-    def __init__(self, readers, owner_side, case, *, python_config=None):
+    def __init__(self, readers, owner_side, case, *, python_config=None, allow_undeclared=False):
         self.owner_side, self.owner, self.case = owner_side, _owner(owner_side), str(case)
         self.refusal = None
         self.step = None
@@ -73,11 +73,21 @@ class PythonOwner:
         self.battle_id = 'a2-%s-%s' % (self.case, self.owner)
         self.stream_id = zlib.crc32(self.battle_id.encode()) & 0x7fffffff or 1
         self.backend = None
+        from .a2_python_constructed import consuming, install_dex_probe
+        install_dex_probe()
         try:
             from pokezero.live_protocol_actor import PythonBackend
             self.contract, config = _bindings(readers, python_config)
-            self.backend = PythonBackend(self.contract, config=config, battle_id=self.battle_id,
-                                         owner=self.owner, stream_id=self.stream_id)
+            if not allow_undeclared:
+                # P reads the declared set source W and D read: a plain configuration would load the checkout's own
+                # default source instead.
+                from pokezero import local_showdown
+                declared = getattr(local_showdown, 'DeclaredSourceConfig', None)
+                if declared is None or not any(base is declared for base in type(config).__mro__):
+                    raise ValueError('the Python view requires a DeclaredSourceConfig (the declared set source)')
+            with consuming(self):
+                self.backend = PythonBackend(self.contract, config=config, battle_id=self.battle_id,
+                                             owner=self.owner, stream_id=self.stream_id)
         except Exception as error:
             self._record(error, 'construct')
 
@@ -116,7 +126,9 @@ class PythonOwner:
                 if line.startswith('|request|'):
                     raise ValueError('requests enter through view(request), never the public lines')
             if lines:
-                self._ingest(list(lines))
+                from .a2_python_constructed import consuming
+                with consuming(self):
+                    self._ingest(list(lines))
         except PRefused:
             raise
         except Exception as error:
@@ -142,7 +154,9 @@ class PythonOwner:
                 self.request_count += 1
             snapshot = OwnerSnapshot(self.contract.namespace, self.battle_id, self.owner, 0, self.stream_id, 0,
                                      tuple(self.history), self.prefix.hexdigest(), self.request_count, line)
-            observation, targets = self.backend.encode(snapshot)
+            from .a2_python_constructed import consuming
+            with consuming(self):
+                observation, targets = self.backend.encode(snapshot)
             result = {}
             for name, (shape, dtype) in VIEW_SHAPES.items():
                 value = np.asarray(targets if name == 'switch_targets' else getattr(observation, name))

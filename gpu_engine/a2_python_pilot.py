@@ -288,7 +288,7 @@ def run_scenario(path, sim, r, ledger):
     owners = []
     for i, case in enumerate(cases):
         name = '%s/%s' % (scenario['move'], case['case_id'])
-        owners.append(dict(name=name, P=[None if r.literal else pv.PythonOwner(r, s, name) for s in (0, 1)],
+        owners.append(dict(name=name, P=[None if r.literal else pv.PythonOwner(r, s, name, allow_undeclared=True) for s in (0, 1)],
                            W=[WireOwner(r, s, name) for s in (0, 1)], live=True, last=None, pending=False,
                            rec=dict(case=name, views=0, compared=0, diff_views=0, diff_cells=0, p_refused=None,
                                     w_refused=None, stop=None, first=None)))

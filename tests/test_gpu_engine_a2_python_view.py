@@ -46,7 +46,7 @@ def owner():
     from pokezero.live_protocol_actor import ActorContract
     readers = SimpleNamespace(contract=ActorContract.champion(), python_config=object())
     with patch('pokezero.live_protocol_actor.PythonBackend', FakeBackend):
-        return pv.PythonOwner(readers, 0, 'scenario/base')
+        return pv.PythonOwner(readers, 0, 'scenario/base', allow_undeclared=True)
 
 
 class CompareTests(unittest.TestCase):
@@ -135,11 +135,20 @@ class OwnerTests(unittest.TestCase):
                 o.view(request)
         self.assertIsNone(o.refusal)
 
+    def test_a_plain_configuration_is_refused(self):
+        from pokezero.live_protocol_actor import ActorContract
+        readers = SimpleNamespace(contract=ActorContract.champion(), python_config=object())
+        with patch('pokezero.live_protocol_actor.PythonBackend', FakeBackend):
+            o = pv.PythonOwner(readers, 0, 'x/base')
+        with self.assertRaises(pv.PRefused) as error:
+            o.feed([])
+        self.assertIn('DeclaredSourceConfig', error.exception.reason['reason'])
+
     def test_construction_failure_refuses_every_later_call(self):
         from pokezero.live_protocol_actor import ActorContract
         readers = SimpleNamespace(contract=ActorContract.champion(), python_config=object())
         with patch('pokezero.live_protocol_actor.PythonBackend', side_effect=ValueError('contract differs')):
-            o = pv.PythonOwner(readers, 1, 'x/base')
+            o = pv.PythonOwner(readers, 1, 'x/base', allow_undeclared=True)
         with self.assertRaises(pv.PRefused) as error:
             o.feed([])
         self.assertEqual(error.exception.reason['stage'], 'construct')
