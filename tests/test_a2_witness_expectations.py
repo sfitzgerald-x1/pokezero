@@ -208,20 +208,20 @@ class A2GuardWitnessTest(unittest.TestCase):
         for path in paths:
             with self.subTest(path=path.name):
                 scenario = json.loads(path.read_text())
-                guard = scenario.get('guard')
+                guard = scenario.get('a2_guard')
                 self.assertIsInstance(guard, dict)
-                self.assertEqual(set(guard), {'branch', 'context', 'fires_at_step', 'member', 'move'})
+                self.assertEqual(set(guard), {'branch', 'context', 'firing_step', 'side', 'physical', 'move'})
                 self.assertIn(guard['context'], ('pressure', 'plain', '-'))
                 suffix = {'pressure': '_PRESSURE', 'plain': '_PLAIN'}.get(guard['context'])
                 if suffix:
                     self.assertTrue(path.stem.endswith(suffix), 'the file suffix must agree with the context')
                 else:
                     self.assertFalse(path.stem.endswith(('_PRESSURE', '_PLAIN')))
-                self.assertIsInstance(guard['fires_at_step'], int)
-                self.assertTrue(1 <= guard['fires_at_step'] <= len(scenario['script']))
-                member = guard['member']
-                self.assertTrue(member is None or (set(member) == {'side', 'physical'}
-                                                   and member['side'] in (0, 1) and 0 <= member['physical'] <= 5))
+                self.assertIsInstance(guard['firing_step'], int)
+                self.assertTrue(1 <= guard['firing_step'] <= len(scenario['script']))
+                # side, physical and move are always present, null when the branch names no member or slot
+                self.assertTrue(guard['side'] is None or guard['side'] in (0, 1))
+                self.assertTrue(guard['physical'] is None or 0 <= guard['physical'] <= 5)
                 self.assertTrue(guard['move'] is None or isinstance(guard['move'], str))
                 self.assertFalse((ROOT / 'gpu_engine' / 'a2_witnesses' / path.name).exists(), 'name collides with a2_witnesses/')
                 for team in scenario['teams']:
