@@ -2136,7 +2136,7 @@ class VerdictTests(JobCase):
                        default_prng='rbg', driver='999.1', cuda_driver_api='12090', cuda_runtime='12090',
                        cublas='120900', cudnn='91000', cuda_plugin='jax-cuda12-plugin 0.12.0',
                        cuda_compiler='nvidia-cuda-nvcc-cu12 12.9')
-        guarded = dict(backend='gpu', device_count=2, device_uuid='GPU-1111', visible_devices='0',
+        guarded = dict(backend='gpu', device_count=2, device_uuid='GPU-00000000-0000-0000-0000-000000000001', visible_devices='0',
                        jax_visible_devices='0', default_device='cuda:0', xla_flags='', tf32_override='1',
                        cublas_workspace_config=':16:8', cache_enabled=False, compile_cache='/elsewhere',
                        cache_min_compile_secs='1.0', cache_min_entry_bytes=0, xla_caches='none')
@@ -2151,8 +2151,8 @@ class VerdictTests(JobCase):
                     self.job(children={'head-2': dict(runtime=J.runtime(**dict(RUNTIME, **{name: value})))})
 
     def test_r4_and_r7_a_child_given_another_device_refuses(self):
-        gpu = dict(gpu_uuid='GPU-1111', visible_devices='GPU-1111',
-                   runtime=J.runtime(**dict(RUNTIME, backend='gpu', device_uuid='GPU-1111', visible_devices='GPU-1111')))
+        gpu = dict(gpu_uuid='GPU-00000000-0000-0000-0000-000000000001', visible_devices='GPU-00000000-0000-0000-0000-000000000001',
+                   runtime=J.runtime(**dict(RUNTIME, backend='gpu', device_uuid='GPU-00000000-0000-0000-0000-000000000001', visible_devices='GPU-00000000-0000-0000-0000-000000000001')))
         self.refuses("head-2 was not given the job's device", self.job, children={'head-2': gpu})
         self.refuses('is not the class of this job', self.job, children={'base': gpu})   # a GPU base in a CPU job
 
@@ -2176,7 +2176,7 @@ class VerdictTests(JobCase):
                          ('not observable on cpu', 0, False))
         self.refuses('reuse not shown is admitted for CPU evidence only', J.receipt,
                      **dict(receipt._asdict(), evidence='cpu-replay', head_2_cache_hits=1))
-        uuid = 'GPU-01234567-89ab-cdef-0123-456789abcdef'
+        uuid = 'GPU-00000000-0000-0000-0000-000000000000'
         gpu = J.runtime(**dict(RUNTIME, backend='gpu', device_kind='a gpu', device_uuid=uuid, visible_devices=uuid))
         kids = {role: dict(none[role], gpu_uuid=uuid, visible_devices=uuid, runtime=gpu) for role in ROLES}
         environment = tuple(sorted(dict(ENVIRONMENT, CUDA_VISIBLE_DEVICES=uuid, JAX_PLATFORMS='cuda').items()))

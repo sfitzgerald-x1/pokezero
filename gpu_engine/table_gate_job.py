@@ -269,8 +269,7 @@ def _checked_child(v, what='child'):
     elif not v.gpu_uuid.startswith('GPU-') or v.visible_devices != v.gpu_uuid:
         raise Refused(f'{what}: CUDA_VISIBLE_DEVICES must be exactly the physical GPU UUID given to the child')
     if v.runtime.visible_devices != v.visible_devices or v.runtime.device_uuid != v.gpu_uuid:
-        raise Refused(f'{what}: the device the child measured is not the one the supervisor gave it '
-                      f'({v.runtime.device_uuid!r} under {v.runtime.visible_devices!r})')
+        raise Refused(f'{what}: the device the child measured is not the one the supervisor gave it')
     if (v.gpu_uuid == ABSENT) != (v.runtime.backend == 'cpu'):
         raise Refused(f'{what}: the child computed on {v.runtime.backend!r}, not the device it was given')
     _triples(v.compiles, f'{what}.compiles', (str, str, str))
@@ -352,8 +351,7 @@ def _checked_manifest(v, what='manifest'):
         if (r.cache_enabled, r.compile_cache, r.cache_min_compile_secs, r.cache_min_entry_bytes, r.xla_caches) != (
                 True, v.cache.path, MIN_COMPILE_SECS, MIN_ENTRY_BYTES, XLA_CACHES):
             raise Refused(f"{what}: {kid.role} did not run with the job's own compile cache, enabled, keeping every "
-                          f'entry ({r.cache_enabled}, {r.compile_cache!r}, {r.cache_min_compile_secs}, '
-                          f'{r.cache_min_entry_bytes}, {r.xla_caches!r})')
+                          'entry')
         if (r.xla_flags, r.tf32_override, r.cublas_workspace_config) != (
                 env['XLA_FLAGS'], env['NVIDIA_TF32_OVERRIDE'] or ABSENT, env['CUBLAS_WORKSPACE_CONFIG'] or ABSENT):
             raise Refused(f'{what}: {kid.role} did not run with the fixed determinism settings')
@@ -511,10 +509,14 @@ def _unique_keys(pairs):
 def _load(cls, path, what):
     try:
         with open(path, 'rb') as stream:
-            data = json.loads(stream.read().decode('utf-8'), object_pairs_hook=_unique_keys,
-                              parse_constant=lambda name: (_ for _ in ()).throw(ValueError(f'{name} is not JSON')))
-    except (OSError, UnicodeDecodeError, ValueError) as error:
-        raise Refused(f'{what} {path}: unreadable or not JSON ({error})') from None
+            raw = stream.read()
+    except OSError as error:
+        raise Refused(f'{what}: unreadable ({type(error).__name__})') from None   # no path in a refusal
+    try:
+        data = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_keys,
+                          parse_constant=lambda name: (_ for _ in ()).throw(ValueError(f'{name} is not JSON')))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Refused(f'{what}: not JSON ({error})') from None
     return _from_plain(cls, data, what)
 
 
@@ -736,12 +738,12 @@ def tree_digest(root) -> str:
     order. A symbolic link or other special file refuses."""
     root = Path(root)
     if not root.is_dir():
-        raise Refused(f'tree {root}: not a folder')
+        raise Refused('tree: not a folder')
     h = hashlib.sha256()
     for path in sorted(root.rglob('*')):
         rel = path.relative_to(root).as_posix()
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
-            raise Refused(f'tree {root}: {rel} is a symbolic link or special file')
+            raise Refused(f'tree: {rel} is a symbolic link or special file')
         if path.is_file():
             h.update(f'{rel}\0{os.access(path, os.X_OK):d}\0{file_digest(path)}\n'.encode())
     return h.hexdigest()
@@ -753,7 +755,7 @@ def gate_digest(root) -> str:
     for rel in GATE_FILES:
         path = Path(root) / rel
         if path.is_symlink() or not path.is_file():
-            raise Refused(f'{root}: no gate implementation file {rel}')
+            raise Refused(f'tree: no gate implementation file {rel}')
         h.update(f'{rel}\0{file_digest(path)}\n'.encode())
     return h.hexdigest()
 
@@ -890,7 +892,7 @@ def supervise(job_dir, *, base_tree, head_tree, mode, device, xla_flags='', tf32
         gpu_uuid, visible, platforms = ABSENT, '', 'cpu'
     else:
         if type(device) is not str or not device.startswith('GPU-') or device not in _gpu_uuids():
-            raise Refused(f'device {device!r}: not "cpu" and not a physical GPU UUID on this host')
+            raise Refused('device: not "cpu" and not a physical GPU UUID on this host')
         gpu_uuid = visible = device
         platforms = 'cuda'
     gate_root = Path(gate_root or Path(__file__).resolve().parents[1])
@@ -1047,7 +1049,7 @@ def verdict(m: Manifest, files: dict, *, examples: int = 5):
             with open(files[role], 'rb') as stream:
                 data[role] = stream.read()
         except OSError as error:
-            raise Refused(f'{role}: unreadable ({error})') from None
+            raise Refused(f'{role}: unreadable ({type(error).__name__})') from None
     kids = dict(zip(ROLES, m.children))
     if hashlib.sha256(data['recording']).hexdigest() != m.recording_file:                       # R1
         raise Refused('recording: the file is not the recording the supervisor measured')
