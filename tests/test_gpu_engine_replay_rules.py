@@ -18,20 +18,20 @@ SUCCESSOR = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The expected records, written out independently of the registry's own table.
 EXPECTED = {
     CHAMPION: dict(
-        pressure_extra_pp='charged_to_called_move', white_herb_entry_drop='after_entry',
+        pressure_extra_pp='charged_to_called_move', white_herb_entry_drop='restored_after_entry',
         encore_without_queued_move='extra_turn', simultaneous_weather='sorted_switch_in',
-        forecast_with_suppressor='on_switch_in', spikes_ko_replacement='skips_other_entry',
+        forecast_with_suppressor='reformed_on_switch_in', spikes_ko_replacement='other_entry_skipped',
         entry_ability_after_hazard_ko='targets_doomed_entrant', knocked_off_item='never_received',
-        tied_switch_in_sorts='per_switcher_update', phazing_switch_in='queued_run_switch',
+        tied_switch_in_sorts='per_switcher_update', phazing_switch_in='phazed_via_queued_run_switch',
         sleep_skipped_time_refund='refund_at_switch_in', pursuit_faint_order='win_check_first',
         truant_state='clock_only', grudge_source='unless_source_fainted',
         hazard_ko_source_cleanup='post_switch_update'),
     SUCCESSOR: dict(
-        pressure_extra_pp='charged_to_pp_bearing_caller', white_herb_entry_drop='during_entry',
+        pressure_extra_pp='charged_to_pp_bearing_caller', white_herb_entry_drop='restored_during_entry',
         encore_without_queued_move='no_extra_turn', simultaneous_weather='last_surviving_setter',
-        forecast_with_suppressor='after_entry_hazard', spikes_ko_replacement='queued_replacement',
+        forecast_with_suppressor='reformed_after_entry_hazard', spikes_ko_replacement='replacement_queued_behind_entry',
         entry_ability_after_hazard_ko='targets_replacement', knocked_off_item='stripped_on_switch_in',
-        tied_switch_in_sorts='grouped_run_switch', phazing_switch_in='immediate_retained_speed',
+        tied_switch_in_sorts='grouped_run_switch', phazing_switch_in='phazed_at_once_on_retained_speed',
         sleep_skipped_time_refund='refund_at_switch_out', pursuit_faint_order='bench_entry_first',
         truant_state='clock_and_volatile', grudge_source='unless_source_hp_zero',
         hazard_ko_source_cleanup='next_update'),
@@ -147,6 +147,78 @@ class RecordTests(unittest.TestCase):
                 rr.described_rules(bad)
 
 
+def _landed_parts():
+    """The stack parts this tree declares landed (tests/replay_rule_enrolment.LANDED_PARTS; the enrolment test checks
+    the declaration against the tree's own signals)."""
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'LANDED_PARTS', ()))
+
+
+def _successor_contract():
+    """A world contract on the successor revision, built the way this tree builds one. A tree that can declare
+    mechanics declares it, with the set source that goes with those mechanics; a tree that cannot (no
+    `mechanics_revision` parameter) replaces the champion contract's revision."""
+    import inspect
+    from dataclasses import replace
+    from pokezero.live_protocol_actor import ActorContract
+    declare = getattr(ActorContract, 'for_set_source', None)
+    if declare is not None and 'mechanics_revision' in inspect.signature(declare).parameters:
+        return declare('sets-' + SUCCESSOR[:8], mechanics_revision=SUCCESSOR)
+    return replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
+
+
+def _identifiers(text):
+    """The identifiers a module defines or uses, read from its syntax tree; string literals are not identifiers."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            out.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            out.add(node.attr)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out.add(node.name)
+        elif isinstance(node, ast.arg):
+            out.add(node.arg)
+        elif isinstance(node, ast.keyword) and node.arg:
+            out.add(node.arg)
+        elif isinstance(node, ast.alias):
+            out.add(node.asname or node.name.split('.')[-1])
+    return out
+
+
+class DistinctValueTests(unittest.TestCase):
+    def _clashes(self, identifiers):
+        return sorted(c for spec in rr.FIELDS for c in spec.choices if c in identifiers)
+
+    def test_no_rule_value_is_an_identifier_of_the_engine_or_its_trackers(self):
+        """A rule value never spells a state leaf, a field, a function or an argument name, so the structural
+        guard reads a comparison against it as a rule comparison and nothing else. A value written as a compared
+        string literal is the accepted reading form and is not an identifier."""
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        names = set()
+        for top in ('gpu_engine', 'src/pokezero'):
+            for path in (root / top).rglob('*.py'):
+                if path.name != 'replay_rules.py':
+                    names |= _identifiers(path.read_text(errors='replace'))
+        self.assertEqual(self._clashes(names), [])
+
+    def test_a_value_spelled_as_an_identifier_is_found(self):
+        value = rr.FIELDS[0].choices[0]
+        self.assertEqual(self._clashes(_identifiers(f'def {value}(state):\n    return state\n')), [value])
+        self.assertEqual(self._clashes(_identifiers(f'x = state.{value}\n')), [value])
+
+    def test_a_value_compared_as_a_string_literal_is_not_an_identifier(self):
+        spec = rr.FIELDS[0]
+        text = f"def f(rules):\n    return rules.{spec.name} == {spec.choices[1]!r}\n"
+        self.assertEqual(self._clashes(_identifiers(text)), [])
+
+
 class SpecificationMutationTests(unittest.TestCase):
     """Every route that would change a record's specification after import is refused, at once or at use."""
 
@@ -251,11 +323,14 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             rr.engine_rules(SUCCESSOR)
 
-    def test_the_engine_on_this_tree_is_the_successor_revision(self):
-        # The engine's mechanics moved to the successor with the engine pin; the registry follows the engine's pin.
-        self.assertEqual(rr.ENGINE_REVISION, SUCCESSOR)
-        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        self.assertEqual(ENGINE_MECHANICS_REVISION, rr.ENGINE_REVISION)
+    def test_the_engine_revision_follows_the_landed_parts(self):
+        # The engine's mechanics move with the engine pin (part 1). Before it lands they are the champion's.
+        if 'part 1' in _landed_parts():
+            self.assertEqual(rr.ENGINE_REVISION, SUCCESSOR)
+            from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+            self.assertEqual(ENGINE_MECHANICS_REVISION, rr.ENGINE_REVISION)
+        else:
+            self.assertEqual(rr.ENGINE_REVISION, CHAMPION)
         from gpu_engine import engine_request_source
         self.assertEqual(engine_request_source.SHOWDOWN, rr.ENGINE_REVISION)
 
@@ -273,15 +348,25 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(ReplayRuleError):
             rr.world_rules(Lookalike())
 
-    def test_both_described_worlds_are_admitted_and_nothing_else(self):
-        self.assertEqual(set(rr.ADMITTED_WORLD_REVISIONS), {CHAMPION, SUCCESSOR})
-        self.assertEqual(len(rr.ADMITTED_WORLD_REVISIONS), 2)
+    def test_the_admitted_worlds_follow_the_landed_parts(self):
+        # Before part 1 lands only the champion's world is admitted. Once it lands, exactly the two described worlds
+        # are, and nothing else.
+        other = _successor_contract()
+        self.assertEqual(other.showdown_revision, SUCCESSOR)
+        if 'part 1' in _landed_parts():
+            self.assertEqual(set(rr.ADMITTED_WORLD_REVISIONS), {CHAMPION, SUCCESSOR})
+            self.assertEqual(len(rr.ADMITTED_WORLD_REVISIONS), 2)
+            self.assertIs(rr.world_rules(other), rr.described_rules(SUCCESSOR))
+        else:
+            self.assertEqual(rr.ADMITTED_WORLD_REVISIONS, (CHAMPION,))
+            with self.assertRaises(ReplayRuleError):
+                rr.world_rules(other)
         from dataclasses import replace
         from pokezero.live_protocol_actor import ActorContract
-        other = replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
-        self.assertEqual(other.showdown_revision, SUCCESSOR)
-        self.assertIs(rr.world_rules(other), rr.described_rules(SUCCESSOR))
-        unknown = replace(ActorContract.champion(), showdown_revision='0' * 40)
+        try:
+            unknown = replace(ActorContract.champion(), showdown_revision='0' * 40)
+        except ValueError:
+            return                              # the tree refuses an unknown revision at construction already
         with self.assertRaises(ReplayRuleError):
             rr.world_rules(unknown)
 
@@ -311,37 +396,30 @@ class SourceWitnessTests(unittest.TestCase):
                     roots[head] = Path(root)
         return roots
 
-    def test_every_source_statement_holds_at_its_revision(self):
+    def test_every_source_statement_holds_at_each_available_revision(self):
+        """Each statement holds at its own revision. With both checkouts, each field also has a statement that is
+        true at one revision and false at the other."""
         roots = self._roots()
         if not roots:
             self.skipTest('no Showdown checkout at a described revision')
         checked = 0
         for spec in rr.FIELDS:
-            for revision, statements in spec.sources.items():
-                root = roots.get(revision)
-                if root is None:
-                    continue
-                for statement in statements:
-                    text = _normalised((root / statement.path).read_text())
-                    self.assertEqual(_normalised(statement.text) in text, statement.present,
-                                     f'{spec.name} at {revision[:8]}: {statement.path}: {statement.text!r}')
-                    checked += 1
-        self.assertGreater(checked, 0)
-
-    def test_both_revisions_are_witnessed_when_both_checkouts_exist(self):
-        roots = self._roots()
-        if set(roots) != set(rr.DESCRIBED_REVISIONS):
-            self.skipTest('both described Showdown checkouts are needed')
-        for spec in rr.FIELDS:
-            # A statement that distinguishes the two revisions: true at one and false at the other.
             distinguishing = 0
             for revision, statements in spec.sources.items():
-                other = roots[next(r for r in rr.DESCRIBED_REVISIONS if r != revision)]
+                root = roots.get(revision)
+                other = roots.get(next(r for r in rr.DESCRIBED_REVISIONS if r != revision))
                 for statement in statements:
-                    there = _normalised(statement.text) in _normalised((other / statement.path).read_text())
-                    distinguishing += there != statement.present
-            self.assertGreater(distinguishing, 0, spec.name)
-
+                    if root is not None:
+                        text = _normalised((root / statement.path).read_text())
+                        self.assertEqual(_normalised(statement.text) in text, statement.present,
+                                         f'{spec.name} at {revision[:8]}: {statement.path}: {statement.text!r}')
+                        checked += 1
+                    if other is not None:
+                        there = _normalised(statement.text) in _normalised((other / statement.path).read_text())
+                        distinguishing += there != statement.present
+            if len(roots) == 2:
+                self.assertGreater(distinguishing, 0, spec.name)
+        self.assertGreater(checked, 0)
 
 if __name__ == '__main__':
     unittest.main()
