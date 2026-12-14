@@ -1376,11 +1376,20 @@ class InitializerExportTests(unittest.TestCase):
         snapshot = self.store().snapshot(self.checkpoint, iteration=-1)
         self.assertEqual(snapshot.checkpoint_sha256, self.first.checkpoint_sha256)
 
-    def test_any_other_iteration_has_no_exception(self):
+    def test_the_snapshot_iteration_is_bound_to_the_checkpoint_records(self):
+        for record, iteration in ((self.checkpoint, 0), (dict(self.checkpoint, iteration=0), -1)):
+            with self.subTest(record=record['iteration'], iteration=iteration), self.assertRaises(ValueError) as caught:
+                self.store().snapshot(record, iteration=iteration)
+            self.assertIn("declared run snapshot: the checkpoint record's iteration", str(caught.exception))
+
+    def test_a_trained_checkpoint_labelled_as_the_initializer_is_refused(self):
+        from pokezero import v5_run
+        trained = self.run.archive('trained', iteration=-1, steps=1)
+        self.run.reference(trained, v5_calc_sha256=self.run.commitment, **self.run.law_keys())
+        record = dict(iteration=-1, path=trained.checkpoint, sha256=trained.checkpoint_sha256, steps=1, rows=0)
         with self.assertRaises(ValueError) as caught:
-            self.store().snapshot(self.checkpoint, iteration=0)   # the same verified checkpoint, at another iteration
-        self.assertIn('v5 checkpoint export: the run commits a calculator but the artifact carries none',
-                      str(caught.exception))
+            self.store().snapshot(record, iteration=-1)
+        self.assertIn('initializer provenance: an untrained iteration -1 initializer is required', str(caught.exception))
 
     def test_the_proof_is_bound_to_the_plans_declaration(self):
         other = dict(self.run.declaration, note='another declaration')

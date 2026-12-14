@@ -650,6 +650,9 @@ class Store:
             if getattr(self.plan,n,None) is not None}   # the run's declarations (none: exactly as before)
         if getattr(self.plan,'set_source',None) is not None or getattr(self.plan,'mechanics_revision',None) is not None:
             expect['expected_set_posterior_law']=getattr(self.plan,'set_posterior_law',None)   # a declared run's law
+            if checkpoint.get('iteration')!=iteration or type(iteration) is not int:
+                raise ValueError(f"declared run snapshot: the checkpoint record's iteration {checkpoint.get('iteration')!r} "
+                                 f'is not the snapshot iteration {iteration!r}')
             if iteration==-1 and (getattr(self.plan,'v5_calc_sha256',None) is not None
                                   or getattr(self.plan,'set_posterior_law',None) is not None):
                 # The run's own untrained initializer predates the calculator and law it trains with: proved here from
