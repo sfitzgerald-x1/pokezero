@@ -273,5 +273,5 @@ function main() {
   });
 }
 
-module.exports = {fill, requestMask, snapshot, choice, playerChannels, nicknamed};
+module.exports = {setup, fill, requestMask, snapshot, choice, playerChannels, nicknamed};
 if (require.main === module) main();

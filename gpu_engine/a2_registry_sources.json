@@ -1,0 +1,135 @@
+{
+  "schema": "pokezero.a2.registry_sources.v1",
+  "registry": "pokezero.replay_rules.FIELDS",
+  "note": "For every field of the replay-rule registry, the independent expectations the observation-parity check compares the readers with. Kinds: bridge_anchor (read from the simulator's serialized battle and requests on the bridge games, gpu_engine/a2_anchors.py and gpu_engine/a2_anchors_more.py), stage1 (request ownership from the simulator's own requests), authored (hand-authored facts from the simulator source, schema pokezero.a2.expect.v1, by family), state_witness (engine-against-simulator state comparison on directed probes and on the paired games), source_index (the independently bound original source index). A source whose status is 'pending' has not landed on this branch yet; every other witness pattern must match a probe in gpu_engine/effect_probes. Public elapsed counters are never compared with private remaining durations.",
+  "fields": [
+    {
+      "field": "pressure_extra_pp",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "bridge_anchor", "module": "gpu_engine.a2_anchors", "anchors": ["S-PP.effective", "S-PP.raw", "S-PP.own_fraction"]},
+        {"kind": "authored", "family": "pp", "witnesses": ["a2_pp_*"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n3_pressure_sleeptalk_*", "transform_pressure"]}
+      ]
+    },
+    {
+      "field": "encore_without_queued_move",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "bridge_anchor", "module": "gpu_engine.a2_anchors_more", "anchors": ["S-ENCORE.legal", "S-ENCORE.elapsed", "S-ENCORE.present", "S-ENCORE.elapsed.zero_checked"]},
+        {"kind": "authored", "family": "encore", "witnesses": ["pin_n2_encore_*", "transform_encore_*"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n2_encore_*", "transform_encore_*", "encore*", "trick_encore"], "note": "the remaining duration is engine state: compared engine against simulator, never against a public count"}
+      ]
+    },
+    {
+      "field": "forecast_with_suppressor",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "bridge_anchor", "module": "gpu_engine.a2_anchors_more", "anchors": ["S-FORECAST.forme", "S-FORECAST.types"]},
+        {"kind": "authored", "family": "forecast", "witnesses": ["pin_n1_forecast_df_*", "pin_n28_weatherchange_eqspeed_*"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n1_forecast_df_*", "pin_n28_weatherchange_eqspeed_*", "forecast_*"]}
+      ]
+    },
+    {
+      "field": "spikes_ko_replacement",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "stage1", "anchors": ["S-OWN.request"], "note": "requested, wait, forceSwitch and legal set per seat from the simulator's own requests"},
+        {"kind": "authored", "family": "spikes", "witnesses": ["a2_seat_*", "pin_n28_spikes_ko_suspended_request"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n28_spikes_ko_suspended_request", "pin_n1_spikes_df_first_ko_weather"]}
+      ]
+    },
+    {
+      "field": "entry_ability_after_hazard_ko",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "authored", "family": "spikes", "witnesses": ["pin_n14_df_faster_intimidate_vs_slower_spikes_ko", "pin_n14_df_faster_trace_vs_slower_spikes_ko"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n14_df_faster_*_vs_slower_spikes_ko"]}
+      ],
+      "no_bridge_anchor": "the entrant's target is chosen inside the step; its public consequence on the replacement is an authored fact per witness"
+    },
+    {
+      "field": "knocked_off_item",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "bridge_anchor", "module": "gpu_engine.a2_anchors", "anchors": ["S-ITEM.possession", "S-ITEM.revealed", "S-ITEM.knocked"]},
+        {"kind": "authored", "family": "item", "witnesses": ["a2_item_*"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n4_knockoff_trick_*", "wh_knockoff", "wh_trick"]}
+      ]
+    },
+    {
+      "field": "sleep_skipped_time_refund",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "bridge_anchor", "module": "gpu_engine.a2_anchors", "anchors": ["S-SLEEP.raw", "S-SLEEP.normalized"]},
+        {"kind": "authored", "family": "sleep", "witnesses": ["a2_slp_*"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n1_slp_sleeptalk_switchout", "sleepclause*"]}
+      ]
+    },
+    {
+      "field": "truant_state",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "authored", "family": "truant", "witnesses": ["pin_n11_truant_*", "transform_truant"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["pin_n11_truant_*", "transform_truant"]}
+      ],
+      "no_bridge_anchor": "the clock and the volatile are engine state; their public consequence (the loaf turns) is an authored fact per witness"
+    },
+    {
+      "field": "hazard_ko_source_cleanup",
+      "scope": "replayed",
+      "sources": [
+        {"kind": "source_index", "note": "the independently resolved original opposing source index, compared at every relevant boundary"},
+        {"kind": "authored", "family": "attract", "witnesses": ["attract_*"], "status": "pending"},
+        {"kind": "state_witness", "witnesses": ["attract_*"]}
+      ],
+      "no_bridge_anchor": "covered by the source-index comparison on the bridge games"
+    },
+    {
+      "field": "white_herb_entry_drop",
+      "scope": "engine-only",
+      "sources": [
+        {"kind": "state_witness", "witnesses": ["wh_*", "pin_n1_wh_*"]},
+        {"kind": "authored", "family": "herb", "witnesses": ["pin_n1_wh_*"], "status": "pending"}
+      ]
+    },
+    {
+      "field": "simultaneous_weather",
+      "scope": "engine-only",
+      "sources": [
+        {"kind": "state_witness", "witnesses": ["pin_n1_weather_df_*"]},
+        {"kind": "authored", "family": "weather", "witnesses": ["pin_n1_weather_df_*"], "status": "pending"}
+      ]
+    },
+    {
+      "field": "tied_switch_in_sorts",
+      "scope": "engine-only",
+      "sources": [
+        {"kind": "state_witness", "witnesses": ["pin_n1_speed_tie_*", "pin_n1_weather_lead_tie", "pin_n28_weatherchange_eqspeed_*", "wh_tie"]},
+        {"kind": "authored", "family": "order", "witnesses": ["pin_n28_weatherchange_eqspeed_*"], "status": "pending"}
+      ]
+    },
+    {
+      "field": "phazing_switch_in",
+      "scope": "engine-only",
+      "sources": [
+        {"kind": "state_witness", "witnesses": ["forecast_roar_drag", "hyperbeam_roar", "transform_roar", "attract_failures_phaze"]},
+        {"kind": "authored", "family": "order", "witnesses": ["forecast_roar_drag"], "status": "pending"}
+      ]
+    },
+    {
+      "field": "pursuit_faint_order",
+      "scope": "engine-only",
+      "sources": [
+        {"kind": "state_witness", "witnesses": ["pin_n12_pursuit_dbond_*"]},
+        {"kind": "authored", "family": "pursuit", "witnesses": ["pin_n12_pursuit_dbond_*"], "status": "pending"}
+      ]
+    },
+    {
+      "field": "grudge_source",
+      "scope": "unreachable",
+      "sources": [],
+      "no_source": "the admitted format cannot reach the rule"
+    }
+  ]
+}
