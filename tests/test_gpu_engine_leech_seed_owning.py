@@ -19,6 +19,7 @@ from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wi
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class LeechSeedOwningTests(unittest.TestCase):
  @classmethod
@@ -33,7 +34,7 @@ class LeechSeedOwningTests(unittest.TestCase):
   variants={n:Gen3RandbatSpeciesUniverse(n,80,(Gen3RandbatVariant('drum-'+n,'authored',n,'authored',80,cls.names,'Pressure','Leftovers'),))for n in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-leech-source'),variants)
   labels=set(cls.f.catalog.vocabulary.tokens)|{'move:leechseed','belief:possible_move:leechseed'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):
    if row is not None:row.setdefault('flags',{})['failencore']=flag

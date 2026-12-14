@@ -22,6 +22,7 @@ from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 def _chance(b):
  draws=j.zeros((b,2,12),j.int32).at[:,:,4].set(1);zeros=j.zeros((b,2),j.int32)
@@ -38,7 +39,7 @@ class SwordsDanceComponentTests(unittest.TestCase):
    moves[name]=replace(old.dex.moves['bodyslam'],id=name,name=label,type=typ,base_power=0,category='Status',gen3_category='Status',accuracy=True,priority=0,target='self',recoil=False,drain=False,heal=False,status=None,boosts=boosts,selfdestruct=False,effect_chance=0,effect_label='')
    labels|={'move:'+name,'belief:possible_move:'+name}
   chart=np.ones((17,17));chart[0,7]=0;cls.metadata['type_chart']=chart.tolist();dex=ShowdownDex(moves,old.dex.species,old.dex.type_chart)
-  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__)
+  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))
   cls.adapter=full.compile_adapter(cls.metadata,projector,catalog=cls.catalog);cls.account=ex.compile_accounting(cls.adapter);cls.helper=swords.compile_swords_dance(engine_catalog=cls.producer,metadata=cls.metadata);cls.context=swords.Context(cls.helper.device,cls.account.device);cls.risks=risk.compile_risks(cls.producer,cls.account,swords_dance_compiled=cls.helper)

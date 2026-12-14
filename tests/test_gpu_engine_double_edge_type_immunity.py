@@ -17,6 +17,7 @@ from gpu_engine import engine_secondary_status_callbacks as secondary,engine_sou
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='0d51ac06e34af37ad868850456c5209b2b045e29'
 
 class DoubleEdgeTypeImmunityTests(unittest.TestCase):
@@ -44,7 +45,7 @@ class DoubleEdgeTypeImmunityTests(unittest.TestCase):
   for name in cls.names:labels|={'move:'+name,'belief:possible_move:'+name}
   for name in ('sableye','gengar'):labels.add('species:'+name)
   for name in ('keeneye','levitate','rockhead','wonderguard'):labels|={'ability:'+name,'belief:possible_ability:'+name}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
   cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.recoil=recoil.compile_recoil(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)

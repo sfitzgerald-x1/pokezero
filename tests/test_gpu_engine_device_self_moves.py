@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from _showdown_root import requires_showdown
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 SHOWDOWN = requires_showdown('the synthetic fixture compiles its catalog from a pokemon-showdown checkout')
 OWN = ('Snorlax', 'Gengar', 'Starmie', 'Skarmory', 'Blissey', 'Tyranitar')
@@ -30,9 +31,9 @@ class DeviceSelfMovesTests(unittest.TestCase):
         masks = dict(f.catalog.masks.__dict__)
         with mock.patch.dict(os.environ, {'OBS_SELF_MOVES': ''}):
             cls.on = v4_encoder.compile_encoder(public_belief.compile_source(f.source), f.catalog.dex, f.catalog.vocabulary,
-                checkpoint_sha256='a' * 64, feature_masks=dict(masks, self_moves=True))
+                checkpoint_sha256='a' * 64, feature_masks=dict(masks, self_moves=True), simulator_revision=ENGINE_MECHANICS_REVISION)
             cls.no_exact = v4_encoder.compile_encoder(public_belief.compile_source(f.source), f.catalog.dex, f.catalog.vocabulary,
-                checkpoint_sha256='a' * 64, feature_masks=dict(masks, self_moves=True, exact_state=False))
+                checkpoint_sha256='a' * 64, feature_masks=dict(masks, self_moves=True, exact_state=False), simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.tables = {False: f.tables, True: encoder.compile_tables(f.metadata, catalog=cls.on)}
 
     def world(self):

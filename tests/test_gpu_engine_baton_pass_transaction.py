@@ -21,6 +21,7 @@ from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_m
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='b34783d025a54d626404659a716d85fd174898e1'
 class BatonTransactionTests(unittest.TestCase):
  @classmethod
@@ -33,7 +34,7 @@ class BatonTransactionTests(unittest.TestCase):
   variants={n:Gen3RandbatSpeciesUniverse(n,80,(Gen3RandbatVariant('baton-'+n,'unit',n,'unit',80,cls.names,'Run Away','Leftovers'),))for n in cls.metadata['vocabulary']['species'][1:]}
   src=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-baton-transaction-unit'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'move:batonpass','belief:possible_move:batonpass','ability:runaway','belief:possible_ability:runaway'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
   cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)));cls.runtime=driver._checked(cls.prepared)

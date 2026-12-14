@@ -97,8 +97,9 @@ def _prepare(config):
     belief = public_belief.compile_source(source)
 
     def compile_catalog(contract):
+        from .mechanics_pin import ENGINE_MECHANICS_REVISION
         return v4_encoder.compile_encoder(belief, dex, vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+            simulator_revision=ENGINE_MECHANICS_REVISION,checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
 
     archive = _artifact(config['champion_archive'])
     champion = champion_evaluator.load(archive.path, expected_archive_sha256=archive.sha256,

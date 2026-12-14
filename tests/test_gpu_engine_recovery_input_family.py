@@ -18,6 +18,7 @@ from gpu_engine import engine_source_frame_witness as witness
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='8cdd966d843e2d9603f4372f593065a7bae8d99d'
 
 class RecoveryFamilyTests(unittest.TestCase):
@@ -39,7 +40,7 @@ class RecoveryFamilyTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-original-self-heal'),variants)
   labels=set(f.catalog.vocabulary.tokens)
   for n in cls.names:labels|={'move:'+n,'belief:possible_move:'+n}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   # Keep the authored installed flags equal to the pinned original source.
   original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):

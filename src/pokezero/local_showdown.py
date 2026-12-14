@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -63,6 +64,99 @@ _SHOWDOWN_ROOT_CANDIDATES = (
     _REPO_ROOT / "vendor" / "pokemon-showdown",
     _REPO_ROOT.parent / "pokemon-showdown",
 )
+
+
+_GIT_OBJECT_NAME = re.compile(r"[0-9a-f]{40}")
+_GIT_REF_NAME = re.compile(r"refs/[A-Za-z0-9._/-]+")
+
+
+def _git_file_text(path: Path, *, limit: int = 1 << 16) -> str:
+    """A git metadata file's text; a file longer than ``limit`` bytes refuses (never read in part)."""
+    with path.open("rb") as handle:
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"git metadata file larger than {limit} bytes: {path.name}")
+    return data.decode("ascii")
+
+
+def _git_ref_value(git_dir: Path, common_dir: Path, ref: str) -> Optional[str]:
+    """``ref``'s object name: the worktree's loose ref, then the common loose ref, then packed-refs."""
+    if not _GIT_REF_NAME.fullmatch(ref) or ".." in ref.split("/") or ref.endswith("/"):
+        return None
+    for folder in (git_dir, common_dir):
+        loose = folder / ref
+        if loose.is_file():
+            return _git_file_text(loose).strip()
+    packed = common_dir / "packed-refs"
+    if not packed.is_file():
+        return None
+    found = None
+    for line in _git_file_text(packed, limit=1 << 26).splitlines():
+        if not line or line.startswith("#") or line.startswith("^"):
+            continue
+        name, sep, packed_ref = line.partition(" ")
+        if not sep or not _GIT_OBJECT_NAME.fullmatch(name):
+            return None   # a malformed packed-refs line: refuse rather than skip it
+        if packed_ref == ref:
+            if found is not None:
+                return None
+            found = name
+    return found
+
+
+def checkout_simulator_revision(root: Path | str) -> Optional[str]:
+    """The commit the simulator checkout at ``root`` has checked out, or None when it cannot be read exactly.
+
+    The belief ledger replays this checkout's wire, so it is bound to this revision: a registered
+    revision selects that revision's rules, an unregistered one refuses when the ledger is built,
+    and None leaves the ledger to refuse at the first event whose replay depends on the revision.
+
+    Read from the repository metadata with the standard library only (no process is started, so
+    runtimes and tests that forbid subprocesses can still build an env): ``root/.git`` is the git
+    directory, or a ``gitdir:`` file naming it (a linked worktree, whose ``commondir`` holds the
+    shared refs). ``HEAD`` is a detached 40-hex object name or ``ref: refs/...``, resolved through
+    the worktree's and the common loose refs, then ``packed-refs``. Anything else (no ``.git``, an
+    unexpected file shape, a missing ref, a ref chain longer than five, a non-SHA-1 object name)
+    gives None: the reader never guesses.
+    """
+    try:
+        root = Path(root)
+        dot_git = root / ".git"
+        if dot_git.is_dir():
+            git_dir = dot_git
+        elif dot_git.is_file():
+            text = _git_file_text(dot_git).strip()
+            if not text.startswith("gitdir: ") or "\n" in text:
+                return None
+            git_dir = Path(text[len("gitdir: "):])
+            if not git_dir.is_absolute():
+                git_dir = root / git_dir
+            if not git_dir.is_dir():
+                return None
+        else:
+            return None
+        common_dir = git_dir
+        commondir_file = git_dir / "commondir"
+        if commondir_file.is_file():
+            pointer = _git_file_text(commondir_file).strip()
+            if not pointer or "\n" in pointer:
+                return None
+            common_dir = Path(pointer) if Path(pointer).is_absolute() else git_dir / pointer
+            if not common_dir.is_dir():
+                return None
+        value = _git_file_text(git_dir / "HEAD").strip()
+        for _ in range(5):
+            if _GIT_OBJECT_NAME.fullmatch(value):
+                return value
+            if not value.startswith("ref: "):
+                return None
+            resolved = _git_ref_value(git_dir, common_dir, value[len("ref: "):].strip())
+            if resolved is None:
+                return None
+            value = resolved
+        return None
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
 
 
 def default_showdown_root() -> Path:
@@ -493,12 +587,15 @@ class LocalShowdownEnv:
             if self.config.belief_set_source_enabled()
             else None
         )
+        # The revision of the simulator this env drives; the belief ledger replays its wire.
+        self._simulator_revision = checkout_simulator_revision(self.config.resolved_showdown_root())
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
             # Unlike the tier2 producers, this narrowing lives INSIDE the engine (the facts are
             # protocol lines, not inferences), so the mask has to reach the constructor.
             item_belief_narrowing=self.item_belief_narrowing_active(),
+            simulator_revision=self._simulator_revision,
         )
         self._parsed_line_count = 0
         self._belief_fed_count = 0
@@ -625,6 +722,7 @@ class LocalShowdownEnv:
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
             item_belief_narrowing=self.item_belief_narrowing_active(),
+            simulator_revision=self._simulator_revision,
         )
         self._parsed_line_count = 0
         self._belief_fed_count = 0
@@ -891,6 +989,7 @@ class LocalShowdownEnv:
             synthetic_replay.public_events,
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
+            simulator_revision=self._simulator_revision,
         )
         # The reveal ledger is intentionally retained in the belief engine, while the fabricated
         # disclosure lines never become transition-history training features. Future real protocol
@@ -1875,7 +1974,8 @@ class LocalShowdownEnv:
             info = dex.move_info(key)
             return info.max_pp if info is not None else 0
 
-        return own_move_states(tuple(self._lines), request, maximum_pp=maximum)
+        return own_move_states(tuple(self._lines), request, maximum_pp=maximum,
+                               simulator_revision=self._simulator_revision)
 
     def tier2_residuals_active(self) -> bool:
         """Whether this env populates Tier-2 residuals into transition tokens.

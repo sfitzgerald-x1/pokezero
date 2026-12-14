@@ -582,7 +582,9 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     using it for PP accounting does not reveal that ability to the acting seat.
     Original source targeting applies; called Sleep Talk children stay uncharged
     on their own slot, while a foe-targeted child against opposing Pressure
-    adds +1 extra PP to caller_move (Gen 3 24c80eef, upstream #12220).
+    adds +1 extra PP to caller_move (Gen 3 24c80eef, upstream #12220). That charge is the engine's own
+    mechanics revision's (ENGINE_MECHANICS_REVISION), the only world these hooks mirror; the belief tables they
+    read (engine_device_belief.compile_tables) refuse a catalog bound to any other simulator revision.
 
     from_tag (a static bool): the header line carries a [from] tag, as a Pursuit intercept's
     |move|X|Pursuit|Y|[from] Pursuit does. B2 records a last move only from an untagged line

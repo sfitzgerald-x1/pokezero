@@ -1,6 +1,7 @@
 """Move reveal/PP consumers compared with the shipped belief and token writers."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"), "requires isolated JAX")
@@ -33,7 +34,7 @@ class PublicMovesTests(unittest.TestCase):
         cls.vocab = CategoryVocabulary(("move:rest", "move:sleeptalk", "move:bodyslam", "move:protect",
             "lastmove:switch", "lastmove:batonpass"), aliases={"move:body-slam": "move:bodyslam"})
         cls.host = b.compile_source(cls.source)
-        cls.catalog = p.compile_moves(cls.host, cls.dex, cls.vocab)
+        cls.catalog = p.compile_moves(cls.host, cls.dex, cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.tables = cls.catalog.device
 
     def initial(self, opponent="Absol", batch=1):

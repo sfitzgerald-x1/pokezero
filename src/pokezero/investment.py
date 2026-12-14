@@ -728,6 +728,7 @@ def infer_investment(
     set_source: Any = None,
     config: InvestmentConfig | None = None,
     format_id: str = "gen3randombattle",
+    simulator_revision: str | None = None,
 ) -> InvestmentInference:
     """Run the defender-side investment inference for one perspective over a replay.
 
@@ -745,7 +746,10 @@ def infer_investment(
     contexts = _strike_contexts(raw_lines)
     own_by_species = {_species_key(mon.species): mon for mon in own_team}
 
-    engine = PublicBattleBeliefEngine(format_id=format_id, set_source=set_source)
+    # The ledger replays the rules of the simulator revision that wrote ``replay``.
+    engine = PublicBattleBeliefEngine(
+        format_id=format_id, set_source=set_source, simulator_revision=simulator_revision
+    )
     events = replay.public_events
     fed = 0
     spread_cache: dict[tuple, RandbatsSpread] = {}

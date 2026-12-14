@@ -16,6 +16,7 @@ from pokezero.category_vocab import CategoryVocabulary
 from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class RecoilOwningEventTests(unittest.TestCase):
  @classmethod
@@ -29,7 +30,7 @@ class RecoilOwningEventTests(unittest.TestCase):
   old=cls.f.catalog;info=replace(old.dex.moves['bodyslam'],id='doubleedge',name='Double-Edge',type='Normal',base_power=120,recoil=True,effect_chance=0,effect_label='',status=None,target='normal')
   dex=ShowdownDex(dict(old.dex.moves,doubleedge=info),old.dex.species,old.dex.type_chart)
   vocab=CategoryVocabulary(tuple(sorted(set(old.vocabulary.tokens)|{'move:doubleedge','move_effect:recoil'})))
-  cls.catalog=v4.compile_encoder(old.source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixtures.encoder_fixture.V4EncoderTests.masks)
+  cls.catalog=v4.compile_encoder(old.source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixtures.encoder_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata)
   cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))

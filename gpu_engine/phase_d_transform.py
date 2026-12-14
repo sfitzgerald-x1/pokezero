@@ -222,7 +222,7 @@ def restore_truant(arrays,public,vocabulary):
         arrays['truant_loaf'][0,side,at]=bool(np.asarray(port.loaf)[0,side])
 
 
-def retained_copy(state,public,request,lines,metadata,catalog,owner):
+def retained_copy(state,public,request,lines,metadata,catalog,owner,*,simulator_revision=None):
     """The retained-history route uses the same request and line rules as B2's protocol route."""
     import jax.numpy as j
     from types import SimpleNamespace
@@ -235,7 +235,7 @@ def retained_copy(state,public,request,lines,metadata,catalog,owner):
         if len(matches)!=1:raise ValueError('OWN_TRANSFORM_REQUEST_IDENTITY_UNAVAILABLE')
         request_slot=matches[0];row=request['side']['pokemon'][request_slot]
         maximum={_source_move(n):int(m['pp'])*8//5 for n,m in zip(v['moves'],metadata['moves']) if m and m.get('pp')}
-        _,saved=own_pp_carry(lines,request,maximum,transform_base=True);ledger=saved[request_slot]
+        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=simulator_revision);ledger=saved[request_slot]
         if ledger is None:raise ValueError('OWN_TRANSFORM_EVIDENCE_DISAGREES')
         typ,power=arrays['transform_hidden_power'][0,owner]
         resolved='hiddenpower'+normalize_id(v['types'][int(typ)])+str(int(power)) if typ else None

@@ -26,6 +26,7 @@ from pokezero.category_vocab import CategoryVocabulary
 from pokezero.dex import ShowdownDex
 from gpu_engine import v5_hypothetical_state as mapping,v5_public_world as world,v5_public_branch as branch
 from gpu_engine import v5_owning_history as capture,public_wire,v4_encoder,transition
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class TypedMappingTests(unittest.TestCase):
@@ -103,7 +104,7 @@ class PublicWorldTests(unittest.TestCase):
         for name in names:labels|={'move:'+name,'belief:possible_move:'+name}
         labels|={'ability:synchronize','belief:possible_ability:synchronize'}
         catalog=v4_encoder.compile_encoder(public_belief.compile_source(original_source),dex,
-            CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=base.catalog.masks.__dict__)
+            CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=base.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         table=transition.tables_from_metadata(metadata)
         producer=engine_public_events.compile_catalog(metadata,table,public_moves=catalog.moves,dex=dex,
             exposure=engine_public_events.HealthExposure(engine_public_events.SHOWDOWN,'gen3randombattle',True,False))

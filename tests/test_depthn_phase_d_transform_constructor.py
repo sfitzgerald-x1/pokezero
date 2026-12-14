@@ -19,6 +19,7 @@ from pokezero.v5_contract import DecisionAddress,source_variant_census
 from pokezero.recorded_encoder_runner import JaxRecordedAdapter
 from gpu_engine import phase_d_live_worlds as live,phase_d_transform as transform_facts
 from gpu_engine import device_public_worlds as plans,device_public_world_state as states,public_belief,v4_encoder,transform
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def source_fixture():
@@ -71,7 +72,7 @@ class TransformConstructorTests(unittest.TestCase):
             token={'abilities':'ability','items':'item','moves':'move','types':'type'}.get(kind,kind)
             labels|={token+':'+name for name in cls.metadata['vocabulary'][kind][1:]}
         masks=dict(exact_state=True,feature_pack_last_move=True,investment_belief_narrowing=False,item_belief_narrowing=False,stats_block=True,tier2_investment=True,tier2_residuals=True,transition_token_budget=0)
-        cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(raw),dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=masks)
+        cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(raw),dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         from pokezero.live_protocol_runtime import CompiledEncoderFunctions
         cls.precision=jax.config.jax_default_matmul_precision
         jax.config.update('jax_default_matmul_precision','highest')

@@ -2,6 +2,7 @@
 import ast,hashlib,json,re,subprocess,unittest
 from pathlib import Path
 from _showdown_root import engine_showdown_root
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='6103ebdf195da8f61b4bcb0329386417b78a6207'
 
 class StaticNoncontactSourceTests(unittest.TestCase):
@@ -96,7 +97,7 @@ class SelfDestructStaticNoncontactTests(unittest.TestCase):
             labels |= {'ability:'+n, 'belief:possible_ability:'+n}
         for n in cls.names:
             labels |= {'move:' + n, 'belief:possible_move:' + n}
-        cls.catalog = v4.compile_encoder(public_belief.compile_source(source), cls.dex, CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=f.catalog.masks.__dict__)
+        cls.catalog = v4.compile_encoder(public_belief.compile_source(source), cls.dex, CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table = tr.tables_from_metadata(cls.metadata)
         cls.producer = public.compile_catalog(cls.metadata, cls.table, public_moves=cls.catalog.moves, dex=cls.dex, exposure=public.HealthExposure(public.SHOWDOWN, 'gen3randombattle', True, False))
         cls.rules = request.load_source_rules(engine_showdown_root(), cls.metadata)

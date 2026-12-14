@@ -19,6 +19,7 @@ from gpu_engine import public_wire,public_inputs as inputs,v4_encoder,mechanics 
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 import test_gpu_engine_primary_plain_status_owning as fixture
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 class WispMissTests(unittest.TestCase):
  @classmethod
@@ -29,7 +30,7 @@ class WispMissTests(unittest.TestCase):
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
    at=cls.metadata['vocabulary']['moves'].index(name);cls.metadata['moves'][at]=dict(id=name,base_power=0,type=cls.metadata['vocabulary']['types'].index(info.type.lower()),source_type=info.type,category='Status',pp=info.pp,accuracy=75,priority=0,flags={'protect':1,'reflectable':1});labels|={'move:'+name,'belief:possible_move:'+name,'move_effect:'+info.status}
   cls.dex=ShowdownDex(moves,cls.f.dex.species,cls.f.dex.type_chart);variants={n:Gen3RandbatSpeciesUniverse(n,80,(Gen3RandbatVariant('plain-'+n,'authored',n,'authored',80,cls.names,'Pressure','Leftovers'),))for n in cls.metadata['vocabulary']['species'][1:]};source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-primary-plain-source'),variants)
-  cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
+  cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,cls.facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
