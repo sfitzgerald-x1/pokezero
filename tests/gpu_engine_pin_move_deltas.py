@@ -56,6 +56,31 @@ DECLARED = {
 }
 
 
+# 'path::function' -> ((before, after, count), ...), applied in order to ast.unparse of the anchor's function. For AST
+# pins that compare one function's unparsed source rather than whole-file bytes.
+DECLARED_SOURCE = {
+    'src/pokezero/v5_worker.py::_prepare_runtime': (
+        # The public PP ledger is bound to the replayed world's simulator revision: the worker names the engine's
+        # mechanics revision when it compiles the encoder catalog.
+        ('    catalog = v4_encoder.compile_encoder(public_belief.compile_source(belief), dex, vocabulary, checkpoint_sha256=',
+         '    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION\n'
+         '    catalog = v4_encoder.compile_encoder(public_belief.compile_source(belief), dex, vocabulary, '
+         'simulator_revision=ENGINE_MECHANICS_REVISION, checkpoint_sha256=', 1),
+    ),
+}
+
+
+def apply_declared_source(key, unparsed):
+    """ast.unparse of the anchor's function plus exactly the declared replacements for key."""
+    expected = unparsed
+    for before, after, count in DECLARED_SOURCE[key]:
+        found = expected.count(before)
+        if found != count:
+            raise AssertionError(f'{key}: declared text found {found} times, expected {count}: {before[:80]!r}')
+        expected = expected.replace(before, after)
+    return expected
+
+
 def show(rev, path):
     return subprocess.check_output(['git', 'show', f'{rev}:{path}'], cwd=ROOT)
 
