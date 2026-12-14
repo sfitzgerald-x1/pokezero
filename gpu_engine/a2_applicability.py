@@ -16,7 +16,8 @@ Classifications (only these; any other non-ok cell is a failure):
   - `excluded` undetermined_possession: S-ITEM.possession of an opponent Pokemon no item of which was ever named on
     the public log and which carries no knocked-off mark (extension 1 item 5: possession only);
   - `UNANCHORED_SIMULATOR` wake_known_candidate_set: WAKE_KNOWN of an opponent asleep from Rest whose ability no
-    protocol line has revealed (extension 3 item 1). Deterministic WAKE_KNOWN cells ARE anchored: not asleep 0,
+    protocol line on the OBSERVER's channel has revealed (extension 3 item 1; a `|split|` secret line with an empty
+    shared line reaches only its own side). Deterministic WAKE_KNOWN cells ARE anchored: not asleep 0,
     induced sleep 0, own Rest 1, opponent Rest with a revealed ability 1;
   - `NOT_REPRESENTED` reader_keeps_no_mark: S-ITEM.knocked for a reader whose capability manifest says it keeps no
     knocked-off mark (extension 3 item 2). Its possession, history and strip cells stay anchored.
@@ -24,9 +25,14 @@ A request move without PP fields (recharge, Struggle, a charge lock; extension 1
 PP to compare, so it is skipped by rule, not excluded.
 
 Cells (role = the Pokemon's side relative to the observer):
-  - S-PP.effective and S-PP.raw, key `move:<id>`: own role, every base move of every own Pokemon; opponent role,
-    every base move of a publicly seen opponent that the log has declared for it (a `|move|` line naming it, called
-    moves included), plus each declared move that is or was a copy (excluded);
+  - S-PP.effective and S-PP.raw, key `move:<id>`, opponent role: every base move of a publicly seen opponent that the
+    log has declared for it (a `|move|` line naming it, called moves included), plus each declared move that is or
+    was a copy (excluded);
+  - S-PP.effective, own role, only for the readers whose frozen manifest writes the own-token PP columns
+    (self_moves) and not at the terminal boundary: every base move of every own Pokemon, plus current copies
+    (excluded), comparing the exact own PP column only. There is no own S-PP.raw: the own observation holds no public
+    charge ledger, and the owner's channel omits the opposing Gen 3 Pressure charge, announced to the holder's side
+    only (data/mods/gen3/abilities.ts:183-187), so the owner's raw charges are a named unobservable;
   - S-PP.own_fraction, key `lane:<i>:<id>`: every move of the seat's request that carries pp and maxpp, when the
     request has `active` and is not `wait`/`forceSwitch`;
   - S-ITEM.possession, .removed, .revealed (key `item`): every publicly seen opponent; S-ITEM.knocked the same, per
@@ -83,9 +89,12 @@ def attr(parts, prefix):
     return None
 
 
-def step_lines(log):
+def step_lines(log, with_visibility=False):
     """The lines of a slice of the simulator log, split on '|'. A `|split|pN` block keeps its secret line and drops the
-    shared duplicate (sim/battle.ts extractChannelMessages); the two differ only in the HP display."""
+    shared duplicate (sim/battle.ts extractChannelMessages); the two differ only in the HP display. With
+    with_visibility, each line comes as (parts, only_side): only_side is the side index N-1 of a `|split|pN` block whose
+    shared line is empty (sim/battle.ts:3158-3166 addSplit without a shared part: only that side's channel receives the
+    line, e.g. Gen 3 Pressure, data/mods/gen3/abilities.ts:183-187), else None (every channel sees it)."""
     out, skip = [], 0
     for i, line in enumerate(log):
         if skip:
@@ -93,11 +102,13 @@ def step_lines(log):
             continue
         if line.startswith('|split|'):
             if i + 1 < len(log):
-                out.append(log[i + 1].split('|'))
+                shared = log[i + 2] if i + 2 < len(log) else ''
+                only = int(line[len('|split|p'):]) - 1 if not shared.strip('|') else None
+                out.append((log[i + 1].split('|'), only))
             skip = 2
             continue
-        out.append(line.split('|'))
-    return out
+        out.append((line.split('|'), None))
+    return out if with_visibility else [parts for parts, _ in out]
 
 
 class Mon:
@@ -171,7 +182,8 @@ def map_mons(battle, physical_species):
 
 
 def parse_events(lines, mons):
-    """Ordered events of one step. ('arrive', mon, kind), ('move', mon, move, target, extra parts), ('cant_slp', mon),
+    """Ordered events of one step, from step_lines(..., with_visibility=True) pairs (or bare parts lists).
+    ('ability', holder, only_side) carries the side whose channel alone saw it (None: every channel). ('arrive', mon, kind), ('move', mon, move, target, extra parts), ('cant_slp', mon),
     ('status_slp', mon, from_rest), ('cure_slp', mon), ('faint', mon), ('transform', mon), ('item', holder, item),
     ('ability', holder), ('pp_event', mon or None, move or None)."""
     names = [{m.name: m for m in mons[s]} for s in range(2)]
@@ -185,7 +197,8 @@ def parse_events(lines, mons):
             raise ValueError(f'log names an unknown Pokemon {text!r}')
         return m
     out = []
-    for parts in lines:
+    for entry in lines:
+        parts, only = entry if isinstance(entry, tuple) else (entry, None)
         if len(parts) < 3:
             continue
         kind, args = parts[1], parts[2:]
@@ -217,11 +230,11 @@ def parse_events(lines, mons):
         # an ability revealed by a protocol line about its holder: -ability|X|Name (no [from]); an "ability: Name"
         # field of -activate/cant about X; a "[from] ability: Name" attribution on a line about X with no [of].
         if kind == '-ability' and len(args) >= 2 and not attr(args[2:], '[from]') and subject is not None:
-            out.append(('ability', subject))
+            out.append(('ability', subject, only))
         elif kind in ('-activate', 'cant') and len(args) >= 2 and args[1].startswith('ability: ') and subject is not None:
-            out.append(('ability', subject))
+            out.append(('ability', subject, only))
         elif subject is not None and attr(args[1:], '[from] ability:') is not None and attr(args[1:], '[of]') is None:
-            out.append(('ability', subject))
+            out.append(('ability', subject, only))
         # an item named by attribution on a line about its holder ([of] names the holder when present)
         if kind not in ('-item', '-enditem'):
             item_name = attr(args[1:], '[from] item:')
@@ -244,7 +257,7 @@ class History:
         self.step = None
         self.seen = set()            # (side, physical) that appeared on the field
         self.item_named = {}         # (side, physical) -> last item id named for it on the log
-        self.ability_revealed = set()
+        self.ability_revealed = set()   # (observer, side, physical): revealed on that observer's channel
         self.declared = {}           # (side, physical) -> set of move keys named by its |move| lines
         self.ever_copied = {}        # (side, physical) -> moves declared while transformed, or copied by Mimic
         self.transformed_now = set()
@@ -262,7 +275,7 @@ class History:
         log = b.battle.get('log') or []
         if len(log) < self.cursor:
             raise ValueError('simulator log shrank between boundaries')
-        events = parse_events(step_lines(log[self.cursor:]), mons)
+        events = parse_events(step_lines(log[self.cursor:], with_visibility=True), mons)
         self.cursor = len(log)
         for ev in events:
             m = ev[1] if len(ev) > 1 else None
@@ -283,7 +296,8 @@ class History:
             elif ev[0] == 'item':
                 self.item_named[key] = ev[2]
             elif ev[0] == 'ability':
-                self.ability_revealed.add(key)
+                for observer in ((0, 1) if ev[2] is None else (ev[2],)):
+                    self.ability_revealed.add((observer,) + key)
             elif ev[0] == 'move' and ev[2] != 'struggle':
                 self.declared.setdefault(key, set()).add(ev[2])
                 if key in self.transformed_now:
@@ -319,13 +333,14 @@ def keeps_mark(capabilities, reader):
     return bool(entry.get('knocked_mark'))
 
 
-def wake_known(history, m, role):
-    """(classification, expected) of WAKE_KNOWN for Pokemon m seen from `role`."""
+def wake_known(history, m, role, observer):
+    """(classification, expected) of WAKE_KNOWN for Pokemon m seen by `observer` (`role` relative to it). The ability
+    counts as revealed only when a line on THIS observer's channel revealed it."""
     if m.status != 'slp' or not m.rest_sleep:
         return ANCHORED, 0.0
     if role == 'own':
         return ANCHORED, 1.0
-    if (m.side, m.physical) in history.ability_revealed:
+    if (observer, m.side, m.physical) in history.ability_revealed:
         return ANCHORED, 1.0
     return 'wake_known_candidate_set', None
 
@@ -334,11 +349,16 @@ def pseudo_move(request_move):
     return not isinstance(request_move.get('pp'), (int, float)) or not request_move.get('maxpp')
 
 
-def cells(history, b, capabilities, readers=READERS):
+def cells(history, b, capabilities, own_pp_readers, readers=READERS):
     """Every cell of boundary b (after history.update(b)): dicts with observer, side, physical, role, anchor, key,
-    classification (ANCHORED or a CLASSIFICATIONS reason) and the readers it covers."""
+    classification (ANCHORED or a CLASSIFICATIONS reason) and the readers it covers. own_pp_readers: the readers whose
+    frozen manifest writes the own-token PP columns (manifest.writes('own', 'numeric', 'OPP_MOVE_PP_OFFSET', R), i.e. the
+    recipe's self_moves); it is required, never defaulted."""
+    if own_pp_readers is None:
+        raise ValueError('own_pp_readers (from the frozen manifest) is required')
     mons = history.mons
     readers = tuple(readers)
+    own_pp = tuple(r for r in readers if r in tuple(own_pp_readers))
     terminal = is_terminal(b)
     out = []
 
@@ -362,13 +382,16 @@ def cells(history, b, capabilities, readers=READERS):
                     ids = history.declared.get(key, set()) & (base_ids | ever)
                 for mk in sorted(ids):
                     cls = 'copied_slot' if (mk in copied or (mk in ever and mk not in base_ids)) else ANCHORED
-                    add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls)
-                    add(observer, side, m.physical, 'S-PP.raw', 'move:' + mk, cls)
+                    if role == 'opponent':
+                        add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls)
+                        add(observer, side, m.physical, 'S-PP.raw', 'move:' + mk, cls)
+                    elif own_pp and not terminal:
+                        add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls, own_pp)
                 # S-SLEEP
                 if m.status == 'slp':
                     add(observer, side, m.physical, 'S-SLEEP.raw', 'carry')
                 for column in () if terminal else SLEEP_COLUMNS:
-                    cls = wake_known(history, m, role)[0] if column == 'WAKE_KNOWN' else ANCHORED
+                    cls = wake_known(history, m, role, observer)[0] if column == 'WAKE_KNOWN' else ANCHORED
                     add(observer, side, m.physical, 'S-SLEEP.normalized', column, cls)
                 # S-ITEM (opponent only)
                 if role == 'opponent':
@@ -408,16 +431,21 @@ def status_of(classification):
     return CLASSIFICATIONS[classification]
 
 
-def enumerate_cells(boundary, capabilities):
+def own_pp_readers_from(manifest):
+    """The readers whose frozen manifest writes the own-token PP columns: manifest.writes(role, kind, name, reader)."""
+    return tuple(r for r in READERS if manifest.writes('own', 'numeric', 'OPP_MOVE_PP_OFFSET', r))
+
+
+def enumerate_cells(boundary, capabilities, own_pp_readers):
     """The evaluator's entry point: every CLASSIFIED cell of ONE boundary (the JSON form of a2_records.Boundary, or the
-    Boundary itself), as [{observer, side, physical, anchor, key, reader, reason, status}], one per reader. Pure in
+    Boundary itself; own_pp_readers as own_pp_readers_from(manifest)), as [{observer, side, physical, anchor, key, reader, reason, status}], one per reader. Pure in
     the boundary: its serialized battle carries the simulator log from the battle's start."""
     if isinstance(boundary, dict):
         boundary = _BoundaryView(boundary)
     history = History()
     history.update(boundary)
     out = []
-    for c in cells(history, boundary, capabilities):
+    for c in cells(history, boundary, capabilities, own_pp_readers):
         if c['classification'] == ANCHORED:
             continue
         for reader in c['readers']:

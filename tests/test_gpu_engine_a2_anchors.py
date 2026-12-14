@@ -85,6 +85,13 @@ def ledger(b, side, physical, only=None):
     return tuple((ms['id'], ms['maxpp'] - ms['pp']) for ms in slots if only is None or ms['id'] in only)
 
 
+def exact_cols(b, side, physical):
+    """The owner's exact PP column per base move (float32 pp/maxpp), as the encoder writes it on own tokens."""
+    m = _mon_in(b, side, physical)
+    slots = m.get('baseMoveSlots') or m['moveSlots']
+    return [anchors.f32(ms['pp'] / ms['maxpp']) for ms in slots]
+
+
 def facts_for(battle, b, declared, overrides=None):
     """{reader: (PublicFacts p1-obs, PublicFacts p2-obs)}: correct neutral facts for every own Pokemon and every
     opponent in `declared` ({(side, physical): set of declared move ids}; a key present = seen), then the per-reader
@@ -100,7 +107,9 @@ def facts_for(battle, b, declared, overrides=None):
                     species = battle.sides[side][physical]['set']['species'].lower()
                     spec = None
                     if side == observer:
-                        spec = mf(species, physical, moves=ledger(b, side, physical), held=None)
+                        own_moves = ledger(b, side, physical)
+                        spec = mf(species, physical, moves=own_moves, held=None,
+                                  pp_cols=exact_cols(b, side, physical), valid=[True] * len(own_moves))
                     elif (side, physical) in declared:
                         spec = mf(species, physical, moves=ledger(b, side, physical, declared[(side, physical)]), held=1.0)
                     spec = ((overrides or {}).get(reader) or {}).get((observer, side, physical), spec)
@@ -236,6 +245,7 @@ def sleep_facts(bt, boundaries, counts, declared, *, rest, wrong=None, wrong_rea
                 wake = 1.0 if rest and (own or revealed) else 0.0
                 moves = ledger(b, 1, 0) if own else ledger(b, 1, 0, declared[i][(1, 0)])
                 over[reader][(observer, 1, 0)] = mf('snorlax', 0, moves=moves, held=None if own else 1.0, status='slp',
+                    pp_cols=exact_cols(b, 1, 0) if own else None, valid=[True] * len(moves) if own else None,
                     sleep=(count, 1 if i == 2 else 0, rest, 0),
                     cols=(anchors.f32(min(count, 5) / 5), 1.0 if rest else 0.0, wake))
         out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
@@ -244,7 +254,7 @@ def sleep_facts(bt, boundaries, counts, declared, *, rest, wrong=None, wrong_rea
 
 class SleepAnchorTests(unittest.TestCase):
     def _rows(self, boundaries, capabilities=NO_MARK, corrupt=None):
-        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=capabilities, corrupt=corrupt)
         return run(boundaries, tracker), tracker
 
     def _case(self, wrong=None, wrong_readers=(), revealed=False, **kw):
@@ -344,6 +354,33 @@ class SleepAnchorTests(unittest.TestCase):
         self.assertFalse([r for r in last if r['anchor'] in ('S-SLEEP.normalized', 'S-PP.own_fraction')])
         self.assertTrue([r for r in last if r['anchor'] == 'S-SLEEP.raw' and r['status'] == 'ok'])
 
+    def test_holder_only_pressure_line_reveals_the_ability_to_its_own_side_only(self):
+        """A Gen 3 Pressure announcement is a |split| block with an empty shared line: only the holder's channel sees
+        it, so for the opponent observer the ability stays unrevealed (WAKE_KNOWN on its Rest stays unanchored)."""
+        bt = Battle([dict(species='smeargle', moves=[('spore', 24, 24, 'normal')])],
+                    [dict(species='suicune', moves=[('rest', 16, 16, 'self')], ability='pressure')])
+        bt.switch(0, 0)
+        bt.switch(1, 0)
+        bt.lines('|split|p2', f'|-ability|{bt.name(1, 0)}|Pressure|[silent]', '')
+        b0 = bt.boundary()
+        S = bt.m(1, 0)
+        S['hp'] = 50
+        bt.lines(f'|move|{bt.name(1, 0)}|Rest|{bt.name(1, 0)}', f'|-status|{bt.name(1, 0)}|slp|[from] move: Rest')
+        S['status'], S['statusState'] = 'slp', {'id': 'slp', 'time': 3, 'startTime': 3, 'skippedTime': 0}
+        S['moveSlots'][0]['pp'] -= 1
+        b1 = bt.boundary()
+        history = app.History()
+        for b in (b0, b1):
+            history.update(b)
+        self.assertIn((1, 1, 0), history.ability_revealed)
+        self.assertNotIn((0, 1, 0), history.ability_revealed)
+        cells = {(c['observer'], c['key']): c['classification'] for c in app.cells(history, b1, NO_MARK, READERS)
+                 if c['anchor'] == 'S-SLEEP.normalized' and c['side'] == 1 and c['physical'] == 0}
+        self.assertEqual(cells[(0, 'WAKE_KNOWN')], 'wake_known_candidate_set')
+        self.assertEqual(cells[(1, 'WAKE_KNOWN')], app.ANCHORED)      # own Rest: 1
+        self.assertEqual(app.step_lines(['|split|p2', '|-ability|p2a: X|Pressure|[silent]', ''], with_visibility=True),
+                         [(['', '-ability', 'p2a: X', 'Pressure', '[silent]'], 1)])
+
     def test_hidden_timer_leak_check(self):
         bt, bs, _ = self._case()
         # D's SLEEP_TURNS on the opponent token at the departure boundary follows something other than the public
@@ -408,7 +445,7 @@ def pp_facts(bt, bs, declared, raw_per_step, *, wrong=None):
 
 class PPAnchorTests(unittest.TestCase):
     def _rows(self, bs, corrupt=None):
-        tracker = anchors.AnchorTracker('test/base', None, capabilities=NO_MARK, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=NO_MARK, corrupt=corrupt)
         return run(bs, tracker), tracker
 
     def test_one_pp_caller_pressure_clamp_raw_and_effective_separately(self):
@@ -516,11 +553,11 @@ class PPAnchorTests(unittest.TestCase):
         for b in bs:
             history.update(b)
         cells = {(c['observer'], c['anchor'], c['key']): c['classification']
-                 for c in app.cells(history, bs[-1], NO_MARK) if c['side'] == 0 and c['physical'] == 0}
+                 for c in app.cells(history, bs[-1], NO_MARK, READERS) if c['side'] == 0 and c['physical'] == 0}
         self.assertEqual(cells[(1, 'S-PP.raw', 'move:bodyslam')], 'copied_slot')
         self.assertEqual(cells[(1, 'S-PP.raw', 'move:transform')], app.ANCHORED)
-        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK),
-                         [c for b in bs[-1:] for c in app.enumerate_cells(b, NO_MARK)])
+        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK, READERS),
+                         [c for b in bs[-1:] for c in app.enumerate_cells(b, NO_MARK, READERS)])
 
     def test_failed_move_with_blanked_target_still_pays_pressure(self):
         """A failed Encore prints `|move|X|Encore||[still]`: the target field is blanked (sim/battle.ts:3206-3210) but
@@ -533,9 +570,43 @@ class PPAnchorTests(unittest.TestCase):
         bt.lines(f'|move|{bt.name(0, 0)}|Encore||[still]', f'|-fail|{bt.name(0, 0)}')
         bt.m(0, 0)['moveSlots'][0]['pp'] -= 2
         b1 = bt.boundary()
-        tracker = anchors.AnchorTracker('t', None, capabilities=NO_MARK)
+        tracker = anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK)
         rows = tracker.observe(b0) + tracker.observe(b1)
         self.assertEqual(tracker.identity_failures, 0, [r for r in rows if r['reason'] == 'ANCHOR_RULE_SELF_CHECK'])
+
+    def test_own_move_into_hidden_gen3_pressure_is_anchored_on_the_exact_column(self):
+        """Own Surf into an opposing Pressure holder: the simulator charges 2 (data/mods/gen3/scripts.ts:196-209), but
+        Gen 3 Pressure is announced to the holder's side only (data/mods/gen3/abilities.ts:183-187), so the attacker's
+        public ledger says 1. No own S-PP.raw cell exists; own S-PP.effective compares the exact own column (22/24)
+        with the simulator; the opponent role (the holder's side, which saw Pressure) keeps raw = 2."""
+        bt = Battle([dict(species='starmie', moves=[('surf', 24, 24, 'normal')])],
+                    [dict(species='moltres', moves=[('fireblast', 8, 8, 'normal')], ability='pressure')])
+        bt.switch(0, 0)
+        bt.switch(1, 0)
+        bt.lines('|split|p2', f'|-ability|{bt.name(1, 0)}|Pressure|[silent]', '')
+        b0 = bt.boundary()
+        bt.lines(f'|move|{bt.name(0, 0)}|Surf|{bt.name(1, 0)}')
+        bt.m(0, 0)['moveSlots'][0]['pp'] -= 2
+        b1 = bt.boundary()
+        declared = [{(0, 0): set(), (1, 0): set()}, {(0, 0): {'surf'}, (1, 0): set()}]
+        out = []
+        for i, b in enumerate((b0, b1)):
+            over = {}
+            for reader in READERS:
+                own = mf('starmie', 0, moves=(('surf', i),), pp_cols=exact_cols(b, 0, 0), valid=(True,))
+                seen_by_holder = mf('starmie', 0, moves=(('surf', 2 * i),) if i else (), held=1.0,
+                                    pp_cols=(anchors.f32((24 - 2 * i) / 24),) if i else (), valid=(True,) if i else ())
+                over[reader] = {(0, 0, 0): own, (1, 0, 0): seen_by_holder}
+            out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
+        tracker = anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK)
+        rows = tracker.observe(out[0]) + tracker.observe(out[1])
+        self.assertEqual(tracker.identity_failures, 0)
+        self.assertFalse(fails(rows), fails(rows)[:3])
+        own = [r for r in rows if r['step'] == 1 and r['role'] == 'own' and r['key'] == 'move:surf']
+        self.assertEqual(sorted(r['anchor'] for r in own), ['S-PP.effective'])
+        self.assertEqual(own[0]['expected']['fraction'], anchors.f32(22 / 24))
+        opp = [r for r in rows if r['step'] == 1 and r['role'] == 'opponent' and r['anchor'] == 'S-PP.raw']
+        self.assertEqual([(r['expected'], r['status']) for r in opp], [(2, 'ok')])
 
     def test_own_fraction_pseudo_moves_skipped_by_rule(self):
         bt, bs, dc = pp_case(sleep_talk_pp=10)
@@ -638,7 +709,7 @@ def item_facts(bt, bs, declared, *, wrong_readers=(), knocked=None):
 
 class ItemAnchorTests(unittest.TestCase):
     def _rows(self, bs, capabilities=NO_MARK, corrupt=None):
-        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=capabilities, corrupt=corrupt)
         return run(bs, tracker), tracker
 
     def _h(self, rows, anchor):
@@ -683,22 +754,22 @@ class ItemAnchorTests(unittest.TestCase):
 
 class CorruptedControlTests(unittest.TestCase):
     def _detected(self, bs, corrupt, anchor_prefix, capabilities=NO_MARK):
-        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=capabilities, corrupt=corrupt)
         rows = run(bs, tracker)
         return [r for r in fails(rows) if r['anchor'].startswith(anchor_prefix)]
 
     def test_each_corruption_is_caught(self):
         bt, bs, counts, declared = sleep_case()
         clean_sleep = sleep_facts(bt, bs, counts, declared, rest=False)
-        self.assertFalse(fails(run(clean_sleep, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
+        self.assertFalse(fails(run(clean_sleep, anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK))))
         self.assertTrue(self._detected(clean_sleep, 'timer_off_by_one', 'S-SLEEP'))
         bt, bs, dc = pp_case()
         clean_pp = pp_facts(bt, bs, dc, [15, 17])
-        self.assertFalse(fails(run(clean_pp, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
+        self.assertFalse(fails(run(clean_pp, anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK))))
         self.assertTrue(self._detected(clean_pp, 'no_clamp', 'S-PP.raw'))
         bt, bs, dc = item_case()
         clean_item = item_facts(bt, bs, dc)
-        self.assertFalse(fails(run(clean_item, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
+        self.assertFalse(fails(run(clean_item, anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK))))
         self.assertTrue(self._detected(clean_item, 'possession_from_shown', 'S-ITEM.possession'))
         self.assertTrue(self._detected(clean_item, 'swap_physical', 'S-ITEM'))
         self.assertTrue(self._detected(clean_item, 'swap_seat', ''))
@@ -727,12 +798,12 @@ class ApplicabilityTests(unittest.TestCase):
         for b in bs:
             history.update(b)
         self.assertIsNone(history.possession_reason(history.mons[1][0]))
-        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK),
-                         [c for c in app.enumerate_cells(bs[-1], NO_MARK)])
+        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK, READERS),
+                         [c for c in app.enumerate_cells(bs[-1], NO_MARK, READERS)])
         incremental = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['classification'])
-                       for c in app.cells(history, bs[-1], NO_MARK) if c['classification'] != app.ANCHORED}
+                       for c in app.cells(history, bs[-1], NO_MARK, READERS) if c['classification'] != app.ANCHORED}
         alone = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['reason'])
-                 for c in app.enumerate_cells(bs[-1], NO_MARK)}
+                 for c in app.enumerate_cells(bs[-1], NO_MARK, READERS)}
         self.assertEqual(incremental, alone)
 
     def test_white_herb_received_through_trick_is_anchored_on_simulator_truth(self):
@@ -752,10 +823,10 @@ class ApplicabilityTests(unittest.TestCase):
         history = app.History()
         for b in bs:
             history.update(b)
-        cells = {(c['observer'], c['anchor']): c['classification'] for c in app.cells(history, bs[-1], NO_MARK)
+        cells = {(c['observer'], c['anchor']): c['classification'] for c in app.cells(history, bs[-1], NO_MARK, READERS)
                  if c['side'] == 0 and c['physical'] == 0}
         self.assertEqual(cells[(1, 'S-ITEM.possession')], app.ANCHORED)
-        tracker = anchors.AnchorTracker('t', None, capabilities=NO_MARK)
+        tracker = anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK)
         rows = []
         for b in bs:
             rows += tracker.observe(b)
@@ -767,7 +838,7 @@ class ApplicabilityTests(unittest.TestCase):
     def test_reported_classifications_equal_the_predicate_enumeration(self):
         bt, bs, dc = item_case('drag')
         bs = item_facts(bt, bs, dc)
-        tracker = anchors.AnchorTracker('test/base', None, capabilities=NO_MARK)
+        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=NO_MARK)
         reported, expected = set(), set()
         history = app.History()
         for b in bs:
@@ -788,10 +859,43 @@ class ApplicabilityTests(unittest.TestCase):
         from gpu_engine.a2_records import to_jsonable
         alone = set()
         for b in bs:
-            for c in app.enumerate_cells(json.loads(json.dumps(to_jsonable(b))), NO_MARK):
+            for c in app.enumerate_cells(json.loads(json.dumps(to_jsonable(b))), NO_MARK, READERS):
                 alone.add((b.step, c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['reader'],
                            c['status'], c['reason']))
         self.assertEqual(alone, expected)
+
+    def test_own_pp_cells_follow_the_recipe_manifest(self):
+        """Own role: no S-PP.raw cell ever; S-PP.effective cells exist exactly for the readers whose manifest writes
+        the own-token PP columns (self_moves on: the sm and sm_law3 recipes), and none with self_moves off."""
+        class Manifest:
+            def __init__(self, own_pp):
+                self.own_pp = own_pp
+
+            def writes(self, role, kind, name, reader):
+                return self.own_pp if (role, kind, name) == ('own', 'numeric', 'OPP_MOVE_PP_OFFSET') else True
+        bt, bs, dc = pp_case(sleep_talk_pp=10)
+        bs = pp_facts(bt, bs, dc, [6, 8])
+        for recipe, own_pp in (('sm', True), ('sm_law3', True), ('off', False)):
+            tracker = anchors.AnchorTracker('t', Manifest(own_pp), capabilities=NO_MARK)
+            rows = []
+            for b in bs:
+                rows += tracker.observe(b)
+            own = [r for r in rows if r['role'] == 'own' and r['anchor'].startswith('S-PP.') and r['anchor'] != 'S-PP.own_fraction']
+            self.assertFalse([r for r in own if r['anchor'] == 'S-PP.raw'], recipe)
+            effective = [r for r in own if r['anchor'] == 'S-PP.effective' and r['key'].startswith('move:')]
+            self.assertEqual(bool(effective), own_pp, recipe)
+            if own_pp:
+                self.assertTrue(all(r['readers'] == ['D', 'P', 'W'] for r in effective))
+            opp = [r for r in rows if r['role'] == 'opponent' and r['anchor'] == 'S-PP.raw']
+            self.assertTrue(opp, recipe)
+            history = app.History()
+            for b in bs:
+                history.update(b)
+            cells = app.cells(history, bs[-1], NO_MARK, app.own_pp_readers_from(Manifest(own_pp)))
+            self.assertFalse([c for c in cells if c['role'] == 'own' and c['anchor'] == 'S-PP.raw'])
+            self.assertEqual(bool([c for c in cells if c['role'] == 'own' and c['anchor'] == 'S-PP.effective']), own_pp)
+        with self.assertRaises(ValueError):
+            anchors.AnchorTracker('t', None, capabilities=NO_MARK)
 
     def test_classifications_are_only_the_registered_ones(self):
         self.assertEqual(app.CLASSIFICATIONS, {'copied_slot': 'excluded', 'undetermined_possession': 'excluded',
