@@ -3749,17 +3749,141 @@ class LocalShowdownSimulatorRevisionTest(unittest.TestCase):
 
     def test_checkout_revision_reader_never_guesses(self) -> None:
         from tempfile import TemporaryDirectory
-        import subprocess
 
         with TemporaryDirectory() as empty:
             self.assertIsNone(local_showdown_module.checkout_simulator_revision(empty))
-        with mock.patch.object(
-            local_showdown_module.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 30)
-        ):
-            self.assertIsNone(local_showdown_module.checkout_simulator_revision("/data/showdown-checkout"))
-        with mock.patch.object(local_showdown_module.subprocess, "run", side_effect=OSError("no git")):
-            self.assertIsNone(local_showdown_module.checkout_simulator_revision("/data/showdown-checkout"))
 
+
+class CheckoutSimulatorRevisionAgreementTest(unittest.TestCase):
+    def test_reader_agrees_with_git_on_this_repository(self) -> None:
+        import subprocess
+
+        repo = Path(__file__).resolve().parents[1]
+        try:
+            completed = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True,
+                                       text=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.skipTest(f"git unavailable: {error!r}")
+        if completed.returncode != 0:
+            self.skipTest("not a git checkout")
+        self.assertEqual(local_showdown_module.checkout_simulator_revision(repo), completed.stdout.strip())
+
+
+class CheckoutSimulatorRevisionReaderTest(unittest.TestCase):
+    """The checkout's revision is read from git metadata with the standard library, never a process,
+    and every unexpected shape gives None (the ledger then refuses where revisions differ)."""
+
+    SHA = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+    OTHER = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+    def setUp(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        # No process may be started while reading: patch both entry points to fail loudly.
+        for name in ("run", "Popen", "check_output"):
+            patcher = mock.patch.object(
+                local_showdown_module.subprocess, name, side_effect=AssertionError("no process may be started")
+            )
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _write(self, path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="ascii")
+
+    def _repo(self, head: str, *, name: str = "checkout") -> Path:
+        root = self.tmp / name
+        self._write(root / ".git" / "HEAD", head)
+        return root
+
+    def read(self, root) -> object:
+        return local_showdown_module.checkout_simulator_revision(root)
+
+    def test_detached_head(self) -> None:
+        self.assertEqual(self.read(self._repo(self.SHA + "\n")), self.SHA)
+
+    def test_symbolic_ref_to_a_loose_ref(self) -> None:
+        root = self._repo("ref: refs/heads/main\n")
+        self._write(root / ".git" / "refs" / "heads" / "main", self.SHA + "\n")
+        self.assertEqual(self.read(root), self.SHA)
+
+    def test_symbolic_ref_through_packed_refs(self) -> None:
+        root = self._repo("ref: refs/heads/main\n")
+        self._write(root / ".git" / "packed-refs",
+                    "# pack-refs with: peeled fully-peeled sorted \n"
+                    f"{self.OTHER} refs/heads/other\n{self.SHA} refs/heads/main\n^{self.OTHER}\n")
+        self.assertEqual(self.read(root), self.SHA)
+
+    def test_a_loose_ref_wins_over_packed_refs(self) -> None:
+        root = self._repo("ref: refs/heads/main\n")
+        self._write(root / ".git" / "refs" / "heads" / "main", self.OTHER + "\n")
+        self._write(root / ".git" / "packed-refs", f"{self.SHA} refs/heads/main\n")
+        self.assertEqual(self.read(root), self.OTHER)
+
+    def test_linked_worktree_gitdir_file_and_commondir(self) -> None:
+        common = self.tmp / "main" / ".git"
+        self._write(common / "refs" / "heads" / "feature", self.SHA + "\n")
+        worktree_git = common / "worktrees" / "wt"
+        self._write(worktree_git / "HEAD", "ref: refs/heads/feature\n")
+        self._write(worktree_git / "commondir", "../..\n")
+        for gitdir in (str(worktree_git), "../main/.git/worktrees/wt"):
+            with self.subTest(gitdir=gitdir):
+                root = self.tmp / "wt"
+                self._write(root / ".git", f"gitdir: {gitdir}\n")
+                self.assertEqual(self.read(root), self.SHA)
+
+    def test_missing_git_directory(self) -> None:
+        root = self.tmp / "plain"
+        root.mkdir()
+        self.assertIsNone(self.read(root))
+        self.assertIsNone(self.read(self.tmp / "absent"))
+
+    def test_fail_closed_shapes(self) -> None:
+        cases = {
+            "garbage head": ("not a ref\n", {}),
+            "short object name": (self.SHA[:12] + "\n", {}),
+            "upper-case object name": (self.SHA.upper() + "\n", {}),
+            "sha-256 object name": ("a" * 64 + "\n", {}),
+            "symbolic ref to a missing ref": ("ref: refs/heads/main\n", {}),
+            "ref outside refs/": ("ref: HEAD\n", {}),
+            "ref escaping the git directory": ("ref: refs/../../outside\n", {"../outside": self.SHA + "\n"}),
+            "loose ref holding garbage": ("ref: refs/heads/main\n", {"refs/heads/main": "oops\n"}),
+            "malformed packed-refs line": ("ref: refs/heads/main\n", {"packed-refs": f"{self.SHA}\n"}),
+            "duplicate packed ref": ("ref: refs/heads/main\n",
+                                     {"packed-refs": f"{self.SHA} refs/heads/main\n{self.OTHER} refs/heads/main\n"}),
+            "oversized loose ref": ("ref: refs/heads/main\n", {"refs/heads/main": self.SHA + "\n" + " " * 70000}),
+            "ref cycle": ("ref: refs/heads/a\n", {"refs/heads/a": "ref: refs/heads/b\n",
+                                                   "refs/heads/b": "ref: refs/heads/a\n"}),
+        }
+        for index, (label, (head, files)) in enumerate(cases.items()):
+            with self.subTest(case=label):
+                root = self._repo(head, name=f"case{index}")
+                for relative, text in files.items():
+                    self._write(root / ".git" / relative, text)
+                self.assertIsNone(self.read(root))
+
+    def test_fail_closed_gitdir_files(self) -> None:
+        for index, text in enumerate(("", "gitdir:\n", "worktree: elsewhere\n", "gitdir: /nonexistent/path\n")):
+            with self.subTest(text=text):
+                root = self.tmp / f"gitfile{index}"
+                self._write(root / ".git", text)
+                self.assertIsNone(self.read(root))
+        common = self.tmp / "m" / ".git"
+        worktree_git = common / "worktrees" / "wt"
+        self._write(worktree_git / "HEAD", "ref: refs/heads/feature\n")
+        self._write(worktree_git / "commondir", "../../missing\n")
+        root = self.tmp / "badcommon"
+        self._write(root / ".git", f"gitdir: {worktree_git}\n")
+        self.assertIsNone(self.read(root))
+
+    def test_env_construction_starts_no_process(self) -> None:
+        root = self._repo(self.SHA + "\n")
+        env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=str(root), set_belief_source=False))
+        self.assertEqual(env._simulator_revision, self.SHA)
+        self.assertEqual(env._belief_engine.simulator_revision, self.SHA)
 
 if __name__ == "__main__":
     unittest.main()
