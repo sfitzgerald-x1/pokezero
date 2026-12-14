@@ -89,6 +89,7 @@ jobs:
               tests.test_foulplay_bridge.FoulPlayBridgeTest.test_stream_never_forwards_the_configured_pokezero_seat
               tests.test_belief_running_ability_effects
               tests.test_fullgame_phase_progress
+              tests.test_live_protocol_runtime_replay_rules
 
     env:
       JAX_PLATFORMS: cpu
