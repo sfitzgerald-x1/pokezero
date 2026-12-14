@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_cc_pursuit_source_ko",
- "note": "Pursuit knocks out the switching Cute Charm source, the infatuated Pokemon on side 0. Tyranitar's Pursuit makes contact with Clefable: Tyranitar is infatuated, Clefable the source. A critical Rock Slide weakens Clefable; when Clefable switches out, Tyranitar passes its roll and the doubled Pursuit (a critical hit, top damage roll) knocks it out before it leaves. At the replacement request the infatuation stands with the fainted source; the replacement's switch-in Update ends it. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, a gender its species allows (explicit, since Cute Charm reads it), and distinct species on each side.",
+ "note": "Pursuit knocks out the switching Cute Charm source, the infatuated Pokemon on side 0. Tyranitar's Pursuit makes contact with Clefable: Tyranitar is infatuated, Clefable the source. A critical Rock Slide weakens Clefable; when Clefable switches out, Tyranitar passes its roll and the doubled Pursuit (a critical hit, top damage roll) knocks it out before it leaves. In Gen 3 the chosen switch then completes in the same action (no replacement request), and the Update after Swampert's switch-in ends the infatuation, so Tyranitar's Earthquake needs no roll. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, a gender its species allows (explicit, since Cute Charm reads it), and distinct species on each side.",
  "teams": [
   [
    {
@@ -364,10 +364,6 @@
   ],
   [
    "move 3",
-   "switch 4"
-  ],
-  [
-   "",
    "switch 4"
   ],
   [
