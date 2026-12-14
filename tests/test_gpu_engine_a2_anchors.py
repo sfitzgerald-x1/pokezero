@@ -351,7 +351,11 @@ class SleepAnchorTests(unittest.TestCase):
         rows, _ = self._rows(bs)
         self.assertFalse(fails(rows), fails(rows)[:3])
         last = [r for r in rows if r['step'] == 3]
-        self.assertFalse([r for r in last if r['anchor'] in ('S-SLEEP.normalized', 'S-PP.own_fraction')])
+        self.assertFalse([r for r in last if r['anchor'] == 'S-PP.own_fraction'])
+        # model-column cells at the terminal boundary are listed and counted as omitted (boundary kind), never passed
+        columns = [r for r in last if r['anchor'] == 'S-SLEEP.normalized'
+                   or (r['anchor'] == 'S-PP.effective' and r['role'] == 'own')]
+        self.assertTrue(columns and all((r['status'], r['reason']) == ('omitted', 'terminal') for r in columns))
         self.assertTrue([r for r in last if r['anchor'] == 'S-SLEEP.raw' and r['status'] == 'ok'])
 
     def test_holder_only_pressure_line_reveals_the_ability_to_its_own_side_only(self):
@@ -607,6 +611,38 @@ class PPAnchorTests(unittest.TestCase):
         self.assertEqual(own[0]['expected']['fraction'], anchors.f32(22 / 24))
         opp = [r for r in rows if r['step'] == 1 and r['role'] == 'opponent' and r['anchor'] == 'S-PP.raw']
         self.assertEqual([(r['expected'], r['status']) for r in opp], [(2, 'ok')])
+
+    def test_own_effective_covers_fainted_members_and_requires_validity_where_written(self):
+        """Every real base slot of every own member is an own S-PP.effective cell, fainted members included; where the
+        manifest writes the validity column, a missing validity fails."""
+        class Manifest:
+            def __init__(self, valid):
+                self.valid = valid
+
+            def writes(self, role, kind, name, reader):
+                return self.valid if name == 'OPP_MOVE_PP_VALID_OFFSET' else True
+        bt, bs, dc = pp_case(sleep_talk_pp=10)
+        # the opponent's Dusclops is fainted at the second boundary
+        dus = next(x for x in bs[1].battle['sides'][1]['pokemon'] if x['pzIndex'] == 0)
+        dus['hp'], dus['fainted'], dus['status'] = 0, True, 'fnt'
+        bs = pp_facts(bt, bs, dc, [6, 8])
+        # D drops the validity of its own column on the fainted Dusclops (observer 1, own)
+        b = bs[1]
+        d = list(b.facts['D'])
+        own = list(d[1].own)
+        own[0] = own[0]._replace(pp_valid_cols=(None,))
+        d[1] = d[1]._replace(own=tuple(own))
+        bs[1] = b._replace(facts={**b.facts, 'D': tuple(d)})
+        for valid_written, expected_failed in ((True, ['D']), (False, [])):
+            tracker = anchors.AnchorTracker('t', Manifest(valid_written), capabilities=NO_MARK)
+            rows = []
+            for x in bs:
+                rows += tracker.observe(x)
+            cell = [r for r in rows if r['step'] == 1 and r['observer'] == 1 and r['role'] == 'own'
+                    and r['anchor'] == 'S-PP.effective' and r['key'] == 'move:willowisp']
+            self.assertEqual(len(cell), 1)          # the fainted member's slot is a cell
+            self.assertEqual(cell[0]['failed'], expected_failed, valid_written)
+
 
     def test_own_fraction_pseudo_moves_skipped_by_rule(self):
         bt, bs, dc = pp_case(sleep_talk_pp=10)
@@ -900,7 +936,7 @@ class ApplicabilityTests(unittest.TestCase):
     def test_classifications_are_only_the_registered_ones(self):
         self.assertEqual(app.CLASSIFICATIONS, {'copied_slot': 'excluded', 'undetermined_possession': 'excluded',
                                                'wake_known_candidate_set': 'UNANCHORED_SIMULATOR',
-                                               'reader_keeps_no_mark': 'NOT_REPRESENTED'})
+                                               'reader_keeps_no_mark': 'NOT_REPRESENTED', 'terminal': 'omitted'})
 
     def test_side_ident_is_not_a_pokemon(self):
         self.assertIsNone(app.ident('p1: someone'))

@@ -334,6 +334,19 @@ class AnchorTracker:
                     self._raw[k] = None if cur is None or step_raw is None else cur + step_raw
         return rows
 
+    def _writes_valid(self, role, reader):
+        """Whether the frozen manifest writes the PP validity column for this role and reader (then a missing validity
+        fails). Without a manifest (unit fixtures only) validity is checked when present."""
+        if self.manifest is None:
+            return False
+        return bool(self.manifest.writes(role, 'numeric', 'OPP_MOVE_PP_VALID_OFFSET', reader))
+
+    @staticmethod
+    def _valid_ok(valid, required):
+        if valid is None:
+            return not required
+        return valid is True
+
     def _count(self, name):
         self.stats[name] = self.stats.get(name, 0) + 1
 
@@ -448,19 +461,20 @@ class AnchorTracker:
                     continue
                 cu, col, valid = e
                 terminal = app.is_terminal(b)
+                need_valid = not terminal and self._writes_valid(cell['role'], r)
                 if cell['role'] == 'own':
                     # Own PP is the owner's exact state: only the model column is compared, never a ledger (the
                     # owner's channel omits the opposing Gen 3 Pressure charge, data/mods/gen3/abilities.ts:183-187)
                     v = dict(fraction=None if col is None else f32(col), valid=None if valid is None else bool(valid))
                     values[r] = v
-                    if v['fraction'] != expected['fraction'] or (v['valid'] is not None and v['valid'] is not True):
+                    if v['fraction'] != expected['fraction'] or not self._valid_ok(v['valid'], need_valid):
                         failed.append(r)
                     continue
                 v = dict(used=min(cu, maxpp), fraction=None if col is None or terminal else f32(col),
                          valid=None if valid is None or terminal else bool(valid))
                 values[r] = v
                 if (v['used'] != expected['used'] or (v['fraction'] is not None and v['fraction'] != expected['fraction'])
-                        or (v['valid'] is not None and v['valid'] is not True)):
+                        or not self._valid_ok(v['valid'], need_valid)):
                     failed.append(r)
             reason = None if not failed else ('READER_MISSING_MOVE' if all(values[r] is None for r in failed) else 'MISMATCH')
             return self._row(b, cell['observer'], cell['side'], cell['physical'], cell['anchor'], cell['key'],
