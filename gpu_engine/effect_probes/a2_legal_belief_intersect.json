@@ -1,0 +1,405 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_legal_belief_intersect",
+ "note": "Legal belief witness for pin intersection across strikes. Guts Salac Heracross Megahorns Blissey on turn 1 (at full HP Guts, inactive without a status, and Swarm, inactive above a third, deal the same damage; Choice Band does not): the pin activates on the three Salac lanes. Sableye comes in on turn 2 and takes Rock Slide (the same three lanes fit), Rock Slides again on turn 3 while Sableye's Seismic Toss (92) leaves Heracross at 81 of 247 (Blissey's Toss took 74): at or below a third, above a quarter (no Salac). On turn 4 Registeel comes in and takes Megahorn: Swarm now boosts Bug moves for the Swarm lanes, so only the Guts lane fits and the pin narrows to it. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in randbat_variants), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side. The belief universe is the bound source itself (gpu_engine/a2_registration/a2_belief_universe_legal.json); Heracross's lanes are 0 and 1 Choice Band (K1 1/6 each), 2 Guts Salac (this set, 1/3), 3 and 4 Swarm Salac (1/6 each).",
+ "teams": [
+  [
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Sableye",
+    "level": 92,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "knockoff",
+     "recover",
+     "seismictoss",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Registeel",
+    "level": 78,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "rest",
+     "seismictoss",
+     "sleeptalk",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Shuckle",
+    "level": 98,
+    "ability": "Sturdy",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "rest",
+     "toxic",
+     "wrap"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Smeargle",
+    "level": 89,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "explosion",
+     "spikes",
+     "spore"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Wobbuffet",
+    "level": 82,
+    "ability": "Shadow Tag",
+    "item": "Leftovers",
+    "moves": [
+     "counter",
+     "destinybond",
+     "encore",
+     "mirrorcoat"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Heracross",
+    "level": 76,
+    "ability": "Guts",
+    "item": "Salac Berry",
+    "moves": [
+     "brickbreak",
+     "megahorn",
+     "rockslide",
+     "swordsdance"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Deoxys-Defense",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "recover",
+     "seismictoss",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Registeel",
+    "level": 78,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "rest",
+     "seismictoss",
+     "sleeptalk",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Shuckle",
+    "level": 98,
+    "ability": "Sturdy",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "rest",
+     "toxic",
+     "wrap"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Smeargle",
+    "level": 89,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "explosion",
+     "spikes",
+     "spore"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Wobbuffet",
+    "level": 82,
+    "ability": "Shadow Tag",
+    "item": "Leftovers",
+    "moves": [
+     "counter",
+     "destinybond",
+     "encore",
+     "mirrorcoat"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "move 3"
+  ],
+  [
+   "move 3",
+   "move 3"
+  ],
+  [
+   "switch 3",
+   "move 2"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "blissey-2-variant-6",
+   "sableye-1-variant-1",
+   "registeel-1-variant-1",
+   "shuckle-1-variant-1",
+   "smeargle-1-variant-1",
+   "wobbuffet-1-variant-1"
+  ],
+  [
+   "heracross-2-variant-3",
+   "deoxysdefense-1-variant-1",
+   "registeel-1-variant-1",
+   "shuckle-1-variant-1",
+   "smeargle-1-variant-1",
+   "wobbuffet-1-variant-1"
+  ]
+ ],
+ "a2_guard_keys": [],
+ "a2_semantic_keys": [
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "pin activation on three lanes from a full-HP Megahorn strike (the Choice Band lanes' damage differs)",
+   "firing_step": 1
+  },
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "a second strike with the same incoming set leaves the pin unchanged (Rock Slide)",
+   "firing_step": 2
+  },
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "pin intersection: at a third of its HP Swarm boosts the Swarm lanes' Megahorn, so the incoming set is lane 2 alone and the pin narrows from [2, 3, 4] to [2]; the law's evidence drops lanes 3 and 4",
+   "firing_step": 4
+  }
+ ]
+}
