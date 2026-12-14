@@ -125,7 +125,7 @@ SOURCE_PINS = {
     'engine_self_destruct_callbacks.py': 'b6cc9c9ad69969e783b043d36967612326e59bc832ca172d92b2944e9c1ab0de',
     'engine_self_heal_callbacks.py': 'c8d8cc38208c96b6a14a9821ebdc2b7255df4f90d8b81ee27bd8c90d32ef6257',
     'engine_self_move_callbacks.py': '75f089b3659af51255faf455c25ce2ce14ae70f7197ba906ecd5711e844eb043',
-    'engine_sleep_blocked_callbacks.py': '03891ccd9885a694f2851afa8d250d11fa550b51f33e78bd936da589103891b8',
+    'engine_sleep_blocked_callbacks.py': 'd6a82472e0762ce8fb918b6418b644a0043a43c32d248f6ef290f57576a2f19d',
     'engine_sleep_powder_callbacks.py': 'b003dacda10137098af9930d469be353fa026fde8399a4f84e221b764e897ce6',
     'engine_sleep_talk_callbacks.py': '5aeb9b03b136d85bca2274b6e36cee2cf05ff43931211cb648057d988800622d',
     'engine_spikes_callbacks.py': 'e0bc7a7fa2d0c9439de39d0bb94beaef74cbd5fbe35ecdd13266bd78153ee6c0',

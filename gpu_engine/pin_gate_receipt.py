@@ -61,13 +61,13 @@ class _ImmutableRecordMeta(type):
         super().__init__(name, bases, namespace)
 
     def __call__(cls, *args, **kwargs):
-        if type(cls) is not _ImmutableRecordMeta or cls not in _RECORD_TYPES:
+        if type(cls) is not _ImmutableRecordMeta or _registered_type(cls) is None:
             raise TypeError('not a registered record type')
         return cls.__new__(cls, *args, **kwargs)
 
     def __setattr__(cls, attr, value):
-        if (attr == '_validator' and type(cls) is _ImmutableRecordMeta and cls in _RECORD_TYPES
-                and cls not in _RECORD_VALIDATORS and type(value) is staticmethod and callable(value.__func__)):
+        if (attr == '_validator' and type(cls) is _ImmutableRecordMeta and _registered_type(cls) is cls
+                and _validated_type(cls) is None and type(value) is staticmethod and callable(value.__func__)):
             _RECORD_VALIDATORS[cls] = value.__func__
             type.__setattr__(cls, attr, value)
             return
@@ -75,6 +75,25 @@ class _ImmutableRecordMeta(type):
 
     def __delattr__(cls, attr):
         raise TypeError(f'{cls.__name__}: the attributes of a registered record type are fixed')
+
+
+def _registered_type(kind):
+    """The registered record class that IS kind (by identity), or None.
+
+    Never a membership test: set, dict and tuple membership compare classes with ==, and a foreign class whose
+    metaclass overrides equality (and hashing) would then be taken for a registered record type."""
+    for cls in tuple(_RECORD_TYPES):
+        if kind is cls:
+            return cls
+    return None
+
+
+def _validated_type(kind):
+    """The registered record class that IS kind (by identity) and has its validator, or None."""
+    for cls in tuple(_RECORD_VALIDATORS):
+        if kind is cls:
+            return cls
+    return None
 
 
 class Refused(ValueError):
@@ -159,7 +178,8 @@ def _registered(cls, value, loc):
     """
     if type(value) is not cls:
         raise Refused(f'{loc}: expected exact {cls.__name__}, got {type(value).__name__}')
-    validator = _RECORD_VALIDATORS.get(cls)
+    registered = _validated_type(cls)
+    validator = None if registered is None else _RECORD_VALIDATORS[registered]
     if validator is None:
         raise Refused(f'{loc}: {cls.__name__} has no registered validator')
     validator(value, loc)
@@ -173,7 +193,7 @@ def _tagged(value):
     and a plain tuple never stands for a record.
     """
     kind = type(value)
-    if kind is tuple or kind in _RECORD_VALIDATORS:
+    if kind is tuple or _validated_type(kind) is not None:
         return (kind, tuple(_tagged(item) for item in tuple.__iter__(value)))
     if kind is str or kind is int or kind is bool:
         return (kind, value)
@@ -182,7 +202,7 @@ def _tagged(value):
 
 def _rebuild_record(cls, values):
     """Reconstructor for copy, deepcopy and unpickling: rebuilds and re-validates."""
-    if type(cls) is not _ImmutableRecordMeta or cls not in _RECORD_VALIDATORS:
+    if type(cls) is not _ImmutableRecordMeta or _validated_type(cls) is None:
         raise Refused('rebuild: not a registered record type')
     return _registered(cls, tuple.__new__(cls, values), f'{cls.__name__} (copy or unpickle)')
 
@@ -190,16 +210,19 @@ def _rebuild_record(cls, values):
 def record_digest(record) -> str:
     """Deterministic 64-hex SHA-256 covering every element of an immutable record (or tuple of records).
 
-    Every registered record met is re-validated first; any other tuple subclass is refused.
+    Every registered record met is re-validated first; any other tuple subclass is refused. Element types are
+    matched by identity only (never by membership, which compares classes with ==), so a mutable value whose
+    class merely compares equal to a primitive or record type is refused rather than digested.
     """
     def _encode(v):
         kind = type(v)
-        if kind in _RECORD_VALIDATORS:
-            _registered(kind, v, 'record_digest')
+        registered = _validated_type(kind)
+        if registered is not None:
+            _registered(registered, v, 'record_digest')
             return [_encode(x) for x in tuple.__iter__(v)]
         if kind is tuple:
-            return [_encode(x) for x in v]
-        if kind in (str, int, bool):
+            return [_encode(x) for x in tuple.__iter__(v)]
+        if kind is str or kind is int or kind is bool:
             return v
         raise Refused(f'record_digest: unsupported element type {kind.__name__}')
     top = (tuple.__iter__(record) if type(record) is tuple else (record,))
@@ -734,7 +757,7 @@ def validate_registered_range(registered_range, loc='registered_range'):
 
 def _validate_unreachable_entries(entries, loc, *, showdown_commit=None) -> tuple:
     """Admit a list of unreachable declarations through the pinned table; returns the pinned rows."""
-    if type(entries) not in (list, tuple):
+    if type(entries) is not list and type(entries) is not tuple:
         raise Refused(f'{loc}: must be a list or tuple')
     seen = set()
     pinned_rows = []

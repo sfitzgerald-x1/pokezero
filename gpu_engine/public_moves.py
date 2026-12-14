@@ -18,7 +18,7 @@ from . import encoder_numeric as en
 import numpy as np
 
 from pokezero.belief import (_CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _SIMULATOR_RULES, SimulatorRevisionError,
-                             _called_move_source)
+                             _SimulatorRules, _called_move_source)
 from pokezero.category_vocab import normalize_category_value
 from pokezero.dex import normalize_id
 from pokezero import showdown as reference
@@ -44,11 +44,23 @@ CAPACITY = 32
 # import the actor runtime; a test binds the two.
 CHAMPION_SHOWDOWN_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 REGISTERED_SIMULATOR_REVISIONS = (CHAMPION_SHOWDOWN_REVISION, ENGINE_MECHANICS_REVISION)
+def _simulator_rule_rows(rows):
+    """The Python ledger's rule rows, each checked by identity: an exact row of exactly its three fields, an exact
+    str revision and exact bool rules (bool is not int), never compared by equality before that."""
+    if type(rows) is not tuple:
+        raise ImportError('the Python ledger rule table is not a tuple')
+    for row in rows:
+        if (type(row) is not _SimulatorRules or tuple.__len__(row) != 3 or type(tuple.__getitem__(row, 0)) is not str
+                or type(tuple.__getitem__(row, 1)) is not bool or type(tuple.__getitem__(row, 2)) is not bool):
+            raise ImportError('the Python ledger rule table holds a malformed row')
+    return rows
+
+
 # Revision -> whether a pressured Sleep Talk callee charges Sleep Talk +1 PP: the Python ledger's own rule table
 # (pokezero.belief._SIMULATOR_RULES), so the host and device ledgers cannot disagree. Read only through
 # sleep_talk_caller_extra, which re-derives the answer from the revision at every use.
-_SLEEP_TALK_CALLER_EXTRA = MappingProxyType({rules.revision: rules.sleep_talk_pressure_charges_caller
-                                             for rules in _SIMULATOR_RULES})
+_SLEEP_TALK_CALLER_EXTRA = MappingProxyType({tuple.__getitem__(rules, 0): tuple.__getitem__(rules, 1)
+                                             for rules in _simulator_rule_rows(_SIMULATOR_RULES)})
 if tuple(_SLEEP_TALK_CALLER_EXTRA) != REGISTERED_SIMULATOR_REVISIONS:
     raise ImportError('the device PP ledger and the Python ledger register different simulator revisions')
 
@@ -72,8 +84,32 @@ class PressureLedgerRule(NamedTuple):
     """
     simulator_revision: str
 
+    # The record is the static aux data of its pytree node, so its equality and hash ARE the compile-cache key.
+    # Both validate their receiver (and an operand of this type) before comparing, and both are tagged with the
+    # record type: a plain tuple, a subclass, or a malformed instance never equals or hashes like a registered rule.
+    def __eq__(self, other):
+        sleep_talk_caller_extra(self)
+        if type(other) is not PressureLedgerRule:
+            return False
+        sleep_talk_caller_extra(other)
+        return tuple.__getitem__(self, 0) == tuple.__getitem__(other, 0)
 
-jax.tree_util.register_pytree_node(PressureLedgerRule, lambda rule: ((), rule), lambda rule, _: rule)
+    def __ne__(self, other):
+        return not PressureLedgerRule.__eq__(self, other)
+
+    def __hash__(self):
+        sleep_talk_caller_extra(self)
+        return hash((PressureLedgerRule, str, tuple.__getitem__(self, 0)))
+
+
+def _static_rule(rule):
+    """The pytree boundary: flatten and unflatten pass on only a validated rule record."""
+    sleep_talk_caller_extra(rule)
+    return rule
+
+
+jax.tree_util.register_pytree_node(PressureLedgerRule, lambda rule: ((), _static_rule(rule)),
+                                   lambda rule, _: _static_rule(rule))
 
 
 def _registered_revision(value):

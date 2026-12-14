@@ -22,8 +22,13 @@ MOVE_ROW_TYPES={'requested':(str,),'id':(str,),'placeholderFor':(str,type(None))
     'type':(str,),'exists':(bool,),'gen':(int,),'sleepUsable':(bool,)}
 
 def exact_row(row,row_types):
-    """One decoded row with exactly row_types' keys, each of an exact primitive type."""
-    return type(row)is dict and row.keys()==row_types.keys() and all(type(row[k])in t for k,t in row_types.items())
+    """One decoded row with exactly row_types' keys, each of an exact primitive type.
+
+    Types are compared by identity only: a membership test compares classes with ==, which a metaclass can
+    override, and a key that is not an exact str could stand for a schema key by its own equality."""
+    return (type(row)is dict and len(row)==len(row_types) and all(type(k)is str for k in dict.keys(row))
+        and row.keys()==row_types.keys()
+        and all(any(type(dict.__getitem__(row,k))is c for c in t)for k,t in row_types.items()))
 
 def exact_rows(rows,count,row_types):
     """A decoded row list of the vocabulary's length, every row exact; a reader refuses otherwise."""
