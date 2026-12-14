@@ -1,0 +1,204 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_forecast_weather",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "randbat_variants": [
+  [
+   "castform-1-variant-1",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36",
+   "hypno-3-variant-7",
+   "lickitung-3-variant-5",
+   "quagsire-1-variant-1"
+  ],
+  [
+   "blissey-2-variant-6",
+   "groudon-1-variant-1",
+   "kyogre-1-variant-1",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36",
+   "hypno-3-variant-7"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castform",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "normal"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castform",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "normal"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castformsunny",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "fire"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castformsunny",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "fire"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castformrainy",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "water"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castformrainy",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "water"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castformrainy",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "water"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "forme",
+   "value": "castformrainy",
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "forme",
+   "field": "types",
+   "value": [
+    "water"
+   ],
+   "citation": "data/mods/gen3/abilities.ts:80-87, data/abilities.ts:1471-1500 (Forecast: forme and type follow the weather); data/mods/gen3/abilities.ts:28-43 (Drizzle, Drought set the weather on entry)"
+  }
+ ]
+}

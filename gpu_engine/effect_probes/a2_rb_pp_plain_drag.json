@@ -1,0 +1,529 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_pp_plain_drag",
+ "note": "Random-battle-legal Solar Beam, Hyper Beam, Baton Pass and Choice Band Struggle PP against non-Pressure foes, each use followed by a drag (Whirlwind) or the pass itself. Victreebel charges and releases Solar Beam into Skarmory, which Whirlwinds it out (Slaking comes in). Choice Band Slaking Hyper Beams Skarmory and is Whirlwinded out on its recharge turn (Victreebel returns). Victreebel sets Sunny Day, fires Solar Beam in sun at Skarmory and is Whirlwinded out (Umbreon comes in). Umbreon Baton Passes to Spinda. Slaking returns against Dusclops, spends its Hyper Beam PP into it (a Ghost: no effect) through Truant's skipped turns until Choice Band leaves it only Struggle, then Struggles into Skarmory and is Whirlwinded out. Every member is one variant of the December gen-3 random battle source; EVs and IVs as data/random-battles/gen3/teams.ts:534-606 set them; distinct species per side.",
+ "teams": [
+  [
+   {
+    "species": "Victreebel",
+    "level": 85,
+    "ability": "Chlorophyll",
+    "item": "Leftovers",
+    "moves": [
+     "solarbeam",
+     "hiddenpowerfire",
+     "sludgebomb",
+     "sunnyday"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 30,
+     "def": 31,
+     "spa": 30,
+     "spd": 31,
+     "spe": 30
+    }
+   },
+   {
+    "species": "Slaking",
+    "level": 78,
+    "ability": "Truant",
+    "item": "Choice Band",
+    "moves": [
+     "hyperbeam",
+     "doubleedge",
+     "earthquake",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Umbreon",
+    "level": 88,
+    "ability": "Synchronize",
+    "item": "Leftovers",
+    "moves": [
+     "batonpass",
+     "protect",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Spinda",
+    "level": 100,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Togetic",
+    "level": 97,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Hypno",
+    "level": 88,
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "whirlwind",
+     "drillpeck",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Dusclops",
+    "level": 86,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "rest",
+     "seismictoss",
+     "sleeptalk",
+     "willowisp"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Lickitung",
+    "level": 94,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Quagsire",
+    "level": 84,
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "icebeam",
+     "protect",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Togetic",
+    "level": 97,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "seismictoss",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "switch 4",
+   ""
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "switch 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "tape_steps": {
+  "1": {
+   "phazing.1": 0
+  },
+  "3": {
+   "phazing.1": 0
+  },
+  "5": {
+   "phazing.1": 1
+  },
+  "19": {
+   "phazing.1": 0
+  }
+ },
+ "randbat_variants": [
+  [
+   "victreebel-1-variant-1",
+   "slaking-1-variant-1",
+   "umbreon-2-variant-3",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36",
+   "hypno-3-variant-7"
+  ],
+  [
+   "skarmory-2-variant-2",
+   "dusclops-1-variant-1",
+   "lickitung-3-variant-5",
+   "quagsire-1-variant-1",
+   "blissey-2-variant-6",
+   "togetic-2-variant-36"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "SOLARBEAM_CHARGE",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "solarbeam"
+  },
+  {
+   "branch": "HYPERBEAM_RECHARGE",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 1,
+   "move": "hyperbeam"
+  },
+  {
+   "branch": "SOLARBEAM_SUN",
+   "context": "plain",
+   "firing_step": 6,
+   "side": 0,
+   "physical": 0,
+   "move": "solarbeam"
+  },
+  {
+   "branch": "SELF_EXIT_BATONPASS",
+   "context": "plain",
+   "firing_step": 8,
+   "side": 0,
+   "physical": 2,
+   "move": "batonpass"
+  },
+  {
+   "branch": "STRUGGLE/CHOICEBAND",
+   "context": "choiceband",
+   "firing_step": 18,
+   "side": 0,
+   "physical": 1,
+   "move": null
+  },
+  {
+   "branch": "STRUGGLE/CHOICEBAND",
+   "context": "choiceband",
+   "firing_step": 20,
+   "side": 0,
+   "physical": 1,
+   "move": null
+  }
+ ],
+ "a2_semantic_keys": [
+  {
+   "id": "SOLARBEAM_CHARGE_RELEASE",
+   "firing_step": 2
+  },
+  {
+   "id": "HYPERBEAM_RECHARGE_REQUEST",
+   "firing_step": 4
+  }
+ ],
+ "a2_status": {
+  "legality": "held receipt 2026-12-14T21:35:54Z (tree 1d67e14f4644), checker f8076ba1",
+  "simulator_exact": "held receipt 2026-12-14T21:35:54Z (tree 1d67e14f4644)"
+ }
+}

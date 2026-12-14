@@ -1,0 +1,538 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_pp_plain_drag",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "randbat_variants": [
+  [
+   "victreebel-1-variant-1",
+   "slaking-1-variant-1",
+   "umbreon-2-variant-3",
+   "spinda-2-variant-16",
+   "togetic-2-variant-36",
+   "hypno-3-variant-7"
+  ],
+  [
+   "skarmory-2-variant-2",
+   "dusclops-1-variant-1",
+   "lickitung-3-variant-5",
+   "quagsire-1-variant-1",
+   "blissey-2-variant-6",
+   "togetic-2-variant-36"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "solarbeam": 16,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 16,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hyperbeam": 8,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 8,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "batonpass": 64,
+    "protect": 16,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 64,
+    "protect": 16,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "protect": 16,
+    "seismictoss": 32,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "protect": 16,
+    "seismictoss": 32,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 15,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 8
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:17237-17251 (Solar Beam: charge turn, no charge in sun); data/conditions.ts:287-300 (twoturnmove)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 15,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 8
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:17237-17251 (Solar Beam: charge turn, no charge in sun); data/conditions.ts:287-300 (twoturnmove)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 8,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:17237-17251 (Solar Beam: charge turn, no charge in sun); data/conditions.ts:287-300 (twoturnmove); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 7,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:9119-9131, data/conditions.ts:364-377 (Hyper Beam recharge: no move, no PP); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 15,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 8
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:9119-9131, data/conditions.ts:364-377 (Hyper Beam recharge: no move, no PP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 7,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:9119-9131, data/conditions.ts:364-377 (Hyper Beam recharge: no move, no PP); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 15,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 7
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 14,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 7
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:17237-17251 (Solar Beam: charge turn, no charge in sun); data/conditions.ts:287-300 (twoturnmove)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 64,
+    "protect": 16,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:17237-17251 (Solar Beam: charge turn, no charge in sun); data/conditions.ts:287-300 (twoturnmove)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 63,
+    "protect": 16,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:1092-1105 (Baton Pass targets the user: no Pressure target)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 63,
+    "protect": 16,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:1092-1105 (Baton Pass targets the user: no Pressure target)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "protect": 16,
+    "seismictoss": 32,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/moves.ts:1092-1105 (Baton Pass targets the user: no Pressure target)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 7,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "protect": 16,
+    "seismictoss": 32,
+    "toxic": 16,
+    "wish": 16
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 5,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/battle-actions.ts:535-552, data/abilities.ts:3441-3444, sim/pokemon.ts:812-876 (each Pressure target adds one PP); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 11,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 5,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/mods/gen3/abilities.ts:244-262 (Truant: the loafing turn uses no move); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 3,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/battle-actions.ts:535-552, data/abilities.ts:3441-3444, sim/pokemon.ts:812-876 (each Pressure target adds one PP); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 13,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 3,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/mods/gen3/abilities.ts:244-262 (Truant: the loafing turn uses no move); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 14,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 1,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/battle-actions.ts:535-552, data/abilities.ts:3441-3444, sim/pokemon.ts:812-876 (each Pressure target adds one PP); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 1,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/mods/gen3/abilities.ts:244-262 (Truant: the loafing turn uses no move); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 0,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/pokemon.ts:909-922 (deductPP clamps at 0); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 17,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 0,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/mods/gen3/abilities.ts:244-262 (Truant: the loafing turn uses no move); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 0,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/pokemon.ts:1123-1127 (Struggle when no move can be chosen); data/mods/gen3/moves.ts:611-617; data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 19,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 0,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); data/mods/gen3/abilities.ts:244-262 (Truant: the loafing turn uses no move); data/conditions.ts:324-360 (Choice lock disables every other move)"
+  },
+  {
+   "step": 20,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 14,
+    "hiddenpower": 24,
+    "sludgebomb": 16,
+    "sunnyday": 7
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/pokemon.ts:1123-1127 (Struggle when no move can be chosen); data/mods/gen3/moves.ts:611-617"
+  },
+  {
+   "step": 20,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 0,
+    "doubleedge": 24,
+    "earthquake": 16,
+    "shadowball": 24
+   },
+   "citation": "sim/battle-actions.ts:336-345 (runMove: one PP per declaration; none on a locked continuation); sim/pokemon.ts:1123-1127 (Struggle when no move can be chosen); data/mods/gen3/moves.ts:611-617; data/conditions.ts:324-360 (Choice lock disables every other move)"
+  }
+ ]
+}
