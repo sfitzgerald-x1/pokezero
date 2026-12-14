@@ -275,3 +275,93 @@ class ColumnLedger:
                 row['name'] = column_name(row['field'], row['column'])
             rows.append(row)
         return dict(schema='pokezero.a2.pw_columns.v1', columns=rows)
+
+
+# -- public facts --------------------------------------------------------------------------------------------------
+def _toid(name):
+    return ''.join(ch for ch in str(name or '').lower() if ch.isalnum())
+
+
+def _columns():
+    from pokezero import showdown as s
+    v4 = s.v4_numeric_index
+    return dict(pp=[v4(s.NUMERIC_OPP_MOVE_PP_OFFSET + i) for i in range(s.BELIEF_MOVE_BUCKET_COUNT)],
+                pp_valid=[v4(s.NUMERIC_OPP_MOVE_PP_VALID_OFFSET + i) for i in range(s.BELIEF_MOVE_BUCKET_COUNT)],
+                item_held=v4(s.NUMERIC_ITEM_HELD), sleep=[v4(s.NUMERIC_SLEEP_TURNS), v4(s.NUMERIC_REST_SLEEP),
+                                                           v4(s.NUMERIC_WAKE_KNOWN)],
+                present=v4(s.NUMERIC_PRESENT), move_pp=v4(s.NUMERIC_MOVE_PP_FRACTION),
+                primary=s.CATEGORY_PRIMARY, moves=s.CATEGORY_BELIEF_MOVE_OFFSET, buckets=s.BELIEF_MOVE_BUCKET_COUNT)
+
+
+def facts_P(owner, view, identity):
+    """P's public facts at one boundary, as `a2_records.PublicFacts` (reader 'P', observer = the owner's seat).
+
+    `owner` is the PythonOwner whose `view` this is; `identity` carries `physical_species`: ((6 toids), (6 toids)),
+    the stable authored order per side, onto which P's Pokemon are mapped by species. Facts come from the production
+    belief ledger P encodes from (`PublicBattleBeliefEngine`) and from P's own model columns. A refused owner gives
+    facts with only the refusal."""
+    observer = owner.owner_side
+    empty = (None,) * 6
+    if owner.refusal is not None or view is None:
+        return a2_records.PublicFacts('P', observer, empty, empty, (None,) * 4,
+                                      dict(reason=owner.refusal['reason'] if owner.refusal else 'NO_VIEW',
+                                           first_step=owner.refusal['first_step'] if owner.refusal else None))
+    c = _columns()
+    vocab = owner.backend.env.config.category_vocab
+    law = owner.contract.set_posterior_law is not None
+    numeric = np.asarray(view['numeric_features']); categorical = np.asarray(view['categorical_ids'])
+    beliefs = owner.backend.env._belief_engine.resolved_player_view(owner.owner)
+    physical_species = identity['physical_species']
+
+    def token_of(species, tokens):
+        code = vocab.encode('species:' + species)
+        for t in tokens:
+            if numeric[t, c['present']] and int(categorical[t, c['primary']]) == code:
+                return t
+        return None
+
+    def mon(belief, side, tokens, role):
+        species = _toid(belief.species)
+        order = [_toid(x) for x in physical_species[side]]
+        if species not in order:
+            return None, None
+        physical = order.index(species)
+        shown = _toid(belief.transform_species) if belief.transformed and belief.transform_species else species
+        t = token_of(shown, tokens)
+        uses = dict(belief.move_uses)
+        moves = tuple((_toid(m), int(uses.get(m, uses.get(_toid(m), 0)))) for m in belief.revealed_moves)
+        pp_cols, pp_valid = [], []
+        for move, _ in moves:
+            index = None
+            if t is not None:
+                code = vocab.encode('belief:possible_move:' + move)
+                hits = [i for i in range(c['buckets']) if int(categorical[t, c['moves'] + i]) == code]
+                index = hits[0] if hits else None
+            pp_cols.append(None if index is None else float(numeric[t, c['pp'][index]]))
+            pp_valid.append(None if index is None else bool(numeric[t, c['pp_valid'][index]]))
+        copied = tuple(m for m, _ in moves) if belief.transformed else ()
+        item_held = float(numeric[t, c['item_held']]) if (t is not None and role == 'opponent' and law) else None
+        sleep_cols = tuple(float(numeric[t, k]) for k in c['sleep']) if t is not None else (None, None, None)
+        facts = a2_records.MonFacts(
+            physical=physical, species=species, moves=moves, pp_cols=tuple(pp_cols), pp_valid_cols=tuple(pp_valid),
+            copied_slots=copied, item_held_col=item_held, shown_item=_toid(belief.revealed_item),
+            item_removed=bool(belief.item_removed), knocked_mark=None,
+            sleep_raw=(int(belief.sleep_turns), int(belief.sleep_skipped_turns), bool(belief.rest_sleep), 0),
+            sleep_cols=sleep_cols, status=str(belief.status or ''))
+        return physical, facts
+
+    def side_facts(pokemon, side, tokens, role):
+        out = [None] * 6
+        for belief in pokemon:
+            physical, facts = mon(belief, side, tokens, role)
+            if physical is not None:
+                out[physical] = facts
+        return tuple(out)
+
+    own = side_facts(beliefs.self_pokemon, observer, range(1, 7), 'self')
+    opponent = side_facts(beliefs.opponent_pokemon, 1 - observer, range(7, 13), 'opponent')
+    lanes = tuple(float(numeric[t, c['move_pp']]) if numeric[t, c['present']] else None for t in range(13, 17))
+    fields = dict(reader='P', observer=observer, opponent=opponent, own=own, own_move_pp_fraction=lanes, refusal=None)
+    if 'active' in a2_records.PublicFacts._fields:
+        fields['active'] = None
+    return a2_records.PublicFacts(**fields)
