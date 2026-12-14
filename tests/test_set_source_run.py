@@ -80,6 +80,65 @@ class RegistryReadTests(unittest.TestCase):
         self.assertEqual(set_source.law_inputs(DEC), (record.k1_prior_sha256, record.source_hash))
 
 
+class ContractAdversaryTests(unittest.TestCase):
+    """WORKER-RULES validator rules 6 and 7 for the declared actor contract (a frozen dataclass that predates this change,
+    so it can be changed in place): every public reader of a declared contract's set-source fields re-validates the
+    contract first, and each malformed contract below is refused with ValueError (SetSourceError is one) by each of them:
+    never another exception type, never a returned value."""
+
+    def readers(self):
+        from gpu_engine import v5_live_protocol as protocol
+        def load_factory(contract):
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
+                    mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
+                return protocol.load_factory('/unit/a.npz', catalog=None, contract=contract, expected_archive_sha256='a' * 64,
+                                             expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                                             expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+        return {'identity': lambda c: c.identity(), 'namespace': lambda c: c.namespace,
+                'require_set_source_fields': lambda c: c.require_set_source_fields(), 'load_factory': load_factory}
+
+    def malformed(self):
+        from collections import UserString
+        from pokezero.live_protocol_actor import ActorContract
+        record = set_source.LINEAGES[DEC]
+        def changed(**fields):
+            contract = ActorContract.for_set_source(DEC)
+            for name, value in fields.items():
+                object.__setattr__(contract, name, value)
+            return contract
+        return {'a str-like set source': lambda: changed(set_source=UserString(DEC)),
+                'a bool set source': lambda: changed(set_source=True),
+                'the default named as a set source': lambda: changed(set_source='pinned'),
+                'an unregistered set source': lambda: changed(set_source='sets-00000000'),
+                "April's source": lambda: changed(belief_set_source_hash='f5a5265143d423af'),
+                'a str-like source': lambda: changed(belief_set_source_hash=UserString(record.source_hash)),
+                'another vocabulary': lambda: changed(category_vocab_sha256='a' * 64),
+                'a bool size': lambda: changed(categorical_vocab_size=True),
+                'a float size': lambda: changed(categorical_vocab_size=float(record.category_vocab_size)),
+                'the champion size': lambda: changed(categorical_vocab_size=916),
+                'vars().update': lambda: (lambda c: (vars(c).update(category_vocab_sha256='b' * 64), c)[1])(ActorContract.for_set_source(DEC))}
+
+    def test_every_reader_refuses_every_malformed_declared_contract(self):
+        for label, make in self.malformed().items():
+            for reader, call in self.readers().items():
+                with self.subTest(contract=label, reader=reader):
+                    try:
+                        value = call(make())
+                    except ValueError:
+                        continue
+                    except Exception as error:   # noqa: BLE001 - the point of the test
+                        self.fail(f'{reader} <- {label}: raised {type(error).__name__}, not a refusal: {error}')
+                    self.fail(f'{reader} <- {label}: returned {value!r} instead of refusing')
+
+    def test_the_intact_declared_and_undeclared_contracts_pass(self):
+        from pokezero.live_protocol_actor import ActorContract
+        declared = ActorContract.for_set_source(DEC)
+        self.assertEqual(declared.identity()['set_source'], DEC)
+        champion = ActorContract.champion()
+        self.assertNotIn('set_source', champion.identity())
+        self.assertEqual(champion.namespace, ActorContract.champion().namespace)
+
+
 class ContractTests(unittest.TestCase):
     def test_undeclared_contract_is_the_champion_byte_for_byte(self):
         from pokezero.live_protocol_actor import ActorContract, _canonical, _sha
