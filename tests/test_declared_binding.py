@@ -1225,6 +1225,19 @@ class FusedPreLayerProvenanceTests(unittest.TestCase):
         reference = self.run.reference(first, v5_calc_sha256=self.run.commitment, **self.run.law_keys())
         self.run.load(self.run.plan(law=3), first, provenance=layer_provenance.of_reference_run(reference, first))
 
+    def test_the_initializer_must_be_the_journals_with_its_archive_bytes(self):
+        from dataclasses import replace
+        from gpu_engine import layer_provenance
+        first = self.run.archive('init', iteration=-1)
+        reference = self.run.reference(first)
+        with self.assertRaises(ValueError) as caught:
+            layer_provenance.of_reference_run(reference, replace(first, archive_sha256='0' * 64))
+        self.assertIn("the initializer is not the reference run journal's iteration -1 snapshot", str(caught.exception))
+        (self.run.root / first.archive).write_bytes(b'changed after publication')
+        with self.assertRaises(ValueError) as caught:
+            layer_provenance.of_reference_run(reference, first)
+        self.assertIn("reference provenance: the initializer archive is not the journal's", str(caught.exception))
+
     def test_a_trained_initializer_is_not_proved(self):
         from gpu_engine import layer_provenance
         first = self.run.archive('trained', iteration=-1, steps=1)
@@ -1524,6 +1537,16 @@ class InitializerAuthorityTests(unittest.TestCase):
         self.scratch(first, declaration, runtime=runtime, provenance=layer_provenance.of_reference_run(reference, first))
         self.assertEqual(max(float(b.shared.abs().max()) for b in runtime.model.v5_calc.blocks.values()), 0.0)
 
+    def test_the_initializers_mechanics_revision_is_compared_both_ways(self):
+        revised = self.run.archive('revised', iteration=-1, mechanics=REV)
+        self.run.reference(revised)
+        self.refused('initializer checkpoint: built on mechanics revision', revised, (DEC, None, None, None),
+                     runtime=self.run.runtime())
+        plain = self.run.archive('plain', iteration=-1)
+        self.run.reference(plain)
+        self.refused('initializer checkpoint: built on mechanics revision', plain, (DEC, REV, None, None),
+                     runtime=self.run.runtime(mechanics=REV))
+
     def test_an_initializer_carrying_a_calculator_is_refused(self):
         first = self.run.archive('init', iteration=-1, calc=True)
         self.run.reference(first, v5_calc_sha256=self.run.commitment)
@@ -1638,10 +1661,28 @@ class FusedRunWiringTests(unittest.TestCase):
         self.assertEqual(__import__('ast').unparse(assigned.value), '_run_declaration(plan)')
 
     def test_the_proof_and_warm_starts_come_from_run_declarations(self):
+        import ast
         [call] = self.calls('run_provenance')
         self.assertEqual(self.keyword(call, 'first'), 'first')
         self.assertEqual(self.keyword(call, 'parent_root'), 'parent_root')
         self.assertEqual(len(self.calls('warm_starts')), 2)
+        [resume] = self.calls('_load_committed_checkpoint')
+        self.assertEqual((self.keyword(resume, 'calc_warm_start'), self.keyword(resume, 'law_warm_start')),
+                         ('calc_warm_start', 'law_warm_start'))
+        [cooldown] = self.calls('load_campaign_cooldown')
+        self.assertTrue(self.keyword(cooldown, 'calc_warm_start').startswith('warm_starts(plan, provenance, first,'))
+
+    def test_every_fused_actor_load_takes_the_role_restricted_proof(self):
+        import ast
+        loads = self.calls('load_actor')
+        self.assertEqual(len(loads), 3)
+        for call in loads:
+            self.assertIn('**proof', ast.unparse(call))
+        import inspect
+        from gpu_engine import v2_fused
+        source = inspect.getsource(v2_fused.main)
+        self.assertIn('if loaded_roles.get(digest) != loads:\n                params.pop(digest, None)', source)
+        self.assertIn('proof = dict(provenance=provenance, loads=loads)', source)
 
     def test_plan_declarations_are_read_from_the_plan(self):
         from gpu_engine import v2_fused
