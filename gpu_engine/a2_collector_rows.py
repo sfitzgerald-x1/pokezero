@@ -162,7 +162,10 @@ def archive_weights(path, config, *, expected_sha256):
         metadata = json.loads(archive['metadata_json'].tobytes())
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
     archived = v5_model.V5ModelConfig.from_metadata(metadata['model'])
-    for field in ('category_vocab_size', 'category_vocabulary_sha256', 'label_vocabulary'):
+    if metadata.get('auxiliary_heads') is not False and archived.label_vocabulary != config.label_vocabulary:
+        raise ValueError('an archive with auxiliary heads must carry the runner\'s label vocabulary')
+    _ARCHIVE['label_vocabulary_equal'] = archived.label_vocabulary == config.label_vocabulary
+    for field in ('category_vocab_size', 'category_vocabulary_sha256'):
         if getattr(archived, field) != getattr(config, field):
             raise ValueError(f'archive model {field} {getattr(archived, field, None)} differs from the runner\'s '
                              f'{getattr(config, field)}')
@@ -226,7 +229,8 @@ def make_twin_lane(base, *, seed=0, log=None, stream=None, archive=None):
                 diffs.append(dict(field='status', kind='value', forced=forced.status, real=real.status))
             entry = dict(tick=self.ticks, policy=[int(x) for x in np.asarray(policy_actions).reshape(-1)],
                          rows=len(forced.rows), diffs=diffs,
-                         calc_overflow=_counter(self.real, 'calc_overflow'), calc_calls=_counter(self.real, 'calc_calls'))
+                         calc_overflow=_counter(self.real, 'calc_overflow'), calc_calls=_counter(self.real, 'calc_calls'),
+                         archive_label_vocabulary_equal=_ARCHIVE.get('label_vocabulary_equal'))
             log.append(entry)
             if stream is not None:
                 stream.write(json.dumps(entry, sort_keys=True) + '\n')
