@@ -129,6 +129,28 @@ def bound_boundary(boundary, original_species):
     return party, _field(observed, 'state')
 
 
+def _engine_refunds_sleep_at_departure():
+    """The engine's sleep-refund rule, the registry's sleep_skipped_time_refund for its own battle."""
+    from pokezero.replay_rules import engine_rules
+    return engine_rules().sleep_skipped_time_refund == 'refund_at_switch_out'
+
+
+def _benched_runs_admitted(values):
+    """Refuse a living benched sleeper that still stores a Sleep Talk/Snore run when the engine refunds at departure.
+
+    Such an engine (entry.depart) has already given a benched sleeper's run back and never refunds it again, so a
+    stored run can only come from a witness simulator that refunds at the next switch-in. A literal copy would wake
+    that member early; the projection refuses it by name instead. A fainted member's retained pre-faint status is
+    exempt (it departed by fainting, which runs no refund).
+    """
+    if not _engine_refunds_sleep_at_departure():
+        return
+    for side in (0, 1):
+        for slot, (status, skipped, hp) in enumerate(zip(values['status'][side], values['sleep_skipped'][side], values['hp'][side])):
+            _need(not (slot != values['active'][side] and status == ENGINE_STATUS['slp'] and skipped > 0 and hp > 0),
+                  'Native benched sleeper stores a skippedTime run the engine never refunds (witness off the engine refund rule)')
+
+
 def project_core(boundary, *, original_species):
     """Type-check the covered leaves without opening any expected State values."""
     party, observed = bound_boundary(boundary, original_species)
@@ -143,5 +165,6 @@ def project_core(boundary, *, original_species):
         turn=phase.turn, wish_amount=history['wish_amount'],
     )
     values.update({name: boundary.retained_chance[key] for key, name in _CHANCE.items()})
+    _benched_runs_admitted(values)
     layout = _layout()
     return _typed_projection(values, {name: spec for name, spec in layout.items() if name in CORE_FIELDS})
