@@ -2116,7 +2116,7 @@ class SimulatorRevisionCallSiteTest(unittest.TestCase):
         for relative, enclosing, name, node in _ledger_calls(repo_root):
             key = (relative, enclosing, name)
             keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-            if _HANDED_IN.get(name) in keywords:
+            if name in _HANDED_IN and _HANDED_IN[name] in keywords:
                 continue
             if None in keywords:   # **kwargs forwarding: only on the allow-list
                 seen.append(key)
