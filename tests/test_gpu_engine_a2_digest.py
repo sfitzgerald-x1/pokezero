@@ -203,6 +203,13 @@ class LowerTests(unittest.TestCase):
         self.assertEqual(D.lower(loop)['b'], {'__cycle__': 0})
         D.digest('loop', D.lower(loop))
 
+    def test_object_and_structured_arrays(self):
+        a = D.lower(np.array([1, 'a', None], dtype=object))
+        self.assertEqual(a['items'], [1, 'a', None])
+        self.assertNotEqual(D.digest('o', a), D.digest('o', D.lower(np.array([1, 'b', None], dtype=object))))
+        s = np.zeros(2, dtype=[('x', '<i4'), ('y', '<f4')])
+        D.digest('s', D.lower(s))
+
     def test_sets_of_records(self):
         a = D.lower({_Vocab(('a',), 1, ()), _Vocab(('b',), 1, ())})
         b = D.lower({_Vocab(('b',), 1, ()), _Vocab(('a',), 1, ())})
