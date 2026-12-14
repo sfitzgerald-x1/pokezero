@@ -159,14 +159,15 @@ def reaches_restore(checks, action):
 
 class Fixture:
     """One rank's view of a fixture run: plan, initializer snapshot, a real checkpoint, and a writer for state.json."""
-    def __init__(self, root, rank, distribution, *, layers=3, expert_width=512, compact=False):
+    def __init__(self, root, rank, distribution, *, layers=3, expert_width=512, compact=False, declared_mode=None):
         from test_v2_trainer import configurations
         model, loss, train = configurations(batch_size=2048 if compact else 4)
         self.model = replace(model, width=512, layers=layers, attention_heads=8, expert_width=expert_width,
                              value_hidden=(512, 512))
         self.declaration = {'fixture': 'launch-refusals', 'layers': layers, 'expert_width': expert_width}
         self.plan = SimpleNamespace(model=self.model, loss=loss, train=train, self_moves=True, evaluation=None,
-                                    iterations=(), games=(), compact=compact, manifest=lambda: self.declaration)
+                                    iterations=(), games=(), compact=compact, manifest=lambda: self.declaration,
+                                    learner_token_backward=declared_mode)
         self.root, self.rank, self.distribution = root, rank, distribution
 
     def context(self):
@@ -335,14 +336,49 @@ def _rank(rank, root):
         refuses(checks, lambda: fixed.main(out, [*adopt, other], events),
                 'learner token backward activation checkpoint differs from the committed cut')
         reaches_restore(checks, lambda: fixed.main(out, [*adopt, digest], events))
+
+        # 8. A plan that DECLARES the fixed method (learner_token_backward) is fixed from update one: every launch,
+        #    fresh or resumed, needs exactly that mode with --fixed-token-startup. The otherwise legal adoption at the
+        #    matching committed cut, which case 5's control accepts for an undeclared plan, is refused by the declared
+        #    check; the undeclared plan keeps accepting it.
+        declared = Fixture(root, rank, distribution, compact=True, declared_mode=MODE)
+        refuses(checks, lambda: declared.main(out, [*adopt, digest], events),
+                'the plan declares learner token backward .* requires --fixed-token-startup')     # adoption at the cut
+        reaches_restore(checks, lambda: fixed.main(out, [*adopt, digest], events))               # undeclared: accepted
+        out = root / 'fixed'                                                                     # case 3's fixed run
+        refuses(checks, lambda: declared.main(out, ['--declaration', 'unused.json', '--require-resume'], events),
+                'the plan declares learner token backward')                                      # resume, fixed off
+        reaches_restore(checks, lambda: declared.main(out, packet, events))                      # resume, control
+        fresh = root / 'fresh-declared'
+        if rank == 0:
+            fresh.mkdir()
+        distribution.barrier()
+        refuses(checks, lambda: declared.main(fresh, ['--declaration', 'unused.json'], events),
+                'the plan declares learner token backward')                                      # fresh, no flags
+        reaches_learner(checks, lambda: declared.main(fresh, ['--declaration', 'unused.json', '--learner-token-backward',
+                                                              MODE, anchor, '--fixed-token-startup'], events))  # control
+        literal = Fixture(root, rank, distribution, compact=False, declared_mode=MODE)
+        refuses(checks, lambda: literal.main(fresh, ['--declaration', 'unused.json', '--learner-token-backward', MODE,
+                                                     anchor, '--fixed-token-startup'], events),
+                'declared learner token backward requires a compact plan')                       # not the fused route
+
+        # 9. Both anchors changed together: a different reference snapshot AND the matching argv anchor still refuse,
+        #    against the committed state (the saved ledger's initializer and start-up anchor), not only against the
+        #    reference run. This is digest identity: the original initializer's bytes are not re-hashed on a resume.
+        moved = snapshot(-1, 'initial.pt', other, fixed.model)
+        moved_events = [{'kind': 'SNAPSHOT', 'payload': asdict(moved)}]
+        refuses(checks, lambda: fixed.main(out, [*packet[:-2], other, '--fixed-token-startup'], moved_events),
+                'fixed startup requires the original initializer and a fixed first committed round')
+        reaches_restore(checks, lambda: fixed.main(out, packet, events))
     finally:
         dist.destroy_process_group()
 
 
 @unittest.skipIf(torch is None, 'torch required')
 class LaunchRefusalTests(unittest.TestCase):
-    """The refusals, each before the learner touches a GPU, on four gloo CPU ranks (see the module docstring): five
-    launch refusals and the gate-refusal admission latch over eight kinds of recorded evidence."""
+    """The refusals, each before the learner touches a GPU, on four gloo CPU ranks (see the module docstring): the
+    launch refusals, the gate-refusal admission latch over eight kinds of recorded evidence, a declared fixed method
+    (fixed from update one), and both anchors changed together."""
     def test_six_refusals_before_the_learner_touches_a_gpu(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
