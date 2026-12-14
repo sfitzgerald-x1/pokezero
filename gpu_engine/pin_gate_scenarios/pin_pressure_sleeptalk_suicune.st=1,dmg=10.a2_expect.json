@@ -28,7 +28,7 @@
    "field": "pp.remaining",
    "value": {
     "surf": 22,
-    "rest": 7,
+    "rest": 15,
     "sleeptalk": 14,
     "icebeam": 16
    },
@@ -43,11 +43,11 @@
    "field": "pp.max",
    "value": {
     "surf": 24,
-    "rest": 8,
+    "rest": 16,
     "sleeptalk": 16,
     "icebeam": 16
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); surf: data/moves.ts:18539; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876; icebeam: data/moves.ts:9313"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); surf: data/moves.ts:18539; rest: data/mods/gen8/moves.ts:579; sleeptalk: data/moves.ts:16876; icebeam: data/moves.ts:9313"
   },
   {
    "step": 4,
@@ -73,7 +73,7 @@
    "field": "pp.remaining",
    "value": {
     "surf": 22,
-    "rest": 7,
+    "rest": 15,
     "sleeptalk": 12,
     "icebeam": 16
    },
@@ -88,11 +88,11 @@
    "field": "pp.max",
    "value": {
     "surf": 24,
-    "rest": 8,
+    "rest": 16,
     "sleeptalk": 16,
     "icebeam": 16
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); surf: data/moves.ts:18539; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876; icebeam: data/moves.ts:9313"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); surf: data/moves.ts:18539; rest: data/mods/gen8/moves.ts:579; sleeptalk: data/moves.ts:16876; icebeam: data/moves.ts:9313"
   }
  ],
  "authored_by": "hand-authored from simulator source"

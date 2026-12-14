@@ -26,7 +26,7 @@
    "field": "pp.remaining",
    "value": {
     "splash": 63,
-    "rest": 7
+    "rest": 15
    },
    "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
   },
@@ -39,9 +39,9 @@
    "field": "pp.max",
    "value": {
     "splash": 64,
-    "rest": 8
+    "rest": 16
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); splash: data/moves.ts:17698; rest: data/moves.ts:14968"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); splash: data/moves.ts:17698; rest: data/mods/gen8/moves.ts:579"
   },
   {
    "step": 3,

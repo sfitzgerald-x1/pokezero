@@ -27,7 +27,7 @@
    "field": "pp.remaining",
    "value": {
     "seismictoss": 31,
-    "rest": 7,
+    "rest": 15,
     "sleeptalk": 15
    },
    "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) (the foe Starmie has no Pressure; the user's own Pressure never charges itself); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
@@ -41,10 +41,10 @@
    "field": "pp.max",
    "value": {
     "seismictoss": 32,
-    "rest": 8,
+    "rest": 16,
     "sleeptalk": 16
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); seismictoss: data/moves.ts:16002; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); seismictoss: data/moves.ts:16002; rest: data/mods/gen8/moves.ts:579; sleeptalk: data/moves.ts:16876"
   },
   {
    "step": 4,
@@ -69,7 +69,7 @@
    "field": "pp.remaining",
    "value": {
     "seismictoss": 31,
-    "rest": 7,
+    "rest": 15,
     "sleeptalk": 13
    },
    "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) (Suicune, with Pressure, entered first: a foe-targeted call pays +1, Rest pays nothing extra; hit or miss does not matter); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
@@ -83,10 +83,10 @@
    "field": "pp.max",
    "value": {
     "seismictoss": 32,
-    "rest": 8,
+    "rest": 16,
     "sleeptalk": 16
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); seismictoss: data/moves.ts:16002; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); seismictoss: data/moves.ts:16002; rest: data/mods/gen8/moves.ts:579; sleeptalk: data/moves.ts:16876"
   }
  ],
  "authored_by": "hand-authored from simulator source"

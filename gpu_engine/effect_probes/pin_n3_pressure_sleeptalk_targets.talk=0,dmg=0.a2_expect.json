@@ -28,7 +28,7 @@
    "field": "pp.remaining",
    "value": {
     "curse": 15,
-    "rest": 7,
+    "rest": 15,
     "sleeptalk": 14,
     "bodyslam": 24
    },
@@ -43,11 +43,11 @@
    "field": "pp.max",
    "value": {
     "curse": 16,
-    "rest": 8,
+    "rest": 16,
     "sleeptalk": 16,
     "bodyslam": 24
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876; bodyslam: data/moves.ts:1594"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/mods/gen8/moves.ts:579; sleeptalk: data/moves.ts:16876; bodyslam: data/moves.ts:1594"
   },
   {
    "step": 4,
@@ -73,7 +73,7 @@
    "field": "pp.remaining",
    "value": {
     "curse": 15,
-    "rest": 7,
+    "rest": 15,
     "sleeptalk": 12,
     "bodyslam": 24
    },
@@ -88,11 +88,11 @@
    "field": "pp.max",
    "value": {
     "curse": 16,
-    "rest": 8,
+    "rest": 16,
     "sleeptalk": 16,
     "bodyslam": 24
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876; bodyslam: data/moves.ts:1594"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/mods/gen8/moves.ts:579; sleeptalk: data/moves.ts:16876; bodyslam: data/moves.ts:1594"
   },
   {
    "step": 5,
@@ -118,7 +118,7 @@
    "field": "pp.remaining",
    "value": {
     "curse": 15,
-    "rest": 7,
+    "rest": 15,
     "sleeptalk": 11,
     "bodyslam": 24
    },
@@ -133,11 +133,11 @@
    "field": "pp.max",
    "value": {
     "curse": 16,
-    "rest": 8,
+    "rest": 16,
     "sleeptalk": 16,
     "bodyslam": 24
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876; bodyslam: data/moves.ts:1594"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/mods/gen8/moves.ts:579; sleeptalk: data/moves.ts:16876; bodyslam: data/moves.ts:1594"
   },
   {
    "step": 5,
