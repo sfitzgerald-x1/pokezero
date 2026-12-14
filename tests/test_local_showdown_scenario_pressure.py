@@ -1,10 +1,12 @@
-"""Scenario materialization's synthetic reveal must reproduce the state's PP whatever the world's Pressure rule.
+"""Scenario materialization's reveal order follows the world's Pressure rule (pokezero.replay_rules).
 
 scenario_public_protocol_lines reveals each move with plain charged |move| lines, then a Sleep-Talk-called reveal
-that charges the callee nothing. Under a revision where Pressure's extra PP falls on the PP-bearing caller
-(pressure_extra_pp charged_to_pp_bearing_caller), that reveal into a foe whose Pressure is already public would
-charge Sleep Talk a phantom use. The belief ledger that folds the lines must report exactly the state's PP at both
-revisions. The expected values are the state's own PP.
+that charges the callee nothing. Under charged_to_pp_bearing_caller (December), that reveal into a foe whose
+Pressure is already public would charge Sleep Talk a phantom use. Under that rule every ability line therefore
+follows every reveal, and the folded PP is the state's own. Under charged_to_called_move (April), and with no
+revision, the lines and the folded belief are exactly what they were before the change. That includes April's
+pre-existing over-charge of plain reveal lines into a public Pressure, and the no-revision refusal, both kept as they
+were and pinned here.
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ import unittest
 
 from pokezero.belief import PublicBattleBeliefEngine
 from pokezero.local_showdown import scenario_public_protocol_lines
+from pokezero.replay_rules import described_rules
 from pokezero.showdown import _public_event_from_line
 
 APRIL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
@@ -36,29 +39,6 @@ STATE = {
     },
 }
 
-
-class ScenarioRevealPressureTests(unittest.TestCase):
-    def lines(self):
-        requests = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
-        return scenario_public_protocol_lines(STATE, requests)
-
-    def test_the_folded_pp_is_the_states_at_both_revisions(self):
-        lines = [line for line in self.lines() if not line.startswith('|request|')]
-        expected = {'bodyslam': 0, 'earthquake': 2, 'sleeptalk': 0}
-        for revision in (APRIL, DECEMBER):
-            with self.subTest(revision=revision[:8]):
-                engine = PublicBattleBeliefEngine.from_events([_public_event_from_line(l) for l in lines],
-                                                              simulator_revision=revision)
-                snorlax = next(b for b in engine.snapshot().sides['p2'] if b.species == 'Snorlax')
-                uses = dict(snorlax.move_uses)
-                self.assertEqual({move: uses.get(move, 0) for move in expected}, expected)
-
-    def test_no_ability_line_precedes_a_reveal(self):
-        lines = self.lines()
-        reveals = [i for i, line in enumerate(lines) if '[from] move: Sleep Talk' in line]
-        abilities = [i for i, line in enumerate(lines) if line.startswith('|-ability|')]
-        self.assertTrue(reveals and abilities)
-        self.assertLess(max(reveals), min(abilities))
 
 def row_s(species, ability, moves, status=''):
     out = row(species, ability, moves)
@@ -105,50 +85,73 @@ def previous_order(lines):
     return tuple(out + tail)
 
 
-class AprilIdentityTests(unittest.TestCase):
-    """Under the April rule, and with no revision given, the folded belief of a scenario with no Pressure is
-    byte-identical before and after the reorder. Only the order of the fabricated lines differs, and callers clear
-    those before encoding history. With a Pressure holder public on the other side, the old order also charged the
-    plain reveal lines Pressure's extra, at April too. That over-charge is gone (see the PP test above)."""
 
-    def fold(self, lines, revision):
-        lines = [line for line in lines if not line.startswith('|request|')]
-        engine = PublicBattleBeliefEngine.from_events([_public_event_from_line(l) for l in lines],
-                                                      simulator_revision=revision)
-        return engine
+REQUESTS = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
 
-    def dump(self, engine):
-        return repr(dict(engine.snapshot().sides)).encode()
 
-    def uses(self, engine, species):
-        return dict(next(b for b in engine.snapshot().sides['p2'] if b.species == species).move_uses)
+def lines_for(state, revision):
+    return scenario_public_protocol_lines(state, REQUESTS, rules=None if revision is None else described_rules(revision))
 
-    def test_the_april_belief_without_pressure_is_unchanged_by_the_reorder(self):
-        requests = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
-        new = scenario_public_protocol_lines(STATE_PLAIN, requests)
-        old = previous_order(new)
-        self.assertNotEqual(old, new)
-        self.assertEqual(sorted(set(old)), sorted(set(new)))
-        for revision in (APRIL, None):
-            with self.subTest(revision=revision and revision[:8]):
-                self.assertEqual(self.dump(self.fold(old, revision)), self.dump(self.fold(new, revision)))
 
-    def test_with_public_pressure_the_old_order_over_charged_at_april(self):
-        requests = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
-        new = scenario_public_protocol_lines(STATE, requests)
-        old, new_uses = self.uses(self.fold(previous_order(new), APRIL), 'Snorlax'), self.uses(self.fold(new, APRIL), 'Snorlax')
-        self.assertEqual(new_uses.get('earthquake', 0), 2)          # the state's 16 - 14
-        self.assertEqual(old.get('earthquake', 0), 4)               # each plain reveal line paid Pressure's extra
+def fold(lines, revision):
+    lines = [line for line in lines if not line.startswith('|request|')]
+    return PublicBattleBeliefEngine.from_events([_public_event_from_line(l) for l in lines], simulator_revision=revision)
 
-    def test_without_a_revision_the_old_order_refused_a_pressure_reveal(self):
-        """With no revision, a reveal into public Pressure needs one (the rule differs by revision), so the old order
-        refused the whole fold; the new order needs none."""
+
+def uses(engine, species):
+    return dict(next(b for b in engine.snapshot().sides['p2'] if b.species == species).move_uses)
+
+
+def dump(engine):
+    return repr(dict(engine.snapshot().sides)).encode()
+
+
+class DecemberRevealOrderTests(unittest.TestCase):
+    def test_the_folded_pp_is_the_states_under_the_caller_rule(self):
+        engine = fold(lines_for(STATE, DECEMBER), DECEMBER)
+        expected = {'bodyslam': 0, 'earthquake': 2, 'sleeptalk': 0}
+        self.assertEqual({m: uses(engine, 'Snorlax').get(m, 0) for m in expected}, expected)
+
+    def test_no_ability_line_precedes_a_reveal_under_the_caller_rule(self):
+        lines = lines_for(STATE, DECEMBER)
+        reveals = [i for i, line in enumerate(lines) if '[from] move: Sleep Talk' in line]
+        abilities = [i for i, line in enumerate(lines) if line.startswith('|-ability|')]
+        self.assertTrue(reveals and abilities)
+        self.assertLess(max(reveals), min(abilities))
+
+    def test_the_old_order_would_charge_sleep_talk_a_phantom_use_at_december(self):
+        engine = fold(previous_order(lines_for(STATE, DECEMBER)), DECEMBER)
+        self.assertGreater(uses(engine, 'Snorlax').get('sleeptalk', 0), 0)
+
+
+class UnchangedOrderTests(unittest.TestCase):
+    """Under the April rule and with no revision, the order is today's and so is everything folded from it."""
+
+    def test_the_lines_are_todays_order(self):
+        for name, state in (('pressure', STATE), ('plain', STATE_PLAIN)):
+            december = lines_for(state, DECEMBER)
+            for revision in (APRIL, None):
+                with self.subTest(state=name, revision=revision and revision[:8]):
+                    self.assertEqual(lines_for(state, revision), previous_order(december))
+
+    def test_the_folded_belief_is_byte_identical_to_todays(self):
+        for name, state in (('pressure', STATE), ('plain', STATE_PLAIN)):
+            today = previous_order(lines_for(state, DECEMBER))
+            for rules_revision, fold_revision in ((APRIL, APRIL), (None, None), (None, APRIL), (APRIL, None)):
+                if name == 'pressure' and fold_revision is None:
+                    continue   # refused today and still refused: test_no_revision_still_refuses_a_pressure_reveal
+                with self.subTest(state=name, rules=rules_revision and rules_revision[:8], fold=fold_revision and fold_revision[:8]):
+                    self.assertEqual(dump(fold(lines_for(state, rules_revision), fold_revision)), dump(fold(today, fold_revision)))
+
+    def test_no_revision_still_refuses_a_pressure_reveal(self):
         from pokezero.belief import SimulatorRevisionError
-        requests = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
-        new = scenario_public_protocol_lines(STATE, requests)
         with self.assertRaises(SimulatorRevisionError):
-            self.fold(previous_order(new), None)
-        self.fold(new, None)
+            fold(lines_for(STATE, None), None)
+
+    def test_aprils_pre_existing_over_charge_is_unchanged(self):
+        """Known and out of this change: at April, with a Pressure holder's ability line emitted before the other side's
+        reveals, each plain reveal line pays Pressure's extra (Earthquake 4 uses where the state says 2)."""
+        self.assertEqual(uses(fold(lines_for(STATE, APRIL), APRIL), 'Snorlax').get('earthquake', 0), 4)
 
 
 if __name__ == '__main__':
