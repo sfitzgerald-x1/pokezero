@@ -89,8 +89,10 @@ def hand_problems(row):
         if len(row) != 3 or not _test_exists(row[2]):
             return ['a migrated reader names an existing test']
     elif kind == WIRE and len(row) == 3:
-        if type(row[2]) is not str or not row[2].endswith(('.py', '.js', '.mjs', '.cjs')):
-            return ['a wire fold names its upstream module by path']
+        # The third element is the upstream module (a path) or, for a registered revision-invariant site, the
+        # witness test (an id); landed_site_problem and invariant_site_problem check which applies to the pair.
+        if type(row[2]) is not str or not (row[2].endswith(('.py', '.js', '.mjs', '.cjs')) or row[2].startswith('tests.test_')):
+            return ['a wire fold names its upstream module by path, or its invariance witness test by id']
     elif len(row) != 2:
         return ['a hand row gives one reason']
     reason = row[1] if kind in (READS, WIRE) else row[-1]
@@ -344,6 +346,11 @@ class RevisionInvariantSiteTests(unittest.TestCase):
     def _problem(self, row, text=None, registered=EXPECTED_REVISION_INVARIANT_ROWS):
         return invariant_site_problem(self.PAIR, row, lambda path: self.CLEAN if text is None else text,
                                       registered=registered)
+
+    def test_both_wire_fold_shapes_are_well_formed_rows(self):
+        self.assertEqual(hand_problems((WIRE, 'binds identically at both revisions', self.WITNESS)), [])
+        self.assertEqual(hand_problems((WIRE, 'encodes the charge the upstream decided', 'gpu_engine/upstream.py')), [])
+        self.assertTrue(hand_problems((WIRE, 'encodes the charge the upstream decided', 'upstream')))
 
     def test_the_registered_rows_are_exactly_the_reviewed_two(self):
         self.assertEqual(_revision_invariant_rows(), EXPECTED_REVISION_INVARIANT_ROWS)
