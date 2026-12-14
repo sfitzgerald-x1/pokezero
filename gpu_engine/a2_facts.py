@@ -74,7 +74,7 @@ def _columns_for(view, catalog, token, moves, *, opponent, item_held_written):
     num, cat = view['numeric_features'], view['categorical_ids']
     bucket = {}
     for k in range(c['buckets']):
-        move = _suffix(category_label(catalog, cat[token, c['move_offset'] + k]))
+        move = wire.canonical_move(_suffix(category_label(catalog, cat[token, c['move_offset'] + k])))   # typed Hidden Power -> 'hiddenpower'
         if move and move not in bucket:
             bucket[move] = k
     # The move buckets carry the opponent's revealed moves, and (self_moves) the owner's own request moves with their

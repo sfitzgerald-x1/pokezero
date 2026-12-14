@@ -427,7 +427,18 @@ def main(argv=None):
         metadata = json.loads(archive['metadata_utf8'].tobytes())
     if metadata.get('source_commit_label') != reg.SHOWDOWN_REVISION:
         raise SystemExit('refused: the pool metadata is not bound to the December simulator')
-    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+    try:
+        readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+    except Exception as error:
+        if type(error).__name__ != 'MechanicsCheckoutRefused':
+            raise
+        # The named preflight refusal of the declared route (no git, HEAD not the revision, a dirty tracked tree, or a
+        # root other than showdown.root): recorded, exit 4, no game played.
+        (out / 'run.json').write_text(json.dumps(dict(schema=reg.SCHEMA_RUN, kind=reg.DIAGNOSTIC, real_wire=True,
+            refusal=dict(name='REFUSE_MECHANICS_CHECKOUT', message=str(error)[:4000]), recipe=recipe,
+            showdown_root=a.showdown_root, games=[]), indent=1, sort_keys=True))
+        print('REFUSE_MECHANICS_CHECKOUT ' + str(error)[:2000], file=sys.stderr)
+        return 4
     if readers.law_prior is not None or readers.law_prior_sha256 is not None:
         raise SystemExit('refused: the real-wire leg uses the real public source and its K1 prior')
     p_declared = None
