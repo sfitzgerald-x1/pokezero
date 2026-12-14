@@ -24,6 +24,7 @@ def _columns():
     n = lambda name: S.v4_numeric_index(getattr(S, 'NUMERIC_' + name))
     return dict(pp=n('OPP_MOVE_PP_OFFSET'), pp_valid=n('OPP_MOVE_PP_VALID_OFFSET'), sleep=n('SLEEP_TURNS'),
                 rest=n('REST_SLEEP'), wake=n('WAKE_KNOWN'), item_held=n('ITEM_HELD'), move_pp=n('MOVE_PP_FRACTION'),
+                active=n('ACTIVE'), encore=n('ENCORE_TURNS'), type1=S.CATEGORY_TYPE_1, type2=S.CATEGORY_TYPE_2,
                 buckets=S.BELIEF_MOVE_BUCKET_COUNT, move_offset=S.CATEGORY_BELIEF_MOVE_OFFSET, primary=S.CATEGORY_PRIMARY)
 
 
@@ -98,6 +99,43 @@ def _side_facts(mons, side, physical_species, view, catalog, observer, *, item_h
     return tuple(out)
 
 
+def active_facts(side_view, view, catalog, tokens, legal):
+    """ActiveFacts of one side's active Pokemon: the model-visible species and types on the token whose ACTIVE
+    column is set, the reader's carry volatiles, Encore count and live types, and (own side only) the legal
+    identities of the emitted legal mask."""
+    c = _columns()
+    active = side_view.get('active') if side_view else None
+    slot = side_view.get('active_slot', (side_view.get('side') or {}).get('active_slot')) if side_view else None
+    mon = None
+    mons = side_view.get('mons') if side_view else None
+    if mons is not None and slot is not None and 0 <= slot < len(mons):
+        mon = mons[slot]
+    if active is None and mon is None:
+        return None
+    token = None
+    if view is not None:
+        for t in tokens:
+            if float(view['numeric_features'][t, c['active']]) > 0:
+                token = t
+                break
+    species, types, encore_col = '', ('', ''), None
+    if token is not None:
+        label = category_label(catalog, view['categorical_ids'][token, c['primary']])
+        species = _suffix(label) if label.startswith('species:') else ''
+        names = []
+        for col in (c['type1'], c['type2']):
+            lab = category_label(catalog, view['categorical_ids'][token, col])
+            names.append(_suffix(lab) if lab.startswith('type:') else '')
+        types = tuple(names)
+        encore_col = float(view['numeric_features'][token, c['encore']])
+    carry_types = None
+    if mon is not None and mon.get('types') is not None:
+        kinds = [wire.toid(x) for x in mon['types']] + ['', '']
+        carry_types = (kinds[0], kinds[1])
+    return R.ActiveFacts(species, types, tuple(sorted((active or {}).get('volatiles', ()))),
+                         None if active is None else active.get('encore_turns'), tuple(legal), encore_col, carry_types)
+
+
 def own_move_pp_fraction(view):
     if view is None:
         return (None, None, None, None)
@@ -108,7 +146,7 @@ def own_move_pp_fraction(view):
     return tuple(lanes)
 
 
-def facts_D(trackers, view, observer, physical_species, vocab, catalog, *, item_held_written, refusal=None):
+def facts_D(trackers, view, observer, physical_species, vocab, catalog, *, item_held_written, refusal=None, legal=()):
     """D's PublicFacts for one observer seat: carry facts from the device trackers (host numpy, batch 1), columns from
     the D observation of that seat (host dict, as view_arrays)."""
     from . import effect_probe_device as dev
@@ -119,10 +157,14 @@ def facts_D(trackers, view, observer, physical_species, vocab, catalog, *, item_
         k_of = (lambda k, s=side: None) if knocked is None else (lambda k, s=side: bool(np.asarray(knocked)[0, s, k]))
         sides.append(_side_facts(carry[side]['mons'], side, physical_species, view, catalog, observer,
                                  item_held_written=item_held_written, knocked_of=k_of))
-    return R.PublicFacts('D', observer, sides[1 - observer], sides[observer], own_move_pp_fraction(view), refusal)
+    actives = tuple(active_facts(dict(carry[side], active_slot=carry[side]['side']['active_slot']), view, catalog,
+                                 OWN_TOKENS if side == observer else OPP_TOKENS, legal if side == observer else ())
+                    for side in (0, 1))
+    return R.PublicFacts('D', observer, sides[1 - observer], sides[observer], own_move_pp_fraction(view), refusal,
+                         actives)
 
 
-def facts_W(state, view, observer, physical_species, catalog, *, item_held_written, refusal=None):
+def facts_W(state, view, observer, physical_species, catalog, *, item_held_written, refusal=None, legal=()):
     """W's PublicFacts for one observer seat from that seat's own fold state (host numpy, batch 1): both sides as the
     owner sees them, read by effect_probe_device.b2_side."""
     from . import effect_probe_device as dev
@@ -130,10 +172,16 @@ def facts_W(state, view, observer, physical_species, catalog, *, item_held_writt
         return R.PublicFacts('W', observer, (None,) * 6, (None,) * 6, own_move_pp_fraction(view), refusal)
     items = state.context.items
     knocked = getattr(items, 'knocked', None)
-    sides = []
+    sides, views = [], []
     for side in (0, 1):
-        mons = dev.b2_side(state, 0, 0, side, catalog)['mons']
+        side_view = dev.b2_side(state, 0, 0, side, catalog)
+        views.append(side_view)
+        mons = side_view['mons']
         k_of = (lambda k, s=side: None) if knocked is None else (lambda k, s=side: bool(np.asarray(knocked)[0, s, k]))
         sides.append(_side_facts(mons, side, physical_species, view, catalog, observer,
                                  item_held_written=item_held_written, knocked_of=k_of))
-    return R.PublicFacts('W', observer, sides[1 - observer], sides[observer], own_move_pp_fraction(view), refusal)
+    actives = tuple(active_facts(dict(views[side], active_slot=views[side]['side']['active_slot']), view, catalog,
+                                 OWN_TOKENS if side == observer else OPP_TOKENS, legal if side == observer else ())
+                    for side in (0, 1))
+    return R.PublicFacts('W', observer, sides[1 - observer], sides[observer], own_move_pp_fraction(view), refusal,
+                         actives)

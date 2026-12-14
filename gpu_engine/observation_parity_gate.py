@@ -428,6 +428,24 @@ def parity_summary(diffs):
     return out
 
 
+def lane_identities(view, request, switch_name):
+    """Sorted identities of a view's legal lanes: move lanes 0-3 by the seat's request move id in that position,
+    switch lanes 4-8 by switch_name(lane target) (D: stable physical position; W: own-request party index)."""
+    if request is None:
+        return ()
+    legal = np.asarray(view['legal_action_mask'])
+    moves = ((request.get('active') or [{}])[0] or {}).get('moves', [])
+    out = set()
+    for lane in range(4):
+        if legal[lane]:
+            out.add('move:' + (wire.canonical_move(moves[lane].get('id') or moves[lane].get('move'))
+                                if lane < len(moves) else f'?lane{lane}'))
+    for lane in range(5):
+        if legal[4 + lane]:
+            out.add('switch:' + str(switch_name(int(view['switch_targets'][lane]))))
+    return tuple(sorted(out))
+
+
 def routed_switch_diff(d, w, request, state_host, seat, vocab):
     """The routed identity of the five switch lanes (A2.3.1): D's lane names a stable physical position, W's an index
     into the seat's own request party; both must name the same Pokemon on every lane either side allows, and an
@@ -722,15 +740,23 @@ class PairObserver:
         from . import a2_facts
         rd = self.readers
         law_on = rd.recipe['set_posterior_law'] is not None
+        def d_name(o):
+            return lambda t: self.physical_species[o][t] if 0 <= t < 6 else f'?{t}'
+        def w_name(o):
+            return lambda t: (wire.request_species(request[o], t)
+                              if request[o] is not None and 0 <= t < len(request[o]['side']['pokemon']) else f'?{t}')
         facts_d = tuple(a2_facts.facts_D(pending['trackers'], pending['observations'][o], o, self.physical_species,
-                                         self.vocab, rd.catalog, item_held_written=law_on) for o in (0, 1))
+                                         self.vocab, rd.catalog, item_held_written=law_on,
+                                         legal=lane_identities(pending['observations'][o], request[o], d_name(o)))
+                        for o in (0, 1))
         facts_w = []
         for o in (0, 1):
             arrays, refusal = w_views[o] if w_views[o] is not None else (None, None)
             captured = self.streams[o].capture.captured
             state = None if (arrays is None or captured is None) else jax.device_get(captured[0])
             facts_w.append(a2_facts.facts_W(state, arrays, o, self.physical_species, rd.catalog,
-                                            item_held_written=law_on, refusal=refusal))
+                                            item_held_written=law_on, refusal=refusal,
+                                            legal=() if arrays is None else lane_identities(arrays, request[o], w_name(o))))
         frames = pending['lane'].frames
         rows = [x for x in self.rows if x['index'] == index]
         boundary = R.Boundary(self.source, self.case, int(index), battle, tuple(request),
@@ -1224,18 +1250,20 @@ def main(argv=None):
     import gzip
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
-    hooks = []
-    if a.anchors:
-        from . import a2_anchors                 # the simulator-truth anchors; they read the Boundary only
-        manifest = None
-        if a.manifest:
-            from . import a2_manifest
-            manifest = a2_manifest.load(a.manifest)
-        hooks.append(('anchors', a2_anchors, manifest))
+    manifest = None
+    if a.manifest:
+        from . import a2_manifest
+        manifest = a2_manifest.load(a.manifest)
 
     def tracker_hooks(case):
-        return [mod.AnchorTracker(case, manifest, source='bridge' if case.startswith('pair:') else 'witness',
-                                  fault=a.fault, source_tree=source_tree) for _, mod, manifest in hooks]
+        """The anchor trackers of one case, in a fixed order: the simulator-truth anchors (PP, item, sleep) and the
+        field anchors (Encore, Forecast); each reads only the Boundary."""
+        if not a.anchors:
+            return []
+        from . import a2_anchors, a2_anchors_more
+        source = 'bridge' if case.startswith('pair:') else 'witness'
+        return [a2_anchors.AnchorTracker(case, manifest, source=source, fault=a.fault, source_tree=source_tree),
+                a2_anchors_more.MoreAnchorTracker(case, manifest, fault=a.fault, source_tree=source_tree)]
 
     def flush_boundaries(observer):
         for b in observer.boundary_list:
@@ -1246,9 +1274,11 @@ def main(argv=None):
         facts_out.flush()
 
     def flush_hooks(observer, trackers):
+        rows = list(observer.hook_rows)
         for tracker in trackers:
-            for row in list(observer.hook_rows) + list(tracker.finish() or ()):
-                anchors_out.write(R.canonical_line(R.to_jsonable(row)))
+            rows.extend(tracker.finish() or ())
+        for row in rows:
+            anchors_out.write(R.canonical_line(R.to_jsonable(row)))
         observer.hook_rows = []
         anchors_out.flush()
     summary = Counter()
