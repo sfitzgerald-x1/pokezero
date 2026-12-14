@@ -789,16 +789,10 @@ class PublicBattleBeliefEngine:
                 if not sleep_talk_called:
                     belief = self._note_choice_lock_selection(belief, move_id)
                 # A Sleep-Talk-called move spends none of the callee's PP (the Sleep Talk |move| line
-                # already charged the caller 1 PP). Whether a foe-targeted called move into opposing
-                # Pressure also deducts +1 extra PP from Sleep Talk depends on the simulator revision
-                # (see _SimulatorRules).
+                # already charged the caller); everything else that reaches here charges normally.
                 if not sleep_talk_called:
                     belief = self._charge_move_use(
                         belief, move_id, wire_target_slot=target_slot or ""
-                    )
-                else:
-                    belief = self._charge_called_pressure_pp(
-                        belief, "sleeptalk", move_id, wire_target_slot=target_slot or ""
                     )
                 revealed_moves = _append_unique(belief.revealed_moves, str(primary))
                 evidence = belief.evidence
@@ -1682,47 +1676,6 @@ class PublicBattleBeliefEngine:
         normalized = _normalize_identifier(move_id)
         uses = dict(belief.move_uses)
         uses[normalized] = uses.get(normalized, 0) + charge
-        return self._replace_belief(belief, move_uses=tuple(sorted(uses.items())))
-
-    def _charge_called_pressure_pp(
-        self,
-        belief: RevealedPokemonBelief,
-        caller_move_id: str,
-        called_move_id: str,
-        *,
-        wire_target_slot: str = "",
-    ) -> RevealedPokemonBelief:
-        """Charge +1 extra PP to Sleep Talk when its called move targets a Pressure foe, where the
-        simulator revision of this ledger's world does so.
-
-        Gen 3 Showdown 24c80eef (data/mods/gen3/scripts.ts:198-210, upstream #12220):
-        callerMoveForPressure charges Pressure's extra PP to the caller (Sleep Talk). At f76228a1
-        (data/mods/gen3/scripts.ts:176) Sleep Talk is excluded and nothing extra is charged. Only
-        this case depends on the revision, so only this case needs one.
-        """
-        foe_targeted = _normalize_identifier(called_move_id) not in _NEVER_PRESSURED_POOL_MOVES
-        opposing = self._active_belief(_other_side(belief.showdown_slot))
-        opposing_ability = ""
-        if opposing is not None:
-            opposing_ability = _normalize_identifier(
-                self._running_ability.get(opposing.key) or opposing.revealed_ability or ""
-            )
-        if not (foe_targeted and opposing_ability == "pressure"):
-            return belief
-        rules = _simulator_rules(
-            self._simulator_revision, needed_for="Pressure's PP charge on a Sleep-Talk-called move"
-        )
-        if not rules.sleep_talk_pressure_charges_caller:
-            return belief
-        self._pressure_charge_counts["charges"] += 1
-        self._pressure_charge_counts["vs_pressure"] += 1
-        self._pressure_charge_counts["doubled"] += 1
-        wire_says_foe = bool(wire_target_slot) and wire_target_slot != belief.showdown_slot
-        if not wire_says_foe:
-            self._pressure_charge_counts["doubled_despite_blank_or_self_wire_slot"] += 1
-        normalized_caller = _normalize_identifier(caller_move_id)
-        uses = dict(belief.move_uses)
-        uses[normalized_caller] = uses.get(normalized_caller, 0) + 1
         return self._replace_belief(belief, move_uses=tuple(sorted(uses.items())))
 
     def _record_switch_out_state(self, showdown_slot: str) -> None:
