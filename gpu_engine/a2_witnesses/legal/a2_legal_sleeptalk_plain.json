@@ -448,5 +448,9 @@
    "claydol-1-variant-5",
    "heracross-1-variant-1"
   ]
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T193022Z (tree 79573f9dc425), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T193022Z (tree 79573f9dc425), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
+ }
 }
