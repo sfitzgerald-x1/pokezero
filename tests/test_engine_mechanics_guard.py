@@ -941,11 +941,30 @@ class All33EntryPointGroupsTests(unittest.TestCase):
             v2sh.Search(good_prepared, NS(mechanics_revision=None), {}, pricer='depth1',
                         reduction='r', blend=0.5, world_blocks=1, seed=1, capacities=(1,), depth2_options={})
 
-        # E22: v5_device_evaluation_bank.collect
+        # E22: v5_device_evaluation_bank.collect + schema.declaration accepts optional December keys
+        from pokezero import v5_device_evaluation_bank as v5eb_schema
         for bad_plan in ({}, ss.write_declaration({}, DEC_SOURCE)):
             with mock.patch.object(v5eb.schema, 'declaration', return_value=(bad_plan, (), (), None)):
                 with self.assertRaises(EngineMechanicsMismatch):
                     v5eb.collect({'path': '/r', 'sha256': 'a' * 64}, good_prepared, good_pool, gender_policy=None)
+        # Verify schema.declaration permits optional set_source/set_source_sha256/mechanics_revision keys
+        # (reaches source_commit check rather than refusing the optional keys) and refuses unsupported pairing.
+        base_doc = {
+            'schema': v5eb_schema.DECLARATION, 'role': 'NONTRAINING_EVALUATION',
+            'stop_rule': v5eb_schema.STOP_RULE, 'source_commit': 'not-a-commit',
+            'source_sha256': 'a' * 64, 'pool_sha256': 'b' * 64, 'category_vocabulary_sha256': 'c' * 64,
+            'category_count': 2, 'label_vocabulary': {}, 'actors': [], 'batches': [],
+            'max_requests': 1024, 'output_directory': '/out', 'training_roster_index': {},
+            'cost_recipe_seed': 1, 'cost_selectors': [],
+        }
+        dec_doc = mr.write_declaration(ss.write_declaration(dict(base_doc), DEC_SOURCE), DEC_REV)
+        with mock.patch.object(v5eb_schema, 'read_artifact', return_value=dec_doc):
+            with self.assertRaisesRegex(ValueError, 'exact frozen device source required'):
+                v5eb_schema.declaration({'path': '/r', 'sha256': 'a' * 64})
+        bad_pair_doc = mr.write_declaration(dict(base_doc), DEC_REV)
+        with mock.patch.object(v5eb_schema, 'read_artifact', return_value=bad_pair_doc):
+            with self.assertRaises(mr.MechanicsRevisionError):
+                v5eb_schema.declaration({'path': '/r', 'sha256': 'a' * 64})
 
         # E23: v5_evaluation_capture.collect_declared_bank
         for bad_c in (ActorContract.champion(), _sets_only_contract()):
