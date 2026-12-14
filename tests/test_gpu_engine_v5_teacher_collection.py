@@ -30,31 +30,11 @@ class TeacherCollectionTests(unittest.TestCase):
     def setup(self,stack):
         import hashlib
         from types import MappingProxyType
-        import jax.numpy as j
-        from gpu_engine import public_belief,v4_encoder
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import mechanics_revision,set_source
         from pokezero.v5_phasec import category_binding
-        obs_fx=self.f.fixture.f
-        orig_cat=obs_fx.catalog
-        raw_hash=orig_cat.source.source_hash
-        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
-        if hex16!=raw_hash:
-            orig_src=obs_fx.fixture.public.source
-            rebound_src=replace(orig_src,metadata=replace(orig_src.metadata,source_hash=hex16))
-            rebound_cat=v4_encoder.compile_encoder(public_belief.compile_source(rebound_src),orig_cat.dex,
-                orig_cat.vocabulary,checkpoint_sha256=orig_cat.checkpoint_sha256,feature_masks=orig_cat.masks.__dict__)
-            rebound_adapter=obs_fx.make_adapter(rebound_cat,rebound_src)
-            rebound_encoded={owner:v4_encoder.encode(obs_fx.state,
-                v4_encoder.parse_own_requests(rebound_cat,[obs_fx.fixture.request(owner)],owner_sides=[owner]),
-                rebound_cat,observer_sides=j.asarray([owner],j.int32)) for owner in (0,1)}
-            stack.enter_context(patch.object(obs_fx,'catalog',rebound_cat))
-            stack.enter_context(patch.object(obs_fx,'adapter',rebound_adapter))
-            stack.enter_context(patch.object(obs_fx,'encoded',rebound_encoded))
         session,old,ledger,calls,indices,history=self.f.setup(stack)
         config=replace(old.config,arm='D')
-        runtime=s.base.driver._checked(session.prepared);catalog=runtime['catalog']
-        masks=dict(catalog.masks.__dict__)
         learner_meta={'weights_archive_sha256':'a'*64}
         set_source.write_declaration(learner_meta,'sets-24c80eef')
         mechanics_revision.write_declaration(learner_meta,ENGINE_MECHANICS_REVISION)
@@ -63,21 +43,30 @@ class TeacherCollectionTests(unittest.TestCase):
                 expected_checkpoint_sha256='b'*64,expected_category_vocabulary_sha256=config.category_vocabulary_sha256,
                 expected_label_vocabulary_sha256=config.label_vocabulary.sha256,enable_v5=True,
                 expected_set_source='sets-24c80eef')
+        runtime=s.base.driver._checked(session.prepared);orig_cat=runtime['catalog']
+        masks=dict(orig_cat.masks.__dict__)
         masks['opponent_tendency_stats_block']=masks.pop('stats_block')
         public_config=LocalShowdownConfig(showdown_root='/literal-source-only',set_belief_source=True,
-            category_vocab=catalog.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+            category_vocab=orig_cat.vocabulary,observation_spec=V4_REPLAY_OBSERVATION_SPEC,
             feature_masks=ObservationFeatureMasks(**masks))
+        raw_hash=orig_cat.source.source_hash
+        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
         record=set_source.LINEAGES['sets-24c80eef']._replace(
             source_hash=hex16,
-            category_vocabulary_sha256=_vocab_sha(catalog.vocabulary),
-            category_vocabulary_binding=category_binding(catalog.vocabulary),
-            category_vocab_size=catalog.vocabulary.size,
+            category_vocabulary_sha256=_vocab_sha(orig_cat.vocabulary),
+            category_vocabulary_binding=category_binding(orig_cat.vocabulary),
+            category_vocab_size=orig_cat.vocabulary.size,
         )
         stack.enter_context(patch.object(set_source,'LINEAGES',MappingProxyType({'sets-24c80eef':record})))
         contract=replace(ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION),
             feature_masks=_mask_values(public_config.feature_masks))
         seed=next(i for i in range(64) if g.Recipe(i).selected(c.DecisionAddress(1,0,0)))
-        teacher=p.Provider(session.prepared,public_config,contract,g.Recipe(seed))
+        if hex16!=raw_hash:
+            runtime['catalog']=replace(orig_cat,source=replace(orig_cat.source,source_hash=hex16))
+        try:
+            teacher=p.Provider(session.prepared,public_config,contract,g.Recipe(seed))
+        finally:
+            runtime['catalog']=orig_cat
         metadata=dict(producer_sha256=teacher.producer_sha256,execution_mode='SCALAR_CORRECTNESS_COMPONENT_NOT_PRODUCTION_READY')
         stack.enter_context(patch.object(p.Provider,'require_ready',return_value=metadata))
         return session,learner,ledger,calls,indices,teacher
