@@ -245,9 +245,10 @@ def _removed_items(payload,detached,metadata,lines):
 
 
 def _sleep_refund_at_departure(simulator_revision):
-    """The protocol world's sleep-refund rule, from the revision of the world whose wire it reads."""
-    from pokezero.belief import sleep_refund_at_departure
-    return sleep_refund_at_departure(simulator_revision)
+    """The protocol world's sleep-refund rule: the registry's sleep_skipped_time_refund for the world whose wire it
+    reads (refuses a missing or unregistered revision)."""
+    from pokezero.replay_rules import described_rules
+    return described_rules(simulator_revision).sleep_skipped_time_refund=='refund_at_switch_out'
 
 
 def _refund_skipped(value):
@@ -317,8 +318,8 @@ def _sleep_stints(lines):
     """The (side, species) keys of the current public sleep stints. The refund rule moves units between a stint's
     counts but never adds or drops a stint, so this is the same under every registered rule; both are run and must
     agree (no revision is assumed)."""
-    from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
-    keys={frozenset(_sleep_origins(lines,simulator_revision=revision)) for revision in REGISTERED_SIMULATOR_REVISIONS}
+    from pokezero.replay_rules import DESCRIBED_REVISIONS
+    keys={frozenset(_sleep_origins(lines,simulator_revision=revision)) for revision in DESCRIBED_REVISIONS}
     if len(keys)!=1:raise ValueError('PUBLIC_SLEEP_STINTS_DEPEND_ON_REVISION')
     return keys.pop()
 
@@ -637,9 +638,8 @@ def _write_foe_meanlook(physical,detached,meanlook,owner):
 
 def _engine_sleep_refunds_at_departure():
     """The engine's sleep-refund rule (the world is written for the engine, whatever wire it was read from)."""
-    from pokezero.belief import sleep_refund_at_departure
-    from .mechanics_pin import ENGINE_MECHANICS_REVISION
-    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+    from pokezero.replay_rules import engine_rules
+    return engine_rules().sleep_skipped_time_refund=='refund_at_switch_out'
 
 
 def _engine_sleep_leaves(counter,skipped,*,rest,benched):

@@ -811,9 +811,8 @@ def _native_wire(raw):
 
 def _engine_refunds_sleep_at_departure():
     """The JAX engine's sleep-refund rule (canonical futures are compared against that engine)."""
-    from pokezero.belief import sleep_refund_at_departure
-    from .mechanics_pin import ENGINE_MECHANICS_REVISION
-    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+    from pokezero.replay_rules import engine_rules
+    return engine_rules().sleep_skipped_time_refund == "refund_at_switch_out"
 
 
 def _fold_bench_rest_refund(mon):
