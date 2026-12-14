@@ -316,6 +316,26 @@ class PressureSpeciesWitness(unittest.TestCase):
         print('PRESSURE_SPECIES', json.dumps(report))
         self.assertIn('dusclops', december)
 
+    def test_aerodactyl_follows_each_pins_own_sets(self):
+        """Possible Pressure (some set has it) differs between the pins: Aerodactyl has a Pressure set at April and none at
+        December. pressure_species is the always-Pressure set, so Aerodactyl is in it at neither pin. Each pin's own
+        sets decide that, read from its bound source."""
+        from pokezero.dex import normalize_id
+        from pokezero.own_moves import pressure_species
+
+        def possible(source):
+            return {key for key, universe in source.universes.items()
+                    if any(normalize_id(v.ability or '') == 'pressure' for v in universe.variants)}
+        april, december = bound_source(APRIL), bound_source(DECEMBER)
+        self.assertIn('aerodactyl', possible(april))
+        self.assertNotIn('aerodactyl', possible(december))
+        self.assertEqual(len(possible(april)), 16)
+        self.assertEqual(len(possible(december)), 15)
+        for source in (april, december):
+            self.assertNotIn('aerodactyl', pressure_species(source))
+            self.assertLessEqual(pressure_species(source), possible(source))
+        self.assertEqual(possible(december), set(pressure_species(december)))   # at December, possible == always
+
 
 if __name__ == '__main__':
     unittest.main()
