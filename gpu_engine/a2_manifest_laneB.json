@@ -169,6 +169,11 @@
    "observer": 1,
    "fact": "side 0 Girafarig reveals Thunder Wave: 4 consistent variants, 7-move union, Thunder Wave at bucket 5 (hard support; the full-union rank 10 is not the bucket position)"
   },
+  "a2_rb_coverage_opponent_2/base/1": {
+   "where": "scott/a2-witnesses (after 8db67de8; pending EXACT and legality)",
+   "observer": 0,
+   "fact": "Arcanine's first reveal is Toxic: the union of the variants containing Toxic puts Toxic at bucket 8, the largest reveal position in sets-24c80eef"
+  },
   "a2_trapper_alive/base/2": {
    "where": "scott/a2-witnesses @ d3d06a53",
    "observer": 0,
@@ -218,22 +223,21 @@
  },
  "evidence_counts_by_reader": {
   "D": {
-   "witness": 613,
+   "witness": 619,
    "zero": 337,
    "delegated": 93,
-   "outstanding": 7
+   "outstanding": 1
   },
   "W": {
-   "witness": 613,
+   "witness": 619,
    "zero": 337,
    "delegated": 93,
-   "outstanding": 7
+   "outstanding": 1
   },
   "P": {
-   "witness": 259,
+   "witness": 265,
    "zero": 191,
    "delegated": 69,
-   "outstanding": 6,
    "unreachable": 525
   }
  },
@@ -7030,7 +7034,16 @@
     "gpu_engine/engine_device_belief.py:374-376"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -7466,7 +7479,16 @@
     "gpu_engine/engine_device_belief.py:374-376"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -16466,7 +16488,16 @@
     "gpu_engine/public_belief_features.py:199-201"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -16893,7 +16924,16 @@
     "gpu_engine/public_belief_features.py:199-201"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -25706,7 +25746,16 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -26097,7 +26146,16 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -29432,7 +29490,16 @@
     "gpu_engine/engine_device_belief.py:374-376"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -29868,7 +29935,16 @@
     "gpu_engine/engine_device_belief.py:374-376"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -38868,7 +38944,16 @@
     "gpu_engine/public_belief_features.py:199-201"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -39295,7 +39380,16 @@
     "gpu_engine/public_belief_features.py:199-201"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -48108,7 +48202,16 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -48499,7 +48602,16 @@
     "src/pokezero/showdown.py:6800-6803"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "family": "opp_pp",
    "names": [
@@ -51893,7 +52005,17 @@
     "gpu_engine/engine_device_belief.py:219-241"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -52368,7 +52490,17 @@
     "gpu_engine/engine_device_belief.py:219-241"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -62047,7 +62179,17 @@
     "gpu_engine/set_posterior_features.py:188"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -62513,7 +62655,17 @@
     "gpu_engine/set_posterior_features.py:188"
    ],
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -71980,7 +72132,17 @@
     "src/pokezero/set_posterior_law_fold.py:128-143"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -72402,7 +72564,17 @@
     "src/pokezero/set_posterior_law_fold.py:128-143"
    ],
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "family": "opp_pp",
    "names": [
@@ -74482,174 +74654,6 @@
  ],
  "outstanding": [
   {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "D",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "D",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "W",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "W",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "off",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "D",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "D",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "W",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "W",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "D",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "D",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
    "recipe": "sm_law3",
    "role": "tail",
    "kind": "numeric",
@@ -74663,30 +74667,6 @@
   },
   {
    "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "W",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "W",
-   "family": "opp_pp",
-   "reason": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
-  },
-  {
-   "recipe": "sm_law3",
    "role": "tail",
    "kind": "numeric",
    "column": 131,
@@ -74696,30 +74676,6 @@
    "reader": "W",
    "family": "tail_summary",
    "reason": "law 3 conflict bit (never-generated support, contradiction, or the fold's sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated conflict control"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 71,
-   "names": [
-    "OPP_MOVE_PP+8"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "opponent",
-   "kind": "numeric",
-   "column": 87,
-   "names": [
-    "OPP_MOVE_PP_VALID+8"
-   ],
-   "reader": "P",
-   "family": "opp_pp",
-   "reason": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
   }
  ],
  "pw_structural_asymmetries": []

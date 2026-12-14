@@ -1569,9 +1569,18 @@
     "gpu_engine/engine_device_observation.py:547@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/engine_device_belief.py:120-146@7b8b6c40",
@@ -1981,9 +1990,18 @@
     "gpu_engine/engine_device_observation.py:547@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/engine_device_belief.py:120-146@7b8b6c40",
@@ -9874,9 +9892,18 @@
     "gpu_engine/v4_encoder.py:663-666@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/v4_encoder.py:537@7b8b6c40",
@@ -10277,9 +10304,18 @@
     "gpu_engine/v4_encoder.py:663-666@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/v4_encoder.py:537@7b8b6c40",
@@ -17986,9 +18022,18 @@
     "src/pokezero/showdown.py:5933-5945@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "src/pokezero/belief.py:2063-2096@7b8b6c40",
@@ -18353,9 +18398,18 @@
     "src/pokezero/showdown.py:5933-5945@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "src/pokezero/belief.py:2063-2096@7b8b6c40",
@@ -21048,9 +21102,18 @@
     "gpu_engine/engine_device_observation.py:547@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/engine_device_belief.py:120-146@7b8b6c40",
@@ -21460,9 +21523,18 @@
     "gpu_engine/engine_device_observation.py:547@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/engine_device_belief.py:120-146@7b8b6c40",
@@ -29353,9 +29425,18 @@
     "gpu_engine/v4_encoder.py:663-666@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/v4_encoder.py:537@7b8b6c40",
@@ -29756,9 +29837,18 @@
     "gpu_engine/v4_encoder.py:663-666@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "gpu_engine/v4_encoder.py:537@7b8b6c40",
@@ -37465,9 +37555,18 @@
     "src/pokezero/showdown.py:5933-5945@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "src/pokezero/belief.py:2063-2096@7b8b6c40",
@@ -37832,9 +37931,18 @@
     "src/pokezero/showdown.py:5933-5945@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    }
    },
    "set_source_reads": [
     "src/pokezero/belief.py:2063-2096@7b8b6c40",
@@ -40584,9 +40692,19 @@
     "gpu_engine/engine_device_belief.py:355@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "set_source_reads": [
     "gpu_engine/engine_device_belief.py:120-146@7b8b6c40",
@@ -41035,9 +41153,19 @@
     "gpu_engine/engine_device_belief.py:355@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "set_source_reads": [
     "gpu_engine/engine_device_belief.py:120-146@7b8b6c40",
@@ -49608,9 +49736,19 @@
     "gpu_engine/set_posterior_features.py:173-195@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "set_source_reads": [
     "gpu_engine/v4_encoder.py:537@7b8b6c40",
@@ -50050,9 +50188,19 @@
     "gpu_engine/set_posterior_features.py:173-195@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "D/W: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "set_source_reads": [
     "gpu_engine/v4_encoder.py:537@7b8b6c40",
@@ -58413,9 +58561,19 @@
     "src/pokezero/set_posterior_law_fold.py:114-144@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "set_source_reads": [
     "src/pokezero/belief.py:2063-2096@7b8b6c40",
@@ -58811,9 +58969,19 @@
     "src/pokezero/set_posterior_law_fold.py:114-144@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "witness",
    "evidence": {
-    "outstanding": "P: no directed witness reveals an opponent move at bucket position 8 under this recipe (the position is the move's lexical rank in the bucketed union of the surviving variants); P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game real-wire leg (run, case, step to be cited)"
+    "witness": [
+     "a2_rb_coverage_opponent_2/base/1"
+    ],
+    "default": "0",
+    "planned_witness": {
+     "case": "effect_probes/a2_rb_coverage_opponent_2/base",
+     "step": 1,
+     "seat": 0,
+     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+    },
+    "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
    "set_source_reads": [
     "src/pokezero/belief.py:2063-2096@7b8b6c40",
