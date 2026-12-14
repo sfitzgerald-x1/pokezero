@@ -772,10 +772,21 @@ def untabled(variants: Sequence[Variant], effects: Effects) -> list[dict]:
 Reader = Callable[[tuple, dict, Callable[[str], int]], Mapping[str, Mapping[str, int] | None]]
 
 
+# The declared source run() is checking: the readers' Pressure species are that source's (own_moves.pressure_species).
+_CHECKED_SOURCE = []
+
+
+def _history():
+    from pokezero.own_moves import OwnMoveHistory, pressure_species
+    if not _CHECKED_SOURCE:
+        raise GuardInputError('a reader ran with no declared source bound')
+    return OwnMoveHistory(simulator_revision=MECHANICS_REVISION, pressure_species=pressure_species(_CHECKED_SOURCE[-1]))
+
+
 def own_moves_reader(lines, request, maximum_pp):
     """pokezero.own_moves at the launched head: identity -> {move key: PP} or None where it states no PP."""
-    from pokezero.own_moves import OwnMoveHistory, move_key
-    states = OwnMoveHistory(simulator_revision=MECHANICS_REVISION).states(lines, request, maximum_pp=maximum_pp)
+    from pokezero.own_moves import move_key
+    states = _history().states(lines, request, maximum_pp=maximum_pp)
     return {s.ident: (None if s.pp is None else {move_key(m): int(p) for m, p in zip(s.moves, s.pp)}) for s in states}
 
 
@@ -784,14 +795,14 @@ def wire_reader(lines, request, maximum_pp):
     moves: identity -> {move key: PP} or None where pp_known is false."""
     import numpy as np
     from gpu_engine.private_self_moves import parse_own_moves
-    from pokezero.own_moves import OwnMoveHistory, move_key
+    from pokezero.own_moves import move_key
     labels = sorted({m for row in request['side']['pokemon'] for m in row['moves']})
     names = ('',) + tuple(labels)
     ids = {name: i for i, name in enumerate(names) if i}
     moves = SimpleNamespace(names=names, ids=ids, move_id=lambda label: ids[_id(label)])
     catalog = SimpleNamespace(moves=moves, device=SimpleNamespace(
         max_pp=np.asarray([0] + [maximum_pp(_key(n)) for n in labels], np.int32), move_binding=np.zeros(8, np.uint32)))
-    history = OwnMoveHistory(simulator_revision=MECHANICS_REVISION)
+    history = _history()
     parsed = parse_own_moves(request, owner_side=0, catalog=catalog, lines=list(lines), history=history)
     out = {}
     for i, row in enumerate(request['side']['pokemon']):
@@ -904,7 +915,11 @@ def run(set_source: str, root: str, mechanics_root: str | None, *, readers=None,
             'transform', 'roleplay', 'skillswap', 'spite', 'grudge', 'roar', 'whirlwind'}
         scanned = (scan or scan_effects)(mechanics, wanted)
         effects = Effects(scanned)
-        combinations = evaluate(variants, effects, readers)
+        _CHECKED_SOURCE.append(source)
+        try:
+            combinations = evaluate(variants, effects, readers)
+        finally:
+            _CHECKED_SOURCE.pop()
     except GuardInputError as error:
         document['error'] = str(error)
         return INPUT_REFUSED, document
