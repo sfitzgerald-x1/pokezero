@@ -59,10 +59,26 @@ class DeviceRolloutTests(unittest.TestCase):
    ended=active&(j.arange(2)==0)&(turn>=2)
    after=state._replace(turn=turn,done=state.done|ended,winner=j.where(ended,0,state.winner),forced_switch=j.zeros_like(state.forced_switch))
    return h.PublicStepResult(transition.StepResult(after,j.zeros(2,bool),j.zeros(2,j.int32)),public)
+  from typing import NamedTuple
+  from gpu_engine import mechanics_guard
+  from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+  from pokezero import mechanics_revision, set_source
+  class _Eng(NamedTuple):
+   struggle:object
+  class _Obs(NamedTuple):
+   belief:object
+  dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION}
+  set_source.write_declaration(dec_meta,'sets-24c80eef')
+  mechanics_revision.write_declaration(dec_meta,ENGINE_MECHANICS_REVISION)
+  dec_cat=NS(source=NS(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+  with patch.object(transition,'tables_from_metadata',return_value=_Eng(j.array(2,j.int32))),\
+       patch.object(e,'compile_tables',return_value=_Obs(None)):
+   eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,dec_cat,
+       declared=ENGINE_MECHANICS_REVISION,context='test_device_rollout')
   with patch.object(e,'encode',encode),patch.object(v5_model,'forward',forward),\
        patch.object(transition,'step_with_public',step),patch.object(transition,'action_mask',lambda s,t:
            j.zeros((2,2,9),bool).at[:,:,0].set(True) if charged_child else j.ones((2,2,9),bool)):
-   collector=d.make_collector(NS(struggle=j.array(2,j.int32)),NS(belief=None),config,labels,bindings,sampling_seed=7,chunk_steps=4,max_requests=3)
+   collector=d.make_collector(eng_tables,obs_tables,config,labels,bindings,sampling_seed=7,chunk_steps=4,max_requests=3)
    out=collector(carry,({'seat':j.array(0)},{'seat':j.array(1)}))
    out=d.boundary(out)
   self.assertEqual(seen,['actor','actor'])
