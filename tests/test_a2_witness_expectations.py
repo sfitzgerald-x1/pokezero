@@ -43,6 +43,9 @@ FIELDS = {
     'pp': {'moves.charged', 'pp.remaining', 'pp.max', 'copied'},
     'item': {'item.possession', 'item.removed', 'item.knocked', 'item.revealed'},
     'attract': {'attract', 'attract_source'},
+    'belief': {'belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_effective', 'belief_conflicts',
+               'belief_candidates_python', 'law_posterior'},
+    'field': {'present', 'species'},
 }
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
 SIDE_SCOPED = {'sleep_clause_holder', 'sleep_clause_victims'}
