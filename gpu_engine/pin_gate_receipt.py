@@ -7,11 +7,13 @@ lists for random play and directed scenarios with unobserved-entry enforcement).
 """
 from __future__ import annotations
 
+from collections import namedtuple
 import hashlib
 import json
 import math
 from pathlib import Path
 import re
+from types import MappingProxyType
 
 SCHEMA = 'pokezero.pin_gate_receipt.v1'
 UNREACHABLE_SCHEMA = 'pokezero.pin_gate_unreachable.v1'
@@ -19,18 +21,53 @@ DECLARED_MISMATCHES_SCHEMA = 'pokezero.pin_gate_declared_mismatches.v1'
 MIN_TRIGGERS = 20
 REGISTERED_CONSTRUCTOR_RANGE = (3508000000, 3508020000)
 
-# Fixed, enumerated list of the nine April -> December (24c80eef) root causes.
-CAUSE_IDS = (
-    'pressure_sleep_talk',
-    'white_herb_intimidate',
-    'encore_slower_after_moved',
-    'simultaneous_weather_switch_in',
-    'forecast_vs_air_lock_double_faint',
-    'spikes_ko_simultaneous_replacement',
-    'knock_off_then_trick',
-    'equal_speed_switch_in',
-    'grudge_recoil_ko',
+
+class _ImmutableRecordMeta(type):
+    def __call__(cls, *args, **kwargs):
+        return cls.__new__(cls, *args, **kwargs)
+
+
+def _immutable_record(name: str, fields: tuple[str, ...]):
+    base = namedtuple(name, fields)
+
+    class Record(base, metaclass=_ImmutableRecordMeta):
+        __slots__ = ()
+
+        def __init__(self, *args, **kwargs):
+            raise TypeError(f'{name} is immutable and cannot be re-initialised')
+
+    Record.__name__ = name
+    Record.__qualname__ = name
+    Record.__module__ = __name__
+    return Record
+
+
+CauseSpec = _immutable_record('CauseSpec', ('id', 'label'))
+UnreachableCause = _immutable_record('UnreachableCause', ('cause', 'reason', 'census_path', 'census_sha256'))
+DeclaredRandomMismatch = _immutable_record(
+    'DeclaredRandomMismatch', ('pair', 'step', 'field', 'reason', 'optional', 'optional_reason')
 )
+DeclaredDirectedMismatch = _immutable_record(
+    'DeclaredDirectedMismatch', ('scenario', 'step', 'field', 'reason', 'optional', 'optional_reason')
+)
+DeclaredMismatches = _immutable_record(
+    'DeclaredMismatches', ('schema', 'random_mismatches', 'directed_mismatches')
+)
+
+# Fixed, enumerated list of the nine April -> December (24c80eef) root causes.
+CAUSES = (
+    CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
+    CauseSpec('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
+    CauseSpec('encore_slower_after_moved', 'Slower Encore onto a target that already moved'),
+    CauseSpec('simultaneous_weather_switch_in', 'Simultaneous weather-setter switch-ins'),
+    CauseSpec('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on a double faint'),
+    CauseSpec('spikes_ko_simultaneous_replacement', 'Spikes KO during simultaneous replacement'),
+    CauseSpec('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
+    CauseSpec('equal_speed_switch_in', 'Equal-Speed switch-ins'),
+    CauseSpec('grudge_recoil_ko', 'Grudge on a recoil KO'),
+)
+CAUSE_IDS = tuple(spec.id for spec in CAUSES)
+CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})
 CAUSE_ID_SET = frozenset(CAUSE_IDS)
 
 RECEIPT_KEYS = frozenset((
@@ -52,6 +89,26 @@ VERDICT_KEYS = frozenset(('passed', 'failures'))
 DECLARED_FILE_KEYS = frozenset(('schema', 'random_mismatches', 'directed_mismatches'))
 DECLARED_RANDOM_KEYS = frozenset(('pair', 'step', 'field', 'reason', 'optional', 'optional_reason'))
 DECLARED_DIRECTED_KEYS = frozenset(('scenario', 'step', 'field', 'reason', 'optional', 'optional_reason'))
+
+SCHEMA_REGISTRY = MappingProxyType({
+    'receipt': SCHEMA,
+    'unreachable': UNREACHABLE_SCHEMA,
+    'declared_mismatches': DECLARED_MISMATCHES_SCHEMA,
+})
+KEY_SET_REGISTRY = MappingProxyType({
+    'receipt': RECEIPT_KEYS,
+    'roster': ROSTER_KEYS,
+    'cause': CAUSE_KEYS,
+    'order_counts': ORDER_COUNT_KEYS,
+    'unreachable_file': UNREACHABLE_FILE_KEYS,
+    'unreachable_entry': UNREACHABLE_ENTRY_KEYS,
+    'first_divergence': FIRST_DIVERGENCE_KEYS,
+    'directed_divergence': DIRECTED_DIVERGENCE_KEYS,
+    'verdict': VERDICT_KEYS,
+    'declared_file': DECLARED_FILE_KEYS,
+    'declared_random': DECLARED_RANDOM_KEYS,
+    'declared_directed': DECLARED_DIRECTED_KEYS,
+})
 
 REFUSED_STATUSES = frozenset(('HARNESS_ERROR', 'NO_REFERENCE_REQUEST', 'GPU_INVALID_ACTION'))
 
@@ -156,13 +213,14 @@ def validate_registered_range(registered_range, loc='registered_range'):
     return lo, hi
 
 
-def _validate_unreachable_entries(entries, loc, *, repo_root: Path | None = None):
-    if not isinstance(entries, list):
-        raise Refused(f'{loc}: must be a list')
+def _validate_unreachable_entries(entries, loc, *, repo_root: Path | None = None) -> tuple:
+    if not isinstance(entries, (list, tuple)):
+        raise Refused(f'{loc}: must be a list or tuple')
     seen = set()
     validated = []
-    for idx, item in enumerate(entries):
+    for idx, raw_item in enumerate(entries):
         iloc = f'{loc}[{idx}]'
+        item = raw_item._asdict() if isinstance(raw_item, UnreachableCause) else raw_item
         check_exact_keys(item, UNREACHABLE_ENTRY_KEYS, iloc)
         cause = item['cause']
         if cause not in CAUSE_ID_SET:
@@ -188,12 +246,17 @@ def _validate_unreachable_entries(entries, loc, *, repo_root: Path | None = None
             census_doc = json.loads(cpath.read_text(encoding='utf-8'))
             if census_doc.get('conclusion') != 'NO_SET_CARRIES_GRUDGE' or census_doc.get('grudge_sets') != 0:
                 raise Refused(f'{iloc}: census {cpath} does not prove zero sets for {cause!r}')
-        validated.append(dict(item))
-    return validated
+        validated.append(UnreachableCause(
+            cause=cause,
+            reason=item['reason'],
+            census_path=item['census_path'],
+            census_sha256=item['census_sha256'],
+        ))
+    return tuple(validated)
 
 
-def load_unreachable_declarations(path: Path, *, repo_root: Path | None = None) -> list[dict]:
-    """Load and strictly validate a committed unreachable-causes file and its census sha256s."""
+def load_unreachable_declarations(path: Path, *, repo_root: Path | None = None) -> tuple:
+    """Load and strictly validate a committed unreachable-causes file into immutable records."""
     data = json.loads(Path(path).read_text(encoding='utf-8'))
     reject_nonfinite_tree(data, str(path))
     check_exact_keys(data, UNREACHABLE_FILE_KEYS, str(path))
@@ -202,8 +265,8 @@ def load_unreachable_declarations(path: Path, *, repo_root: Path | None = None) 
     return _validate_unreachable_entries(data['causes'], f'{path}: causes', repo_root=repo_root)
 
 
-def load_declared_mismatches(path: Path) -> dict:
-    """Load and strictly validate a committed named-mismatches file (separate random/directed lists)."""
+def load_declared_mismatches(path: Path):
+    """Load and strictly validate a committed named-mismatches file into immutable records."""
     data = json.loads(Path(path).read_text(encoding='utf-8'))
     reject_nonfinite_tree(data, str(path))
     check_exact_keys(data, DECLARED_FILE_KEYS, str(path))
@@ -235,7 +298,14 @@ def load_declared_mismatches(path: Path) -> dict:
         if key in seen_rand:
             raise Refused(f'{iloc}: duplicate random mismatch entry {key!r}')
         seen_rand.add(key)
-        random_list.append(dict(item))
+        random_list.append(DeclaredRandomMismatch(
+            pair=item['pair'],
+            step=item['step'],
+            field=item['field'],
+            reason=item['reason'],
+            optional=item['optional'],
+            optional_reason=item['optional_reason'],
+        ))
 
     seen_dir = set()
     directed_list = []
@@ -261,9 +331,20 @@ def load_declared_mismatches(path: Path) -> dict:
         if key in seen_dir:
             raise Refused(f'{iloc}: duplicate directed mismatch entry {key!r}')
         seen_dir.add(key)
-        directed_list.append(dict(item))
+        directed_list.append(DeclaredDirectedMismatch(
+            scenario=item['scenario'],
+            step=item['step'],
+            field=item['field'],
+            reason=item['reason'],
+            optional=item['optional'],
+            optional_reason=item['optional_reason'],
+        ))
 
-    return dict(schema=DECLARED_MISMATCHES_SCHEMA, random_mismatches=random_list, directed_mismatches=directed_list)
+    return DeclaredMismatches(
+        schema=DECLARED_MISMATCHES_SCHEMA,
+        random_mismatches=tuple(random_list),
+        directed_mismatches=tuple(directed_list),
+    )
 
 
 def validate_receipt(
@@ -440,7 +521,10 @@ def evaluate_verdict(
     )
     failures: list[str] = []
 
-    unreachable_by_cause = {u['cause']: u for u in unreachable_declarations}
+    unreachable_by_cause = {
+        (u.cause if isinstance(u, UnreachableCause) else u['cause']): u
+        for u in unreachable_declarations
+    }
     receipt_unreach = {u['cause']: u for u in receipt['unreachable_causes']}
     if set(unreachable_by_cause) != set(receipt_unreach):
         failures.append(
@@ -463,9 +547,22 @@ def evaluate_verdict(
                     f'cause {cid!r} has only {total_tr} total triggers (minimum {MIN_TRIGGERS} required)'
                 )
 
-    dm = declared_mismatches or dict(random_mismatches=[], directed_mismatches=[])
-    rand_declared = {(e['pair'], e['step'], e['field']): e for e in dm.get('random_mismatches', ())}
-    dir_declared = {(e['scenario'], e['step'], e['field']): e for e in dm.get('directed_mismatches', ())}
+    if isinstance(declared_mismatches, DeclaredMismatches):
+        rand_items = declared_mismatches.random_mismatches
+        dir_items = declared_mismatches.directed_mismatches
+    else:
+        dm = declared_mismatches or {}
+        rand_items = dm.get('random_mismatches', ())
+        dir_items = dm.get('directed_mismatches', ())
+
+    rand_declared = {
+        ((e.pair, e.step, e.field) if isinstance(e, DeclaredRandomMismatch) else (e['pair'], e['step'], e['field'])): e
+        for e in rand_items
+    }
+    dir_declared = {
+        ((e.scenario, e.step, e.field) if isinstance(e, DeclaredDirectedMismatch) else (e['scenario'], e['step'], e['field'])): e
+        for e in dir_items
+    }
 
     rand_obs_set = set(random_obs)
     dir_obs_set = set(directed_obs)
@@ -473,13 +570,15 @@ def evaluate_verdict(
     for key in sorted(rand_obs_set - set(rand_declared)):
         failures.append(f'unnamed random-play mismatch: pair={key[0]} step={key[1]} field={key[2]}')
     for key, entry in sorted(rand_declared.items()):
-        if key not in rand_obs_set and not entry.get('optional', False):
+        is_opt = entry.optional if isinstance(entry, DeclaredRandomMismatch) else entry.get('optional', False)
+        if key not in rand_obs_set and not is_opt:
             failures.append(f'unobserved named random-play mismatch: pair={key[0]} step={key[1]} field={key[2]}')
 
     for key in sorted(dir_obs_set - set(dir_declared)):
         failures.append(f'unnamed directed mismatch: scenario={key[0]} step={key[1]} field={key[2]}')
     for key, entry in sorted(dir_declared.items()):
-        if key not in dir_obs_set and not entry.get('optional', False):
+        is_opt = entry.optional if isinstance(entry, DeclaredDirectedMismatch) else entry.get('optional', False)
+        if key not in dir_obs_set and not is_opt:
             failures.append(f'unobserved named directed mismatch: scenario={key[0]} step={key[1]} field={key[2]}')
 
     # Guard: a cause mismatch count without corresponding observed divergences is refused.
@@ -525,7 +624,7 @@ def make_receipt(
         norm_causes[cid] = dict(random_triggers=rt, directed_triggers=dt, mismatches=mm, checked=chk)
     cr = list(constructor_range)
     reg = list(cr if registered_range is None else registered_range)
-    unreach_list = [dict(u) for u in unreachable_causes]
+    unreach_list = [u._asdict() if isinstance(u, UnreachableCause) else dict(u) for u in unreachable_causes]
 
     # Preliminary receipt with placeholder verdict to validate structure, then compute true verdict.
     receipt = dict(

@@ -44,22 +44,12 @@ DEFAULT_SCENARIO_DIR = ROOT / 'gpu_engine/pin_gate_scenarios'
 DEFAULT_GRUDGE_CENSUS = DEFAULT_SCENARIO_DIR / 'grudge_census_24c80eef.json'
 DEFAULT_UNREACHABLE_FILE = ROOT / 'gpu_engine/pin_gate_unreachable.json'
 DEFAULT_DECLARED_MISMATCHES_FILE = ROOT / 'gpu_engine/pin_gate_declared_mismatches.json'
-REGISTERED_CONSTRUCTOR_RANGE = list(pgr.REGISTERED_CONSTRUCTOR_RANGE)
+REGISTERED_CONSTRUCTOR_RANGE = pgr.REGISTERED_CONSTRUCTOR_RANGE
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 
-CAUSES = (
-    ('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
-    ('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
-    ('encore_slower_after_moved', 'Slower Encore onto a target that already moved'),
-    ('simultaneous_weather_switch_in', 'Simultaneous weather-setter switch-ins'),
-    ('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on a double faint'),
-    ('spikes_ko_simultaneous_replacement', 'Spikes KO during simultaneous replacement'),
-    ('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
-    ('equal_speed_switch_in', 'Equal-Speed switch-ins'),
-    ('grudge_recoil_ko', 'Grudge on a recoil KO'),
-)
-CAUSE_IDS = tuple(k for k, _ in CAUSES)
-CAUSE_LABELS = dict(CAUSES)
+CAUSES = pgr.CAUSES
+CAUSE_IDS = pgr.CAUSE_IDS
+CAUSE_LABELS = pgr.CAUSE_LABELS
 EXEMPT_BY_CENSUS = frozenset({'grudge_recoil_ko'})
 
 WEATHER_ABILITIES = frozenset({'drizzle', 'drought', 'sandstream'})
