@@ -17,6 +17,7 @@ from gpu_engine import phase_d_live_worlds as live
 from gpu_engine.state import empty_state,legal_actions
 from gpu_engine.mechanics import before_move
 from gpu_engine import entry
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 NAMES=tuple('abcdef')
 def packet(active=0,pp=5,move='tackle',order=NAMES):
@@ -165,7 +166,7 @@ class ProductionTransport(unittest.TestCase):
         payload=dict(turn=2,sides={seat:dict(pokemon=[dict(species=n,condition='100/100'+(' slp' if i==0 else '')) for i,n in enumerate(names)],
             volatiles=[],materializationBlockers=['item-state-removed:h'] if seat=='p2' else []) for seat,names in (('p1','abcdef'),('p2','ghijkl'))})
         address=DecisionAddress(1,0,0);source=NS(source_hash='same')
-        state=NS(self_request=last,belief_engine=NS(set_source=NS(metadata=source)))
+        state=NS(self_request=last,belief_engine=NS(set_source=NS(metadata=source),simulator_revision=ENGINE_MECHANICS_REVISION))
         public=PublicRoot(address,hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),NS(public_materialization_state=state),payload,())
         view=dict(present=np.ones((1,6),bool),species=np.arange(7,13).reshape(1,6),hp_percent=np.full((1,6),100),
             revealed_moves=np.zeros((1,6,4),np.int32),move_pp_used=np.zeros((1,6,4),np.int32),

@@ -397,7 +397,7 @@ class TransformConstructorTests(unittest.TestCase):
                                           (('binding', binding),), (frame,))
                 static = world.OwnStatic(1, owner, binding, (255,) * 6)
                 source = NS(metadata=NS(source_hash=self.catalog.source.source_hash))
-                state = NS(belief_engine=NS(set_source=source))
+                state = NS(belief_engine=NS(set_source=source, simulator_revision=ENGINE_MECHANICS_REVISION))
                 context = NS(public_materialization_state=state)
                 payload = {'sides': {seat: {'volatiles': (), 'pokemon': ()} for seat in (own, foe)},
                            'pendingBatonPassSides': ()}
