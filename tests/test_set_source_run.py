@@ -16,6 +16,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
+from types import MappingProxyType
 from unittest import mock
 
 from pokezero import set_source
@@ -65,7 +66,7 @@ class RegistryReadTests(unittest.TestCase):
                    'name_of_label_vocabulary': lambda: set_source.name_of_label_vocabulary(record.label_vocabulary_sha256),
                    'registered_pin': lambda: set_source.registered_pin(set_source.lineage(DEC))}
         for label, call in lookups.items():
-            with self.subTest(lookup=label), mock.patch.object(set_source, 'LINEAGES', {DEC: tampered}):
+            with self.subTest(lookup=label), mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: tampered})):
                 with self.assertRaises(ValueError) as caught:
                     call()
                 self.assertIn('is not an intact record of its pin', str(caught.exception))
@@ -235,7 +236,7 @@ class PlanAndRuntimeTests(unittest.TestCase):
         from test_v5_contract import vocabulary
         vocab = CategoryVocabulary(tuple('unit' + str(i) for i in range(111)), 16, {})
         record = _synthetic_lineage(vocab, vocabulary(), self.contract)
-        return record, mock.patch.object(set_source, 'LINEAGES', {DEC: record})
+        return record, mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record}))
 
     def declared_runtime(self, record, *, name=DEC, vocab_source=DEC):
         vocab = json.loads(Path(self.runtime['category_vocabulary']['path']).read_bytes())
@@ -291,13 +292,13 @@ class PlanAndRuntimeTests(unittest.TestCase):
                 self.authored.load(declared, self.declared_runtime(record, vocab_source=None), self.contract)
             self.assertIn('complete exact runtime declaration fields required', str(caught.exception))
             changed = record._replace(category_vocabulary_binding='9' * 64)
-            with mock.patch.object(set_source, 'LINEAGES', {DEC: changed}):
+            with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: changed})):
                 with self.assertRaises(ValueError) as caught:
                     self.authored.load(declared, self.declared_runtime(record), self.contract)
             self.assertIn(f"set source '{DEC}': the category vocabulary's rows, spare rows or aliases differ from its lineage",
                           str(caught.exception))
             other = record._replace(pin='sets-00000000')
-            with mock.patch.object(set_source, 'LINEAGES', {DEC: record, 'sets-00000000': other}):
+            with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record, 'sets-00000000': other})):
                 with self.assertRaises(ValueError) as caught:
                     self.authored.load(declared, self.declared_runtime(record, vocab_source='sets-00000000'), self.contract)
             self.assertIn(f"category vocabulary: built on set source 'sets-00000000', but this consumer is built on '{DEC}'",
