@@ -49,9 +49,12 @@ def refuses(checks, action, pattern):
 
 
 def reaches_learner(checks, action):
-    """The control: the launch passes admission and goes on to create or restore its learner."""
+    """The control for a fresh launch: it passes admission and goes on to load the initializer its new learner starts
+    from (patched here, as the fixture has no initializer run), or further, to create or restore a learner."""
     try:
-        action()
+        with patch.object(checkpoint_self_moves, 'original_initializer',
+                          side_effect=ReachedRestore('checkpoint_self_moves.original_initializer')):
+            action()
     except (ReachedRestore, TouchedLearnerDevice):
         return
     except Exception as error:   # noqa: BLE001
@@ -85,7 +88,8 @@ def stale_refusal(out, rank, distribution):
 
 
 def person_clears(out, rank, distribution):
-    """What a person does, never code: move the evidence beside a dated note."""
+    """What a person does, never code: move the evidence beside a dated note, once every rank has been refused."""
+    distribution.barrier()
     if rank == 0:
         cleared = out / 'refusals-cleared' / f'20261214T09{len(list(out.glob("refusals-cleared/*"))):04d}Z'
         cleared.mkdir(parents=True)
@@ -121,6 +125,12 @@ def _exit_record(attempt, codes):
     return write
 
 
+def _refusals_as_a_file(out):
+    if (out / 'refusals').is_dir():
+        (out / 'refusals').rmdir()           # left empty by the previous clearing
+    (out / 'refusals').write_bytes(b'')
+
+
 def latch_evidence():
     """Each kind of evidence that must refuse admission before the learner, made by rank 0."""
     reserved = {'0': 79, '1': 1, '2': 1, '3': 1}
@@ -129,7 +139,7 @@ def latch_evidence():
         'a stale receipt bound to an earlier state': stale_refusal,
         'a malformed receipt': _on_rank_zero(lambda out: (_folder(out) / 'launch-r1-c0-rank0.json').write_bytes(b'{')),
         'an interrupted publication': _on_rank_zero(lambda out: (_folder(out) / '.r.partial').write_bytes(b'{')),
-        'an unreadable refusals path': _on_rank_zero(lambda out: (out / 'refusals').write_bytes(b'')),
+        'an unreadable refusals path': _on_rank_zero(_refusals_as_a_file),
         'a reserved exit without a receipt, same Job re-admitted': _on_rank_zero(_exit_record('launch-r2', reserved)),
         'a reserved exit without a receipt, earlier Job': _on_rank_zero(_exit_record('launch-r1', reserved)),
         'an unreadable exit record': _on_rank_zero(lambda out: (out / 'rank-exit.json').write_bytes(b'{"codes":')),

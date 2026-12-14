@@ -180,7 +180,8 @@ class AdmissionTests(unittest.TestCase):
     def test_main_refuses_before_the_learner_on_every_run_with_rank_state_digests(self):
         source = inspect.getsource(v2_fused.main)
         call = source.index('refuse_uncleared(out)')
-        for later in ('prepare(args)', 'v2t.create(', 'load_checkpoint(', 'import torch'):
+        for later in ('prepare(args)', 'v2t.create(', '_load_committed_checkpoint(', 'load_campaign_cooldown(',
+                      'import torch'):
             self.assertLess(call, source.index(later), later)
         tree = ast.parse(source)
         guards = [ast.unparse(node.test) for node in ast.walk(tree) if isinstance(node, ast.If)
@@ -234,7 +235,7 @@ class ReceiptTests(unittest.TestCase):
                 refuses(self, lambda: gr.checked_receipt(dict(receipt, category=category)),
                         'differs from the one its evidence implies')
         refuses(self, lambda: gr.checked_receipt(dict(receipt, gate='restore')),
-                'restore evidence needs both records|stated refusal category differs')
+                'restore evidence without an error needs both records|stated refusal category differs')
 
     def test_exact_primitive_types_at_every_depth(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -585,7 +586,7 @@ class ResumeCheckTests(unittest.TestCase):
             with self.subTest(name), tempfile.TemporaryDirectory() as directory:
                 out = Path(directory)
                 (out / 'rank-exit.json').write_text(text)
-                refuses(self, lambda: gr.read_exit_record(out), '')
+                refuses(self, lambda: gr.read_exit_record(out), '.')
                 refuses(self, lambda: gr.refuse_uncleared(out), 'coordinator exit record cannot be read')
                 self.assertEqual(check.main([str(out), ATTEMPT]), check.HARD_STOP_EXIT)
         with tempfile.TemporaryDirectory() as directory:
