@@ -619,12 +619,15 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
             elif field in BELIEF_FIELD:
                 # Each declared-universe witness runs in its OWN run, which names its universe file by sha256
                 # (run.json belief_universe_sha256); the run's witnesses must be exactly that file's bound scenarios.
-                if not universe:raise Refuse(f'{where}: belief facts need --belief-universe')
                 declared = run.meta.get('belief_universe_sha256')
-                if declared not in universe:
+                # A legal witness on the production declared source (no declared literal universe) is judged against the
+                # bound catalog itself; a literal-universe witness runs in its own run naming its universe file.
+                legal = declared is None and not is_custom(run) and run.meta.get('source_binding') == 'DECLARED'
+                if not legal and not universe:raise Refuse(f'{where}: belief facts need --belief-universe')
+                if not legal and declared not in universe:
                     v.fail(run.name, 'authored', f'{where}: the run declares no given belief universe ({declared!r})');continue
                 scenarios = {scenario_of(c) for (src, c) in cases if src == 'witness'}
-                if scenarios != universe[declared]:
+                if not legal and scenarios != universe[declared]:
                     v.fail(run.name, 'authored', f'{where}: the run\'s witnesses {sorted(scenarios)} are not exactly its belief '
                            f'universe {sorted(universe[declared])}')
                     continue

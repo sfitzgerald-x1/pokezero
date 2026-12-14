@@ -517,6 +517,15 @@ class EvaluatorTests(unittest.TestCase):
         rc, v = self.run_belief(m)
         self.assertEqual(rc, 2)                                             # a run with no literal universe refuses
 
+    def test_legal_belief_witness_on_the_declared_source(self):
+        def m(fx):
+            self.belief(fx, 'belief_hard', [0, 2]);fx.declare_universe = False
+            for run in ('clean', 'companion'):fx.runs[run]['meta']['source_binding'] = 'DECLARED'
+        rc, v = self.run_belief(m)
+        self.assertEqual(rc, 0, v and v['failures'])                             # no universe file needed on the real source
+        def cand(fx):m(fx);self.belief(fx, 'belief_candidates_python', ['a-0'])
+        self.assertEqual(self.run_belief(cand)[0], 2)                            # expectation-only refuses on a legal run
+
     def test_belief_facts_need_the_universe(self):
         self.assert_refuses(lambda fx: (self.belief(fx, 'belief_conflicts', 0)), 'belief-universe')
 
