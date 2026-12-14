@@ -4,9 +4,9 @@
  "registry": "gpu_engine/effect_probe_device.py FIELDS",
  "verdict": "FAIL",
  "summary": {
-  "files": 64,
-  "valid_files": 64,
-  "facts": 1526,
+  "files": 66,
+  "valid_files": 66,
+  "facts": 1574,
   "registry_fields": 72,
   "independent": 70,
   "with_authored_fact": 65,
@@ -283,6 +283,8 @@
    "a2_belief_h5/base",
    "a2_belief_hard_only/base",
    "a2_belief_inconsistent/base",
+   "a2_belief_law3_conflict/base",
+   "a2_belief_law3_control/base",
    "a2_belief_salac/base",
    "a2_belief_strike/base",
    "a2_belief_unknown_species/base",
@@ -304,6 +306,8 @@
    "a2_belief_h5/base",
    "a2_belief_hard_only/base",
    "a2_belief_inconsistent/base",
+   "a2_belief_law3_conflict/base",
+   "a2_belief_law3_control/base",
    "a2_belief_salac/base",
    "a2_belief_strike/base",
    "a2_belief_unknown_species/base",
@@ -761,6 +765,26 @@
      ]
     },
     {
+     "case": "a2_belief_law3_conflict/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_conflict.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_control/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_control.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
      "case": "a2_belief_salac/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
      "steps": [
@@ -1129,6 +1153,26 @@
     {
      "case": "a2_belief_inconsistent/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_conflict/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_conflict.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_control/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_control.a2_expect.json",
      "steps": [
       1
      ],
@@ -2299,6 +2343,28 @@
      ]
     },
     {
+     "case": "a2_belief_law3_conflict/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_conflict.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_control/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_control.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_salac/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
      "steps": [
@@ -2390,6 +2456,28 @@
      ]
     },
     {
+     "case": "a2_belief_law3_conflict/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_conflict.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_control/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_control.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_salac/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
      "steps": [
@@ -2470,6 +2558,28 @@
      ]
     },
     {
+     "case": "a2_belief_law3_conflict/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_conflict.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_control/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_control.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_strike/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
@@ -2529,6 +2639,28 @@
     {
      "case": "a2_belief_inconsistent/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_conflict/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_conflict.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_control/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_control.a2_expect.json",
      "steps": [
       0,
       1
@@ -2608,6 +2740,28 @@
     {
      "case": "a2_belief_inconsistent/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_conflict/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_conflict.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_law3_control/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_law3_control.a2_expect.json",
      "steps": [
       0,
       1

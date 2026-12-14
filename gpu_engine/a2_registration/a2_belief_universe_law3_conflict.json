@@ -1,0 +1,61 @@
+{
+ "schema": "pokezero.a2.belief_universe.v1",
+ "scenarios": [
+  "a2_belief_law3_conflict"
+ ],
+ "note": "Declared literal universe for one law-3 conflict witness: every species' variants are the distinct authored sets of the bound scenario, in sorted (moves, ability, item, level) order, except where declared_variants REPLACES them. Kangaskhan is declared WITHOUT the played Choice Band set.",
+ "declared_variants": {
+  "kangaskhan": [
+   {
+    "moves": [
+     "earthquake",
+     "return",
+     "focuspunch",
+     "substitute"
+    ],
+    "ability": "Early Bird",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "moves": [
+     "earthquake",
+     "return",
+     "shadowball",
+     "rest"
+    ],
+    "ability": "Early Bird",
+    "item": "Leftovers",
+    "level": 75
+   }
+  ]
+ },
+ "species": {
+  "kangaskhan": [
+   {
+    "lane": 0,
+    "moves": [
+     "earthquake",
+     "return",
+     "focuspunch",
+     "substitute"
+    ],
+    "ability": "Early Bird",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "lane": 1,
+    "moves": [
+     "earthquake",
+     "return",
+     "shadowball",
+     "rest"
+    ],
+    "ability": "Early Bird",
+    "item": "Leftovers",
+    "level": 75
+   }
+  ]
+ }
+}

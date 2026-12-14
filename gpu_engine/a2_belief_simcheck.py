@@ -1,7 +1,8 @@
 """Check the authored December belief expectations (A2 extensions 4 and 5) against the December simulator (stdlib only).
 
-The belief facts hold for one declared catalog universe (gpu_engine/a2_registration/a2_belief_universe.json): the
-literal source of the authored sets of exactly the listed witness scenarios, each species' variants being its distinct
+The belief facts hold for declared catalog universes (gpu_engine/a2_registration/a2_belief_universe*.json, each binding
+its own scenarios; a scenario is bound by exactly one): the literal source of the authored sets of exactly the listed
+witness scenarios (declared_variants replacing a species' sets where given), each species' variants being its distinct
 (moves, ability, item, level) tuples in sorted order (the lane order). For every authored belief fact this computes,
 from the simulator alone:
 
@@ -13,9 +14,12 @@ from the simulator alone:
   its slot) under the recorded tape, and under each of the 16 damage rolls, and the defender's exact HP drop is read
   from its owner's channel;
 - the pin (the first non-empty incoming set activates it, later sets intersect, a disjoint set keeps it and counts a
-  conflict), the effective set, and the law-3 tail under the uniform literal prior: support = hard ∩ evidence,
-  integer scores = sum of LOG_Q[count], weights exp(max(score - top, -FLOOR) / Q) normalised, prior lanes the float32
-  rounding of 1/n (constants as registered in src/pokezero/set_posterior_law.py, restated here, not imported).
+  conflict), the effective set, and the law-3 tail under the uniform literal prior, from the registered law
+  semantics (support ladder with evidence restart, event-time verdicts: a single-variant support is evaluated without
+  editing state and a 0-roll fit sets the conflict; a multi-variant support where no lane fits drops the strike
+  off-model and sets the sticky conflict; otherwise evidence narrows and LOG_Q[count] accumulates): integer scores,
+  weights exp(max(score - top, -FLOOR) / Q) normalised, prior lanes the float32 rounding of 1/n (constants as
+  registered in src/pokezero/set_posterior_law.py, restated here, not imported).
 
 It imports no fold, hook, encoder, law or engine module.
 
@@ -36,7 +40,22 @@ import sys
 from gpu_engine import a2_expect_simrun as base
 
 ROOT = Path(__file__).resolve().parents[1]
-UNIVERSE = ROOT / 'gpu_engine/a2_registration/a2_belief_universe.json'
+REGISTRATION = ROOT / 'gpu_engine/a2_registration'
+UNIVERSE = REGISTRATION / 'a2_belief_universe.json'
+
+
+def universes():
+    """Every declared universe (a2_registration/a2_belief_universe*.json), each binding its own witness scenarios; a
+    scenario is bound by exactly one universe."""
+    out, seen = [], {}
+    for path in sorted(REGISTRATION.glob('a2_belief_universe*.json')):
+        u = json.loads(path.read_text())
+        for name in u['scenarios']:
+            if name in seen:
+                raise SystemExit(f'{name} is bound by both {seen[name]} and {path.name}')
+            seen[name] = path.name
+        out.append((path, u))
+    return out
 WITNESS_DIR = ROOT / 'gpu_engine/a2_witnesses'
 BELIEF_FIELDS = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
                  'law_posterior', 'belief_candidates_python', 'NUMERIC_UNCERTAINTY')
@@ -83,7 +102,7 @@ def strikes_of(lines, names, side, phys):
     the other side, read from one channel (the defender owner's channel carries exact HP)."""
     probe = prober(names)
     out, last, hp = [], None, {}
-    for line in lines:
+    for index, line in enumerate(lines):
         parts = line.split('|')
         if len(parts) < 3:
             continue
@@ -102,7 +121,7 @@ def strikes_of(lines, names, side, phys):
             if last and last[0] == (side, phys) and who[0] != side and untagged and before:
                 a = int(before.split()[0].split('/')[0])
                 b = 0 if parts[3].startswith('0') else int(parts[3].split()[0].split('/')[0])
-                out.append((last[1], who, a - b))
+                out.append((last[1], who, a - b, index))
         elif kind in ('-heal', '-sethp') and who and len(parts) > 3:
             hp[who] = parts[3]
     return out
@@ -278,11 +297,25 @@ def evaluate(sd, cat, keys, scenario, assignment):
         base_set = hard
         if not hard:                                  # INCONSISTENT_REVEALS: raw hard stays empty, the summary uses the pool
             base_set, reason = pool, 2
-        pin, conflicts, evidence = None, 0, []
+        pin, conflicts = None, 0
+        # the law-3 state (PREREG: support ladder, event-time verdicts, sticky conflict)
+        law = dict(evid=set(pool), loglik={i: 0 for i in pool}, conflict=0)
+
+        def ladder(hard_t):
+            if not hard_t:
+                return pool, 2
+            sup = [i for i in hard_t if i in law['evid']]
+            if sup:
+                return sup, 0
+            law.update(evid=set(pool), loglik={i: 0 for i in pool}, conflict=1)   # evidence restart
+            return list(hard_t), 0
+
+        verdicts = []
         for s in range(step):
             prev = strikes_of(case['boundaries'][s]['channels'][obs], names, side, phys)
-            cur = strikes_of(case['boundaries'][s + 1]['channels'][obs], names, side, phys)
-            for move, defender, observed in cur[len(prev):]:
+            cur_lines = case['boundaries'][s + 1]['channels'][obs]
+            cur = strikes_of(cur_lines, names, side, phys)
+            for move, defender, observed, index in cur[len(prev):]:
                 if defender[0] != obs:
                     continue
                 key = (s, move)
@@ -307,9 +340,23 @@ def evaluate(sd, cat, keys, scenario, assignment):
                             pin = inter
                         else:
                             conflicts += 1
-                support_now = [i for i in base_set if all(c[i] > 0 for c in evidence)]
-                if len(support_now) > 1:                  # a single-variant support refuses the strike
-                    evidence.append(rec['counts'])
+                # law verdict at event time: the hard facts of every line before the damage line
+                s_t, r_t = ladder(hard_mask(variants, reveals(cur_lines[:index], names, side, phys)))
+                c = rec['counts']
+                if r_t == 2 or not s_t:
+                    verdicts.append('no-support')
+                elif len(s_t) == 1:
+                    if c[s_t[0]] == 0:
+                        law['conflict'] = 1
+                    verdicts.append('single-variant' if c[s_t[0]] else 'single-variant-off-model')
+                elif not any(c[i] > 0 for i in s_t):
+                    law['conflict'] = 1
+                    verdicts.append('off-model-drop')
+                else:
+                    law['evid'] &= {i for i in pool if c[i] > 0}
+                    for i in s_t:
+                        law['loglik'][i] += LOG_Q[c[i]]
+                    verdicts.append('admitted')
         effective = base_set
         if pin is not None:
             inter = [i for i in base_set if i in pin]
@@ -317,10 +364,8 @@ def evaluate(sd, cat, keys, scenario, assignment):
                 effective = inter
             else:
                 conflicts += 1
-        support = [i for i in base_set if all(c[i] > 0 for c in evidence)]
-        if not support:
-            support, reason = pool, 2
-        scores = {i: sum(LOG_Q[c[i]] for c in evidence) for i in support} if reason == 0 else {}
+        support, reason = ladder(hard)
+        scores = {i: law['loglik'][i] for i in support} if reason == 0 else {}
         weights = law_weights(support, scores) if reason == 0 else {i: 1 / len(support) for i in support}
         prior = f32(1 / len(variants))
         out[(step, obs, side, phys)] = dict(
@@ -332,7 +377,8 @@ def evaluate(sd, cat, keys, scenario, assignment):
             law_posterior=dict(token=TAIL_TOKEN0 + slot, support=support, weights={str(i): weights[i] for i in support},
                                prior={str(64 + i): prior for i in range(len(variants))},
                                prior_valid_count=len(variants), support_count=len(support), reason=reason,
-                               conflict=conflicts),
+                               conflict=law['conflict']),
+            verdicts=verdicts,
             scores={str(i): s_ for i, s_ in scores.items()},
             strikes={f'{k[0]}:{k[1]}': v for k, v in strike_cache.items()})
     return out
@@ -356,37 +402,38 @@ def main(argv=None):
     ap.add_argument('--dump', action='store_true', help='also compute every multi-variant opponent at every boundary')
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    universe = json.loads(UNIVERSE.read_text())
     sd = base.Showdown(args.node, args.showdown_root)
-    cat = catalog(sd, universe)
-    results, counts = [], dict(MATCH=0, DIFF=0)
-    for name in universe['scenarios']:
-        scenario = json.loads((WITNESS_DIR / f'{name}.json').read_text())
-        path = ROOT / 'gpu_engine/a2_expect/a2_witnesses' / f'{name}.a2_expect.json'
-        doc = json.loads(path.read_text()) if path.exists() else dict(case_id='base', facts=[])
-        authored = [f for f in doc['facts'] if f['field'] in BELIEF_FIELDS]
-        keys = {(f['step'], f['seat_observer'], f['side'], f['physical']) for f in authored}
-        if args.dump:
-            for k in range(len(scenario['script']) + 1):
-                for o in (0, 1):
-                    for p in range(6):
-                        if len(cat.get(toid(scenario['teams'][1 - o][p]['species']), [])) > 1:
-                            keys.add((k, o, 1 - o, p))
-        assignment = dict(base.enumerate_cases(scenario))['base']
-        computed = evaluate(sd, cat, sorted(keys), scenario, assignment)
-        rows = []
-        for f in authored:
-            sim = computed.get((f['step'], f['seat_observer'], f['side'], f['physical']), {}).get(f['field'])
-            ok = same(sim, f['value'])
-            counts['MATCH' if ok else 'DIFF'] += 1
-            rows.append(dict(step=f['step'], seat_observer=f['seat_observer'], side=f['side'], physical=f['physical'],
-                             field=f['field'], expected=f['value'], sim=sim, verdict='MATCH' if ok else 'DIFF'))
-        dump = {f'{k[0]}:{k[1]}:{k[2]}:{k[3]}': v for k, v in computed.items()} if args.dump else {}
-        results.append(dict(scenario=name, facts=rows, computed=dump))
+    results, counts, catalogs = [], dict(MATCH=0, DIFF=0), {}
+    for upath, universe in universes():
+        cat = catalog(sd, universe)
+        catalogs[upath.name] = {k: [[list(v[0]), v[1], v[2], v[3]] for v in vs] for k, vs in cat.items()
+                                if k in universe.get('species', {})}
+        for name in universe['scenarios']:
+            scenario = json.loads((WITNESS_DIR / f'{name}.json').read_text())
+            path = ROOT / 'gpu_engine/a2_expect/a2_witnesses' / f'{name}.a2_expect.json'
+            doc = json.loads(path.read_text()) if path.exists() else dict(case_id='base', facts=[])
+            authored = [f for f in doc['facts'] if f['field'] in BELIEF_FIELDS]
+            keys = {(f['step'], f['seat_observer'], f['side'], f['physical']) for f in authored}
+            if args.dump:
+                for k in range(len(scenario['script']) + 1):
+                    for o in (0, 1):
+                        for p in range(6):
+                            if len(cat.get(toid(scenario['teams'][1 - o][p]['species']), [])) > 1:
+                                keys.add((k, o, 1 - o, p))
+            assignment = dict(base.enumerate_cases(scenario))['base']
+            computed = evaluate(sd, cat, sorted(keys), scenario, assignment)
+            rows = []
+            for f in authored:
+                sim = computed.get((f['step'], f['seat_observer'], f['side'], f['physical']), {}).get(f['field'])
+                ok = same(sim, f['value'])
+                counts['MATCH' if ok else 'DIFF'] += 1
+                rows.append(dict(step=f['step'], seat_observer=f['seat_observer'], side=f['side'], physical=f['physical'],
+                                 field=f['field'], expected=f['value'], sim=sim, verdict='MATCH' if ok else 'DIFF'))
+            dump = {f'{k[0]}:{k[1]}:{k[2]}:{k[3]}': v for k, v in computed.items()} if args.dump else {}
+            results.append(dict(scenario=name, universe=upath.name, facts=rows, computed=dump))
     sd.close()
     summary = dict(schema='pokezero.a2.belief_simcheck.v1', simulator='24c80eef', counts=counts, diagnostics=DIAG[:40],
-                   catalog={k: [[list(v[0]), v[1], v[2], v[3]] for v in vs] for k, vs in cat.items()
-                            if k in universe.get('species', {})})
+                   catalogs=catalogs)
     (args.out / 'a2_belief_simcheck.json').write_text(json.dumps(dict(summary=summary, results=results), indent=1))
     print(json.dumps(dict(counts=counts)))
     return 0 if counts['DIFF'] == 0 else 1
