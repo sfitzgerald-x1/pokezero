@@ -21,9 +21,23 @@ def toid(name):
     return ''.join(ch for ch in str(name).lower() if ch.isalnum())
 
 
+# Request move labels that carry a resolved power or type after the move's own id (Showdown's request names Hidden Power
+# by type and power, and Return / Frustration by their current power: "Return 102" -> 'return102').
+VARIABLE_LABEL_MOVES = ('hiddenpower', 'return', 'frustration')
+
+
 def canonical_move(move_id):
+    """The move's own id for a request label: a resolved-power or typed label maps to its base move ('hiddenpowerfire70',
+    'hiddenpower60' -> 'hiddenpower'; 'return102' -> 'return'; 'frustration45' -> 'frustration'), the key the PP columns
+    and the anchors use. Any other id is unchanged (a move whose id merely starts with one of these is not touched unless
+    the rest is a type or digits)."""
     move_id = toid(move_id)
-    return 'hiddenpower' if move_id.startswith('hiddenpower') else move_id
+    if move_id.startswith('hiddenpower'):
+        return 'hiddenpower'
+    for base in ('return', 'frustration'):
+        if move_id.startswith(base) and move_id[len(base):].isdigit():
+            return base
+    return move_id
 
 
 def owner_channels(lines):

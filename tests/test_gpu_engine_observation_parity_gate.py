@@ -435,6 +435,36 @@ class HiddenPowerColumnTests(unittest.TestCase):
         self.assertEqual(valid, (True, True))
 
 
+class VariablePowerLabelTests(unittest.TestCase):
+    """Resolved-power request labels (Return / Frustration, typed Hidden Power) map to the base move's PP key."""
+
+    def test_canonical_move(self):
+        from gpu_engine import a2_wire as wire
+        self.assertEqual(wire.canonical_move('return102'), 'return')
+        self.assertEqual(wire.canonical_move('Return 102'), 'return')
+        self.assertEqual(wire.canonical_move('frustration45'), 'frustration')
+        self.assertEqual(wire.canonical_move('hiddenpowerfire70'), 'hiddenpower')
+        self.assertEqual(wire.canonical_move('returnx'), 'returnx')
+
+    def test_resolved_return_bucket_is_found(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from gpu_engine import a2_facts as F
+        c = F._columns()
+        tokens = ['species:snorlax', 'move:return', 'move:bodyslam']
+        catalog = SimpleNamespace(vocabulary=SimpleNamespace(tokens=tokens))
+        num = np.zeros((29, 132), np.float32); cat = np.zeros((29, 41), np.int32)
+        cat[1, c['primary']] = 1
+        cat[1, c['move_offset'] + 0] = 2; num[1, c['pp'] + 0] = 0.75; num[1, c['pp_valid'] + 0] = 1.0
+        cat[1, c['move_offset'] + 1] = 3; num[1, c['pp'] + 1] = 1.0; num[1, c['pp_valid'] + 1] = 1.0
+        view = dict(numeric_features=num, categorical_ids=cat)
+        from gpu_engine import a2_wire as wire
+        moves = ((wire.canonical_move('return102'), 0), ('bodyslam', 0))
+        pp, valid, _, _ = F._columns_for(view, catalog, 1, moves, opponent=False, item_held_written=False)
+        self.assertEqual(pp, (0.75, 1.0))
+        self.assertEqual(valid, (True, True))
+
+
 class DigestTests(unittest.TestCase):
     def test_canonical_leaves(self):
         import hashlib
