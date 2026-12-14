@@ -1272,10 +1272,16 @@ def before_move(c,state,side,result,use,*,loafing=False,sleep_usable=False):
     c=feature(c,side,p,'sleep_turns',j.ones_like(p),asleep,add=True)
     c=feature(c,side,p,'sleep_cant_pending',j.ones_like(p),asleep)
     c=feature(c,side,p,'sleep_usable_pending',j.asarray(sleep_usable,j.int32),asleep)
-    c=opportunity(c,side,use&~result.can_act&~result.confusion_self_hit)
+    # A printed |cant| line. A confusion self-hit alone prints none, but a sleeping user of a sleep-usable move prints
+    # |cant|X|slp first and then reaches confusion (gen3 slp onBeforeMove, priority 10, adds the cant line and returns
+    # for move.sleepUsable: data/mods/gen3/conditions.ts:24-41; confusion's onBeforeMove, priority 3, then self-hits:
+    # data/mods/gen4/conditions.ts:65-85, data/conditions.ts:179). B2 counts that cant line (public_tendency.apply
+    # decision, public_active STALL_BREAK), so the self-hit does not suppress it here either.
+    cant=use&~result.can_act&(~result.confusion_self_hit|asleep)
+    c=opportunity(c,side,cant)
     # B2's STALL_BREAK on a |cant| line (public_active): a turn the active could not act ends its stall chain, as the
     # Python writer's counter does (Showdown's stall volatile lapses without a stalling move).
-    c=feature(c,side,p,'stall_counter',j.zeros_like(p),use&~result.can_act&~result.confusion_self_hit)
+    c=feature(c,side,p,'stall_counter',j.zeros_like(p),cant)
     # B2's EXPIRE_ACTION on the cant line or confusion self-hit (public_active): an aborted action ends a two-turn charge
     # (gen3 twoturnmove.onMoveAborted removes the volatile with no -end line), e.g. a full paralysis on Solar Beam's
     # release turn; the engine's charge has ended, but public_move_state never sees an aborted action.
