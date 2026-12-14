@@ -282,6 +282,21 @@ class EvaluatorTests(unittest.TestCase):
         def m(fx):fx.runs['clean']['facts'][1]['facts']['P'][1]['opponent'][0]['copied_slots'] = ['rest']
         self.assert_fails('authored', m)
 
+    def test_wire_order_possession_is_the_registered_exclusion(self):
+        def add(fx, status='excluded'):
+            fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0, family='item', field='item.possession',
+                value=True, possession_public='undetermined_wire_order', citation='Line order: |-item|... |-enditem|...'))
+            for run in ('clean', 'companion'):
+                fx.runs[run]['anchors'].append(anchor(WIT, 1, name='S-ITEM.possession', key='item', status=status,
+                                                      reason='undetermined_possession' if status == 'excluded' else None))
+                if status == 'excluded':
+                    fx.runs[run]['boundaries'][1]['classified_hint'] += [dict(observer=1, side=0, physical=0,
+                        anchor='S-ITEM.possession', key='item', status='excluded', reason='undetermined_possession', reader=x)
+                        for x in ev.READERS]
+        rc, verdict, err = self.run_eval(add)
+        self.assertEqual(rc, 0, (err, verdict and verdict['failures']))
+        self.assert_fails('authored', lambda fx: add(fx, status='ok'))
+
     def test_pp_column_helper(self):
         self.assertEqual(ev.pp_column(4, 5), 0.8);self.assertEqual(ev.pp_column(-1, 5), 0.0)
         self.assertIsNone(ev.pp_column(3, 0))

@@ -413,6 +413,16 @@ def check_authored(run, expects, collector, capabilities, v):
                 got = collector.get(case, {}).get(str(step), {}).get(str(obs_seat), {}).get(field)
                 if got != fact['value']:v.fail(run.name, 'authored', f'{where}: collector {got!r}, expected {fact["value"]!r}')
             elif field in SIM_FIELD:
+                if field == 'item.possession' and 'possession_public' in fact:
+                    # Simulator truth and the public line order disagree: the anchor cell must be the registered
+                    # undetermined-possession exclusion; the public item facts of the cell are compared as usual.
+                    if fact['possession_public'] != 'undetermined_wire_order' or 'Line order:' not in fact['citation']:
+                        raise Refuse(f'{where}: possession_public needs undetermined_wire_order and the cited line order')
+                    cells = [a for a in run.anchors if a['case'] == case and a['step'] == step and a['side'] == fact['side']
+                             and a['physical'] == fact['physical'] and a['anchor'] == 'S-ITEM.possession']
+                    if not cells or any(a['status'] != 'excluded' or a['reason'] != 'undetermined_possession' for a in cells):
+                        v.fail(run.name, 'authored', f'{where}: wire-order possession is not the registered exclusion')
+                    v.count('authored.facts');continue
                 hits = [a for a in run.anchors if a['case'] == case and a['step'] == step and a['side'] == fact['side']
                         and a['physical'] == fact['physical'] and a['anchor'] == SIM_FIELD[field]
                         and isinstance(a['expected'], dict) and field in a['expected']]
