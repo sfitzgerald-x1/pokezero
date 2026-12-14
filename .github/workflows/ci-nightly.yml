@@ -193,6 +193,7 @@ jobs:
           tests.test_v6_data
           tests.test_v6_observation
           tests.test_mechanics_pin_split
+          tests.test_december_rule_reachability
           tests.test_mutation_evidence
 
   mark-tested:
