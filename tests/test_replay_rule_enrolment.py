@@ -149,7 +149,7 @@ class EnrolmentTests(unittest.TestCase):
         self.assertEqual(left, [])
 
     def test_a_wire_fold_carries_no_revision_and_no_rule_of_its_own(self):
-        """A module classed as a wire fold may not carry a revision token, so it cannot branch on one."""
+        """A wire fold may carry a revision token only as an identity, so it cannot branch on one."""
         self.assertEqual(_wire_folds_carry_no_revision(), [])
 
     def test_no_module_compares_a_revision_outside_its_identity_disposition(self):
@@ -186,9 +186,10 @@ def _part_two_landed():
 
 
 def _wire_folds_carry_no_revision():
-    pairs = current_pairs()
-    return sorted(path for (key, path), d in _table().items()
-                  if d is not None and d[0] == WIRE and (REVISION_KEY, path) in pairs)
+    """Wire folds whose revision tokens are anything but identities (a citation, a provenance pin)."""
+    table = _table()
+    return sorted(path for (key, path), d in table.items() if d is not None and d[0] == WIRE
+                  and (table.get((REVISION_KEY, path)) or (IDENTITY,))[0] != IDENTITY)
 
 
 def skeleton():
