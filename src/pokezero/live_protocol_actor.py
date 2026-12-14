@@ -210,17 +210,7 @@ class ActorContract:
         from . import set_source as declared_source
         from .mechanics_revision import MechanicsRevisionError, check as check_mechanics, require_supported
         name, revision = get('set_source'), get('mechanics_revision')
-        if name is not None:
-            record = declared_source.lineage(name)   # refuses a name that is not exactly a registered str
-            fields = (source, get('category_vocab_sha256'), get('categorical_vocab_size'))
-            _require(all(type(value) is kind for value, kind in zip(fields, (str, str, int)))
-                     and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
-                     f"actor contract: set source '{name}' needs its lineage's source, vocabulary and size")
-        else:
-            # the absent direction: no registered lineage's source or vocabulary without its declaration
-            _require(declared_source.name_of_source_hash(source) is None
-                     and declared_source.name_of_category_vocabulary(get('category_vocab_sha256')) is None,
-                     "actor contract: a registered set source's source or vocabulary needs that set source declared")
+        # the mechanics revision first: an unsupported pairing is refused by its own name before any source check
         if revision is not None:
             revision = check_mechanics(revision, context='actor contract')   # exactly a registered str
             require_supported(name, revision, context='actor contract')
@@ -235,6 +225,17 @@ class ActorContract:
             _require(declarable is None,
                      f"actor contract: Showdown revision {get('showdown_revision')} is a declarable mechanics revision "
                      f"and needs its declaration")
+        if name is not None:
+            record = declared_source.lineage(name)   # refuses a name that is not exactly a registered str
+            fields = (source, get('category_vocab_sha256'), get('categorical_vocab_size'))
+            _require(all(type(value) is kind for value, kind in zip(fields, (str, str, int)))
+                     and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
+                     f"actor contract: set source '{name}' needs its lineage's source, vocabulary and size")
+        else:
+            # the absent direction: no registered lineage's source or vocabulary without its declaration
+            _require(declared_source.name_of_source_hash(source) is None
+                     and declared_source.name_of_category_vocabulary(get('category_vocab_sha256')) is None,
+                     "actor contract: a registered set source's source or vocabulary needs that set source declared")
 
     def _field_values(self):
         return tuple(object.__getattribute__(self, f.name) for f in _dataclass_fields(ActorContract))

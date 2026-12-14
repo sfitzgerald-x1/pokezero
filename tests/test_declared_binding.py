@@ -58,15 +58,16 @@ def _patched(record):
     return mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record}))
 
 
-# ---------------------------------------------------------------------------------------------------------- K1 content
-
-
 class ChampionRevisionTests(unittest.TestCase):
     def test_the_literal_champion_revision_is_the_champion_contracts(self):
         from pokezero import mechanics_revision
         from pokezero.live_protocol_actor import ActorContract
         self.assertEqual(mechanics_revision.champion_revision(), ActorContract.champion().showdown_revision)
         self.assertIs(type(mechanics_revision.champion_revision()), str)
+
+
+# ---------------------------------------------------------------------------------------------------------- K1 content
+
 
 class K1ContentTests(unittest.TestCase):
     def setUp(self):

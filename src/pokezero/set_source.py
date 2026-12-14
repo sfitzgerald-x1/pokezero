@@ -663,7 +663,10 @@ def _verified_k1(record: SetSourceLineage, k1_tables: Any, *, context: str) -> d
     ``sha256``, the rule of ``set_posterior_tables.build``) and equal to both its embedded digest and the registered
     record's, and its source and prior equal to the record's. Returns a fresh copy built from the checked content, so a
     caller's object is never read again after the check."""
-    payload = _plain(k1_tables) if _mapping(k1_tables) else None
+    try:
+        payload = _plain(k1_tables) if _mapping(k1_tables) else None
+    except SetSourceError as error:   # a value of another type anywhere inside: refused under this context
+        raise _refuse(f"{context}: set source '{record.pin}': the K1 class tables are not a complete payload ({error})") from None
     if (type(payload) is not dict or type(payload.get('sha256')) is not str or type(payload.get('species')) is not dict
             or not payload['species']):
         raise _refuse(f"{context}: set source '{record.pin}': the K1 class tables are not a complete payload")

@@ -47,6 +47,22 @@ def _past(what):
     return AssertionError(f'{what}: the code went past the guard under test')
 
 
+
+# Modules a patched call may import for the first time. A module first imported while a test patches a name it imports at
+# module level (``from .category_vocab import CategoryVocabulary``) would keep the patched object after the test; so the
+# evaluator tests import them all before patching.
+_PRELOAD = ('pokezero.category_vocab', 'pokezero.dex', 'pokezero.randbat', 'pokezero.randbat_vocab', 'pokezero.v5_phasec',
+            'pokezero.v5_worker', 'pokezero.v5_evaluation', 'pokezero.declared_binding', 'pokezero.live_protocol_actor',
+            'pokezero.foulplay_bridge', 'pokezero.v2_foulplay_arms', 'gpu_engine.v4_encoder', 'gpu_engine.public_belief',
+            'gpu_engine.v5_live_protocol', 'gpu_engine.private_team', 'gpu_engine.public_moves', 'gpu_engine.public_types',
+            'test_v5_worker')
+
+
+def _preload():
+    import importlib
+    for name in _PRELOAD:
+        importlib.import_module(name)
+
 class _Stop(Exception):
     pass
 
@@ -305,28 +321,33 @@ class CalculatorK1Tests(unittest.TestCase):
 
     def test_the_calculator_build_refuses_k1_tables_of_another_source_first(self):
         from pokezero import v5_calc_model
+        from test_declared_binding import _k1_payload, _lineage, _patched
         record = set_source.LINEAGES[DEC]
-        december = dict(source_hash=record.source_hash, prior_sha256=record.k1_prior_sha256, sha256=record.k1_tables_sha256)
+        stub = dict(source_hash=record.source_hash, prior_sha256=record.k1_prior_sha256, sha256=record.k1_tables_sha256)
         with mock.patch('pokezero.v5_worker._record', side_effect=_Stop) as read:
             with self.assertRaises(ValueError) as caught:
-                v5_calc_model.build(_SealedDict(), None, december)
+                v5_calc_model.build(_SealedDict(), None, stub)
             self.assertIn("not on set source 'pinned'", str(caught.exception))
+            # a declared run: a stub that only names the lineage's digests is refused by content, before anything is read
+            with self.assertRaises(ValueError) as caught:
+                v5_calc_model.build({'category_vocabulary': {}}, None, stub, set_source=DEC)
+            self.assertIn('the K1 class tables are not a complete payload', str(caught.exception))
             read.assert_not_called()
-            with self.assertRaises(_Stop):   # the declared run's own tables pass to the next step
-                v5_calc_model.build({'category_vocabulary': {}}, None, december, set_source=DEC)
+            k1 = _k1_payload()
+            with _patched(_lineage(k1['sha256'])), self.assertRaises(_Stop):   # tables whose content is the lineage's pass
+                v5_calc_model.build({'category_vocabulary': {}}, None, k1, set_source=DEC)
 
     def test_a_declared_law_k1_declaration_binds_the_lineage_prior(self):
         from pokezero.v5_calc_model import k1_declaration
         from pokezero.posterior_law_flag import run_declaration
-        record = set_source.LINEAGES[DEC]
-        k1 = dict(sha256=record.k1_tables_sha256, prior_sha256=record.k1_prior_sha256, source_hash=record.source_hash,
-                  declared={})
-        self.assertEqual(k1_declaration(k1, set_posterior_law=3, set_source=DEC)['law_sha256'], run_declaration(3, DEC)[1])
-        with self.assertRaises(ValueError) as caught:
-            k1_declaration(k1, set_posterior_law=3)
-        self.assertIn('different prior than the declared law reads', str(caught.exception))
-        self.assertEqual(k1_declaration(k1), k1_declaration(k1, set_source=DEC))   # law off: the declaration is unchanged
-
+        from test_declared_binding import _k1_payload, _lineage, _patched
+        k1 = _k1_payload()
+        with _patched(_lineage(k1['sha256'])):
+            self.assertEqual(k1_declaration(k1, set_posterior_law=3, set_source=DEC)['law_sha256'], run_declaration(3, DEC)[1])
+            with self.assertRaises(ValueError) as caught:
+                k1_declaration(k1, set_posterior_law=3)
+            self.assertIn('different prior than the declared law reads', str(caught.exception))
+            self.assertEqual(k1_declaration(k1), k1_declaration(k1, set_source=DEC))   # law off: the declaration is unchanged
 
 def _synthetic_lineage(vocab, labels, contract):
     from pokezero.v5_phasec import category_binding
@@ -463,7 +484,8 @@ class DeviceRuntimeTests(unittest.TestCase):
         record = set_source.LINEAGES[DEC]
         source = NS(metadata=NS(source_hash=record.source_hash))
         pool = NS(metadata=lambda: dict(compiled_tree=dict(sha256='d' * 64)))
-        with (mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
+        with (mock.patch.object(w, 'verify_mechanics_checkout', return_value=NS(dex=object())),
+              mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
               mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=object()),
@@ -477,7 +499,8 @@ class DeviceRuntimeTests(unittest.TestCase):
     def test_a_declared_source_that_is_not_the_lineages_is_refused(self):
         from pokezero import v5_worker as w
         source = NS(metadata=NS(source_hash='f5a5265143d423af'))
-        with (mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
+        with (mock.patch.object(w, 'verify_mechanics_checkout', return_value=NS(dex=object())),
+              mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', side_effect=_past('belief source compiled'))):
             with self.assertRaises(ValueError) as caught:
@@ -489,12 +512,15 @@ class DeviceRuntimeTests(unittest.TestCase):
         built = NS(tokens=('a',), oov_buckets=1, aliases={})
         tables = NS(category_vocabulary=built, world=NS(source=None))
         runtime = dict(showdown=dict(root='/unit/showdown'), set_source=dict(name=DEC, root='/unit/december'))
-        with mock.patch.object(set_source, 'load', return_value=tables), \
+        checkout = NS(root=str(Path('/unit/showdown').resolve()), dex=object())
+        with mock.patch.object(set_source, 'load', return_value=tables) as load, \
+                mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
                 mock.patch('gpu_engine.device_set_posterior.register_source') as register:
-            self.assertIs(w.declared_tables(runtime, dict(tokens=['a'], oov_buckets=1, aliases={})), tables)
+            self.assertIs(w.declared_tables(runtime, dict(tokens=['a'], oov_buckets=1, aliases={}), checkout=checkout), tables)
             register.assert_called_once()
+            self.assertIs(load.call_args.kwargs['dex'], checkout.dex)   # the verified checkout's dex, never a cached one
             with self.assertRaises(ValueError) as caught:
-                w.declared_tables(runtime, dict(tokens=['b'], oov_buckets=1, aliases={}))
+                w.declared_tables(runtime, dict(tokens=['b'], oov_buckets=1, aliases={}), checkout=checkout)
         self.assertIn(f"set source '{DEC}': the runtime's category vocabulary is not the one its lineage builds",
                       str(caught.exception))
         self.assertIsNone(w.declared_tables(dict(showdown=dict(root='/x')), {}))
@@ -635,11 +661,19 @@ class TrainerTests(unittest.TestCase):
                     with self.assertRaises(ValueError) as caught:
                         v2.load_checkpoint(path, enable_v5=True, set_source=name)
                     self.assertIn(f"checkpoint resume: built on set source '{recorded or 'pinned'}'", str(caught.exception))
-            # The actor archive exported from each checkpoint carries exactly the checkpoint's declaration.
+            # The actor archive exported from each checkpoint carries exactly the checkpoint's declaration, given the
+            # admitted run's declaration as the expectation; any other expectation (including none for a declared
+            # checkpoint) is refused, naming both.
             import numpy as np
             for name in (None, DEC):
+                other = DEC if name is None else None
+                with self.subTest(expected=other, checkpoint=name), self.assertRaises(ValueError) as caught:
+                    v2.export_actor(paths[name], Path(directory) / 'refused.npz', expected_self_moves=True,
+                                    expected_set_source=other)
+                self.assertIn(f"v5 checkpoint export: built on set source '{name or 'pinned'}', but this consumer is built on "
+                              f"'{other or 'pinned'}'", str(caught.exception))
                 out = Path(directory) / f'{name}.npz'
-                v2.export_actor(paths[name], out, expected_self_moves=True)
+                v2.export_actor(paths[name], out, expected_self_moves=True, expected_set_source=name)
                 with np.load(out) as archive:
                     metadata = json.loads(archive['metadata_json'].tobytes())
                 with self.subTest(exported=name):
@@ -1145,7 +1179,8 @@ class MechanicsTrainerTests(unittest.TestCase):
                 v2.create(model, loss, train, enable_v5=True, self_moves=True, mechanics_revision=REV)
             for revision in (None, REV):
                 out = Path(directory) / f'{revision}.npz'
-                v2.export_actor(paths[revision], out, expected_self_moves=True)
+                v2.export_actor(paths[revision], out, expected_self_moves=True, expected_set_source=DEC,
+                                expected_mechanics_revision=revision)
                 with np.load(out) as archive:
                     metadata = json.loads(archive['metadata_json'].tobytes())
                 with self.subTest(exported=revision):
@@ -1155,6 +1190,7 @@ class MechanicsTrainerTests(unittest.TestCase):
 class MechanicsServingTests(unittest.TestCase):
     def evaluate(self, runtime):
         from pokezero import v5_evaluation as evaluation
+        _preload()
         protocol = dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64),
                         label_vocabulary_sha256=set_source.LINEAGES[DEC].label_vocabulary_sha256)
         with (mock.patch.object(evaluation.Artifact, 'document', return_value=runtime)), \
@@ -1238,6 +1274,7 @@ class EvaluatorBindingTests(unittest.TestCase):
         versions = dict(python='.'.join(map(str, sys.version_info[:3])), jax=jax.__version__, numpy=np.__version__,
                         torch=torch.__version__, torch_cuda=torch.version.cuda)
         runtime = dict(runtime, versions=versions, precision_policy=dict(jax_matmul='highest', torch_matmul='highest'))
+        _preload()
         with contextlib.ExitStack() as stack:
             for patch in (mock.patch.object(evaluation.Artifact, 'document', side_effect=[runtime, vocabulary]),
                           mock.patch.dict(os.environ, environ or {}),
@@ -1269,6 +1306,7 @@ class EvaluatorBindingTests(unittest.TestCase):
         """The refusal _factory gives before the source, the checkout or the vocabulary is touched. Without an archive
         file, the archive's (unbound, diagnostic) reads return the runtime's own declarations."""
         from pokezero import v5_evaluation as evaluation
+        _preload()
         with contextlib.ExitStack() as stack:
             if archive_path is None:
                 stack.enter_context(mock.patch('gpu_engine.v5_live_protocol.archive_set_source',
@@ -1390,6 +1428,7 @@ class EvaluatorBindingTests(unittest.TestCase):
         runtime = self.runtime(name=None)
         verify, check, node = mock.Mock(), mock.Mock(), mock.Mock(return_value=json.dumps(dict(sha256='f' * 64)))
         source = mock.Mock()
+        _preload()
         with contextlib.ExitStack() as stack:
             for patch in (mock.patch.object(evaluation.Artifact, 'document',
                                             side_effect=[runtime, dict(tokens=['x'], oov_buckets=1, aliases={})]),

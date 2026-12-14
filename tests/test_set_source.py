@@ -282,10 +282,12 @@ def _row_one(vocabulary):
     return next(key for key, row in vocabulary._index.items() if row == 1 and type(row) is int)
 
 
-def _k1_payload(source_hash):
+def _k1_payload(source_hash, prior_sha256=None):
     """A structurally complete K1 class-table payload (species rows with contents) and its digest, computed here by the
-    rule of set_posterior_tables.build (canonical JSON of every key but sha256)."""
-    payload = dict(schema='unit-k1', law_spec={'law': 3}, source_hash=source_hash, prior_sha256='e' * 64,
+    rule of set_posterior_tables.build (canonical JSON of every key but sha256). Its prior digest is the December
+    record's unless another is given."""
+    prior = DECEMBER_RECORD['k1_prior_sha256'] if prior_sha256 is None else prior_sha256
+    payload = dict(schema='unit-k1', law_spec={'law': 3}, source_hash=source_hash, prior_sha256=prior,
                    declared={'Cd': 8}, maxima={'Cd': 2},
                    species={'pikachu': dict(variant_ids=['pikachu-0', 'pikachu-1'], p1=['1/2', '1/2'], level=[86, 86]),
                             'raichu': dict(variant_ids=['raichu-0'], p1=['1/1'], level=[84])})
@@ -374,7 +376,7 @@ class LineageFileTests(unittest.TestCase):
         record = self.record._replace(k1_tables_sha256=april['sha256'])
         with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record})):
             carrier = dataclasses.replace(self.carrier, lineage=record, k1_tables=MappingProxyType(dict(april)))
-            self.refused(carrier, "the K1 class tables are not the lineage's")
+            self.refused(carrier, "the K1 class tables' source or prior is not the lineage's")
 
     def test_vocabulary_content_altered_is_refused(self):
         import dataclasses
