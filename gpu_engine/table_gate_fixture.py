@@ -1509,7 +1509,7 @@ def _remeasure_world_state(state: _WorldState) -> None:
         raise _refuse('RegressionFixtureWorld: re-measured initial state differs from registered April profile')
 
 
-class RegressionFixtureWorld(metaclass=_ImmutableRecordMeta):
+class RegressionFixtureWorld:
     """Opaque handle to a verified registered April regression fixture world.
 
     Not a tuple, not iterable, holds no instance dict, carries no operational authority, and is
@@ -1519,26 +1519,9 @@ class RegressionFixtureWorld(metaclass=_ImmutableRecordMeta):
     __slots__ = ('__weakref__',)
 
     def __new__(cls, *args: Any, **kwargs: Any) -> 'RegressionFixtureWorld':
-        if cls is not RegressionFixtureWorld:
-            raise _refuse(f'RegressionFixtureWorld: subclassing is refused ({cls.__name__})')
-        if len(args) != 2 or kwargs or args[0] is not _CONSTRUCT_TOKEN or type(args[1]) is not _WorldState:
-            raise _refuse(
-                'RegressionFixtureWorld: construct only via build_regression_fixture_world(profile_name, simulator_root=...)'
-            )
-        state = args[1]
-        handle = object.__new__(RegressionFixtureWorld)
-        key = id(handle)
-
-        def _cleanup(dead_ref: weakref.ref) -> None:
-            with _STORE_LOCK:
-                cur = _WORLD_STORE.get(key)
-                if cur is not None and cur[0] is dead_ref:
-                    del _WORLD_STORE[key]
-
-        ref = weakref.ref(handle, _cleanup)
-        with _STORE_LOCK:
-            _WORLD_STORE[key] = (ref, state)
-        return handle
+        raise _refuse(
+            'RegressionFixtureWorld: construct only via build_regression_fixture_world(profile_name, simulator_root=...)'
+        )
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         raise TypeError('RegressionFixtureWorld is an opaque handle and cannot be re-initialised')
@@ -1610,7 +1593,7 @@ class RegressionFixtureWorld(metaclass=_ImmutableRecordMeta):
         return hash((state.profile.fixture, state.profile.name, RegressionProfile.sha256.fget(state.profile)))
 
 
-class RegressionPrepared(metaclass=_ImmutableRecordMeta):
+class RegressionPrepared:
     """Opaque gate-only prepared table handle for the registered April regression fixture.
 
     NOT ``v5_device_backend.Prepared``, NOT a subclass of ``Prepared``, NOT a tuple, and issues
@@ -1623,24 +1606,7 @@ class RegressionPrepared(metaclass=_ImmutableRecordMeta):
     __slots__ = ('__weakref__',)
 
     def __new__(cls, *args: Any, **kwargs: Any) -> 'RegressionPrepared':
-        if cls is not RegressionPrepared:
-            raise _refuse(f'RegressionPrepared: subclassing is refused ({cls.__name__})')
-        if len(args) != 2 or kwargs or args[0] is not _CONSTRUCT_TOKEN or type(args[1]) is not _PreparedState:
-            raise _refuse('RegressionPrepared: construct only via prepare_regression_fixture(world)')
-        state = args[1]
-        handle = object.__new__(RegressionPrepared)
-        key = id(handle)
-
-        def _cleanup(dead_ref: weakref.ref) -> None:
-            with _STORE_LOCK:
-                cur = _PREPARED_STORE.get(key)
-                if cur is not None and cur[0] is dead_ref:
-                    del _PREPARED_STORE[key]
-
-        ref = weakref.ref(handle, _cleanup)
-        with _STORE_LOCK:
-            _PREPARED_STORE[key] = (ref, state)
-        return handle
+        raise _refuse('RegressionPrepared: construct only via prepare_regression_fixture(world)')
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         raise TypeError('RegressionPrepared is an opaque handle and cannot be re-initialised')
@@ -1855,7 +1821,19 @@ def build_regression_fixture_world(profile_name: Any, *, simulator_root: Any) ->
             initial=initial,
             design=design,
         )
-        return RegressionFixtureWorld(_CONSTRUCT_TOKEN, wstate)
+        handle = object.__new__(RegressionFixtureWorld)
+        key = id(handle)
+
+        def _cleanup_world(dead_ref: weakref.ref) -> None:
+            with _STORE_LOCK:
+                cur = _WORLD_STORE.get(key)
+                if cur is not None and cur[0] is dead_ref:
+                    del _WORLD_STORE[key]
+
+        ref = weakref.ref(handle, _cleanup_world)
+        with _STORE_LOCK:
+            _WORLD_STORE[key] = (ref, wstate)
+        return handle
     except BaseException:
         temporary.cleanup()
         raise
@@ -1966,7 +1944,19 @@ def prepare_regression_fixture(world: Any) -> RegressionPrepared:
         engine_exact_sha256=_exact_tree_digest(engine_tables),
         observation_exact_sha256=_exact_tree_digest(observation_tables),
     )
-    return RegressionPrepared(_CONSTRUCT_TOKEN, pstate)
+    handle = object.__new__(RegressionPrepared)
+    key = id(handle)
+
+    def _cleanup_prepared(dead_ref: weakref.ref) -> None:
+        with _STORE_LOCK:
+            cur = _PREPARED_STORE.get(key)
+            if cur is not None and cur[0] is dead_ref:
+                del _PREPARED_STORE[key]
+
+    ref = weakref.ref(handle, _cleanup_prepared)
+    with _STORE_LOCK:
+        _PREPARED_STORE[key] = (ref, pstate)
+    return handle
 
 
 def validate_regression_prepared(prepared: Any) -> RegressionPrepared:

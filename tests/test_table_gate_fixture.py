@@ -710,52 +710,81 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
 
     def test_simulator_root_refuses_dirty_substituted_and_wrong_commit_checkouts(self):
         src = Path(self.root).resolve()
-        # Copy only the verified subset + .git/HEAD into a temporary checkout copy to test refusals fast.
+        # Copy the simulator source/dist trees into a temporary checkout copy and verify the
+        # unmodified copy PASSES before testing each tamper/substitution refusal.
         with tempfile.TemporaryDirectory(prefix='april-sim-adv-') as td:
             sim = Path(td) / 'sim'
             sim.mkdir()
             (sim / '.git').mkdir()
             (sim / '.git' / 'HEAD').write_text(EXPECTED_APRIL_COMMIT + '\n')
-            for rel in F._SIMULATOR_SOURCE_PATHS + F._SIMULATOR_DIST_PATHS:
-                s = src / rel
-                d = sim / rel
-                if s.is_dir():
-                    shutil.copytree(s, d)
-                else:
-                    d.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(s, d)
-            # Symlink node_modules for executed_sha256 probe (not inside verified paths).
+            for top in ('sim', 'data', 'dist', 'config'):
+                if (src / top).exists():
+                    shutil.copytree(src / top, sim / top)
             if (src / 'node_modules').exists():
                 os.symlink(src / 'node_modules', sim / 'node_modules')
+            if (src / 'package.json').is_file():
+                shutil.copy2(src / 'package.json', sim / 'package.json')
+
+            # Positive control: unmodified copy MUST pass (no vacuous test!).
+            if shutil.which('git') is None:
+                verified = F.verify_april_simulator_root(sim)
+                self.assertEqual(verified['commit'], EXPECTED_APRIL_COMMIT)
+            else:
+                # When git is installed, initialise a real git checkout matching the April commit check
+                # only for pure-python/file checks by copying real .git when available.
+                shutil.rmtree(sim / '.git')
+                shutil.copytree(src / '.git', sim / '.git')
+                verified = F.verify_april_simulator_root(sim)
+                self.assertEqual(verified['commit'], EXPECTED_APRIL_COMMIT)
+
             # 1. Wrong commit HEAD (even with valid April files!)
-            (sim / '.git' / 'HEAD').write_text(EXPECTED_DEC_COMMIT + '\n')
+            head_file = sim / '.git' / 'HEAD'
+            orig_head = head_file.read_text()
+            head_file.write_text(EXPECTED_DEC_COMMIT + '\n')
             with self.assertRaises(F.RegressionFixtureError) as caught:
                 F.verify_april_simulator_root(sim)
             self.assertIn('expected registered April commit', str(caught.exception))
-            (sim / '.git' / 'HEAD').write_text(EXPECTED_APRIL_COMMIT + '\n')
+            head_file.write_text(orig_head)
 
             # 2. Modified sets.json
             sets_file = sim / 'data/random-battles/gen3/sets.json'
             orig_sets = sets_file.read_bytes()
             sets_file.write_bytes(orig_sets + b' ')
-            with self.assertRaises(F.RegressionFixtureError):
+            with self.assertRaises(F.RegressionFixtureError) as caught:
                 F.verify_april_simulator_root(sim)
+            self.assertTrue(
+                'sets.json' in str(caught.exception) or 'dirty' in str(caught.exception),
+                str(caught.exception),
+            )
             sets_file.write_bytes(orig_sets)
 
             # 3. Substituted/extra file in relevant source tree
             extra_file = sim / 'data/mods/gen3/substituted.ts'
             extra_file.write_text('// forged\n')
-            with self.assertRaises(F.RegressionFixtureError):
+            with self.assertRaises(F.RegressionFixtureError) as caught:
                 F.verify_april_simulator_root(sim)
+            self.assertTrue(
+                'relevant source tree sha256' in str(caught.exception) or 'dirty' in str(caught.exception),
+                str(caught.exception),
+            )
             extra_file.unlink()
 
             # 4. Modified built dist/sim/dex.js
             dex_js = sim / 'dist/sim/dex.js'
             orig_dex = dex_js.read_bytes()
             dex_js.write_bytes(orig_dex + b'\n// tampered\n')
-            with self.assertRaises(F.RegressionFixtureError):
+            with self.assertRaises(F.RegressionFixtureError) as caught:
                 F.verify_april_simulator_root(sim)
+            self.assertIn('dist/sim/dex.js', str(caught.exception))
             dex_js.write_bytes(orig_dex)
+
+            # 5. Substituted/extra file in relevant dist tree
+            extra_dist = sim / 'dist/sim/substituted.js'
+            extra_dist.write_text('// forged\n')
+            with self.assertRaises(F.RegressionFixtureError) as caught:
+                F.verify_april_simulator_root(sim)
+            self.assertIn('relevant dist tree sha256', str(caught.exception))
+            extra_dist.unlink()
 
     def test_stale_cached_source_and_dex_are_refused(self):
         from pokezero import dex as dex_mod, randbat
