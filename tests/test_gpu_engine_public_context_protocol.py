@@ -2,6 +2,8 @@
 import importlib.util
 import unittest
 
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated JAX")
 class PublicContextProtocolTests(unittest.TestCase):
@@ -114,7 +116,7 @@ class PublicContextProtocolTests(unittest.TestCase):
             line=f"|-transform|p1a: Snorlax|p2a: {named}"
             reference=PublicBattleBeliefEngine.from_events([_public_event_from_line(x) for x in
                 ["|switch|p1a: Snorlax|Snorlax, L80|100/100",f"|switch|p2a: {named}|{tracked}, L80|100/100",line]],
-                format_id="gen3randombattle",set_source=self.source)
+                format_id="gen3randombattle",set_source=self.source,simulator_revision=ENGINE_MECHANICS_REVISION)
             actual=reference.snapshot().side("p1")[0].transform_species
             if accepted:
                 projection=w.project_line(line,sequence=1,turn=0,addresses=registry,moves=self.catalog,abilities=self.abilities)

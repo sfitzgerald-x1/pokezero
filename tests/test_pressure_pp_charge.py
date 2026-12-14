@@ -34,11 +34,18 @@ from pokezero.belief import PublicBattleBeliefEngine
 from pokezero.showdown import parse_showdown_replay
 
 
-def _uses(lines, slot, species, move):
+APRIL = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+DECEMBER = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+
+def _uses(lines, slot, species, move, *, simulator_revision=DECEMBER):
+    # The ledger replays the rules of the simulator that wrote `lines`. These Showdown lines are the
+    # December simulator's unless a test says otherwise; Sleep Talk's Pressure charge differs.
     engine = PublicBattleBeliefEngine.from_events(
         parse_showdown_replay(
             lines, battle_id="battle-gen3randombattle-pressure"
-        ).public_events
+        ).public_events,
+        simulator_revision=simulator_revision,
     )
     for mon in engine.snapshot().side(slot):
         if mon.species.lower().startswith(species.lower()):
@@ -115,6 +122,8 @@ class PressureTargetingTest(unittest.TestCase):
         ]
         self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 2)
         self.assertEqual(_uses(lines, "p2", "Snorlax", "bodyslam"), 0)
+        # The April simulator charges Sleep Talk nothing extra.
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk", simulator_revision=APRIL), 1)
 
     def test_sleep_talk_calling_blanked_foe_status_move_charges_extra_pp_to_sleep_talk(self) -> None:
         lines = [
@@ -126,6 +135,7 @@ class PressureTargetingTest(unittest.TestCase):
         ]
         self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 2)
         self.assertEqual(_uses(lines, "p2", "Snorlax", "toxic"), 0)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk", simulator_revision=APRIL), 1)
 
     def test_sleep_talk_calling_self_targeted_move_into_pressure_charges_single_pp(self) -> None:
         for called in ("Rest", "Curse"):
@@ -182,7 +192,8 @@ class TransformedPressureTest(unittest.TestCase):
         engine = PublicBattleBeliefEngine.from_events(
             parse_showdown_replay(
                 self.LINES, battle_id="battle-gen3randombattle-pressure"
-            ).public_events
+            ).public_events,
+            simulator_revision=DECEMBER,
         )
         ditto = next(m for m in engine.snapshot().side("p1") if m.species.startswith("Ditto"))
         self.assertNotEqual((ditto.revealed_ability or "").lower(), "pressure")

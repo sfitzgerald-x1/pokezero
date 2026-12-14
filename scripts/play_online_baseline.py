@@ -15,6 +15,7 @@ import logging
 import random
 import sys
 
+from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
 from pokezero.dex import load_showdown_dex_cached
 from pokezero.online_client import DEFAULT_FORMAT, DEFAULT_LOCAL_WS, OnlineBattleAgent, ShowdownClient
 from pokezero.policy import MaxDamagePolicy, RandomLegalPolicy, SimpleLegalPolicy
@@ -42,6 +43,12 @@ def main(argv=None) -> int:
     parser.add_argument("--max-games", type=int, default=100)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--no-login", dest="no_login", action="store_true")
+    parser.add_argument(
+        "--simulator-revision",
+        choices=REGISTERED_SIMULATOR_REVISIONS,
+        default=None,
+        help="Revision of the server's simulator; without it the belief ledger refuses where revisions differ.",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--accept", action="store_true", help="accept incoming challenges (default)")
     mode.add_argument("--challenge", metavar="USER", help="challenge a specific user")
@@ -55,6 +62,7 @@ def main(argv=None) -> int:
         our_name=args.username,
         spec=DEFAULT_REPLAY_OBSERVATION_SPEC,
         rng=random.Random(args.seed),
+        simulator_revision=args.simulator_revision,
     )
     client = ShowdownClient(
         agent,
