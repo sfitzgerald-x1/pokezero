@@ -233,7 +233,7 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(rs.guard('y = 1 if contract.showdown_revision == CHAMPION_REVISION else 0\n'))
 
     def test_a_membership_test_on_a_data_key_is_not_a_rule_comparison(self):
-        self.assertEqual(rs.guard("def f(data):\n    return 'queued_run_switch' in data\n"), [])
+        self.assertEqual(rs.guard("def f(data):\n    return 'phazed_via_queued_run_switch' in data\n"), [])
 
     def test_a_bare_rule_value_comparison_is_found(self):
         self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))
