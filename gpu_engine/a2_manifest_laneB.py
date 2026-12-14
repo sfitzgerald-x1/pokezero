@@ -690,9 +690,11 @@ def tail_numeric(column, recipe, reader):
             cites), set_source=[])
     writers = {'D': [c(D_ENC, '503'), c(D_BEL, '335-342')], 'W': [c(W_V5, '242'), c(W_V5, '270'), c(W_SPF, '194')]}[reader]
     return dict(family='tail_summary', writers=writers + TAIL_PLACE[reader], evidence=outstanding(
-        'law 3 conflict bit (never-generated support, contradiction, or the fold\'s sticky law conflict): no directed '
-        'witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated '
-        'conflict control'), set_source=TAIL_SOURCE[reader] + {'D': SRC_D_LAW, 'W': SRC_W_LAW}[reader])
+        'law 3 verdict conflict (an admitted strike that fits no support variant: never-generated support, '
+        'contradiction, or the fold\'s sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is '
+        'the no-conflict control). The belief-pin disjoint control does not reach it (it injects into the standing pin, '
+        'whose law-posterior conflict is authored 0). On the real bound source it is reachable only through a modelling '
+        'gap, so it needs a literal-universe witness; reopening of its author requested'), set_source=TAIL_SOURCE[reader] + {'D': SRC_D_LAW, 'W': SRC_W_LAW}[reader])
 
 
 def tail_categorical(column, recipe, reader):
