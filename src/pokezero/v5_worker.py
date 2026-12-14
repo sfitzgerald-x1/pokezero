@@ -74,7 +74,7 @@ _MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate
     'expert_width','value_hidden','value_bins','value_sigma_ratio','norm_epsilon','dropout','label_vocabulary')
 
 
-def _plan(document,profile,arm,category_vocabulary,set_source=None):
+def _plan(document,profile,arm,category_vocabulary,set_source=None,mechanics_revision=None):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
@@ -123,13 +123,15 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None):
     bind = phase.bind_campaign_plan if result.compact else phase.bind_plan
     expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
         replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed,
-        **({} if set_source is None else dict(set_source=set_source)))
+        **({} if set_source is None else dict(set_source=set_source)),
+        **({} if mechanics_revision is None else dict(mechanics_revision=mechanics_revision)))
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
-    # The Phase C builders now carry the set source they were given; the document compared here has it removed (its
-    # caller, _declared_plan, restores every declared key and compares the whole manifest).
-    if expected!=(result if set_source is None else replace(result,set_source=set_source)):
+    # The Phase C builders carry the set source and mechanics revision they were given; the document compared here has
+    # them removed (its caller, _declared_plan, restores every declared key and compares the whole manifest).
+    declared={k:v for k,v in (('set_source',set_source),('mechanics_revision',mechanics_revision)) if v is not None}
+    if expected!=(replace(result,**declared) if declared else result):
         raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result
 
@@ -208,7 +210,8 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):return _plan(document,profile,arm,category_vocabulary)
     rest={k:v for k,v in document.items() if k not in optional+derived}
-    plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source')),
+    plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source'),
+        mechanics_revision=document.get('mechanics_revision')),
         **{k:document[k] for k in optional if k in document})
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan

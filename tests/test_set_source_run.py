@@ -433,6 +433,28 @@ class PlanAndRuntimeTests(unittest.TestCase):
                     replace(self.recipe, set_source=DEC, v5_calc_sha256=bad)
             self.assertEqual(replace(self.recipe, set_source=DEC, v5_calc_sha256='a' * 64).v5_calc_sha256, 'a' * 64)
 
+    def test_the_worker_gives_the_phase_c_builder_both_declarations(self):
+        """v5_worker's plan admission hands the Phase C builder the set source AND the mechanics revision the run
+        declares, so the recipe it compares with is built under both (never re-derived without one)."""
+        from pokezero import v5_phasec as phase
+        record, patch = self.lineage_patch()
+        seen = []
+        def spy(original):
+            def bound(*args, **kwargs):
+                seen.append((kwargs.get('set_source'), kwargs.get('mechanics_revision')))
+                return original(*args, **kwargs)
+            return bound
+        with patch, _registered(REV), \
+                mock.patch.object(phase, 'bind_plan', spy(phase.bind_plan)), \
+                mock.patch.object(phase, 'bind_campaign_plan', spy(phase.bind_campaign_plan)):
+            manifest = replace(self.recipe, set_source=DEC, mechanics_revision=REV).manifest()
+            document = self.fx.record(self.root / 'plan-mechanics.json', manifest)
+            try:
+                self.authored.load(document, self.declared_runtime(record), self.contract)
+            except ValueError:
+                pass   # the runtime here declares no mechanics revision; only what the builder was given is checked
+        self.assertIn((DEC, REV), seen)
+
     def test_a_stale_lineage_digest_in_the_plan_is_refused(self):
         record, patch = self.lineage_patch()
         with patch:
