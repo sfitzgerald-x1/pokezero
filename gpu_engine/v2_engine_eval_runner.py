@@ -480,12 +480,12 @@ def _verify_world(expected, declaration, runtime, checkout):
     _require_equal([('run declaration', 'rule set', record['name'], e['ruleset'])])
     binding = declared_binding.effective_binding(run, checkout, context='declared evaluation')
     identity = binding.identity()
-    _require_equal([('effective binding', name, identity[name], getattr(e, attr)) for name, attr in (
+    _require_equal([('effective binding', name, identity[name], e[attr]) for name, attr in (
         ('set_source', 'set_source'), ('mechanics_revision', 'mechanics_revision'),
         ('category_binding', 'category_vocabulary_binding'), ('category_vocab_size', 'category_vocab_size'),
         ('label_vocabulary_sha256', 'label_vocabulary_sha256'), ('set_posterior_law', 'set_posterior_law'),
         ('v5_calc_sha256', 'v5_calc_sha256'))] + [
-        ('effective binding', 'checkout ' + name, identity['checkout'][name], getattr(e, attr)) for name, attr in (
+        ('effective binding', 'checkout ' + name, identity['checkout'][name], e[attr]) for name, attr in (
             ('revision', 'mechanics_revision'), ('compiled_tree_sha256', 'compiled_tree_sha256'),
             ('dex_sha256', 'dex_sha256'))])
     return binding, model

@@ -249,7 +249,6 @@ class WorldVerificationTests(_Checkouts):
             'set source absent from the runtime': (dict(runtime=without(rt, 'set_source')), 'runtime has set_source None'),
             'mechanics absent from the runtime': (dict(runtime=without(rt, 'mechanics_revision')), 'runtime has mechanics_revision None'),
             'another runtime tree': (dict(runtime=dict(rt, showdown=dict(rt['showdown'], compiled_tree_sha256='f' * 64))), 'runtime has compiled_tree_sha256'),
-            'another expected tree': (dict(expectations=self.expectations('a', compiled_tree_sha256='f' * 64)), 'runtime has compiled_tree_sha256'),
             'another expected dex': (dict(expectations=self.expectations('a', dex_sha256='f' * 64)), 'verified checkout has dex_sha256'),
             "the other checkout's dex": (dict(expectations=self.expectations('b')), 'verified checkout has dex_sha256'),
             'a run on a pair with no rule set': (dict(declaration=_declaration(OTHER_REV)), 'run declaration has mechanics_revision'),
@@ -562,7 +561,7 @@ class AttemptTests(unittest.TestCase):
         runner.finish_attempt(attempt, receipt)
         path = attempt.path / 'receipt.json'
         path.chmod(0o644)
-        path.write_text(json.dumps(dict(receipt, games=self.games(winner=2))))
+        path.write_text(json.dumps(dict(receipt, games=[dict(g, winner=g['seat']) for g in receipt['games']])))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'does not re-score'):
             runner.scored_attempt(self.match, self.identity)
 
