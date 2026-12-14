@@ -726,14 +726,14 @@ def _validate_envelope_payload(payload: Any, payload_schema: str, measurement: s
             f'got {measurement!r}'
         )
     if payload_schema == 'pokezero.table_gate.v1':
-        # Agreed with #2114 point 3: Report.summary() payloads are diagnostic only, never qualifying.
+        # Diagnostic Report.summary() payloads are never qualifying verdicts.
         if payload.get('qualifying') is True:
             raise _refuse(
                 'RegressionReceiptEnvelope: diagnostic pokezero.table_gate.v1 payload cannot declare qualifying=True'
             )
     if payload_schema == 'pokezero.table_gate.receipt.v1':
-        # Agreed with #2114 points 1 & 3: receipt form check only (truth revalidation requires
-        # table_gate_job.check_receipt(receipt, manifest, files)); inner evidence/qualifying stay authoritative.
+        # Receipt form check only (truth revalidation requires table_gate_job.check_receipt(receipt, manifest, files));
+        # inner evidence and qualifying fields remain authoritative.
         if type(payload.get('qualifying')) is not bool or type(payload.get('evidence')) is not str:
             raise _refuse(
                 'RegressionReceiptEnvelope: pokezero.table_gate.receipt.v1 payload must carry bool qualifying '
