@@ -1578,7 +1578,9 @@ def run_directed_scenarios(
     detect_step_triggers) reports that cause during the case, read from the probe's per-step detector evidence;
     otherwise its status is DIRECTED_TRIGGER_NOT_OBSERVED, a harness error. Equal-Speed ties are counted from
     Showdown's chance audit, as random play counts them. Each diverging case is recorded individually (scenario,
-    case, seed) and every mismatch count is reconciled with those records.
+    case, seed) and every mismatch count is reconciled with those records. Every case also leaves one case record
+    (scenario, case, seed, cause or check group, final status, the detector's triggers and its equal-Speed orders):
+    the witnessed verdict counts a directed hit only from these records.
     """
     from gpu_engine import effect_probe as probe
 
@@ -1605,6 +1607,7 @@ def run_directed_scenarios(
     role_counts: Counter = Counter()
     status_counts: Counter = Counter()
     directed_first_divergences: list[dict] = []
+    case_records: list[dict] = []
     harness_errors = 0
     skips = 0
     total_cases = 0
@@ -1627,6 +1630,7 @@ def run_directed_scenarios(
             # Count equal_speed_switch_in triggers & order_counts from the exact same Showdown tie-audit events
             # so p1_first + p2_first == directed_triggers['equal_speed_switch_in'] is an exact identity.
             eq_ties_in_scenario = 0
+            initial_by_case = [None] * len(cases)
             if cases:
                 init_ties = [
                     ev for ev in (cases[0].get('initial_audit') or ())
@@ -1638,6 +1642,8 @@ def run_directed_scenarios(
                             and all(init_ties[2 * i].get('raw') == init_ties[2 * i + 1].get('raw')
                                     for i in range(len(cases)))):
                         init_ties = [init_ties[2 * i] for i in range(len(cases))]
+                    if len(init_ties) == len(cases):
+                        initial_by_case = [ev.get('raw') for ev in init_ties]
                     for ev in init_ties:
                         if ev.get('raw') in (0, 1):
                             order_counts['p1_first' if ev['raw'] == 0 else 'p2_first'] += 1
@@ -1645,7 +1651,10 @@ def run_directed_scenarios(
                             eq_ties_in_scenario += 1
 
             detected_cases: list[dict] = []
-            for rec in cases:
+            for index, rec in enumerate(cases):
+                case_orders = empty_order_counts()
+                if initial_by_case[index] in (0, 1):
+                    case_orders['p1_first' if initial_by_case[index] == 0 else 'p2_first'] += 1
                 st = rec.get('status')
                 rec['authored_status'] = st
                 status_counts[st] += 1
@@ -1697,8 +1706,14 @@ def run_directed_scenarios(
                         order_counts['p1_first' if raw == 0 else 'p2_first'] += 1
                         if role == 'drag_entry_tie':
                             order_counts['phazing_drag_ties'] += 1
+                        case_orders['p1_first' if raw == 0 else 'p2_first'] += 1
                         triggers['equal_speed_switch_in'] += 1
                         eq_ties_in_scenario += 1
+                case_records.append(dict(
+                    scenario=str(scenario['move']).strip(), case=str(rec['case_id']), seed=list(scenario['seed']),
+                    cause=cause, check=group, status=str(rec.get('status')), detected=dict(detected_cases[-1]),
+                    orders=case_orders,
+                ))
             if cause == 'equal_speed_switch_in':
                 sc_triggers = eq_ties_in_scenario
             if group is not None:
@@ -1739,6 +1754,7 @@ def run_directed_scenarios(
         mismatches_by_cause=mismatches_by_cause,
         additional_directed_checks=additional_checks,
         directed_first_divergences=directed_first_divergences,
+        case_records=case_records,
         order_counts=order_counts,
         role_counts=dict(role_counts),
         per_scenario=per_scenario,
@@ -1761,7 +1777,8 @@ def build_closed_receipt(
     declared_mismatches: dict | None = None,
     registered_range: list[int] | tuple[int, int] | None = None,
 ) -> dict:
-    """Build the closed receipt via pin_gate_receipt.make_receipt, which derives its verdict."""
+    """Build the closed receipt via pin_gate_receipt.make_receipt from the workers' totals. It is evidence for the
+    witnessed verdict to check against the rows, never itself a qualifying verdict."""
     rand_tr = random_play.get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = random_play.get('mismatches_by_cause') or empty_trigger_counts()
@@ -1830,7 +1847,8 @@ def build_receipt(
     grudge_census_sha256: str | None = None,
     min_triggers: int = MIN_TRIGGERS,
 ) -> dict:
-    """Assemble the detailed gate report (not the closed receipt)."""
+    """Assemble the detailed gate report (not the closed receipt). It carries no pass or fail: the gate's verdict
+    comes only from pin_gate_witness.verify_witnessed_run over the per-pair rows and directed case records."""
     rand_tr = (random_play or {}).get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = (random_play or {}).get('mismatches_by_cause') or empty_trigger_counts()
@@ -1861,7 +1879,7 @@ def build_receipt(
             status = 'NOT CHECKED'
             causes_not_checked.append(cid)
         elif mm_t == 0:
-            status = 'PASS'
+            status = 'NO MISMATCH'
             causes_checked += 1
         else:
             status = 'MISMATCH'
@@ -1899,19 +1917,6 @@ def build_receipt(
     add_checks = (directed_scenarios or {}).get('additional_directed_checks') or {}
     total_mm_additional_directed = sum(int(g.get('mismatches', 0)) for g in add_checks.values())
 
-    grudge_ok = bool(grudge_census and grudge_census.get('grudge_sets') == 0 and grudge_census.get('conclusion') == 'NO_SET_CARRIES_GRUDGE')
-    non_exempt_unchecked = [c for c in causes_not_checked if c not in EXEMPT_BY_CENSUS]
-    gate_pass = (
-        harness_errors == 0
-        and skips == 0
-        and unattributed == 0
-        and total_mm_random == 0
-        and total_mm_directed == 0
-        and total_mm_additional_directed == 0
-        and not non_exempt_unchecked
-        and (grudge_ok or 'grudge_recoil_ko' not in causes_not_checked)
-    )
-
     census_summary = None
     if grudge_census is not None:
         census_summary = dict(
@@ -1948,7 +1953,6 @@ def build_receipt(
             unattributed_mismatches=unattributed,
             harness_errors=harness_errors,
             skips=skips,
-            gate_pass=gate_pass,
         ),
     )
 
@@ -1961,9 +1965,9 @@ def render_receipt_markdown(receipt: dict) -> str:
         f"- Source commit: `{receipt['source_commit']}`",
         f"- Showdown target: `{receipt['showdown_commit']}` (`{receipt['showdown_root']}`)",
         f"- Team pool sha256: `{receipt['team_pool_sha256']}`",
-        f"- Gate pass: **{receipt['summary']['gate_pass']}** "
-        f"(harness errors: {receipt['summary']['harness_errors']}, skips: {receipt['summary']['skips']}, "
-        f"unattributed mismatches: {receipt['summary']['unattributed_mismatches']})",
+        "- Verdict: see the witnessed verdict (pin_gate_witnessed_verdict.md); this report is not a verdict",
+        f"- Harness errors: {receipt['summary']['harness_errors']}, skips: {receipt['summary']['skips']}, "
+        f"unattributed mismatches: {receipt['summary']['unattributed_mismatches']}",
         '',
         '| Cause | Random triggers | Directed triggers | Total triggers | Random mismatches | Directed mismatches | Status |',
         '|---|---:|---:|---:|---:|---:|---|',
@@ -2037,6 +2041,9 @@ def main(argv=None):
     parser.add_argument('--skip-directed', action='store_true')
     parser.add_argument('--census-only', action='store_true')
     parser.add_argument('--showdown-commit', default=None)
+    parser.add_argument('--source-archive', type=Path, default=None,
+                        help='git archive this tree was extracted from, when it is not a checkout (its commit is read '
+                             'from the archive and its files checked against the tree)')
     parser.add_argument('--job-name', default=None)
     args = parser.parse_args(argv)
 
@@ -2119,28 +2126,63 @@ def main(argv=None):
     )
     (args.out / 'pin_gate_detail.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     (args.out / 'pin_gate_receipt.md').write_text(render_receipt_markdown(detail), encoding='utf-8')
-    passed = False
-    if random_play is not None and detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0:
-        closed = build_closed_receipt(
-            source_commit=source_commit,
-            source_sha256=combine_source_hashes(source_file_hashes()),
-            showdown_commit=showdown_commit,
-            pool_sha256=pool_sha,
-            format_id=args.format,
-            random_play=random_play,
-            directed_scenarios=directed,
-            unreachable_causes=unreachable_decls,
-            declared_mismatches=declared_mismatches,
-            registered_range=args.registered_range,
-        )
-        (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-        passed = bool(closed['verdict']['passed'])
-    else:
-        (args.out / 'pin_gate_receipt.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-        if directed is not None:
-            passed = bool(detail['summary']['gate_pass'])
+    closed = None
+    if random_play is not None:
+        try:
+            closed = build_closed_receipt(
+                source_commit=source_commit,
+                source_sha256=combine_source_hashes(source_file_hashes()),
+                showdown_commit=showdown_commit,
+                pool_sha256=pool_sha,
+                format_id=args.format,
+                random_play=random_play,
+                directed_scenarios=directed,
+                unreachable_causes=unreachable_decls,
+                declared_mismatches=declared_mismatches,
+                registered_range=args.registered_range,
+            )
+            (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        except pgr.Refused as error:
+            print(f'closed receipt refused: {error}', file=sys.stderr, flush=True)
+    status = write_gate_verdict(
+        args.out, random_play=random_play, directed=directed, closed_receipt=closed, pool_path=args.team_pool,
+        showdown_root=args.showdown_root, registered_range=args.registered_range,
+        declared_mismatches_file=args.declared_mismatches, format_id=args.format, source_archive=args.source_archive,
+    )
     print(render_receipt_markdown(detail), flush=True)
-    raise SystemExit(0 if (passed and detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0) else 1)
+    print((args.out / 'pin_gate_witnessed_verdict.md').read_text(encoding='utf-8'), flush=True)
+    raise SystemExit(status)
+
+
+def write_gate_verdict(out_dir: Path, *, random_play: dict | None, directed: dict | None, closed_receipt: dict | None,
+                       pool_path: Path, showdown_root: Path, registered_range, declared_mismatches_file: Path,
+                       format_id: str, source_archive: Path | None = None) -> int:
+    """The gate's receipt writer for its verdict: verify the run from its per-pair rows and directed case records
+    (pin_gate_witness.verify_witnessed_run, with the workers' summary and the closed receipt as stored aggregates to
+    check) and write the one verdict's JSON and Markdown. Returns the exit status that verdict gives. A run without
+    rows is refused, never passed."""
+    from gpu_engine import pin_gate_witness as witness
+
+    try:
+        if random_play is None:
+            raise witness.WitnessRefused('no random play: a verdict needs the per-pair rows')
+        document = witness.verify_witnessed_run(
+            rows_path=Path(random_play['jsonl_path']),
+            pool_path=Path(pool_path),
+            showdown_root=Path(showdown_root),
+            first_game=random_play['first_game'],
+            games=random_play['games'],
+            registered_range=list(registered_range),
+            directed=directed,
+            settings=dict(format_id=format_id, full_state=random_play['full_state'],
+                          turn_cap=random_play['turn_cap'], request_cap=random_play['request_cap']),
+            stored=dict(random_play=random_play, receipt=closed_receipt),
+            declared_mismatches_file=Path(declared_mismatches_file),
+            source_archive=source_archive,
+        )
+    except pgr.Refused as error:
+        document = witness.refusal_document(error)
+    return witness.write_witness_outputs(out_dir, document)
 
 
 if __name__ == '__main__':

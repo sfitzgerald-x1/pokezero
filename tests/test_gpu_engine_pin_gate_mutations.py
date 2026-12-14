@@ -1,4 +1,5 @@
-"""Mutation evidence for the random-play gate's fail-closed checks (gpu_engine/pin_gate_receipt.py, gpu_engine/pin_gate.py).
+"""Mutation evidence for the random-play gate's fail-closed checks (gpu_engine/pin_gate_receipt.py, gpu_engine/pin_gate.py,
+gpu_engine/pin_gate_witness.py).
 
 Each row reinstates one earlier, fail-open behaviour in production code: a single exact source string (it must occur
 exactly once) is rewritten when the module is imported in a child interpreter, and the row's named test is run there.
@@ -23,9 +24,13 @@ sys.path.insert(0, str(REPO / 'tests'))
 import _mutation_evidence as evidence  # noqa: E402
 
 TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate.py'
+WITNESS_TEST_FILE = REPO / 'tests' / 'test_gpu_engine_pin_gate_witness.py'
+TEST_FILES = (TEST_FILE, WITNESS_TEST_FILE)
 T = 'tests.test_gpu_engine_pin_gate.'
+TW = 'tests.test_gpu_engine_pin_gate_witness.WitnessedVerdictTests.'
 R = 'gpu_engine/pin_gate_receipt.py'
 G = 'gpu_engine/pin_gate.py'
+W = 'gpu_engine/pin_gate_witness.py'
 TIMEOUT_SECONDS = 600
 
 # (row id, file, exact original text, rewrite, named test)
@@ -78,6 +83,34 @@ ROWS = (
      "                elif cause is not None and cause != 'equal_speed_switch_in' and not detected_cases[-1][cause]:\n",
      '                elif False:\n',
      T + 'DirectedObservationTests.test_a_directed_case_without_its_detected_cause_is_refused'),
+    ('witnessed verdict trusts a stored total (stored aggregates not compared with the rows)', W,
+     "    if not ok:\n        _refuse(f'stored aggregate {loc} disagrees with the rows and records')\n",
+     "    if False:\n        _refuse(f'stored aggregate {loc} disagrees with the rows and records')\n",
+     TW + 'test_totals_that_disagree_with_the_rows_are_refused'),
+    ('witnessed verdict accepts missing rows (coverage of the roster not checked)', W,
+     "    if [r['game_id'] for r in rows] != list(range(first_game, first_game + games)):\n",
+     '    if False:\n',
+     TW + 'test_one_missing_pair_address_is_refused'),
+    ('witnessed verdict skips the case-record check for directed hits', W,
+     "        directed_hits_have_records(directed['triggers'], dirx)\n",
+     '        pass\n',
+     TW + 'test_a_directed_hit_without_a_case_record_is_refused'),
+    ('witnessed verdict counts a random hit without the observed flag', W,
+     "            if f['observed']:\n                observed[f['cause']] += f['count']\n",
+     "            if True:\n                observed[f['cause']] += f['count']\n",
+     TW + 'test_unobserved_firings_do_not_count_toward_the_floor'),
+    ('witnessed verdict counts a directed case whose cause the detector never observed', W,
+     "            if not rec['detected'][cause]:\n",
+     '            if False:\n',
+     TW + 'test_a_directed_case_counts_only_when_its_cause_was_observed'),
+    ('witnessed verdict passes with one equal-Speed order never observed', W,
+     '        if ties[k] == 0:\n',
+     '        if False:\n',
+     TW + 'test_both_tie_orders_must_be_observed'),
+    ('witnessed verdict passes at an unregistered comparison mode or cap', W,
+     '        if settings[key] != value:\n',
+     '        if False:\n',
+     TW + 'test_mode_and_caps_are_registered_and_bound'),
 )
 
 _MUTATION_TEXT = r'''
@@ -105,7 +138,12 @@ with open(spec['out'], 'w') as handle:
     json.dump(report, handle)
 '''
 _BOOTSTRAP = evidence.BOOTSTRAP_PREFIX + evidence.RECORDER + _MUTATION_TEXT
-_TEST_TEXT = TEST_FILE.read_text(encoding='utf-8')
+_TEST_TEXTS = {path.stem: path.read_text(encoding='utf-8') for path in TEST_FILES}
+
+
+def _test_source(test_id):
+    module, cls, method = test_id.split('.')[-3:]
+    return evidence.function_source(_TEST_TEXTS[module], f'{cls}.{method}')
 
 
 def _child_env(scratch):
@@ -140,7 +178,7 @@ def run_row(row):
             return dict(row=name, path=path, test=test, cls='BROKEN', findings=[dict(reason='no report')], output=output)
         report = json.loads(Path(out).read_text(encoding='utf-8'))
         mutant = evidence.Mutant(
-            root=REPO, test_files=[TEST_FILE], helpers=(),
+            root=REPO, test_files=list(TEST_FILES), helpers=(),
             sources={str(REPO / path): mutated, bootstrap: _BOOTSTRAP},
             written={str(REPO / path): evidence.written_spans(original, mutated)}, whole=[bootstrap],
         )
@@ -148,8 +186,7 @@ def run_row(row):
                              dict(harness='pin_gate', path=path, old=old, new=new,
                                   mutation=evidence.sha256_text(_MUTATION_TEXT)))
         cls, findings = evidence.classify(
-            report, mutant, evidence.EMPTY, site,
-            lambda t: evidence.function_source(_TEST_TEXT, '.'.join(t.split('.')[-2:])))
+            report, mutant, evidence.EMPTY, site, _test_source)
     return dict(row=name, path=path, test=test, cls=cls, findings=findings, report=report,
                 seconds=round(time.monotonic() - started, 1), original=old, rewrite=new)
 

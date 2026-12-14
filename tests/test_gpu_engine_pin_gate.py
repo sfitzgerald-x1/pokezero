@@ -524,7 +524,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         row_other = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:hp', showdown=100, gpu=99)])
         self.assertIsNone(gate.attribute_mismatch(row_other, empty, gs))
 
-    def test_receipt_marks_under_20_as_not_checked_and_passes_when_all_clean(self):
+    def test_receipt_marks_under_20_as_not_checked_and_carries_no_verdict(self):
         rand = dict(
             games=200, workers=1, wall_seconds=10.0, status_counts={'MATCHED_TERMINAL': 200},
             matched=200, nonmatched=0, harness_errors=0, skips=0, unattributed_mismatches=0,
@@ -548,7 +548,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
             team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
             random_play=rand, directed_scenarios=directed, grudge_census=census,
         )
-        self.assertTrue(receipt['summary']['gate_pass'])
+        self.assertNotIn('gate_pass', receipt['summary'])
+        self.assertEqual(receipt['causes']['pressure_sleep_talk']['status'], 'NO MISMATCH')
         self.assertEqual(receipt['causes']['grudge_recoil_ko']['status'], 'NOT CHECKED')
         self.assertEqual(
             receipt['causes']['equal_speed_switch_in']['order_counts_total'],
@@ -557,7 +558,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         md = gate.render_receipt_markdown(receipt)
         self.assertIn('p1_first=24, p2_first=22, phazing_drag_ties=6', md)
 
-        # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED and fails gate_pass.
+        # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED (the report carries no verdict).
         directed_low = dict(directed, triggers=dict(directed['triggers'], knock_off_then_trick=19))
         receipt_low = gate.build_receipt(
             source_commit='abc', showdown_root='showdown-target', showdown_commit='24c80eef',
@@ -565,7 +566,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             random_play=rand, directed_scenarios=directed_low, grudge_census=census,
         )
         self.assertEqual(receipt_low['causes']['knock_off_then_trick']['status'], 'NOT CHECKED')
-        self.assertFalse(receipt_low['summary']['gate_pass'])
+        self.assertNotIn('gate_pass', receipt_low['summary'])
 
     def test_closed_receipt_and_verdict_counterexamples(self):
         unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
