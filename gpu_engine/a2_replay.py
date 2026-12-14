@@ -1110,9 +1110,17 @@ def reevaluate_anchors_offline(online_dir: Path, out: Path, *, manifest, capabil
             if steps != list(range(steps[0], steps[0] + len(steps))):
                 raise ValueError(f'{case}: boundaries missing or repeated (steps {steps[:5]}...)')
             snap_by_step = {}
-            snap_path = snap_dir / f'{case.replace(":", "_")}.json.gz'
-            if snap_path.is_file():
-                with gzip.open(snap_path, 'rt', encoding='utf-8') as sf:
+            stem = case.replace(':', '_')
+            jsonl_snap = snap_dir / f'{stem}.jsonl.gz'
+            json_snap = snap_dir / f'{stem}.json.gz'
+            if jsonl_snap.is_file():
+                with gzip.open(jsonl_snap, 'rt', encoding='utf-8') as sf:
+                    for line in sf:
+                        if line.strip():
+                            srec = json.loads(line)
+                            snap_by_step[int(srec['step'])] = srec
+            elif json_snap.is_file():
+                with gzip.open(json_snap, 'rt', encoding='utf-8') as sf:
                     for srec in json.load(sf):
                         snap_by_step[int(srec['step'])] = srec
             source = items[0]['source']
