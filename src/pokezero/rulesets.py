@@ -126,6 +126,17 @@ def _repository_path(value: Any) -> bool:
 _LAZY_CLASS_ATTRIBUTES = frozenset({'__annotations__', '__annotate__', '__annotate_func__', '__annotations_cache__'})
 
 
+def _slot_name_cache_ok(namespace: Any) -> bool:
+    """A class's own attributes hold no slot-name cache, or hold exactly an empty built-in list under ``__slotnames__``.
+    The standard library's copy and pickle machinery (``copyreg._slotnames``) caches that on a class the first time it
+    inspects an instance's state; for a class with no named slots (a named tuple, or a class whose only slot is
+    ``__weakref__``) the cache is exactly ``[]``. Any other value under that name is refused, whenever it appeared."""
+    if '__slotnames__' not in namespace:
+        return True
+    value = namespace['__slotnames__']
+    return type(value) is list and len(value) == 0
+
+
 def _layout_intact(cls: type, layout: tuple, mro: tuple, accessors: tuple = ()) -> bool:
     """``cls`` still has exactly the attributes (by identity) and bases it was created with, and each property still has
     its original accessor functions (``sha256``'s getter included): nothing shadowed, added, deleted, rebased or
@@ -135,8 +146,10 @@ def _layout_intact(cls: type, layout: tuple, mro: tuple, accessors: tuple = ()) 
     current = dict(vars(cls))
     if any(type(key) is not str for key in current):
         return False
-    return (all(key in current and current[key] is value for key, value in layout if key not in _LAZY_CLASS_ATTRIBUTES)
-            and set(current) - _LAZY_CLASS_ATTRIBUTES == {key for key, _ in layout} - _LAZY_CLASS_ATTRIBUTES
+    apart = _LAZY_CLASS_ATTRIBUTES | {'__slotnames__'}
+    return (_slot_name_cache_ok(current)
+            and all(key in current and current[key] is value for key, value in layout if key not in apart)
+            and set(current) - apart == {key for key, _ in layout} - apart
             and all(type(current[key]) is property and current[key].fget is fget and current[key].fset is fset
                     and current[key].fdel is fdel for key, fget, fset, fdel in accessors))
 

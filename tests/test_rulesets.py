@@ -9,7 +9,9 @@ Oracles independent of the modules under test:
   run under an explicitly empty registration; live tests hold whatever the real registry contains.
 """
 import ast
+import copy
 import gc
+import pickle
 import hashlib
 import inspect
 import json
@@ -749,6 +751,76 @@ class PairUniquenessTests(RefusalAssertions):
         april, december = rulesets._RECORDS
         other = december[:3] + (OTHER_REV,) + december[4:]
         self.refused_with_pins('December named twice, on two pairs', (april, december, other))
+
+
+def state_probes(value):
+    """Every ordinary way to ask an object for its state or a reduction, the parent class's included."""
+    return {'__getstate__': lambda: value.__getstate__(), '__reduce__': lambda: value.__reduce__(),
+            '__reduce_ex__(2)': lambda: value.__reduce_ex__(2), 'copy.copy': lambda: copy.copy(value),
+            'copy.deepcopy': lambda: copy.deepcopy(value), 'pickle.dumps': lambda: pickle.dumps(value),
+            'object.__getstate__': lambda: object.__getstate__(value),
+            'object.__reduce_ex__(2)': lambda: object.__reduce_ex__(value, 2),
+            'object.__reduce__': lambda: object.__reduce__(value)}
+
+
+def assert_state_probes_leave_reads_working(test, cls, make, read, refusals):
+    """For each probe, from a class without the slot-name cache: the probe either returns or raises one of
+    ``refusals`` (a clean refusal of that operation), and afterwards ``read()`` still works and the class holds, at
+    most, the exact empty cache."""
+    for label, probe in state_probes(make()).items():
+        with test.subTest(probe=label):
+            if '__slotnames__' in vars(cls):
+                delattr(cls, '__slotnames__')
+            try:
+                probe()
+            except refusals:
+                pass
+            read()
+            if '__slotnames__' in vars(cls):
+                test.assertIs(type(vars(cls)['__slotnames__']), list)
+                test.assertEqual(vars(cls)['__slotnames__'], [])
+
+
+class SlotNameCacheTests(RefusalAssertions):
+    """Copy, pickle and state probes on a record add the exact empty slot-name cache to its class; that one attribute
+    is allowed, so lookups keep working. Anything else under that name is refused."""
+    def tearDown(self):
+        self.assert_every_lookup_pinned('after the probes')
+
+    def test_state_probes_leave_lookups_working(self):
+        for record_class, make in ((RuleSet, lambda: rulesets.get(APRIL)),
+                                   (OpponentWorld, lambda: ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY])):
+            assert_state_probes_leave_reads_working(self, record_class, make,
+                                                    lambda: self.assert_every_lookup_pinned('after a probe'), (TypeError,))
+
+    def test_a_cache_present_when_the_layout_was_taken_must_stay_empty(self):
+        for record_class, module, make in ((RuleSet, rulesets, lambda: rulesets.get(APRIL)),
+                                           (OpponentWorld, ruleset_opponents, lambda: ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY])):
+            pickle.dumps(make())   # creates the empty cache on the class, if it is not there yet
+            self.assertEqual(vars(record_class)['__slotnames__'], [])
+            cache = vars(record_class)['__slotnames__']
+            # As if the layout had been taken with the cache already present.
+            with mock.patch.object(module, '_CLASS_LAYOUT', tuple(vars(record_class).items())), _registered(DEC_REV):
+                self.assertEqual(_canonical(ruleset_opponents.opponent_world(*FOULPLAY_KEY).identity()), FOULPLAY_BYTES)
+                cache.append('x')
+                try:
+                    self.assert_refused(f'{record_class.__name__}: a cache appended to: opponent_world',
+                                        lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY), error=RuleSetOpponentError)
+                    if record_class is RuleSet:
+                        self.assert_refused('RuleSet: a cache appended to: get', lambda: rulesets.get(APRIL))
+                finally:
+                    cache.clear()
+
+    def test_only_the_exact_empty_cache_is_allowed(self):
+        class ListLike(list):
+            pass
+        for record_class in (RuleSet, OpponentWorld):
+            for label, value in (('a non-empty cache', ['x']), ('a tuple', ()), ('a list subclass', ListLike()), ('None', None)):
+                with mock.patch.object(record_class, '__slotnames__', value, create=True), _registered(DEC_REV):
+                    self.assert_refused(f'{record_class.__name__}.__slotnames__ = {label}: opponent_world',
+                                        lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY), error=RuleSetOpponentError)
+                    if record_class is RuleSet:
+                        self.assert_refused(f'RuleSet.__slotnames__ = {label}: get', lambda: rulesets.get(APRIL))
 
 
 class AdversaryTests(unittest.TestCase):
