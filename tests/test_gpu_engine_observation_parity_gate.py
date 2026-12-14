@@ -584,5 +584,34 @@ class TrainerBridgeArgsTests(unittest.TestCase):
             B.check_args(bad, argv)
 
 
+class RosterTests(unittest.TestCase):
+    """The bridge replays exactly the registered roster's bridge subset; its address sha recomputes from the law."""
+
+    def test_registered_bridge_subset_sha(self):
+        subset = [p for p in range(40000) if p % 10 == 3]
+        self.assertEqual(G.roster_addresses_sha256(subset),
+                         'dddf936596c285d19c2c59204126c4f297e5dc0efdfb7cfaaf7aacb5f3cac142')
+
+    def test_roster_file_binding(self):
+        import hashlib, json, tempfile
+        from pathlib import Path
+        subset = [p for p in range(40) if p % 10 == 3]
+        doc = dict(first_game=0, games=40, bridge=dict(rule='p % 10 == 3', pairs=len(subset),
+                                                       addresses_sha256=G.roster_addresses_sha256(subset)))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, 'roster.json'); path.write_text(json.dumps(doc))
+            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            saved = dict(G.ROSTER)
+            try:
+                self.assertEqual(G.load_roster(path, sha), subset)
+                self.assertEqual(G._bridge_pairs('roster'), subset)
+                with self.assertRaises(SystemExit):
+                    G._bridge_pairs('43,53')
+                with self.assertRaises(SystemExit):
+                    G.load_roster(path, '0' * 64)
+            finally:
+                G.ROSTER.clear(); G.ROSTER.update(saved)
+
+
 if __name__ == '__main__':
     unittest.main()

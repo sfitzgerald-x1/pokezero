@@ -2184,7 +2184,7 @@ class BridgeWorker:
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
                               fault=self.fault, source_tree=self.source_tree, post_divergence=diverged)
         counts = Counter(r['class'] for r in rows)
-        pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, comparison_digest=record.get('comparison_digest'),
+        pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, address=roster_address(pair), comparison_digest=record.get('comparison_digest'),
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
             game_identity=game_identity, identity_mismatched_keys=mismatched,
@@ -2528,14 +2528,58 @@ def probe_wire_lines(readers, lines):
     return out
 
 
+ROSTER = dict(record=None, pairs=None)
+
+
+def _canonical(obj):
+    return json.dumps(obj, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()
+
+
+def roster_address(p):
+    """The registered acceptance roster's address law for pair p (acc_common.address, verbatim)."""
+    return dict(team_ids=[2 * p, 2 * p + 1], constructor_seeds=[3_508_020_000 + 2 * p, 3_508_020_000 + 2 * p + 1],
+                simulator_seed=670_000_000 + p, action_rng=f'gpu-fidelity-actions-v1:{p}', engine_key=[719, p])
+
+
+def roster_addresses_sha256(pairs):
+    """Computed exactly as the roster's addresses_sha256 (make_roster.addresses_sha256)."""
+    return hashlib.sha256(_canonical([dict(pair=p, **roster_address(p)) for p in pairs])).hexdigest()
+
+
+def load_roster(path, sha256):
+    """The registered acceptance roster: its file sha256 must equal the registered one, and its bridge subset's
+    addresses_sha256 must recompute from the address law; the bridge pairs are taken from it (never recomputed seeds)."""
+    blob = Path(path).read_bytes()
+    if hashlib.sha256(blob).hexdigest() != sha256:
+        raise SystemExit('REFUSE_ROSTER: the roster file differs from its registered sha256')
+    doc = json.loads(blob)
+    bridge = doc['bridge']
+    if bridge.get('rule') != 'p % 10 == 3':
+        raise SystemExit(f'REFUSE_ROSTER: unknown bridge rule {bridge.get("rule")!r}')
+    subset = [p for p in range(doc['first_game'], doc['first_game'] + doc['games']) if p % 10 == 3]
+    if len(subset) != bridge['pairs'] or roster_addresses_sha256(subset) != bridge['addresses_sha256']:
+        raise SystemExit('REFUSE_ROSTER: the bridge subset does not recompute to the roster\'s addresses_sha256')
+    ROSTER.update(record=dict(path=str(path), sha256=sha256, bridge_addresses_sha256=bridge['addresses_sha256'],
+                              bridge_pairs=bridge['pairs']), pairs=set(subset))
+    return subset
+
+
 def _bridge_pairs(text):
-    """'FIRST:LAST' (the admitted addresses in that range) or a comma list of addresses (each must be admitted)."""
+    """'FIRST:LAST' (the admitted addresses in that range), a comma list of addresses (each must be admitted), or
+    'roster' (the registered roster's whole bridge subset). With --roster, every pair must be in its bridge subset."""
+    if text == 'roster':
+        if ROSTER['pairs'] is None:
+            raise SystemExit('refused: --pairs roster needs --roster')
+        return sorted(ROSTER['pairs'])
     if ':' in text:
         lo, hi = (int(x) for x in text.split(':'))
-        return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
-    pairs = [int(x) for x in text.split(',') if x]
-    if any(p % BRIDGE_MODULUS != BRIDGE_RESIDUE for p in pairs):
-        raise SystemExit(f'refused: only p % {BRIDGE_MODULUS} == {BRIDGE_RESIDUE} is admitted')
+        pairs = [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
+    else:
+        pairs = [int(x) for x in text.split(',') if x]
+        if any(p % BRIDGE_MODULUS != BRIDGE_RESIDUE for p in pairs):
+            raise SystemExit(f'refused: only p % {BRIDGE_MODULUS} == {BRIDGE_RESIDUE} is admitted')
+    if ROSTER['pairs'] is not None and any(p not in ROSTER['pairs'] for p in pairs):
+        raise SystemExit('REFUSE_ROSTER: a requested pair is outside the registered bridge subset')
     return pairs
 
 
@@ -2552,6 +2596,8 @@ def main(argv=None):
     p.add_argument('--showdown-root', required=True)
     p.add_argument('--node', required=True, help='Node binary by ABSOLUTE path, exactly v22.22.2 (REFUSE_NODE_IDENTITY)')
     p.add_argument('--bridge-rows', help='bound bridge rows (acceptance outer rows or plain gate rows)')
+    p.add_argument('--roster', default=None, help='the registered acceptance roster file (its bridge subset is replayed)')
+    p.add_argument('--roster-sha256', default=None)
     p.add_argument('--pairs', help='FIRST:LAST global pair addresses; only p %% 10 == 3 is admitted')
     p.add_argument('--witness', action='append', default=[], help='effect-probe scenario JSON (repeatable)')
     p.add_argument('--witness-dir', action='append', default=[], help='directory of scenario JSON (repeatable)')
@@ -2621,6 +2667,8 @@ def main(argv=None):
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
+    if a.roster:
+        load_roster(a.roster, a.roster_sha256)
     node_identity = check_node_identity(a.node)
     _P_CONSTRUCTED['root'] = a.registered_root or a.showdown_root
     # Every process this run spawns (workers, the bridge, the P owner) reads the simulator root from the environment:
@@ -2970,7 +3018,8 @@ def main(argv=None):
             arch=node_identity['arch'], dex_root_configured=dex_root,
             consumed_check=consumed_final(),
             law_prior_consumed_sha256=consumed_final().get('law_prior_consumed_sha256'),
-            w_p_source='online', process_identity=_PROCESS['identity'],
+            w_p_source='online', process_identity=_PROCESS['identity'], roster=ROSTER['record'],
+            run_addresses_sha256=roster_addresses_sha256(_bridge_pairs(a.pairs)) if a.pairs else None,
             hazard_activation=dict(cells=HAZARD_CELLS, compared_decisions=HAZARD['compared'],
                                    p_compared_decisions=HAZARD['p_compared'], nonzero=HAZARD['readers'],
                                    first_difference=HAZARD['first_difference']), p_constructed=_P_CONSTRUCTED['record'],
