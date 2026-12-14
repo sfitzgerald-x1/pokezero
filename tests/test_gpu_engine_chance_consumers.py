@@ -719,6 +719,76 @@ class ChanceConsumerTests(unittest.TestCase):
         self.assertIsInstance(out, mapping.Refused)
         self.assertEqual(out.gaps[0].code, 'SUSPENDED_ROOT_SAVED_BLOCKS')
 
+    def test_pr2_entry_ties_and_voluntary_switch_declarations_in_both_planners(self):
+        """PR 2 switch-in rework chance declarations across both chance_consumers and phase_d_chance:
+        - entry_ties.0 is active (Observation('identity'), 2 cells) on a non-resuming double voluntary switch with
+          entry table (transition.py:992, chance_hooks.cjs:482-483), and inactive on single switch, move+move,
+          forced replacement, or without an entry table;
+        - entry_ties.1 stays inactive on a non-resuming drag (Roar/Whirlwind, direct or Sleep Talk-called), with
+          the explicit simulator-only / single-entrant White Herb commutativity reason (chance_hooks.cjs:473-474,
+          N14 REPORT §3 Q3), distinct from the non-phazing inactive reason;
+        - draws.1.10 stays inactive on a non-resuming single or double voluntary switch with entry table (single
+          entrant; transition.py:992, chance_hooks.cjs:481), and remains active on a forced double replacement.
+        """
+        import sys
+        from gpu_engine import phase_d_chance
+        for planner in (c, phase_d_chance):
+            with self.subTest(planner=planner.__name__), patch.object(sys.modules[__name__], 'c', planner):
+                data, meta = fixture()
+                t = table(meta)
+                t['entry'] = {'trace': [False] * len(meta['vocabulary']['abilities']),
+                              'weather_ability': [0] * len(meta['vocabulary']['abilities'])}
+                # 1. Double voluntary switch with entry table -> entry_ties.0 active (2 cells), draws.1.10 inactive with true reason.
+                dbl = self.plan(data, meta, actions=(4, 4), kernel_table=t)
+                self.assertIsInstance(dbl, planner.ConsumerPlan, dbl)
+                self.assertEqual([x.mass for x in self.cells(dbl, 'entry_ties.0')], [Fraction(1, 2), Fraction(1, 2)])
+                self.assertEqual(len(self.cells(dbl, 'draws.1.10')), 1)
+                d110 = next(a for a in dbl.axes if a.coordinate == 'draws.1.10')
+                self.assertIn('transition.py:992', d110.inactive_reason)
+                self.assertIn('chance_hooks.cjs:481', d110.inactive_reason)
+                self.assertEqual(sum(case.mass for case in dbl.bounded_cases()), 1)
+                # Without entry table -> entry_ties.0 inactive.
+                no_entry = self.plan(data, meta, actions=(4, 4), kernel_table=table(meta))
+                self.assertIsInstance(no_entry, planner.ConsumerPlan, no_entry)
+                self.assertEqual(len(self.cells(no_entry, 'entry_ties.0')), 1)
+                # Single voluntary switch with entry table -> entry_ties.0 inactive, draws.1.10 inactive with updated reason.
+                single = self.plan(data, meta, actions=(4, 1), kernel_table=t)
+                self.assertIsInstance(single, planner.ConsumerPlan, single)
+                self.assertEqual(len(self.cells(single, 'entry_ties.0')), 1)
+                self.assertEqual(len(self.cells(single, 'draws.1.10')), 1)
+                self.assertIn('transition.py:992', next(a for a in single.axes if a.coordinate == 'draws.1.10').inactive_reason)
+                # Move + move -> entry_ties.0 inactive; entry_ties.1 has non-phazing reason.
+                plain = self.plan(data, meta, actions=(1, 1), kernel_table=t)
+                self.assertIsInstance(plain, planner.ConsumerPlan, plain)
+                self.assertEqual(len(self.cells(plain, 'entry_ties.0')), 1)
+                self.assertEqual(len(self.cells(plain, 'entry_ties.1')), 1)
+                plain_et1 = next(a for a in plain.axes if a.coordinate == 'entry_ties.1').inactive_reason
+                self.assertIn('no phazing move', plain_et1)
+                # Forced double replacement with entry table -> draws.1.10 active (2 cells), entry_ties.0 inactive.
+                rep_data = deepcopy(data)
+                for s in (0, 1):
+                    rep_data['hp'][s][0] = 0
+                    rep_data['forced_switch'][s] = True
+                rep = self.plan(rep_data, meta, actions=(4, 4), kernel_table=t)
+                self.assertIsInstance(rep, planner.ConsumerPlan, rep)
+                self.assertEqual(len(self.cells(rep, 'draws.1.10')), 2)
+                self.assertEqual(len(self.cells(rep, 'entry_ties.0')), 1)
+                # 2. Non-resuming drag (direct Roar and Sleep Talk -> Roar) -> entry_ties.1 stays inactive with drag reason.
+                for setup in ('direct', 'sleeptalk'):
+                    drag_data = deepcopy(data)
+                    if setup == 'direct':
+                        self.choose(drag_data, meta, 0, 'roar')
+                    else:
+                        self.choose(drag_data, meta, 0, 'sleeptalk')
+                        self.choose(drag_data, meta, 0, 'roar', slot=1)
+                    drag = self.plan(drag_data, meta, actions=(0, 1), kernel_table=t)
+                    self.assertIsInstance(drag, planner.ConsumerPlan, drag)
+                    self.assertEqual(len(self.cells(drag, 'entry_ties.1')), 1)
+                    drag_et1 = next(a for a in drag.axes if a.coordinate == 'entry_ties.1').inactive_reason
+                    self.assertIn('chance_hooks.cjs:473-474', drag_et1)
+                    self.assertIn('N14 REPORT', drag_et1)
+                    self.assertNotEqual(drag_et1, plain_et1)
+
     def test_source_changes_are_not_grandfathered_by_prior_review(self):
         with patch.dict(c.SOURCE_PINS, {"transition.py": "not-the-reviewed-source"}):
             out = self.plan()
