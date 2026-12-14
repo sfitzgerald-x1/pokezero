@@ -57,11 +57,11 @@ def replay_rules_of(revision: Any, *, needed_for: str) -> "_replay_rules.ReplayR
 
 def sleep_refund_at_departure(revision: Any) -> bool:
     """The sleep-refund rule of ``revision``, the registry's ``sleep_skipped_time_refund``: True refunds
-    skippedTime when the sleeper departs (``switch_out``), False when it next enters (``switch_in``). The one
+    skippedTime when the sleeper departs (``refund_at_switch_out``), False when it next enters (``refund_at_switch_in``). The one
     lookup every reader of this rule calls; refuses a missing or unregistered revision."""
 
     rules = replay_rules_of(revision, needed_for="The sleep skippedTime refund")
-    return rules.sleep_skipped_time_refund == "switch_out"
+    return rules.sleep_skipped_time_refund == "refund_at_switch_out"
 
 
 @dataclass(frozen=True)
@@ -1705,10 +1705,10 @@ class PublicBattleBeliefEngine:
             )
         if not (foe_targeted and opposing_ability == "pressure"):
             return belief
-        caller_pays = replay_rules_of(
+        rules = replay_rules_of(
             self._simulator_revision, needed_for="Pressure's PP charge on a Sleep-Talk-called move"
-        ).pressure_extra_pp == "pp_bearing_caller"
-        if not caller_pays:
+        )
+        if rules.pressure_extra_pp != "charged_to_pp_bearing_caller":
             return belief
         self._pressure_charge_counts["charges"] += 1
         self._pressure_charge_counts["vs_pressure"] += 1

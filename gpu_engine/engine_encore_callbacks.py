@@ -13,6 +13,7 @@ import jax
 import jax.numpy as j
 import numpy as np
 from . import engine_public_events as public,engine_lifecycle_callbacks as life
+from pokezero.replay_rules import engine_rules
 
 ENCORE=48
 START,END,TICK=range(3)
@@ -130,7 +131,9 @@ def begin(tape,state,side,move,context,table,*,eligible,residual=False,secondary
         if roll is None or queued is None:raise ValueError('literal Encore roll/queue required')
         life._typed(roll,(b,),j.int32);life._typed(queued,(b,),j.bool_)
         good &= (roll>=0)&(roll<4)
-        expected_counter=3+roll
+        # D = 3 + roll; the engine's own rules (replay_rules.engine_rules) say whether onStart adds a turn when the target
+        # has no move queued (extra_turn) or not (no_extra_turn). The one registry read in this module.
+        expected_counter=3+roll+((~queued).astype(j.int32) if engine_rules().encore_without_queued_move=='extra_turn' else 0)
     requested=eligible&((counter>0)if residual else(move==d.move_id)&(d.move_id>0))
     common=good
     no_last=j.zeros(b,bool)

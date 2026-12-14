@@ -1009,7 +1009,9 @@ class LocalShowdownEnv:
         direct_requests = _json_clone_requests(requests)
         if set(direct_requests) != set(PLAYER_IDS):
             raise LocalShowdownError("Scenario materialization did not produce both player requests.")
-        synthetic_lines = scenario_public_protocol_lines(state, direct_requests)
+        synthetic_lines = scenario_public_protocol_lines(
+            state, direct_requests, rules=_scenario_world_rules(self._simulator_revision)
+        )
         synthetic_parser = _ReplayParser(
             self._battle_id,
             complete_prefix=True,
@@ -2179,9 +2181,21 @@ def requested_players_from_requests(requests: Mapping[PlayerId, Mapping[str, Any
     return tuple(player for player in PLAYER_IDS if _is_actionable_request(requests.get(player)))
 
 
+def _scenario_world_rules(simulator_revision: Any):
+    """The replay-rule registry's record of the env's world, or None when the env names no revision."""
+    from .belief import SimulatorRevisionError, replay_rules_of
+
+    try:
+        return replay_rules_of(simulator_revision, needed_for="the scenario reveal order")
+    except SimulatorRevisionError:
+        return None
+
+
 def scenario_public_protocol_lines(
     state: Mapping[str, Any],
     requests: Mapping[PlayerId, Mapping[str, Any]],
+    *,
+    rules: Any = None,
 ) -> tuple[str, ...]:
     """Build a synthetic, fully revealed public root for a scenario-materialized battle.
 
@@ -2199,6 +2213,12 @@ def scenario_public_protocol_lines(
         f"|player|p2|{_DEFAULT_PLAYER_NAMES['p2']}|",
     ]
     active_rows: dict[PlayerId, Mapping[str, Any]] = {}
+    # `rules` is the world's replay-rule record (None: no revision named). A Sleep-Talk-called reveal charges the callee
+    # nothing, but where Pressure's extra PP falls on the PP-bearing caller (pressure_extra_pp
+    # charged_to_pp_bearing_caller), a reveal into a foe whose Pressure is already public charges Sleep Talk a phantom
+    # use. Under that rule every member's ability line follows every reveal, so no foe ability is public while they run.
+    # Otherwise each ability line follows its member's switch-in, as it always has.
+    ability_lines: list[str] = []
     for player in PLAYER_IDS:
         side = sides.get(player)
         if not isinstance(side, Mapping):
@@ -2225,7 +2245,9 @@ def scenario_public_protocol_lines(
             ident = f"{player}a: {species}"
             lines.append(f"|switch|{ident}|{details}|{condition}")
             ability = _scenario_protocol_optional_field(row.get("ability"), "ability")
-            if ability:
+            if ability and rules is not None and rules.pressure_extra_pp == "charged_to_pp_bearing_caller":
+                ability_lines += [f"|switch|{ident}|{details}|{condition}", f"|-ability|{ident}|{ability}"]
+            elif ability:
                 lines.append(f"|-ability|{ident}|{ability}")
             item = _scenario_protocol_optional_field(row.get("item"), "item")
             if item:
@@ -2252,6 +2274,7 @@ def scenario_public_protocol_lines(
         if not isinstance(active_row, Mapping):
             raise LocalShowdownError(f"Scenario materialization state has no active {player} row.")
         active_rows[player] = active_row
+    lines += ability_lines
     for player in PLAYER_IDS:
         active_row = active_rows[player]
         species = _scenario_protocol_field(active_row.get("species"), "species")

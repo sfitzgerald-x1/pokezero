@@ -1,7 +1,7 @@
 """The engine's own request copies, held against the request law on their actual production inputs.
 
 The step, both request masks, the request source, the device observation's request kind, the lifecycle
-clock and the species diagnostic still derive their own forced, replacement and request seats. They move
+clock, the species diagnostic and the capture-gap census still derive their own forced, replacement and request seats. They move
 onto the request law with the suspended-replacement change, and the enrolment table marks them pending
 on that part. Until then, each copy's own statements are read from its source (by assignment target) and
 evaluated on the engine's states at each boundary of the truth table. Every input is what production
@@ -146,6 +146,15 @@ class PendingCopyTests(unittest.TestCase):
                     self.assertTrue(mask[0, owner].any(), 'the raw mask offers the waiting seat actions')
                     self.assertEqual(self._observation_kind(h, mask, owner), 3)
         self.assertEqual(waiting, 2)        # one-sided knock-out and Baton pause
+
+    def test_capture_gap_census_requested(self):
+        """The census runtime's host request copy (a byte-pinned file, so it moves with part 2)."""
+        from gpu_engine import benchmark_capture_gap_census as census
+        for name, (s, h, r, _) in self.each():
+            runtime = object.__new__(census._Runtime)
+            runtime.engine = s
+            requested = census._Runtime.requested(runtime)
+            np.testing.assert_array_equal(requested & ~h.done[:, None], r.requested)
 
     def test_lifecycle_clock_replacing(self):
         from gpu_engine import engine_lifecycle_callbacks as lifecycle

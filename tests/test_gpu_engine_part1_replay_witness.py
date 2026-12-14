@@ -32,7 +32,7 @@ ENABLED = os.environ.get('POKEZERO_PART1_WITNESS') == '1'
 NODE = os.environ.get('A_NODE') or shutil.which('node')
 PP_BATTLES = int(os.environ.get('POKEZERO_PART1_PP_BATTLES', '60'))
 ENCORE_BATTLES = int(os.environ.get('POKEZERO_PART1_ENCORE_BATTLES', '120'))
-MAX_PP = {'sleeptalk': 16, 'bodyslam': 24, 'protect': 16, 'splash': 64}
+MAX_PP = {'sleeptalk': 16, 'bodyslam': 24, 'rest': 16, 'splash': 64}
 _PLAYED = {}
 
 
@@ -118,7 +118,7 @@ class SleepTalkPressureWitness(unittest.TestCase):
         cases = sleep_talk_battles(revision)
         self.assertGreaterEqual(len(cases), 10, f'too few battles reached the case at {revision[:8]}')
         called = {move for _, move, _ in cases}
-        self.assertTrue({'Body Slam', 'Protect'} <= called, called)
+        self.assertTrue({'Body Slam', 'Rest'} <= called, called)
         return cases
 
     def test_the_simulators_own_charge_differs_between_the_revisions(self):
@@ -270,7 +270,7 @@ class DevicePressureWitness(unittest.TestCase):
         fixtures.DeviceObservationTests.setUpClass()
         fixture = fixtures.DeviceObservationTests()
         meta = deepcopy(fixture.metadata)
-        names = ['_none', 'sleeptalk', 'bodyslam', 'protect', 'struggle']
+        names = ['_none', 'sleeptalk', 'bodyslam', 'rest', 'struggle']
         meta['vocabulary']['moves'] = names
         tables = obs.compile_tables(meta, catalog=fixture.catalog)
         self.assertEqual(replay_rules.engine_rules().revision, DECEMBER)
@@ -315,6 +315,26 @@ class PressureSpeciesWitness(unittest.TestCase):
             Path(out, 'pressure_species.json').write_text(json.dumps(report, indent=1))
         print('PRESSURE_SPECIES', json.dumps(report))
         self.assertIn('dusclops', december)
+
+    def test_aerodactyl_follows_each_pins_own_sets(self):
+        """Possible Pressure (some set has it) differs between the pins: Aerodactyl has a Pressure set at April and none at
+        December. pressure_species is the always-Pressure set, so Aerodactyl is in it at neither pin. Each pin's own
+        sets decide that, read from its bound source."""
+        from pokezero.dex import normalize_id
+        from pokezero.own_moves import pressure_species
+
+        def possible(source):
+            return {key for key, universe in source.universes.items()
+                    if any(normalize_id(v.ability or '') == 'pressure' for v in universe.variants)}
+        april, december = bound_source(APRIL), bound_source(DECEMBER)
+        self.assertIn('aerodactyl', possible(april))
+        self.assertNotIn('aerodactyl', possible(december))
+        self.assertEqual(len(possible(april)), 16)
+        self.assertEqual(len(possible(december)), 15)
+        for source in (april, december):
+            self.assertNotIn('aerodactyl', pressure_species(source))
+            self.assertLessEqual(pressure_species(source), possible(source))
+        self.assertEqual(possible(december), set(pressure_species(december)))   # at December, possible == always
 
 
 if __name__ == '__main__':
