@@ -167,7 +167,8 @@ class FullProtocolTail(unittest.TestCase):
         public=replace(public,context=NS(public_materialization_state=state),materialization_payload=payload,
             owner_lines_sha256=hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest())
         inputs=replace(inputs,root=detached,lines=lines)
-        physical=physical._replace(hp=physical.hp.at[0,0,1].set(0),active=physical.active.at[0,0].set(0))
+        # A live game, as map_spec builds it (the transport fixture's stub state keeps empty_state's done=True).
+        physical=physical._replace(hp=physical.hp.at[0,0,1].set(0),active=physical.active.at[0,0].set(0),done=physical.done.at[0].set(False))
         physical=edit(physical)
         def member(name,dead=False):
             return PokemonSpec(id=name,level=100,types=('normal',),base_types=('normal',),hp=0 if dead else 100,maxhp=100,
