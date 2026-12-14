@@ -216,8 +216,9 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
         if any(len(t[name]) != moves_count for name in ("power", "accuracy", "always_hit", "priority")):
             return refuse("TABLE_VOCABULARY_SHAPE", "Move table/vocabulary lengths must agree")
         active = data["active"]
-        forced = [data["forced_switch"][s] or data["hp"][s][active[s]] <= 0 for s in range(2)]
-        replacement = any(forced)
+        requests = _seat_requests(data)
+        forced = [bool(f) for f in requests.forced[0]]
+        replacement = bool(requests.replacement[0])
         live_move = [not replacement and original[s] < 4 for s in range(2)]
         selected = [set() for _ in range(2)]
         participants = [{active[s]} for s in range(2)]
@@ -519,3 +520,12 @@ def plan_for_state(state, index, actions, table, metadata, *, cap, native_input=
             (*actual, ("transitive_kernel_domain", domain)), mapping._freeze(t), metadata, cap)
     except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError) as error:
         return refuse("INVALID_CONSUMER_DOMAIN", str(error))
+
+
+def _seat_requests(data):
+    """gpu_engine.request_law for one sampled host game (lists of the state's fields)."""
+    import numpy as np
+    from types import SimpleNamespace
+    from .request_law import seat_requests
+    names = ("hp", "active", "forced_switch", "queued_switch_target")
+    return seat_requests(SimpleNamespace(**{n: np.asarray(data[n])[None] for n in names if n in data}), xp=np)

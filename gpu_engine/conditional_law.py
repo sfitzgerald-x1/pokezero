@@ -212,7 +212,7 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
         # equality test is used to hide deterministic table divergences.
         mask = action_mask(state, table)
         legal = mask.tolist() if index is None else mask[index].tolist()
-        forced = tuple(bool(data["forced_switch"][s]) or data["hp"][s][data["active"][s]] <= 0 for s in range(2))
+        forced = tuple(bool(f) for f in _seat_requests(data).forced[0])
         if sum(forced) not in (1, 2):
             return refuse("UNSUPPORTED_REPLACEMENT_REQUEST", "One or two requested replacements required")
         replacements = []
@@ -245,3 +245,12 @@ def plan_for_suspension(state, index, actions, table, metadata, *, certificate,
         return refuse("CONSUMER_SOURCE_REFUSED", str(error))
     except (ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
         return refuse("CONDITIONAL_PLAN_REFUSED", str(error))
+
+
+def _seat_requests(data):
+    """gpu_engine.request_law for one sampled host game (lists of the state's fields)."""
+    import numpy as np
+    from types import SimpleNamespace
+    from .request_law import seat_requests
+    names = ("hp", "active", "forced_switch", "queued_switch_target")
+    return seat_requests(SimpleNamespace(**{n: np.asarray(data[n])[None] for n in names if n in data}), xp=np)
