@@ -7,10 +7,10 @@ searches or plays: no existing module imports this one, and the v5 admission poi
 subclasses of anything a v5 consumer accepts, and every public name they expose starts with ``v6_``). See
 docs/v6_contract.md for the exact scope of that refusal.
 
-Descriptors are values of exact built-in types: every string is a printable-ASCII ``str``, every number an exact
-``int`` or ``float``, every sequence a ``tuple``. Each descriptor and each declaration computes its canonical bytes at
-construction, so anything not exact or not serialisable is refused there and nothing it holds can change afterwards. A
-declaration holds its descriptors by value, in order, and its digest covers every field of every descriptor in that
+Descriptors and declarations are immutable value records (tuples) of exact built-in types: every string is a
+printable-ASCII ``str``, every number an exact ``int`` or ``float``, every sequence a ``tuple``. Construction validates
+every field, and so does every reader, in a fixed order (exact type, exact length, the exact type of every field, then
+values), since a tuple subclass can be made without its constructor. A declaration holds its descriptors by value, in order, and its digest covers every field of every descriptor in that
 order, so a reorder, a removal or an in-place edit of any declared block gives a different digest, and ``v6_extend``
 only appends. A field that a later pull request fixes is OPEN: its value is ``None`` and the field is named in
 ``v6_open`` with who fills it. Filling it records a decision in the descriptor (a new digest); it implements nothing. A
@@ -21,13 +21,13 @@ observation (``v6_project_v5``). A non-zero block has no v5 projection and is re
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 import hashlib
 import json
 import math
 import re
 import struct
-from typing import Mapping
+from typing import Mapping, NamedTuple
 
 from . import v5_contract as _v5
 
@@ -109,15 +109,7 @@ def _divisors(value):
     return value
 
 
-@dataclass(frozen=True)
-class V6BlockDescriptor:
-    """One declarable block. Every field is part of the declaration digest.
-
-    ``v6_shape`` is the per-state observation tensor shape (``()`` for a block with no observation data; state and bag
-    blocks are ``(29, columns)`` and may be non-zero only on ``v6_tokens``). ``v6_divisors`` has one positive divisor
-    per float column (``()`` where none applies). ``v6_rank`` is the rank of a low-rank map (0: the block has none).
-    ``v6_open`` lists ``(field, who fills it)`` for every field whose value is ``None``.
-    """
+class _DescriptorFields(NamedTuple):
     v6_name: str
     v6_version: int
     v6_kind: str
@@ -134,94 +126,166 @@ class V6BlockDescriptor:
     v6_initial_weight: str
     v6_open: tuple
 
-    def __post_init__(self):
-        if type(self.v6_status) is not str or self.v6_status not in STATUSES:
-            raise ValueError(LIVE_REFUSAL)
-        if type(self.v6_initial_weight) is not str or self.v6_initial_weight != INITIAL_WEIGHT:
-            raise ValueError('every block starts at zero weight')
-        _ascii(self.v6_name, 'block name')
-        if _NAME.fullmatch(self.v6_name) is None:
-            raise ValueError('block name must be dotted lowercase words')
-        if type(self.v6_version) is not int or self.v6_version < 1:
-            raise ValueError('block version must be a positive integer')
-        if type(self.v6_kind) is not str or self.v6_kind not in _KIND_TABLE:
-            raise ValueError('unknown block kind')
-        if (type(self.v6_carrier) is not str or type(self.v6_entry) is not str
-                or (self.v6_carrier, self.v6_entry) != _KIND_TABLE[self.v6_kind]):
-            raise ValueError('carrier and entry point are fixed by the block kind')
-        tokens = _ints(self.v6_tokens, 'tokens')
-        if tokens != tuple(sorted(set(tokens))) or any(not 0 <= t < V6_TOKENS for t in tokens):
-            raise ValueError('tokens must be sorted, unique positions in 0..28')
-        if (self.v6_kind == 'LABELS') != (not tokens):
-            raise ValueError('a label block enters no token; every other block enters at least one')
-        _strings(self.v6_engine_facts, 'engine facts')
-        self._check_open()
-        if self.v6_columns is not None:
-            _strings(self.v6_columns, 'columns')
-        if self.v6_rules is not None:
-            _strings(self.v6_rules, 'rules')
-        if self.v6_shape is not None:
-            _ints(self.v6_shape, 'shape')
-        if self.v6_divisors is not None:
-            _divisors(self.v6_divisors)
-        if self.v6_rank is not None and (type(self.v6_rank) is not int or self.v6_rank < 0):
-            raise ValueError('rank must be a non-negative integer (0: no low-rank map)')
-        if self.v6_rank and self.v6_kind != 'SLOT':
-            raise ValueError('only a slot block has a low-rank map')
-        self._check_shape()
-        object.__setattr__(self, '_v6_bytes', _canonical(self._payload()))
 
-    def _check_open(self):
-        entries = self.v6_open
-        if type(entries) is not tuple or any(type(e) is not tuple or len(e) != 2 for e in entries):
-            raise ValueError('open fields are a tuple of (field, filler) pairs')
-        for field_name, filler in entries:
-            _ascii(field_name, 'open field')
-            _ascii(filler, 'open-field filler')
-        names = tuple(e[0] for e in entries)
-        if any(f not in OPENABLE for f in names) or names != tuple(f for f in OPENABLE if f in names):
-            raise ValueError('open fields must be distinct openable fields, in field order')
-        for name in OPENABLE:
-            if (getattr(self, name) is None) != (name in names):
-                raise ValueError('a field is None exactly when it is listed as open: ' + name)
+# The exact primitive type of every descriptor field, in field order (``None`` admitted only where a field is openable
+# or, for the rank, may be open).
+_DESCRIPTOR_TYPES = (('v6_name', (str,)), ('v6_version', (int,)), ('v6_kind', (str,)), ('v6_carrier', (str,)),
+                     ('v6_entry', (str,)), ('v6_tokens', (tuple,)), ('v6_shape', (tuple, type(None))),
+                     ('v6_columns', (tuple, type(None))), ('v6_divisors', (tuple, type(None))),
+                     ('v6_rank', (int, type(None))), ('v6_rules', (tuple, type(None))), ('v6_engine_facts', (tuple,)),
+                     ('v6_status', (str,)), ('v6_initial_weight', (str,)), ('v6_open', (tuple,)))
+DESCRIPTOR_REFUSAL = 'a block descriptor must be an intact, exact V6BlockDescriptor'
+_TYPE_MESSAGES = {'v6_name': 'block name ' + ASCII_REFUSAL, 'v6_version': 'block version must be a positive integer',
+                  'v6_kind': 'unknown block kind', 'v6_carrier': 'carrier and entry point are fixed by the block kind',
+                  'v6_entry': 'carrier and entry point are fixed by the block kind',
+                  'v6_tokens': 'tokens must be a tuple of exact integers',
+                  'v6_shape': 'shape must be a tuple of exact integers', 'v6_columns': 'columns must be a tuple of strings',
+                  'v6_divisors': 'divisors must be a tuple of floats',
+                  'v6_rank': 'rank must be a non-negative integer (0: no low-rank map)',
+                  'v6_rules': 'rules must be a tuple of strings', 'v6_engine_facts': 'engine facts must be a tuple of strings',
+                  'v6_status': LIVE_REFUSAL, 'v6_initial_weight': 'every block starts at zero weight',
+                  'v6_open': 'open fields are a tuple of (field, filler) pairs'}
 
-    def _check_shape(self):
-        carrier, shape, columns, divisors = self.v6_carrier, self.v6_shape, self.v6_columns, self.v6_divisors
-        if carrier not in OBSERVATION_CARRIERS:
-            if shape is not None and shape != ():
-                raise ValueError('a block without observation data has shape ()')
-            if divisors is not None and divisors != ():
-                raise ValueError('a block without observation data has no divisors')
-            return
-        if shape is not None and (not shape or any(d <= 0 for d in shape)):
-            raise ValueError('an observation block has a non-empty positive shape')
-        if carrier in ('v6_state', 'v6_bag') and shape is not None and (len(shape) != 2 or shape[0] != V6_TOKENS):
-            raise ValueError('state and bag blocks are (29, columns)')
-        if shape is not None and columns is not None and shape[-1] != len(columns):
-            raise ValueError('the last dimension is one per column')
-        if carrier == 'v6_bag':
-            if divisors is not None and divisors != ():
-                raise ValueError('name columns have no divisors')
-        elif divisors is not None and columns is not None and len(divisors) != len(columns):
-            raise ValueError('one divisor per float column')
 
-    def _payload(self):
-        return {'name': self.v6_name, 'version': self.v6_version, 'kind': self.v6_kind, 'carrier': self.v6_carrier,
-                'entry': self.v6_entry, 'tokens': list(self.v6_tokens),
-                'shape': None if self.v6_shape is None else list(self.v6_shape),
-                'columns': None if self.v6_columns is None else list(self.v6_columns),
-                'divisors': None if self.v6_divisors is None else list(self.v6_divisors),
-                'rank': self.v6_rank, 'rules': None if self.v6_rules is None else list(self.v6_rules),
-                'engine_facts': list(self.v6_engine_facts), 'status': self.v6_status,
-                'initial_weight': self.v6_initial_weight, 'open': [list(e) for e in self.v6_open]}
+def _checked_descriptor(value):
+    """Every reader's check of a descriptor, in this order: exact type; exact length before any field is read; the
+    exact primitive type of every field; then the values. Returns the descriptor."""
+    if type(value) is not V6BlockDescriptor:
+        raise ValueError(DESCRIPTOR_REFUSAL + ': exact V6BlockDescriptor required, not ' + type(value).__name__)
+    if tuple.__len__(value) != len(_DESCRIPTOR_TYPES):
+        raise ValueError(DESCRIPTOR_REFUSAL + ': it holds the wrong number of fields')
+    for index, (name, kinds) in enumerate(_DESCRIPTOR_TYPES):
+        if type(tuple.__getitem__(value, index)) not in kinds:
+            raise ValueError(f'{_TYPE_MESSAGES[name]} ({DESCRIPTOR_REFUSAL}: {name} is a '
+                             f'{type(tuple.__getitem__(value, index)).__name__})')
+    if value.v6_status not in STATUSES:
+        raise ValueError(LIVE_REFUSAL)
+    if value.v6_initial_weight != INITIAL_WEIGHT:
+        raise ValueError('every block starts at zero weight')
+    _ascii(value.v6_name, 'block name')
+    if _NAME.fullmatch(value.v6_name) is None:
+        raise ValueError('block name must be dotted lowercase words')
+    if value.v6_version < 1:
+        raise ValueError('block version must be a positive integer')
+    if value.v6_kind not in _KIND_TABLE:
+        raise ValueError('unknown block kind')
+    if (value.v6_carrier, value.v6_entry) != _KIND_TABLE[value.v6_kind]:
+        raise ValueError('carrier and entry point are fixed by the block kind')
+    tokens = _ints(value.v6_tokens, 'tokens')
+    if tokens != tuple(sorted(set(tokens))) or any(not 0 <= t < V6_TOKENS for t in tokens):
+        raise ValueError('tokens must be sorted, unique positions in 0..28')
+    if (value.v6_kind == 'LABELS') != (not tokens):
+        raise ValueError('a label block enters no token; every other block enters at least one')
+    _strings(value.v6_engine_facts, 'engine facts')
+    _check_open(value)
+    if value.v6_columns is not None:
+        _strings(value.v6_columns, 'columns')
+    if value.v6_rules is not None:
+        _strings(value.v6_rules, 'rules')
+    if value.v6_shape is not None:
+        _ints(value.v6_shape, 'shape')
+    if value.v6_divisors is not None:
+        _divisors(value.v6_divisors)
+    if value.v6_rank is not None and value.v6_rank < 0:
+        raise ValueError('rank must be a non-negative integer (0: no low-rank map)')
+    if value.v6_rank and value.v6_kind != 'SLOT':
+        raise ValueError('only a slot block has a low-rank map')
+    _check_shape(value)
+    return value
 
-    def _verified_bytes(self):
-        """Re-validate every field through the constructor and require the bytes computed at construction: a value
-        forced in after construction is refused, never hashed."""
-        fresh = V6BlockDescriptor(**{f.name: getattr(self, f.name) for f in fields(V6BlockDescriptor)})
-        if fresh._v6_bytes != self._v6_bytes:
-            raise ValueError('descriptor changed after construction')
-        return self._v6_bytes
+
+def _check_open(value):
+    entries = value.v6_open
+    if any(type(e) is not tuple or len(e) != 2 for e in entries):
+        raise ValueError('open fields are a tuple of (field, filler) pairs')
+    for field_name, filler in entries:
+        _ascii(field_name, 'open field')
+        _ascii(filler, 'open-field filler')
+    names = tuple(e[0] for e in entries)
+    if any(f not in OPENABLE for f in names) or names != tuple(f for f in OPENABLE if f in names):
+        raise ValueError('open fields must be distinct openable fields, in field order')
+    for name in OPENABLE:
+        if (getattr(value, name) is None) != (name in names):
+            raise ValueError('a field is None exactly when it is listed as open: ' + name)
+
+
+def _check_shape(value):
+    carrier, shape, columns, divisors = value.v6_carrier, value.v6_shape, value.v6_columns, value.v6_divisors
+    if carrier not in OBSERVATION_CARRIERS:
+        if shape is not None and shape != ():
+            raise ValueError('a block without observation data has shape ()')
+        if divisors is not None and divisors != ():
+            raise ValueError('a block without observation data has no divisors')
+        return
+    if shape is not None and (not shape or any(d <= 0 for d in shape)):
+        raise ValueError('an observation block has a non-empty positive shape')
+    if carrier in ('v6_state', 'v6_bag') and shape is not None and (len(shape) != 2 or shape[0] != V6_TOKENS):
+        raise ValueError('state and bag blocks are (29, columns)')
+    if shape is not None and columns is not None and shape[-1] != len(columns):
+        raise ValueError('the last dimension is one per column')
+    if carrier == 'v6_bag':
+        if divisors is not None and divisors != ():
+            raise ValueError('name columns have no divisors')
+    elif divisors is not None and columns is not None and len(divisors) != len(columns):
+        raise ValueError('one divisor per float column')
+
+
+def _descriptor_payload(value):
+    return {'name': value.v6_name, 'version': value.v6_version, 'kind': value.v6_kind, 'carrier': value.v6_carrier,
+            'entry': value.v6_entry, 'tokens': list(value.v6_tokens),
+            'shape': None if value.v6_shape is None else list(value.v6_shape),
+            'columns': None if value.v6_columns is None else list(value.v6_columns),
+            'divisors': None if value.v6_divisors is None else list(value.v6_divisors),
+            'rank': value.v6_rank, 'rules': None if value.v6_rules is None else list(value.v6_rules),
+            'engine_facts': list(value.v6_engine_facts), 'status': value.v6_status,
+            'initial_weight': value.v6_initial_weight, 'open': [list(e) for e in value.v6_open]}
+
+
+class V6BlockDescriptor(_DescriptorFields):
+    """One declarable block: an immutable value record (a tuple of exact primitives). Every field is part of the
+    declaration digest. Construction validates every field; so does every reader (``_checked_descriptor``), since a
+    tuple subclass can also be made without its constructor.
+
+    ``v6_shape`` is the per-state observation tensor shape (``()`` for a block with no observation data; state and bag
+    blocks are ``(29, columns)`` and may be non-zero only on ``v6_tokens``). ``v6_divisors`` has one positive divisor
+    per float column (``()`` where none applies). ``v6_rank`` is the rank of a low-rank map (0: the block has none).
+    ``v6_open`` lists ``(field, who fills it)`` for every field whose value is ``None``.
+    """
+    __slots__ = ()
+
+    def __new__(cls, v6_name, v6_version, v6_kind, v6_carrier, v6_entry, v6_tokens, v6_shape, v6_columns, v6_divisors,
+                v6_rank, v6_rules, v6_engine_facts, v6_status, v6_initial_weight, v6_open):
+        value = tuple.__new__(cls, (v6_name, v6_version, v6_kind, v6_carrier, v6_entry, v6_tokens, v6_shape,
+                                    v6_columns, v6_divisors, v6_rank, v6_rules, v6_engine_facts, v6_status,
+                                    v6_initial_weight, v6_open))
+        _checked_descriptor(value)
+        _canonical(_descriptor_payload(value))   # anything not serialisable is refused here
+        return value
+
+    @classmethod
+    def _make(cls, iterable):
+        return cls(*iterable)
+
+    def _replace(self, **changes):
+        """A new descriptor with these fields changed, through the validating constructor."""
+        _checked_descriptor(self)
+        unknown = set(changes) - set(self._fields)
+        if unknown:
+            raise ValueError('not descriptor fields: ' + repr(sorted(unknown)))
+        return V6BlockDescriptor(**{**{name: getattr(self, name) for name in self._fields}, **changes})
+
+    def __eq__(self, other):
+        return type(other) is type(self) and tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    __hash__ = tuple.__hash__
+
+    @property
+    def _v6_bytes(self):
+        """The canonical bytes of this descriptor, after checking it."""
+        return _canonical(_descriptor_payload(_checked_descriptor(self)))
 
     @property
     def v6_key(self):
@@ -238,7 +302,7 @@ class V6BlockDescriptor:
         return DTYPES.get(self.v6_carrier)
 
     def v6_payload(self):
-        """The descriptor as plain JSON values (open fields as null), decoded from the bytes computed at construction."""
+        """The descriptor as plain JSON values (open fields as null)."""
         return json.loads(self._v6_bytes)
 
 
@@ -248,59 +312,123 @@ def _base_identity():
             'contract_descriptor_sha256': _v5._sha(_v5.contract_descriptor())}
 
 
-@dataclass(frozen=True, eq=False)
-class V6Declaration:
-    """An ordered, frozen tuple of block descriptors, held by value. One version per block name. May be empty (the v5
-    identity case). Grows only by ``v6_extend``, which appends. Its canonical bytes and digest are computed at
-    construction.
+def _base_text():
+    return _canonical(_base_identity()).decode('ascii')
 
-    Equality is identity equality: two declarations are equal exactly when their digests are equal, which covers the v5
-    base as well as the blocks. ``v6_same_blocks`` compares the block lists alone.
 
-    Revalidation (the bytes and digest re-derived from the blocks and the current v5 base, and compared with those
-    computed at construction) happens at these operations only: constructing a declaration, constructing a
-    ``V6Observation``, ``v6_contract_descriptor``, ``v6_extend`` and ``v6_is_extension_of``. Attribute reads and the
-    payload, key, lookup and layout accessors return what is held without revalidating."""
+def _checked_base_text(base):
+    """A declaration's v5 base, held as text: the canonical JSON of an object with exactly the three base fields, each a
+    printable-ASCII string. Whether it is the CURRENT base is checked separately, at use."""
+    _ascii(base, 'v5 base')
+    try:
+        parsed = json.loads(base)
+    except ValueError:
+        raise ValueError(DECLARATION_REFUSAL + ': its v5 base is not canonical JSON') from None
+    if type(parsed) is not dict or set(parsed) != set(_base_identity()) or any(type(v) is not str for v in parsed.values()):
+        raise ValueError(DECLARATION_REFUSAL + ': its v5 base does not have the three base fields')
+    for value in parsed.values():
+        _ascii(value, 'v5 base field')
+    if _canonical(parsed).decode('ascii') != base:
+        raise ValueError(DECLARATION_REFUSAL + ': its v5 base is not canonical JSON')
+
+
+class _DeclarationFields(NamedTuple):
     v6_blocks: tuple
+    v6_base: str
 
-    def __post_init__(self):
-        if type(self.v6_blocks) is not tuple:
-            raise ValueError('a declaration is a tuple of block descriptors')
-        if any(type(b) is not V6BlockDescriptor for b in self.v6_blocks):
+
+DECLARATION_REFUSAL = 'declaration changed after construction'
+
+
+def _checked_declaration(value, *, current_base=True):
+    """Every reader's check of a declaration, in this order: exact type; exact length before any field is read; the
+    exact type of each field; then each block (``_checked_descriptor``), unique names and, unless asked otherwise,
+    the v5 base it was built over being the current one."""
+    if type(value) is not V6Declaration:
+        raise ValueError(DECLARATION_REFUSAL + ': exact V6Declaration required, not ' + type(value).__name__)
+    if tuple.__len__(value) != 2:
+        raise ValueError(DECLARATION_REFUSAL + ': it holds the wrong number of fields')
+    blocks, base = tuple.__getitem__(value, 0), tuple.__getitem__(value, 1)
+    if type(blocks) is not tuple:
+        raise ValueError('a declaration is a tuple of block descriptors')
+    if type(base) is not str:
+        raise ValueError(DECLARATION_REFUSAL + ': its v5 base is a ' + type(base).__name__)
+    _checked_base_text(base)
+    for block in blocks:
+        if type(block) is not V6BlockDescriptor:
             raise ValueError('a declaration holds exact V6BlockDescriptor values')
-        names = [b.v6_name for b in self.v6_blocks]
-        if len(set(names)) != len(names):
-            raise ValueError('a block name may appear once per declaration')
-        payload = {'schema': V6_DECLARATION_SCHEMA, 'observation_schema': OBSERVATION_SCHEMA_VERSION_V6,
-                   'training_schema': TRAINING_CONTRACT_SCHEMA_V6, 'base': _base_identity(),
-                   'blocks': [json.loads(b._verified_bytes()) for b in self.v6_blocks]}
-        encoded = _canonical(payload)
-        object.__setattr__(self, '_v6_bytes', encoded)
-        object.__setattr__(self, '_v6_digest', hashlib.sha256(encoded).hexdigest())
+        _checked_descriptor(block)
+    names = [b.v6_name for b in blocks]
+    if len(set(names)) != len(names):
+        raise ValueError('a block name may appear once per declaration')
+    if current_base and base != _base_text():
+        raise ValueError(DECLARATION_REFUSAL + ': it was built over another v5 base')
+    return value
 
-    def _verified(self):
-        """This declaration, after re-deriving its bytes and digest from its blocks as they are now and from the current
-        v5 base; refuses any difference from the bytes and digest held (a change made after construction, or a
-        declaration built over another v5 base)."""
-        if type(self) is not V6Declaration:
-            raise ValueError('declaration changed after construction')
-        fresh = V6Declaration(self.v6_blocks)
-        if fresh._v6_bytes != self._v6_bytes or fresh._v6_digest != self._v6_digest:
-            raise ValueError('declaration changed after construction')
-        return self
+
+class V6Declaration(_DeclarationFields):
+    """An ordered tuple of block descriptors over one v5 base, as an immutable value record. One version per block
+    name. May be empty (the v5 identity case). Grows only by ``v6_extend``, which appends. ``V6Declaration(blocks)``
+    records the current v5 base; its digest covers the base and every field of every block, in order.
+
+    Equality is value equality of the exact type: blocks and v5 base (so two declarations are equal exactly when their
+    digests are equal). ``v6_same_blocks`` compares the block lists alone.
+
+    Revalidation (exact type, length, field types, every block, and the v5 base being the current one) happens at
+    these operations: constructing a declaration (the base check excepted, so an unpickled declaration over another
+    base exists, compares unequal and is refused at use), constructing a ``V6Observation``, ``v6_contract_descriptor``,
+    ``v6_extend`` and ``v6_is_extension_of``. The payload, digest, layout and same-blocks accessors, which emit or
+    compare an identity, run every check except the current-base one first; attribute reads and the key and lookup
+    accessors read what is held."""
+    __slots__ = ()
+
+    def __new__(cls, v6_blocks, v6_base=None):
+        value = tuple.__new__(cls, (v6_blocks, _base_text() if v6_base is None else v6_base))
+        _checked_declaration(value, current_base=False)
+        _canonical(value._payload())
+        return value
+
+    @classmethod
+    def _make(cls, iterable):
+        return cls(*iterable)
+
+    def _replace(self, **changes):
+        """A new declaration with these fields changed, through the validating constructor."""
+        _checked_declaration(self, current_base=False)
+        unknown = set(changes) - set(self._fields)
+        if unknown:
+            raise ValueError('not declaration fields: ' + repr(sorted(unknown)))
+        return V6Declaration(**{**{name: getattr(self, name) for name in self._fields}, **changes})
 
     def __eq__(self, other):
-        if type(other) is not V6Declaration:
-            return NotImplemented
-        return self._v6_digest == other._v6_digest
+        return type(other) is type(self) and tuple.__eq__(self, other)
 
-    def __hash__(self):
-        return hash(self._v6_digest)
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    __hash__ = tuple.__hash__
+
+    def _payload(self):
+        return {'schema': V6_DECLARATION_SCHEMA, 'observation_schema': OBSERVATION_SCHEMA_VERSION_V6,
+                'training_schema': TRAINING_CONTRACT_SCHEMA_V6, 'base': json.loads(self.v6_base),
+                'blocks': [_descriptor_payload(b) for b in self.v6_blocks]}
+
+    @property
+    def _v6_bytes(self):
+        """The canonical bytes, after every reader's check except the current-base one (a declaration restored from
+        another v5 base still has its own identity; it is refused at use)."""
+        return _canonical(_checked_declaration(self, current_base=False)._payload())
+
+    def _verified(self):
+        """This declaration, after every reader's check, including that its v5 base is the current one."""
+        return _checked_declaration(self)
 
     def v6_same_blocks(self, other):
         """True when ``other`` holds the same descriptors in the same order, whatever v5 base each was built over."""
         if type(other) is not V6Declaration:
             raise ValueError('a V6Declaration is required')
+        _checked_declaration(self, current_base=False)
+        _checked_declaration(other, current_base=False)
         return self.v6_blocks == other.v6_blocks
 
     def v6_payload(self):
@@ -308,9 +436,9 @@ class V6Declaration:
 
     @property
     def v6_digest(self):
-        """SHA-256 of the canonical declaration payload, computed at construction: the identity of this exact ordered
-        block list over this exact v5 base."""
-        return self._v6_digest
+        """SHA-256 of the canonical declaration payload: the identity of this exact ordered block list over this exact
+        v5 base."""
+        return hashlib.sha256(self._v6_bytes).hexdigest()
 
     @property
     def v6_keys(self):
@@ -324,8 +452,8 @@ class V6Declaration:
 
     def v6_extend(self, *blocks):
         """A new declaration: these blocks appended after every declared block. Nothing is renumbered or replaced. The
-        receiver is revalidated first, so a declaration built over another v5 base, or changed after construction,
-        cannot be carried onto the current base by extending it."""
+        receiver is revalidated first, so a declaration built over another v5 base, or not intact, cannot be carried
+        onto the current base by extending it."""
         self._verified()
         return V6Declaration(self.v6_blocks + tuple(blocks))
 
@@ -344,6 +472,7 @@ class V6Declaration:
         shape, since the blocks after it would have no fixed position."""
         if carrier not in OBSERVATION_CARRIERS:
             raise ValueError('only observation carriers are packed')
+        _checked_declaration(self, current_base=False)
         layout, offset = [], 0
         for block in self.v6_blocks:
             if block.v6_carrier != carrier:
@@ -605,8 +734,12 @@ V0_CATALOGUE = (
 
 
 def v0_catalogue_block(key):
-    """A catalogue descriptor by key (for example ``'state.hail.v1'``)."""
+    """A catalogue descriptor by key (for example ``'state.hail.v1'``), after checking the registry container and the
+    descriptor it returns."""
+    if type(V0_CATALOGUE) is not tuple:
+        raise ValueError('the V0 catalogue is a tuple of descriptors')
     for block in V0_CATALOGUE:
+        _checked_descriptor(block)
         if block.v6_key == key:
             return block
     raise ValueError('not in the V0 catalogue: ' + repr(key))

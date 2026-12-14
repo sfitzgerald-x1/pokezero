@@ -92,7 +92,7 @@ def with_blocks(**changes):
     blocks = []
     for block in v6.V0_CATALOGUE:
         change = changes.get(block.v6_key.replace('.', '_'))
-        blocks.append(dataclasses.replace(block, **change) if change else block)
+        blocks.append(block._replace(**change) if change else block)
     return v6.V6Declaration(tuple(blocks))
 
 
@@ -338,11 +338,12 @@ class DerivationTests(RefusalAssertions, unittest.TestCase):
             self.assertEqual(blocks['state.hail.v1'][0, 22, 0], ref.quotient_table()[int(divisor), 1])
 
     def test_a_declaration_the_contract_refuses_is_refused(self):
-        """The declaration's identity is the contract's: one whose digest was forced to the catalogue's is refused
-        by the contract's revalidation, so it can never reach the catalogue's cached derivation."""
+        """The declaration's identity is the contract's: a declaration the contract refuses (here the catalogue over
+        another v5 base) is refused by the contract's revalidation before any derivation is cached or read."""
         ref.projectable()   # the catalogue's derivation is cached
-        forged = reopened_declaration()
-        object.__setattr__(forged, '_v6_digest', ref._CATALOGUE.v6_digest)
+        other_base = ref._CATALOGUE.v6_base.replace(ref._CATALOGUE.v6_payload()['base']['contract_descriptor_sha256'],
+                                                    'f' * 64)
+        forged = v6.V6Declaration(ref._CATALOGUE.v6_blocks, other_base)
         for name, project in self.projectors()[:2]:
             self.assertRefuses(ValueError, 'declaration changed after construction', project, forged,
                                {'taunt_turns': VALUES['taunt_turns']}, np.ones((2, 12), bool), batch=2)
