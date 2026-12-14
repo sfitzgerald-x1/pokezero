@@ -793,8 +793,45 @@ class PairObserver:
             tuple(R.DEV_KINDS.index(r['dev']['kind']) if r['dev']['kind'] in R.DEV_KINDS else -1 for r in rows),
             tuple(tuple(r['dev']['legal']) for r in rows), {'D': facts_d, 'W': tuple(facts_w)}, None)
         self.boundary_list.append(boundary)
-        for hook in self.hooks:
-            self.hook_rows.extend(hook.observe(boundary) or ())
+
+    def run_hooks(self, first_ineligible):
+        """Hand every boundary before the first post-divergence step to the hooks, in step order (the anchors replay
+        the log across consecutive boundaries, so they stop at the first post-divergence boundary)."""
+        for boundary in self.boundary_list:
+            if boundary.step >= first_ineligible:
+                break
+            for hook in self.hooks:
+                self.hook_rows.extend(hook.observe(boundary) or ())
+
+    def terminal_boundary(self, step, battle, requests):
+        """The Boundary after the last decided request: D facts from the final carry; W facts from each owner's
+        fold state after the remaining channel lines (no request, so no view and no model-visible columns)."""
+        import jax
+        import jax.numpy as j
+        from . import a2_facts
+        from .effect_probe_device import wire_lines
+        rd = self.readers
+        law_on = rd.recipe['set_posterior_law'] is not None
+        carry = self.lane.carry
+        live = np.asarray(carry.status) == 0
+        requested, _, observations, _ = rd.observe(carry.state, carry.public, j.asarray(live))
+        trackers = jax.device_get(carry.public)
+        lines = (list(self.delta[0]), list(self.delta[1]))
+        facts_d, facts_w = [], []
+        for o in (0, 1):
+            facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
+                                            self.vocab, rd.catalog, item_held_written=law_on))
+            refusal = self.streams[o].feed(wire_lines(lines[o]))
+            state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
+            facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
+                                            item_held_written=law_on, refusal=refusal))
+        self.delta = [[], []]
+        request = (requests.get('p1'), requests.get('p2'))
+        boundary = R.Boundary(self.source, self.case, int(step), battle, request, lines, self.physical_species,
+                              tuple(bool(x) for x in np.asarray(requested)[0]), (-1, -1), ((), ()),
+                              {'D': tuple(facts_d), 'W': tuple(facts_w)}, None)
+        self.boundary_list.append(boundary)
+        return boundary
 
 
 class _Advance(NamedTuple):
@@ -1015,6 +1052,11 @@ class BridgeWorker:
         rows = decision_rows(obs, identity_ok=identity_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
         diverged = first_ineligible <= (record['request_steps'] or 0) and reason is not None
+        snap = obs.last_snapshot
+        obs.terminal_boundary(record['request_steps'] or 0, None if snap is None else snap.bridge_snapshot.get('battle'),
+                              {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
+        if identity_ok:
+            obs.run_hooks(first_ineligible if diverged else (record['request_steps'] or 0) + 1)
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
                               fault=self.fault, source_tree=self.source_tree, post_divergence=diverged)
         counts = Counter(r['class'] for r in rows)
@@ -1169,6 +1211,9 @@ class WitnessWorker:
         obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}})
         first_ineligible = steps if first_divergence is None else min(first_divergence, steps)
         display_ok = not obs.display_violations
+        obs.terminal_boundary(steps, battle, {'p1': requests[0], 'p2': requests[1]})
+        if display_ok:
+            obs.run_hooks(first_ineligible if first_divergence is not None else steps + 1)
         rows = decision_rows(obs, identity_ok=display_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
         rows += terminal_rows(obs, identity_ok=display_ok, request_steps=steps, fault=self.fault,
@@ -1245,6 +1290,7 @@ def main(argv=None):
     p.add_argument('--out', required=True)
     p.add_argument('--workers', type=int, default=1)
     p.add_argument('--anchors', action='store_true', help='run the simulator-truth anchors on every boundary')
+    p.add_argument('--capabilities', default=None, help='reader capability manifest (JSON) the anchors require')
     p.add_argument('--execution', default='eager', choices=('eager', 'compiled'),
                    help='eager (default; CPU): every jitted function op by op; compiled: on an accelerator')
     p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
@@ -1307,7 +1353,9 @@ def main(argv=None):
             return []
         from . import a2_anchors, a2_anchors_more
         source = 'bridge' if case.startswith('pair:') else 'witness'
-        return [a2_anchors.AnchorTracker(case, manifest, source=source, fault=a.fault, source_tree=source_tree),
+        capabilities = json.loads(Path(a.capabilities).read_text()) if a.capabilities else None
+        return [a2_anchors.AnchorTracker(case, manifest, capabilities=capabilities, source=source, fault=a.fault,
+                                         source_tree=source_tree),
                 a2_anchors_more.MoreAnchorTracker(case, manifest, fault=a.fault, source_tree=source_tree)]
 
     def flush_boundaries(observer):
