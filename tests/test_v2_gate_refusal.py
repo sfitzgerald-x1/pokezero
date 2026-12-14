@@ -172,7 +172,9 @@ class ReceiptTests(unittest.TestCase):
             raw = json.dumps(receipt, sort_keys=True, separators=(',', ':'))
             (folder / f'{ATTEMPT}-c1-rank0.json').write_text(raw)                         # name differs from content
             duplicate = raw.replace('"attempt":', '"attempt":"x","attempt":', 1)            # repeated member
-            (folder / f'{ATTEMPT}-c7-rank1.json').write_text(duplicate.replace('"rank":0', '"rank":1'))
+            head, _, tail = duplicate.rpartition('"rank":0')                             # the receipt's own rank
+            (folder / f'{ATTEMPT}-c7-rank1.json').write_text(head + '"rank":1' + tail)
+            self.assertTrue(gr.checked_receipt(json.loads(head + '"rank":1' + tail)))    # valid but for the repetition
             (folder / 'notes.txt').write_text('x')
             valid, invalid, _ = gr.read_receipts(out)
             self.assertEqual([name for name, _ in valid], [path.name])
