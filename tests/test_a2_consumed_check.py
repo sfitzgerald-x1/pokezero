@@ -522,3 +522,10 @@ def refuses_any(code, items, fn):
         fn()
     assert raised.value.code == code and raised.value.item in items, str(raised.value)
     return raised.value
+
+
+def test_a_p_owner_refused_at_construction_leaves_the_count_short(real, env):
+    seal = CC.check_consumed(consumed(real), env.reg)
+    seal.check_p_owner(SimpleNamespace(backend=None, refusal=dict(reason='x'), owner='p1', case='t'))
+    record = seal.final(p_owners_expected=1)
+    assert not record['complete'] and record['p_owners_checked'] == 0

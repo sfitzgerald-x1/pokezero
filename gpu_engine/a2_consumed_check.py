@@ -405,10 +405,15 @@ class Seal:
         """One P owner just built: its env's effective dex, belief set source, vocabulary, Node and contract are the
         ones checked for W (the same objects, or for the source the lineage's content)."""
         c = self.consumed
-        env = owner.backend.env
         record = dict(case=str(case if case is not None else getattr(owner, 'case', None)),
                       owner=getattr(owner, 'owner', None), items={})
         self.p_owners.append(record)
+        if getattr(owner, 'backend', None) is None:
+            # P refused at construction (its sticky refusal is the runner's to record): nothing was consumed, nothing
+            # is checked, and the count stays short, so the run is not complete.
+            record['not_built'] = str((getattr(owner, 'refusal', None) or {}).get('reason', 'no backend'))[:500]
+            return record
+        env = owner.backend.env
         self._owners.append((owner, record))
         key = f'p{len(self.p_owners) - 1}'
 
