@@ -73,6 +73,51 @@ def _columns_for(view, catalog, token, moves, *, opponent, item_held_written):
     return pp, valid, held, sleep
 
 
+def lanes(words):
+    """Sorted lane indices set in a list of uint32 words (word i bit j is lane 32*i + j)."""
+    if words is None:
+        return None
+    return tuple(32 * i + b for i, w in enumerate(words) for b in range(32) if (int(w) >> b) & 1)
+
+
+def _belief_facts(carry):
+    """The 1.3 belief fields from a reader's carry dictionary (effect_probe_device.device_view / b2_side)."""
+    if 'belief_hard' not in carry:
+        return {}
+    pin = carry.get('belief_pin'); vpin = carry.get('visible_pin')
+    conflicts = carry.get('belief_conflicts')
+    return dict(belief_hard=lanes(carry.get('belief_hard')), visible_hard=lanes(carry.get('visible_hard')),
+                belief_pin=None if pin is None else {'active': bool(pin[1]), 'lanes': lanes(pin[0])},
+                visible_pin=None if vpin is None else {'active': bool(vpin[1]), 'lanes': lanes(vpin[0])},
+                belief_conflicts=None if conflicts is None else int(sum(int(w) for w in conflicts)))   # a stored count
+
+
+TAIL_OFFSET = 16          # the tail token of opponent token 7+i is 23+i
+
+
+def law_posterior(view, token):
+    """The set-posterior tail token of an opponent token (v5_observation._append_device: numeric [0,64) the
+    posterior weights, [64,128) the prior, then prior valid count/64, support count/64, reason/3, conflict)."""
+    if view is None or token is None or token + TAIL_OFFSET >= view['numeric_features'].shape[0]:
+        return None
+    row = np.asarray(view['numeric_features'][token + TAIL_OFFSET], np.float64)
+    weights, prior = row[:64], row[64:128]
+    return {'token': int(token + TAIL_OFFSET), 'support': tuple(int(i) for i in np.flatnonzero(weights > 0)),
+            'weights': tuple(float(np.float32(x)) for x in weights), 'prior': tuple(float(np.float32(x)) for x in prior),
+            'prior_valid_count': int(round(row[128] * 64)), 'support_count': int(round(row[129] * 64)),
+            'conflict': bool(row[131] > 0), 'reason': int(round(row[130] * 3))}
+
+
+def _opponent_beliefs(carry, view, token):
+    out = _belief_facts(carry)
+    posterior = law_posterior(view, token)
+    out['law_posterior'] = posterior
+    # The materialised effective lanes, as the model sees them: the tail's support (the effective mask it was
+    # admitted against, v5_observation: posterior_mask == effective).
+    out['belief_effective'] = None if posterior is None else posterior['support']
+    return out
+
+
 def _mon(carry, side, physical_species, view, catalog, tokens, *, opponent, item_held_written, knocked):
     species = carry['species']
     token = token_of(view, catalog, tokens, species)
@@ -82,7 +127,8 @@ def _mon(carry, side, physical_species, view, catalog, tokens, *, opponent, item
     return R.MonFacts(physical_index(physical_species, side, species), species, moves, pp, valid,
         tuple(carry.get('copied_slots', ())), held, carry['shown_item'], bool(carry['item_removed']), knocked,
         (int(carry['sleep_turns']), int(carry['sleep_skipped_turns']), bool(carry['rest_sleep']),
-         int(carry['sleep_cant_pending'])), sleep, carry['status'])
+         int(carry['sleep_cant_pending'])), sleep, carry['status'], **(_opponent_beliefs(carry, view, token)
+                                                                         if opponent else {}))
 
 
 def _side_facts(mons, side, physical_species, view, catalog, observer, *, item_held_written, knocked_of):

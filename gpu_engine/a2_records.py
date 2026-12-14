@@ -3,8 +3,8 @@
 Every reader view, simulator anchor, ownership row and evaluator uses these types. This module imports no fold, hook,
 encoder or simulator module, so anchors and evaluators can import it without importing a reader.
 
-Schema version 1.2 (1.1: ActiveFacts, PublicFacts.active; step = the request decided at the boundary;
-1.2: PublicFacts.sleep_clause).
+Schema version 1.3 (1.1: ActiveFacts, PublicFacts.active; step = the request decided at the boundary;
+1.2: PublicFacts.sleep_clause; 1.3: opponent belief and set-posterior facts on MonFacts).
 
 Readers:
 - D: the device training path, the same callables the training collectors call;
@@ -47,6 +47,15 @@ class MonFacts(NamedTuple):       # ONE reader's public view of ONE Pokemon, by 
     sleep_raw: tuple              # (sleep_turns:int, skipped:int, rest:bool, pending:int) carry-level counters
     sleep_cols: tuple             # (SLEEP_TURNS, REST_SLEEP, WAKE_KNOWN) model column values (float)
     status: str                   # '', 'slp', 'par', ...
+    # 1.3, filled for OPPONENT Pokemon (None elsewhere); lanes are the catalog's source-order variant lanes:
+    belief_hard: object = None    # sorted tuple of lanes set in the raw hard mask
+    visible_hard: object = None   # the same, from the visible cached copy
+    belief_effective: object = None  # the materialised effective lanes
+    belief_pin: object = None     # {'active': bool, 'lanes': tuple}
+    visible_pin: object = None    # {'active': bool, 'lanes': tuple}
+    belief_conflicts: object = None  # int
+    law_posterior: object = None  # {'token', 'support', 'weights', 'prior', 'prior_valid_count', 'support_count',
+                                  #  'conflict', 'reason'} from the set-posterior tail token of this Pokemon
 
 
 class ActiveFacts(NamedTuple):    # ONE reader's view of ONE side's ACTIVE Pokemon, by the OBSERVER seat
