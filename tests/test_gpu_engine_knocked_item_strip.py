@@ -104,6 +104,60 @@ class CompiledWireStripTests(unittest.TestCase):
             checkpoint_sha256='a' * 64, feature_masks=cls.masks, simulator_revision=APRIL)}
         cls.folds = {rev: jax.jit(lambda s, c, catalog=catalog: v4_encoder.fold_chunk(s, c, catalog))
                      for rev, catalog in cls.catalogs.items()}
+        cls.encoders = {}
+
+    def fold_state(self, lines, revision):
+        """The compiled wire fold's state after `lines` under `revision`'s catalog."""
+        from gpu_engine import public_inputs, public_wire, v4_encoder
+        catalog = self.catalogs[revision]
+        projections = public_wire.project_lines(public_wire.WireState(), lines, **v4_encoder.wire_kwargs(catalog))[1]
+        p = projections[0]
+        bindings = {name: np.asarray(getattr(p, name), np.uint32) for name in (
+            'species_binding', 'ability_binding', 'move_binding', 'item_binding', 'context_binding', 'field_binding',
+            'active_binding', 'damage_binding', 'type_binding', 'sleep_binding', 'toxic_binding', 'tendency_binding')}
+        state = v4_encoder.initialize(catalog, stream_ids=self.j.array([1], self.j.int32))
+        for chunk in public_inputs.pack_chunks(np.array([1], np.int32), [[e for x in projections for e in x.events]],
+                                               source_binding=catalog.source.device.binding, **bindings):
+            state, error = self.folds[revision](state, chunk);self.assertEqual(error.tolist(), [0])
+        return state
+
+    def encoded_opponent(self, lines, revision):
+        """(JAX encode, Python encoder) numeric rows of p2's opponent six (p1's Snorlax first) after `lines`: the removed-item
+        readers (public_belief_features' known-item column, v4_encoder's assembly) against pokezero.showdown's, each under
+        the same revision (the Python encoder reads the bound ledger's item_removed)."""
+        import json
+        from dataclasses import replace as dc_replace
+        from pokezero import showdown as source
+        from gpu_engine import v4_encoder
+        import test_gpu_engine_v4_encoder as fixtures
+        catalog = self.catalogs[revision];owner = 1
+        raw = fixtures.V4EncoderTests.request(self, owner)
+        encode = self.encoders.setdefault(revision, self.jax.jit(lambda s, o, p, catalog=catalog: v4_encoder.encode(s, o, catalog, observer_sides=p)))
+        own = v4_encoder.parse_own_requests(catalog, [raw], owner_sides=[owner])
+        actual = encode(self.fold_state(lines, revision), own, self.j.array([owner], self.j.int32)).observation
+        self.assertEqual(actual.admitted.tolist(), [True])
+        replay = source.parse_showdown_replay([*lines, '|request|' + json.dumps(raw)], battle_id='knocked-item-strip')
+        normalized = source.normalize_for_player(replay, player_id='p2', configured_showdown_slot='p2', format_id='gen3randombattle',
+            set_source=self.public.source, simulator_revision=revision)
+        masks = dc_replace(source.DEFAULT_OBSERVATION_FEATURE_MASKS, exact_state=True, opponent_tendency_stats_block=True,
+            feature_pack_last_move=True, transition_token_budget=0)
+        expected = source.observation_from_player_state(normalized, category_vocab=self.vocab, spec=source.V4_REPLAY_OBSERVATION_SPEC,
+            dex=catalog.dex, feature_masks=masks)
+        return np.asarray(actual.numeric_features[0])[7:13], np.asarray(expected.numeric_features)[7:13]
+
+    def test_the_removed_item_readers_encode_possession_by_revision(self):
+        from pokezero import showdown as source
+        column = source.v4_numeric_index(source.NUMERIC_REVEALED_ITEM)
+        base = PREFIX + KNOCK_P1 + TARGET_P1 + OUT_P1
+        for revision in (DECEMBER, APRIL):
+            for name, lines, held in (('holding on the bench', base, 1.0), ('switched back in', base + SWITCH_P1, None),
+                                      ('dragged back in', base + DRAG_P1, None)):
+                with self.subTest(revision=revision[:8], at=name):
+                    jax_rows, python_rows = self.encoded_opponent(lines, revision)
+                    self.assertTrue(np.allclose(jax_rows, python_rows, atol=1e-6, rtol=0),
+                                    str(np.argwhere(abs(jax_rows - python_rows) > 1e-6).tolist()))
+                    want = held if held is not None else (0.0 if revision == DECEMBER else 1.0)
+                    self.assertEqual(float(jax_rows[0, column]), want)   # Snorlax: the known item is held, or gone
 
     def fold(self, lines, revision):
         """The wire fold's item ledger after `lines`: {side: {species: (removed, current, revealed, knocked, mutated)}}."""
