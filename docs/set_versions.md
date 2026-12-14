@@ -44,18 +44,27 @@ is a tested example built from its recorded enumeration; it is not a member of t
 
 ## What each recorded digest is checked against
 
-Every digest an entry carries is a claim; each is recomputed where its contents are at hand, or pinned when the set list
-is built:
+Every digest an entry carries is a claim. A set list stores derived content (its weight table, prior and rows) that a
+caller could replace while keeping every digest field, so each stored part is bound to a commitment of its own and
+recomputed on every read:
 
 | Field | Checked on every read of a set list | Checked when the set list is built |
 |---|---|---|
+| `table_sha256` (a literal of each entry) | recomputed from the stored weight table: every species, ordered variant ids, denominator and context row | port: the generator table; enumeration: the file's table |
 | `rows_sha256` | recomputed from the listed sets (enumeration) or the source (port) | the same |
 | `contexts_sha256` | recomputed from the stored team-context counts | recomputed from the counts given |
 | `prior_sha256` | recomputed from the stored prior | `k1_prior` reproduces it |
-| `payload_sha256` | port: recomputed from the stored source; enumeration: equals `source_hash` (entry check) | port: recomputed from the fresh load; enumeration: the file's own hash |
-| `source_hash` | port: inside the payload; enumeration: syntax and equal to `weights_sha256` and `payload_sha256` | port: the fresh source's; enumeration: the file's self-hash |
-| `weights_sha256` | pinned by construction (the table's own file is not stored) | port: the weight table's provenance; enumeration: the file's hash |
-| `sets_sha256`, `executed_sha256`, `showdown_commit` | pinned by construction (the checkout or file is not stored) | port: the checkout's files, commit and executed build; enumeration: the file's recorded build |
+| `payload_sha256` | port: recomputed from the stored source; enumeration: equals `source_hash` | port: recomputed from the fresh load; enumeration: the file's own hash |
+| `source_hash` | port: inside the payload; enumeration: the stored file's recomputed self-hash | port: the fresh source's; enumeration: the file's self-hash |
+| `weights_sha256` | port: the default entry, constructed anew; enumeration: equals `source_hash` | port: the weight table's provenance; enumeration: the file's hash |
+| `sets_sha256`, `executed_sha256`, `showdown_commit` | port: the default entry, constructed anew; enumeration: the stored file's recorded build | port: the checkout's files, commit and executed build; enumeration: the file's recorded build |
+
+The variant ids of the stored weight table are also held to the listed sets (enumeration) or the source's variants
+(port), in order, and no weight may be negative. A port list's entry must equal the default entry constructed anew, so
+no caller-supplied entry stands in for it. An enumeration list carries its enumeration file, which is validated again
+on every read and must be the entry's file and build. The December entry (a tested example, not a registry member)
+reaches its fixture only through literal digests: the file's own hash (`source_hash`) and the table commitment
+(`table_sha256`); a test checks that admission from the file gives the same commitment as the literal.
 
 Every digest field is also syntax-checked on each read: 64 lowercase hex characters (the commit 40, a port source hash
 16).

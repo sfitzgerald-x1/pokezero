@@ -275,7 +275,7 @@ def _default_entry() -> SetVersion:
         contexts_sha256='13b19140a384da3edf5f818d763559fce0f3fe54acdabc26fe15e6904e60d684',
         prior_sha256='5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',
         payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28',
-        table_sha256='0000000000000000000000000000000000000000000000000000000000000000')
+        table_sha256='fdd60c00a86c6fbd822821e894b2fec836964cf042a1e772666210b776006451')
 
 
 APRIL = _default_entry()
