@@ -767,10 +767,10 @@ class RecordedStateIdentityTests(unittest.TestCase):
 
 
 class SourceScanTests(unittest.TestCase):
-    # The v6 modules themselves: the contract, the training carrier and the two STATE projectors (each reads the
-    # contract and is read by nothing). Exactly these may name the contract.
+    # The v6 modules themselves: the contract, the training carrier, the two STATE projectors and the assembler (each
+    # reads the contract and is read by nothing). Exactly these may name the contract.
     V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_data.py', 'src/pokezero/v6_state_projector.py',
-                  'gpu_engine/v6_state_projector.py')
+                  'gpu_engine/v6_state_projector.py', 'gpu_engine/v6_observation.py')
 
     def sources(self):
         mine = {(REPO / path).resolve() for path in self.V6_MODULES}

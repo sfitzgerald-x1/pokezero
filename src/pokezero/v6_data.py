@@ -12,15 +12,18 @@ declaration's digest. Appending a block to a declaration appends one entry; no e
 
 - the base, one explicit v5 ``TrainingBatch`` (``v5_columns`` set), is stored as a canonical snapshot under ONE
   committed field schema (``FIELD_SCHEMA``): a row per field with its kind and, for arrays, its shape pattern in the row
-  count. One validator (``_admit``) built from that table admits every field at construction, in the writer and in the
-  reader: arrays of an admitted dtype and exact shape as immutable bytes; tuple-backed array fields converted only when
-  every element is proven exact (integers never through float); strings as JSON strings of Unicode scalar values; row
-  metadata as exactly B records. The COMPLETE snapshot is then validated ONCE through the full ``TrainingBatch``
+  count. At construction and in the writer, one validator (``_admit``) built from that table admits every field: arrays
+  of an admitted dtype and exact shape as immutable bytes; tuple-backed array fields converted only when every element
+  is proven exact (integers never through float); strings as JSON strings of Unicode scalar values; row metadata as
+  exactly B records. The reader admits the JSON fields through ``_admit`` and enforces the array schema itself from the
+  same table (``_array_description``, ``_checked_bytes``, ``_check_bool_bytes``: dtype, shape, checksum and bool
+  bytes), before the one full validation of the batch built from those bytes. The COMPLETE snapshot is then validated ONCE through the full ``TrainingBatch``
   constructor. ``v6_base`` then builds a fresh ``TrainingBatch`` from the validated snapshot on every access WITHOUT
   re-running the constructor's checks (fresh read-only headers over the owned immutable bytes, freshly decoded JSON),
   through a path private to a validated snapshot (``_trusted_batch``; never a caller flag). Nothing a caller still
   holds and no file on disk can change a constructed batch. A batch read from a store holds the checked file bytes
-  themselves as its snapshot, validated once, with no second copy of the arrays;
+  themselves as its snapshot, validated once, with no second copy of the base and v5 sidecar arrays (the v6 block
+  arrays are copied into the batch's own block bytes);
 - the declaration, a ``V6Declaration`` revalidated by the contract;
 - the data of exactly the layout's blocks, given as numpy arrays of the descriptor's element type (float32, or int64 for
   name columns) and shape ``(rows, *row shape)``: finite (float) or non-negative (names), zero outside the block's

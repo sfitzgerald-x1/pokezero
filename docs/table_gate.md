@@ -156,6 +156,27 @@ remain a stated limit.
 
 ## Floats are compared in-process, never through a pinned digest
 
+**The rule.** Computed floating-point outputs (encoder features, calculator features, actor outputs, tracker beliefs)
+may be compared only between runs produced inside one controlled job, on the same device, with the same runtime and
+libraries, and only when that job also shows a self-comparison, the same tree run twice in separate processes,
+bit-identical. They are never compared with, or pinned as, a value or fingerprint persisted from another job, run or
+machine. Stored input bytes (a committed fixture's arrays, as written) may be pinned anywhere.
+
+**What the code enforces today, and what it does not.** At this commit the tool does not bind an encoding to a job:
+
+- the full gate's base-against-head test admits any base encoding of the same recording (it checks only that the
+  encoding's `states_from` equals the recording's digest, and both are read from paths given in the environment);
+- `save_encoded` records no job, device or runtime in an encoding's header;
+- the `compare` command compares any two encoding files, wherever and whenever they were made.
+
+Only the full-gate GPU job's procedure produces both sides in one job on one device: the base tree's encoding and the
+head tree's run in two processes of the same job, one after the other. The determinism controls (bundle A against an
+independently compiled bundle B, in every channel and in the replay) run in ONE process, in the head tree; they are not
+the separate-process self-comparison the rule requires, and the base-against-head verdict does not depend on them. So
+a base-against-head result is evidence under the rule only when the job that produced it is known to have followed
+that procedure, and a non-empty difference cannot yet be told apart from cross-process noise by the tool. Binding
+encodings to a job, and making a separate-process self-comparison a precondition of the verdict, is a separate change.
+
 XLA's CPU float output differs between x86_64 and ARM64 by up to 1 ulp. No digest in S0 that is carried across runs
 covers float bytes:
 
@@ -172,10 +193,27 @@ covers float bytes:
 - The fixture header's earlier all-bytes table digest is recorded provenance, not checked. A regenerated fixture records
   the discrete digest and the architecture it was taken on.
 
+## Supported environments
+
+The encoder's floating-point output is not the same bytes on every CPU. Measured on the stored fixture (657 decision
+states), with the nightly runner's XLA flags and with none (the flags change nothing):
+
+- x86_64 (AMD EPYC with AVX-512, the cluster's CPU nodes) and ARM64 (Arm Neoverse N1 and AmpereOne on the cluster, and
+  Apple ARM64 under macOS) form two classes. Within a class every field is bit-identical.
+- Between the classes, 96 of 2,514,996 `numeric_features` elements differ by 1 ulp (at most 1.5e-8), all in the first
+  belief token of 5 states, and 9 elements of the calculator's `mine` field by at most 4 float16 ulp, downstream of
+  them. Every integer, boolean and categorical field, the other calculator fields and the actor's three outputs are
+  identical.
+
+So, as the section above states, the nightly test pins no digest of floating-point output. It runs unchanged, with
+nothing skipped, on x86_64 Linux (the hosted nightly runner, GitHub's `ubuntu-latest`, and the cluster's CPU nodes),
+on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings (`compare`) and the full gate must encode both sides on the same
+platform, in the same job; by procedure only, since the tool does not check it ([above](#floats-are-compared-in-process-never-through-a-pinned-digest)).
+
 ## Two forms
 
 **Encoder-only check, over a stored fixture** (`tests/fixtures/table_gate/states.npz`): the engine states and public
-tracker carries of eight recorded games at a few steps. It encodes them with the encoder alone, so it covers the tables
+tracker carries of the 32 corpus games at a few steps. It encodes them with the encoder alone, so it covers the tables
 the encoder, the calculator and the actor read. It runs on CPU in seconds. `tests/test_table_gate.py` runs it nightly
 against itself; a change runs it against its base:
 
@@ -189,16 +227,21 @@ python -m gpu_engine.table_gate_world compare base.npz head.npz --json report.js
 
 `compare` prints states compared, bytes compared and differing bytes per channel, and the first differences located by
 game, step, seat and position. It exits 0 when identical, 1 on any difference and 2 when it refuses. Quote those numbers
-in the change's description. Both encodings come from one job on one machine: their float fields are compared byte for
-byte, and float output differs across CPU architectures.
+in the change's description. Both encodings must come from one job on one machine: their float fields are compared byte
+for byte, and float output differs across CPU architectures. `compare` does not check where they came from (see the
+rule above).
 
 **Full gate** (`tests/test_table_gate_full.py`), **PROVISIONAL**: it replays the games through the public engine step,
 so the tables the belief fold reads inside the step (the fact masks, the pool mask, the law's tables) are covered too.
 It is base versus head on a common recording: the games are recorded once in the base tree, and the same decision
 coordinates, actions and actor parameters are replayed and encoded in each tree (`table_gate_world record` and
 `replay`; the module docstring has the commands). The engine step's compile does not fit a hosted runner, so it runs on
-an accelerator. An earlier commit of the gate's code had one clean base-versus-head run (10 tests; 5,240 states and
-373,585,800 bytes compared, 0 differing). The gate's code at this head has not had one yet. Until it has, it is not an
+an accelerator. The direct oracle compiles the engine programs with the gate's own `CompileSpec` (the one statement of
+their XLA options, `table_gate.CompileSpec`); before compiling it computes the compile-cache key it is about to request
+and refuses, before anything is compiled, unless it is the key the gate's compile requested, so an accelerator run
+compiles the engine step once. `TableGateReuseTests` shows on CPU that both lowerings are one module and that both
+actual compile calls request that key. An earlier commit of the gate's code had one clean base-versus-head run (10
+tests; 5,240 states and 373,585,800 bytes compared, 0 differing). The gate's code at this head has not had one yet. Until it has, it is not an
 admission criterion, and a change that uses it says that it ran on the provisional gate. Its in-tree determinism control (bundle A against an
 independently compiled bundle in the same tree) is not the gate: a change in the shared compiler moves both of its
 sides.
@@ -243,32 +286,91 @@ test to fail by assertion, judged from the test results: detected, errored (the 
 test was not run) or survived. Its rows include the sixth review's two comparison mutations, which survived the earlier
 tests: the base dump loaded twice, and the final byte of every leaf left out of the comparison.
 
+## The canonical corpus
+
+The committed fixture is the canonical corpus, bound to its contents by constants in code
+(`table_gate_world.CANONICAL_CORPUS`), not by anything the file says about itself:
+
+- its counts: 15 stored steps, 480 stored (step, game) rows and 657 decision states, each checked by name first, so a
+  truncated corpus is refused before any digest is compared;
+- the sha256 of every array the file holds (the header included), and `table_gate.snapshot_digest` of the loaded
+  fixture, every byte of its states and tracker carries.
+
+Both digests are byte-complete digests of stored INPUT bytes, the arrays as written, not of anything computed here, so
+they are the same on every architecture; the in-process rule for computed floats
+([above](#floats-are-compared-in-process-never-through-a-pinned-digest)) is unaffected.
+
+A NEWLY GENERATED fixture (the full gate writes one from its recording when `POKEZERO_TABLE_GATE_FIXTURE_OUT` is set)
+holds tracker floats computed in that run, so it is not held to those pins. It must reproduce the canonical corpus's
+discrete content (`table_gate_world.check_reproduction`): its decision coordinates, decision masks and the exact
+integer, boolean and categorical state and tracker fields, a float field contributing its shape and dtype only. Its
+floats are compared in the same process instead: its encoder rows must equal the replay's, byte for byte. `encode` and `coverage` admit the canonical corpus only (`admit-fixture` checks it without the engine),
+the nightly tests check it, and the full-gate job refuses to run unless both of its trees hold it. Another fixture,
+including a newly recorded one, goes only through `--unpinned-fixture PATH`; its encodings and printed results are
+labelled non-canonical, `compare` prints both sides' labels, and the full-gate job has no such path.
+
+A stored recording's digest covers its normalised `CompileSpec`, so a recording whose compile options were changed no
+longer reproduces its digest and `load_recording` refuses it.
+
 ## What the fixture covers
 
-Measured on the stored fixture (`python -m gpu_engine.table_gate_world coverage`; pinned in `tests/test_table_gate.py`):
-124 decision states from 64 stored (step, game) rows of 8 games.
+The stored fixture is the gate's leg-2 corpus: 32 games (table_gate_world.CorpusWorld) whose 64 teams were chosen from
+600 generated teams to put every source species and every conditional branch family on a team. Measured on the stored
+fixture (`python -m gpu_engine.table_gate_world coverage`; pinned in `tests/test_table_gate.py`): 657 decision states
+from 480 stored (step, game) rows at 15 steps.
 
-- Teams: 79 of the 220 source species, 76 moves, 46 abilities and 8 items; revealed to the opponent by the stored
-  steps: 52 moves, 2 abilities and 3 items.
-- Conditional features (stored rows with at least one): HP below maximum 51, at most half 40, at most a third 28, at
-  most a quarter 19; fainted 35; status 22; spikes 4; wish 1. Absent: weather (no row has a weather), recharge, charge
-  turns, encore, substitute, transform.
-- Belief evidence: moves revealed 55, abilities shown 29, items shown 49, items removed 4, damage dealt 44 and taken
-  50, non-proc item exclusions 11, excluded items 35, law evidence 64, law stay-move 55. Absent: belief pins, visible
-  pins, excluded abilities, belief conflicts, law conflicts, port knowledge.
+Two counts are given for each feature: stored rows (stored (step, game) rows with at least one) and decision-bearing
+rows (those rows where a seat also has a decision, the rows whose encoding the gate compares).
 
-So a zero-difference report from this fixture says nothing about the 141 species, the weather and recharge branches
-and the evidence kinds the fixture lacks.
+- Teams: all 220 source species (208 of them active in a stored row), 117 moves, 71 abilities and 13 items; revealed to
+  the opponent by the stored steps: 96 moves, 27 abilities and 6 items.
+- Weather values: none, rain, sun and sand; no hail.
+
+| Conditional feature | Stored rows | Decision-bearing rows |
+|---|---|---|
+| Weather | 64 | 39 |
+| Recharge | 1 | 1 |
+| Charge turn | 1 | 1 |
+| Encore | 1 | 1 |
+| Substitute | 24 | 18 |
+| Wish | 12 | 1 |
+| Spikes | 109 | 55 |
+| HP below maximum / at most half / a third / a quarter | 404 / 268 / 226 / 166 | 293 / 190 / 158 / 117 |
+| Fainted | 346 | 206 |
+| Status | 307 | 217 |
+| Transform | 0 | 0 |
+
+| Belief evidence | Stored rows | Decision-bearing rows |
+|---|---|---|
+| Moves revealed | 443 | 303 |
+| Abilities shown | 346 | 219 |
+| Items shown | 424 | 284 |
+| Items removed | 203 | 101 |
+| Damage dealt / taken | 390 / 423 | 258 / 283 |
+| Non-proc item exclusions | 189 | 53 |
+| Excluded items | 401 | 261 |
+| Law evidence | 480 | 340 |
+| Law stay-move | 441 | 301 |
+| Port knowledge | 2 | 2 |
+| Belief pins, visible pins, excluded abilities, belief conflicts, law conflicts | 0 | 0 |
+
+The full gate's recording of the same 32 games covers more than the stored steps (5,240 decision states over 185
+steps; weather in 814 recorded rows, again none, rain, sun and sand, no hail; recharge, charge turns and encore in more
+rows; its decision-bearing rows were not counted separately). A zero-difference report is evidence about the measured
+states and the branches they activate only: here, nothing about hail, transform or the absent evidence kinds, and
+recharge, charge turns, encore and wish rest on one decision-bearing row each in the stored fixture.
 
 ## Regenerating the fixture
 
 The fixture's header records what produced it: source and Showdown commits, table digests, the seeds and the command.
-Apart from the observation-table digest, which the nightly test checks against bundle A, those values are recorded
-provenance and are not enforced at run time. The random keys the engine draws from are in the stored state arrays.
+Those values are recorded provenance and are not enforced at run time (the nightly test pins the discrete digest of
+bundle A's observation tables instead). The header also lists the random keys and where each is used; the
+engine's per-battle keys travel in the stored state arrays.
 
 ```sh
 POKEZERO_TABLE_GATE_FIXTURE_OUT=states.npz python -m unittest \
   tests.test_table_gate_full.TableGateFullTests.test_stored_fixture_is_these_states
 ```
 
-A new fixture changes `PINNED_OBSERVATION_DISCRETE_SHA256` and `PINNED_COVERAGE` in `tests/test_table_gate.py`.
+A new fixture is non-canonical until a change commits it with new `CANONICAL_CORPUS` constants, and changes
+`PINNED_OBSERVATION_DISCRETE_SHA256` and `PINNED_COVERAGE` in `tests/test_table_gate.py`.
