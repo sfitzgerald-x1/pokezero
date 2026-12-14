@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_tf_dragged_pressure",
- "note": "Our transformed Mew is dragged out after paying Pressure. Mew Transforms into Zapdos, paying 2; the copy has Zapdos's moves at 5 PP. The foe switches to Skarmory, whose Whirlwind drags the transformed Mew out after its copied Thunderbolt (5 -> 4, Skarmory has no Pressure); the drag reverts the Transform. Mew later returns with the base PP. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
+ "note": "Our transformed Mew is dragged out after paying Pressure. Mew Transforms into Zapdos, paying 2; the copy has Zapdos's moves at 5 PP. The foe switches to Skarmory; the copied Toxic fails on the Steel type but is paid (5 -> 4, Skarmory has no Pressure), and next turn Skarmory's Whirlwind drags the transformed Mew out after a second paid Toxic; the drag reverts the Transform. Mew later returns with the base PP. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
  "teams": [
   [
    {
@@ -357,11 +357,11 @@
    "move 3"
   ],
   [
-   "move 3",
+   "move 4",
    "switch 2"
   ],
   [
-   "move 3",
+   "move 4",
    "move 4"
   ],
   [

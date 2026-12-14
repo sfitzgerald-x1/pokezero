@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_item_petaya_substitute",
- "note": "Petaya Berry eaten at a quarter HP after three Substitutes, on side 1. Electabuzz's HP EVs make its HP a multiple of four; three Substitutes leave it at a quarter and it eats the Petaya Berry (+1 Special Attack), a consumption, not a knock. Starmie's Recover fails at full HP throughout. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids recorded), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-608 set them (Hidden Power IVs from data/typechart.ts; the pinch-berry Substitute users' HP EVs), and distinct species on each side.",
+ "note": "Petaya Berry eaten at a quarter HP after three Substitutes, on side 1. Electabuzz's HP EVs make its HP a multiple of four; three Substitutes leave it at a quarter and it eats the Petaya Berry (+1 Special Attack), a consumption, not a knock. Starmie's Surf breaks each Substitute after Electabuzz (faster) makes it. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids recorded), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-608 set them (Hidden Power IVs from data/typechart.ts; the pinch-berry Substitute users' HP EVs), and distinct species on each side.",
  "teams": [
   [
    {
@@ -350,19 +350,19 @@
  ],
  "script": [
   [
-   "move 2",
+   "move 3",
    "move 3"
   ],
   [
-   "move 2",
+   "move 3",
    "move 3"
   ],
   [
-   "move 2",
+   "move 3",
    "move 3"
   ],
   [
-   "move 2",
+   "move 3",
    "move 4"
   ]
  ],
