@@ -37,7 +37,39 @@ def _leaves(tree):
     return [(jax.tree_util.keystr(path), np.asarray(leaf)) for path, leaf in leaves]
 
 
-def readout_run(collector, params, sink=None):
+def leaf_digests(tree):
+    """[(path, dtype, shape, sha256 of bytes)] for every leaf: the comparison form of a chunk boundary."""
+    return [(k, str(v.dtype), list(v.shape), hashlib.sha256(np.ascontiguousarray(v).tobytes()).hexdigest())
+            for k, v in _leaves(tree)]
+
+
+def digest_record(record):
+    """A chunk record reduced to leaf digests (frames kept only as digests too)."""
+    out = dict(level=record['level'], chunk=record['chunk'], count=record['count'])
+    for field in ('live', 'cursor', 'lanes', 'book', 'rows_prefix', 'frames'):
+        if field in record:
+            out[field] = leaf_digests(record[field])
+    return out
+
+
+def compare_digest_chunks(b, c):
+    """Leg (i) over digest records: the first (chunk, field, leaf) whose dtype, shape or bytes differ."""
+    if len(b) != len(c):
+        return dict(field='chunk count', b=len(b), c=len(c))
+    for x, y in zip(b, c):
+        for field in ('level', 'count'):
+            if x[field] != y[field]:
+                return dict(chunk=x['chunk'], field=field, b=x[field], c=y[field])
+        for field in ('live', 'cursor', 'lanes', 'book', 'rows_prefix'):
+            for lx, ly in zip(x[field], y[field]):
+                if lx != ly:
+                    return dict(chunk=x['chunk'], field=field + lx[0], b=lx[1:], c=ly[1:])
+            if len(x[field]) != len(y[field]):
+                return dict(chunk=x['chunk'], field=field, reason='leaf count differs')
+    return None
+
+
+def readout_run(collector, params, sink=None, *, max_chunks=None, deadline=None):
     """RefillCollector.run, copied, with a host readout after every kernel call. Returns the run's own result plus the
     list of chunk records [{level, chunk, lanes, book, rows_prefix, live, cursor, count, frames?}]. `sink(record)`, when
     given, receives each record as it is taken (so a long run is not held in memory)."""
@@ -79,6 +111,10 @@ def readout_run(collector, params, sink=None):
             chunks.append(record)
         chunk += 1
         live, cursor, count = np.asarray(live), np.asarray(cursor), int(count)
+        if (max_chunks is not None and chunk >= max_chunks) or (deadline is not None and _now() >= deadline):
+            # The preregistered stopping rule (a chunk count or a wall deadline): the final rows/book compare only
+            # when both runs completed; a stopped run reports its chunk prefix.
+            return dict(stopped_after_chunks=chunk, book=None, segments=None), chunks
         exhausted = bool(np.all(cursor >= counts))
         if exhausted and not live.any():
             break
@@ -89,6 +125,11 @@ def readout_run(collector, params, sink=None):
     book = jax.block_until_ready(book)
     final = dict(book=_host(book), segments=[(_host(r), int(c)) for r, c in segments])
     return final, chunks
+
+
+def _now():
+    import time
+    return time.monotonic()
 
 
 def twin(init):
