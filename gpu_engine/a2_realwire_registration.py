@@ -189,7 +189,7 @@ def tail_check(view):
     if view is None:
         return ['no W view']
     numeric, categorical = _rows(view.get('numeric_features')), _rows(view.get('categorical_ids'))
-    types, attention = list(view.get('token_type_ids') or ()), list(view.get('attention_mask') or ())
+    types, attention = _flat(view.get('token_type_ids')), _flat(view.get('attention_mask'))
     if not view.get('admitted'):
         fails.append('not admitted')
     if len(numeric) != W_TOKENS or len(categorical) != W_TOKENS or len(types) != W_TOKENS or len(attention) != W_TOKENS:
@@ -216,6 +216,14 @@ def tail_check(view):
             if not numeric[t][129] > 0:
                 fails.append(f'token {t}: zero support count for a present opponent')
     return fails
+
+
+def _flat(value):
+    if value is None:
+        return []
+    if hasattr(value, 'tolist'):
+        value = value.tolist()
+    return list(value)
 
 
 def _rows(value):

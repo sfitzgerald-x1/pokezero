@@ -130,6 +130,17 @@ class Checks(unittest.TestCase):
         self.assertTrue(any('non-finite numeric on token 4' in f for f in fails))
         self.assertEqual(reg.tail_check(None), ['no W view'])
 
+    def test_tail_on_arrays(self):
+        import numpy as np
+        v = _view()
+        arrays = dict(numeric_features=np.asarray(v['numeric_features'], np.float32),
+                      categorical_ids=np.asarray(v['categorical_ids'], np.int32),
+                      token_type_ids=np.asarray(v['token_type_ids'], np.int32),
+                      attention_mask=np.asarray(v['attention_mask'], np.bool_), admitted=True)
+        self.assertEqual(reg.tail_check(arrays), [])
+        arrays['attention_mask'][24] = False
+        self.assertEqual(reg.tail_check(arrays), ['token 24 not attended'])
+
     def test_lifecycle(self):
         ok, rec = _lifecycle(_owner_lines())
         self.assertTrue(ok, rec)
