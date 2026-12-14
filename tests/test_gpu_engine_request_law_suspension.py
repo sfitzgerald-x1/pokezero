@@ -58,7 +58,7 @@ class _Engine(unittest.TestCase):
             j.ones((18, 18), j.int32), j.array(4), effects=effects.from_metadata(meta), entry=entry.from_metadata(meta),
             items=items.from_metadata(meta), combat=combat.from_metadata(meta), pursuit=pursuit.from_metadata(meta),
             baton=baton.from_metadata(meta))
-        cls._step = jax.jit(lambda s, a: transition.step(s, a, cls.table))
+        cls._step = staticmethod(jax.jit(lambda s, a: transition.step(s, a, cls.table)))
 
     def fresh(self, batch=1, *, seed=91):
         j = self.j
