@@ -583,7 +583,7 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
         source=load_gen3_randbat_source_cached(runtime['showdown']['root'])
         if source.metadata.source_hash!=original.belief_set_source_hash:raise ValueError('original public source differs')
     else:
-        source=worker.declared_tables(runtime,vocabulary).source
+        source=worker.declared_tables(runtime,vocabulary).world.source
     # V2 self_moves: load_factory takes the archive's declaration (take_declaration), so an on archive is evaluated on.
     # The set-posterior law: the catalog is compiled with the law the archive declares, and load_factory refuses any
     # (version, law hash) that differs from that catalog's, so a law archive is never served on legacy inputs.

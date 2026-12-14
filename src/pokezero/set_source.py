@@ -269,7 +269,10 @@ def law_inputs(name: Any) -> tuple[str, str]:
 
 
 def name_of_source_hash(source_hash: Any) -> str | None:
-    """The declarable pin whose lineage has this source hash, or None (the default, or no lineage)."""
+    """The declarable pin whose lineage has this source hash, or None (the default, or no lineage). The hash must be
+    exactly a str: a str-like that compares equal is refused, never matched."""
+    if type(source_hash) is not str:
+        raise _refuse(f'set source: a source hash is a str, not {type(source_hash).__name__}')
     for name in _registry():
         if lineage(name).source_hash == source_hash:
             return name
@@ -277,23 +280,48 @@ def name_of_source_hash(source_hash: Any) -> str | None:
 
 
 def name_of_label_vocabulary(label_vocabulary_sha256: Any) -> str | None:
-    """The declarable pin whose lineage has this label vocabulary, or None (the default's, or no lineage's)."""
+    """The declarable pin whose lineage has this label vocabulary, or None (the default's, or no lineage's). The digest
+    must be exactly a str."""
+    if type(label_vocabulary_sha256) is not str:
+        raise _refuse(f'set source: a label vocabulary digest is a str, not {type(label_vocabulary_sha256).__name__}')
     for name in _registry():
         if lineage(name).label_vocabulary_sha256 == label_vocabulary_sha256:
             return name
     return None
 
 
+_PAYLOAD_CHECKED: dict[int, tuple[Any, str]] = {}   # id(source) -> (source, its recomputed payload digest)
+
+
+def _payload_digest(source: Any) -> str:
+    """The recomputed payload digest of a source object, computed once per object (the object is held)."""
+    held = _PAYLOAD_CHECKED.get(id(source))
+    if held is None or held[0] is not source:
+        held = _PAYLOAD_CHECKED[id(source)] = (source, source_payload_sha256(source))
+    return held[1]
+
+
 def declared_prior_inputs(source: Any):
     """(weight table, context counts, recorded K1 prior digest) of the declared pin whose lineage has this source's
-    hash, for ``set_posterior_tables.k1_prior``; None for any other source (the default pin's tables apply)."""
-    name = name_of_source_hash(getattr(getattr(source, 'metadata', None), 'source_hash', None))
+    hash, for ``set_posterior_tables.k1_prior``; None for any other source (the default pin's tables apply). The
+    source's embedded hash only chooses the pin: its CONTENT is then checked by recomputing its payload digest, which
+    must be the lineage's (WORKER-RULES rule 8), before any table is returned for it."""
+    source_hash = getattr(getattr(source, 'metadata', None), 'source_hash', None)
+    if type(source_hash) is not str:
+        raise _refuse('set source: a source names its hash as a str in its metadata')
+    name = name_of_source_hash(source_hash)
     if name is None:
         return None
     from . import search_tables as ST
     from .generator_weights import generator_weights_from_payload
     record = lineage(name)
-    pin = registered_pin(record)
+    try:
+        recomputed = _payload_digest(source)
+    except Exception as error:   # noqa: BLE001 - any failure to read the content is a refusal of this source
+        raise _refuse(f"set source '{name}': the source's content cannot be read ({type(error).__name__})") from None
+    if recomputed != record.source_payload_sha256:
+        raise _refuse(f"set source '{name}': the source carries the lineage's hash but not its content")
+    pin = _registered_pin(name)
     table = generator_weights_from_payload(source, ST.pack_payload(pin.name, 'generator_weights'),
                                            ST.PACK[pin.name]['generator_weights'][1],
                                            showdown_commit=pin.showdown_commit, executed_sha256=pin.executed_sha256)
@@ -307,10 +335,12 @@ RUNTIME_KEYS = ('name', 'root')
 
 def runtime_declaration(runtime: Mapping, *, context: str = 'runtime') -> tuple[str | None, str | None]:
     """(name, root) a runtime document declares; (None, None) when it has no ``set_source`` key."""
+    if not _mapping(runtime):
+        raise _refuse(f'{context}: a runtime document is a mapping')
     if KEY not in runtime:
         return None, None
     value = runtime[KEY]
-    if type(value) is not dict or set(value) != set(RUNTIME_KEYS):
+    if type(value) is not dict or any(type(key) is not str for key in value) or set(value) != set(RUNTIME_KEYS):
         raise _refuse(f'{context}: set_source must be exactly {{name, root}}')
     name = check(value['name'], context=context)
     if name is None:

@@ -87,7 +87,7 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
         if source.metadata.source_hash != original.belief_set_source_hash:
             raise ValueError('original public source differs')
     else:
-        source = worker.declared_tables(document, vocabulary).source
+        source = worker.declared_tables(document, vocabulary).world.source
     with np.load(archive, allow_pickle=False) as opened:   # the label namespace: chosen here, bound by the model digest below
         labels = json.loads(opened['metadata_json'].tobytes())['model']['label_vocabulary_sha256']
     contract = replace(original, checkpoint_sha256=snapshot.checkpoint_sha256, model_config_sha256=snapshot.model_sha256,
