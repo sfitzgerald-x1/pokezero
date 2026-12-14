@@ -532,7 +532,7 @@
   }
  ],
  "a2_status": {
-  "legality": "held receipt 2026-12-14T20:47:08Z (tree 47fabec7ed53), checker f8076ba1",
-  "simulator_exact": "held receipt 2026-12-14T20:47:08Z (tree 47fabec7ed53)"
+  "legality": "held receipt 2026-12-14T21:35:37Z (tree f6d6e87c4286), checker f8076ba1",
+  "simulator_exact": "held receipt 2026-12-14T21:35:37Z (tree f6d6e87c4286)"
  }
 }
