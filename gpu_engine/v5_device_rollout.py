@@ -146,6 +146,7 @@ class Frames(NamedTuple):
     actor_indices:object=None # bank only; [B,2], same original assignment every frame
     learner_mask:object=None  # bank only; [B,2], historical seats never become PPO rows
     raw_policy_logits:object=None # D only: original PRE actor logits, never resampled
+    request_refused:object=None # [B] live boundary the request law refuses (only suspended seats forced)
 
 class Rollout(NamedTuple):
     carry:object
@@ -229,6 +230,7 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         if actor_bank is not None and b!=len(actor_bank.streams):raise ValueError('same fixed declared actor-bank cohort required')
         live=c.status==RUNNING;state=state._replace(done=state.done|~live)
         requested=sampling.request_seats(state)&live[:,None]
+        request_refused=sampling.refused_boundaries(state)&live
         physical=_physical(c.public)
         masks=transition.action_mask(state,engine_tables)
         observations=[encoder.encode(state,trackers.readout(c.public,j.full(b,s,j.int32)),observation_tables,
@@ -301,7 +303,8 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         stack=lambda name:j.stack([getattr(o,name) for o in observations],axis=1)
         record=Frames(stack('numeric_features'),stack('categorical_ids'),stack('token_type_ids'),stack('attention_mask'),
             legal,c.streams,c.frames,state.turn,requested,trainable,valid,errors,actions,engine_actions,probabilities,values,finite,live&~refused,physical,
-            opponent_targets,opponent_mask,hidden,hs,hm,actor_indices,learner_mask,raw_logits if retain_teacher_roots else None)
+            opponent_targets,opponent_mask,hidden,hs,hm,actor_indices,learner_mask,raw_logits if retain_teacher_roots else None,
+            request_refused)
         return carry,(record,public_root_context(c)) if retain_teacher_roots else record
     def collect(c,params):
         if actor_bank is None and len(params)!=2:
@@ -420,6 +423,7 @@ def training_batch(host_rollouts,bindings,*,battle_ids,seeds,loss_config,discoun
     if len(battle_ids)!=b or len(seeds)!=b or len(set(battle_ids))!=b:raise ValueError('original declared battle/seed rows required')
     if any(not np.array_equal(x.carry.streams,carry.streams) for x in rolls):raise ValueError('same fixed cohort, no refill required')
     f=jax.tree.map(lambda *xs:np.concatenate(xs,axis=0),*(x.frames for x in rolls))
+    if f.request_refused is not None:sampling.raise_refused_boundaries(np.sum(f.request_refused),'v5 rollout batch')
     if actor_bank is None:
         if f.actor_indices is not None or f.learner_mask is not None:raise ValueError('bank rollout requires its exact original assignment binding')
     else:
