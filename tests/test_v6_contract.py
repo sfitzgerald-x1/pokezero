@@ -211,6 +211,13 @@ def capture_reach():
     return seen
 
 
+from _torch_state import torch_state_module_setup
+
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
+
+
 class ImportIdentityAssertions:
     """Importing a v6 module changes no v5 or capture identity: compared RELATIVELY and exactly, in fresh interpreters
     of the same tree, with no literal value of any identity; plus the structural fact that the capture's registered
