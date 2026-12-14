@@ -419,10 +419,10 @@ def load_source(name: Any, set_source_root: Any):
         return ST.load_source(name, set_source_root, cache_dir=cache)
 
 
-def _fresh_dex(mechanics_root: Any):
+def _fresh_dex(mechanics_root: Any, *, node: str = 'node'):
     """A fresh load of the mechanics checkout's dex, never ``load_showdown_dex_cached`` (keyed by path only)."""
     from .dex import load_showdown_dex
-    return load_showdown_dex(mechanics_root)
+    return load_showdown_dex(mechanics_root, node=node)
 
 
 def category_vocabulary(set_source_root: Any, mechanics_root: Any, *, dex: Any = None):
@@ -577,12 +577,14 @@ class SetSourceTables:
 
 
 def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: bool = True,
-            dex: Any = None) -> tuple[dict, dict]:
+            dex: Any = None, node: str = 'node') -> tuple[dict, dict]:
     """Build every table of a registered search-table pin from its content-verified checkout and the mechanics
     checkout, and return (identities, parts): the identities a ``SetSourceLineage`` records (the K1 class tables' only
     when ``k1_tables``) and the built objects. Nothing is compared with a record here; ``load`` compares, and authoring a
     lineage reads the identities of a fresh build (scripts/set_source_tables.py). The structural requirement holds
-    here too: every value of every variant must have its own enumerated row (``require_coverage``)."""
+    here too: every value of every variant must have its own enumerated row (``require_coverage``). ``node`` is the
+    Node executable every Node step runs with (the executed generator build, the resolved dex metadata, a fresh dex):
+    ``node`` from PATH by default; a declared run passes its verified executable."""
     from . import search_tables as ST
     from .generator_weights import generator_weights_from_payload
     from .v5_contract import source_variant_census
@@ -595,14 +597,14 @@ def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tabl
     except ST.SearchTableError as error:
         raise _refuse(f'set source: no registered search-table pin {pin_name!r} ({error})') from None
     with tempfile.TemporaryDirectory(prefix='set-source-') as cache:
-        world = ST.world_tables(pin.name, set_source_root, cache_dir=cache)
+        world = ST.world_tables(pin.name, set_source_root, cache_dir=cache, node=node)
     source = world.source
     weights = generator_weights_from_payload(source, ST.pack_payload(pin.name, 'generator_weights'),
                                              ST.PACK[pin.name]['generator_weights'][1],
                                              showdown_commit=pin.showdown_commit, executed_sha256=pin.executed_sha256)
     # ``dex``: the verified mechanics checkout's dex (v5_worker.VerifiedCheckout); omitted, a fresh load of the checkout,
     # never the path-keyed cache. Every dex read below is this one object.
-    dex = _fresh_dex(mechanics_root) if dex is None else dex
+    dex = _fresh_dex(mechanics_root, node=node) if dex is None else dex
     vocabulary = category_vocabulary(set_source_root, mechanics_root, dex=dex)
     coverage = require_coverage(source, vocabulary, dex, pin=pin.name)
     labels = label_vocabulary(source, expected_source_hash=pin.source_hash)
@@ -623,14 +625,14 @@ def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tabl
 
 
 def load(name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: bool = False,
-         dex: Any = None) -> SetSourceTables:
+         dex: Any = None, node: str = 'node') -> SetSourceTables:
     """Build every table of a declared pin and compare each with the lineage record; refuse by name on any difference.
     ``k1_tables`` also rebuilds the K1 class tables (the calculator's), with the mechanics dex."""
     record = lineage(name)
     if type(k1_tables) is not bool:
         raise _refuse('set source: k1_tables is a bool')
     identities, parts = measure(record.pin, set_source_root=set_source_root, mechanics_root=mechanics_root,
-                                k1_tables=k1_tables, dex=dex)
+                                k1_tables=k1_tables, dex=dex, node=node)
     # The key set the build must return is the record's own (less its name, and the K1 class tables when not asked):
     # a builder result missing a key, or carrying another, or a value of another type, is refused before comparing.
     required = set(SetSourceLineage._fields) - {'lineage'} - (set() if k1_tables else {'k1_tables_sha256'})

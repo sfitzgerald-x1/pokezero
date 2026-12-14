@@ -535,6 +535,7 @@ class DeviceRuntimeTests(unittest.TestCase):
         source = NS(metadata=NS(source_hash=record.source_hash))
         pool = NS(metadata=lambda: dict(compiled_tree=dict(sha256='d' * 64)))
         with (mock.patch.object(w, 'verify_mechanics_checkout', return_value=NS(dex=object())),
+              mock.patch('pokezero.declared_binding.checked_dex', return_value=object()),
               mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
@@ -574,6 +575,7 @@ class DeviceRuntimeTests(unittest.TestCase):
         from pokezero import v5_worker as w
         source = NS(metadata=NS(source_hash='f5a5265143d423af'))
         with (mock.patch.object(w, 'verify_mechanics_checkout', return_value=NS(dex=object())),
+              mock.patch('pokezero.declared_binding.checked_dex', return_value=object()),
               mock.patch.object(w, 'declared_tables', return_value=NS(world=NS(source=source))),
               mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
               mock.patch('gpu_engine.public_belief.compile_source', side_effect=_past('belief source compiled'))):
@@ -587,12 +589,17 @@ class DeviceRuntimeTests(unittest.TestCase):
         tables = NS(category_vocabulary=built, world=NS(source=None))
         runtime = dict(showdown=dict(root='/unit/showdown'), set_source=dict(name=DEC, root='/unit/december'))
         checkout = NS(root=str(Path('/unit/showdown').resolve()), dex=object())
+        verified = object()
         with mock.patch.object(set_source, 'load', return_value=tables) as load, \
-                mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                mock.patch('pokezero.declared_binding.check_association', side_effect=lambda c, r, **_: c), \
+                mock.patch('pokezero.declared_binding.checked_dex', return_value=verified) as checked, \
+                mock.patch('pokezero.declared_binding.checked_node', return_value='/verified/node'), \
                 mock.patch('gpu_engine.device_set_posterior.register_source') as register:
             self.assertIs(w.declared_tables(runtime, dict(tokens=['a'], oov_buckets=1, aliases={}), checkout=checkout), tables)
             register.assert_called_once()
-            self.assertIs(load.call_args.kwargs['dex'], checkout.dex)   # the verified checkout's dex, never a cached one
+            # a copy of the verifier's dex (declared_binding.checked_dex), never the object's field nor a cached one
+            self.assertIs(load.call_args.kwargs['dex'], verified)
+            self.assertIs(checked.call_args.args[0], checkout)
             with self.assertRaises(ValueError) as caught:
                 w.declared_tables(runtime, dict(tokens=['b'], oov_buckets=1, aliases={}), checkout=checkout)
         self.assertIn(f"set source '{DEC}': the runtime's category vocabulary is not the one its lineage builds",
@@ -684,6 +691,7 @@ class ArchiveTests(unittest.TestCase):
         inputs.update(change)
         issued = NS(dex='VERIFIED_DEX', source=NS(source_hash=record.source_hash))
         with mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                mock.patch('pokezero.declared_binding.checked_dex', side_effect=lambda c, **_: c.dex), \
                 mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex)), \
                 mock.patch('pokezero.randbat.Gen3RandbatSource', Source), \
                 mock.patch('pokezero.category_vocab.CategoryVocabulary', Vocabulary), \
@@ -1492,10 +1500,10 @@ class EvaluatorBindingTests(unittest.TestCase):
         from pokezero import v5_evaluation as evaluation
         from pokezero.live_protocol_actor import ActorContract
         steps, seen = [], {}
-        checkout = NS(dex='UNCHECKED_DEX')   # its dex is taken only through check_checkout
+        checkout = NS(dex='UNCHECKED_DEX')   # its dex is taken only through checked_dex
         mocks = NS(verify=mock.Mock(side_effect=lambda *a, **k: steps.append('verify') or checkout),
                    tables=mock.Mock(side_effect=lambda *a, **k: steps.append('tables') or NS(world=NS(source='SOURCE'))),
-                   check=mock.Mock(side_effect=lambda *a, **k: steps.append('dex') or NS(dex='VERIFIED_DEX')),
+                   check=mock.Mock(side_effect=lambda *a, **k: steps.append('dex') or 'VERIFIED_DEX'),
                    checkout=checkout)
         def compile_encoder(source, dex, vocabulary, **_):
             seen['dex'] = dex
@@ -1506,7 +1514,7 @@ class EvaluatorBindingTests(unittest.TestCase):
         def issue(contract, *, checkout, source, vocabulary, checkpoint_sha256):
             # stands in for the serving module's issuer: what it is handed, and the dex it reads (through the check)
             from pokezero import declared_binding
-            seen['dex'] = declared_binding.check_checkout(checkout, context='unit').dex
+            seen['dex'] = declared_binding.checked_dex(checkout, context='unit')
             seen['issued'] = dict(contract=contract, checkout=checkout, source=source, vocabulary=vocabulary)
             return 'CATALOG'
         vocabulary = dict(tokens=['x'], oov_buckets=1, aliases={})
@@ -1521,7 +1529,7 @@ class EvaluatorBindingTests(unittest.TestCase):
             for patch in (mock.patch.object(evaluation.Artifact, 'document', side_effect=[runtime, vocabulary]),
                           mock.patch.dict(os.environ, environ or {}),
                           mock.patch('pokezero.declared_binding.verify_mechanics_checkout', mocks.verify),
-                          mock.patch('pokezero.declared_binding.check_checkout', mocks.check),
+                          mock.patch('pokezero.declared_binding.checked_dex', mocks.check),
                           mock.patch('pokezero.v5_worker.declared_tables', mocks.tables),
                           mock.patch('pokezero.v5_worker._source', side_effect=lambda *_: steps.append('source')),
                           mock.patch('pokezero.v5_worker._probe'), mock.patch('pokezero.v5_worker._record'),
@@ -1702,6 +1710,7 @@ class EvaluatorBindingTests(unittest.TestCase):
                                             side_effect=[runtime, dict(tokens=['x'], oov_buckets=1, aliases={})]),
                           mock.patch('pokezero.declared_binding.verify_mechanics_checkout', verify),
                           mock.patch('pokezero.declared_binding.check_checkout', check),
+                          mock.patch('pokezero.declared_binding.checked_dex', check),
                           mock.patch('pokezero.v5_worker._source', source), mock.patch('pokezero.v5_worker._probe'),
                           mock.patch('subprocess.check_output', node),
                           mock.patch('pokezero.dex.load_showdown_dex_cached', return_value='CACHED_DEX'),

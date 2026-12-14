@@ -309,7 +309,8 @@ def _source(runtime):
 
 def verify_mechanics_checkout(runtime,contract,*,context='runtime'):
     """pokezero.declared_binding.verify_mechanics_checkout: the mechanics checkout itself (git, Node, a fresh dex) for
-    every DECLARED route; returns the VerifiedCheckout every declared consumer takes its dex from."""
+    every DECLARED route; returns the VerifiedCheckout every declared consumer takes its dex from, through
+    declared_binding.checked_dex (a fresh copy of the verifier's own)."""
     from .declared_binding import verify_mechanics_checkout as verify
     return verify(runtime,contract,context=context)
 
@@ -344,11 +345,14 @@ def declared_tables(runtime,vocabulary,*,checkout=None):
     name,root=declared_source.runtime_declaration(runtime)
     if name is None:return None
     # load builds every table here and compares it with the lineage record; this function uses what it has just built.
-    from .declared_binding import check_checkout
-    checkout=check_checkout(checkout,context='declared tables')   # the verified mechanics checkout, its dex re-hashed
-    if checkout.root!=str(Path(runtime['showdown']['root']).resolve()):
-        raise ValueError(f"set source '{name}': the verified checkout is not the runtime's mechanics checkout")
-    tables=declared_source.load(name,set_source_root=root,mechanics_root=checkout.root,dex=checkout.dex)
+    from .declared_binding import check_association,checked_dex,checked_node
+    # the verified mechanics checkout, against the verifier's record, and the record against THIS runtime's own
+    # mechanics checkout (root, commit, compiled tree, Node executable)
+    checkout=check_association(checkout,runtime,context=f"set source '{name}': declared tables")
+    # the dex is a fresh copy of the verifier's own, never the object's field; every Node step of the build (the pin's
+    # executed generator build, its resolved dex metadata) runs the verifier's Node executable, never PATH node
+    tables=declared_source.load(name,set_source_root=root,mechanics_root=checkout.root,
+        dex=checked_dex(checkout,context='declared tables'),node=checked_node(checkout,context='declared tables'))
     built=tables.category_vocabulary
     if (tuple(vocabulary['tokens']),vocabulary['oov_buckets'],dict(vocabulary['aliases']))!=(tuple(built.tokens),built.oov_buckets,dict(built.aliases)):
         raise ValueError(f"set source '{name}': the runtime's category vocabulary is not the one its lineage builds")
@@ -381,11 +385,10 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
         if checkout is None:
             checkout=verify_mechanics_checkout(runtime,expected,context='device runtime')
         else:
-            from .declared_binding import check_checkout
-            check_checkout(checkout,context='device runtime')
-            if (checkout.revision!=expected.showdown_revision
-                    or checkout.root!=str(Path(show['root']).resolve())
-                    or checkout.compiled_tree_sha256!=show['compiled_tree_sha256']):
+            from .declared_binding import check_association
+            # against the verifier's record, and the record against this runtime (root, commit, tree, Node)
+            check_association(checkout,runtime,context='device runtime')
+            if checkout.revision!=expected.showdown_revision:
                 raise ValueError('device runtime: the verified checkout is not this runtime\'s mechanics checkout')
     elif checkout is not None:
         raise ValueError('device runtime: an undeclared run takes no verified checkout')
@@ -393,7 +396,11 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     tables=declared_tables(runtime,v,checkout=checkout)
     # Dex data and mechanics are always the runtime's own (mechanics) checkout; the set source is the declared pin's.
     source=load_gen3_randbat_source_cached(show['root']) if tables is None else tables.world.source
-    dex=load_showdown_dex_cached(show['root']) if checkout is None else checkout.dex
+    if checkout is None:
+        dex=load_showdown_dex_cached(show['root'])
+    else:   # a fresh copy of the verifier's own dex, never the object's field
+        from .declared_binding import checked_dex
+        dex=checked_dex(checkout,context='device runtime')
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs' if set_source is None else
                          f"set source '{set_source}': the loaded belief source is not its lineage's")

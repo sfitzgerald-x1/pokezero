@@ -203,9 +203,10 @@ def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sh
             raise ValueError(f"declared serving catalog: the category vocabulary is not set source '{name}''s")
     if type(checkpoint_sha256) is not str or len(checkpoint_sha256)!=64:
         raise ValueError('declared serving catalog: an exact sha256 checkpoint digest is required')
-    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),checked.dex,vocabulary,
+    dex=declared_binding.checked_dex(checked,context='declared serving catalog')   # a fresh copy of the verifier's own
+    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
         checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
-    _ISSUED_CATALOGS[id(catalog)]=(catalog,contract,checked,declared_binding.dex_sha256(checked.dex))
+    _ISSUED_CATALOGS[id(catalog)]=(catalog,contract,checked,declared_binding.dex_sha256(dex))
     return catalog
 
 

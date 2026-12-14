@@ -195,20 +195,28 @@ class CheckoutTests(unittest.TestCase):
         registered.start()
         self.addCleanup(registered.stop)
         self.contract = ActorContract.for_set_source(DEC, self.head)
+        # the declared Node executable: a real file outside the checkout, bound by its real digest
+        bindir = tempfile.TemporaryDirectory()
+        self.addCleanup(bindir.cleanup)
+        self.node = Path(bindir.name).resolve() / 'node'
+        self.node.write_bytes(b'#!/bin/sh\nexit 1\n')
+        self.node.chmod(0o755)
         self.runtime = dict(showdown=dict(root=str(self.root), commit=self.head, compiled_tree_sha256='c' * 64,
-                                          node=dict(path='/unit/node', sha256='d' * 64)))
+                                          node=dict(path=str(self.node),
+                                                    sha256=hashlib.sha256(self.node.read_bytes()).hexdigest())))
         self.dex = ShowdownDex(moves={}, species={}, type_chart={'fire': {'water': 1}})
         self.tree = json.dumps(dict(sha256='c' * 64, files=1))
-        for target, value in (('pokezero.v5_worker._record', None),):
-            patch = mock.patch(target, return_value=value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.loaded_by = []
 
     def verify(self, *, trees=None, dex=None):
         from pokezero import declared_binding as B
+
+        def load(root, *, node):
+            self.loaded_by.append(node)
+            return (dex or (lambda root: self.dex))(root)
         trees = trees or [self.tree, self.tree]
         with mock.patch('subprocess.check_output', side_effect=list(trees)), \
-                mock.patch('pokezero.dex.load_showdown_dex', side_effect=dex or (lambda root: self.dex)):
+                mock.patch('pokezero.dex.load_showdown_dex', side_effect=load):
             return B.verify_mechanics_checkout(self.runtime, self.contract, context='unit')
 
     def test_a_verified_checkout_carries_its_dex_and_its_content_digest(self):
@@ -274,35 +282,413 @@ class CheckoutTests(unittest.TestCase):
         with self.assertRaises(B.DeclaredBindingError) as caught:
             B.check_checkout(checkout)
         self.assertIn('was changed after its verification', str(caught.exception))
+        with self.assertRaises(B.DeclaredBindingError):
+            B.checked_dex(checkout)
+
+    def test_the_reviewers_probe_a_changed_dex_with_a_replaced_digest_is_refused(self):
+        from pokezero import declared_binding as B
+        import dataclasses
+        checkout = self.verify()
+        checkout.dex.type_chart['fire']['water'] = 2
+        resealed = dataclasses.replace(checkout, dex_sha256=B.dex_sha256(checkout.dex))
+        for check in (B.check_checkout, B.checked_dex):
+            with self.subTest(check=check.__name__), self.assertRaises(B.DeclaredBindingError) as caught:
+                check(resealed)
+            self.assertIn('verify_mechanics_checkout returned no such object', str(caught.exception))
+        # the same digest written into the verified object itself: its field is not the verifier's record
+        object.__setattr__(checkout, 'dex_sha256', B.dex_sha256(checkout.dex))
+        with self.assertRaises(B.DeclaredBindingError) as caught:
+            B.check_checkout(checkout)
+        self.assertIn("the verified checkout's dex_sha256 is", str(caught.exception))
+
+    def test_a_look_alike_mapping_in_the_object_never_reaches_a_consumer(self):
+        from pokezero import declared_binding as B
+
+        class LookAlike(dict):   # the same items (so the same content digest), another answer when read
+            def __getitem__(self, key):
+                return 4
+        checkout = self.verify()
+        checkout.dex.type_chart['fire'] = LookAlike(checkout.dex.type_chart['fire'])
+        self.assertEqual(B.dex_sha256(checkout.dex), checkout.dex_sha256)
+        dex = B.checked_dex(checkout)   # the verifier's own copy was taken before, never this object's contents
+        self.assertIs(type(dex.type_chart['fire']), dict)
+        self.assertEqual(dex.type_chart['fire']['water'], 1)
+
+    def test_a_replace_of_any_field_is_refused(self):
+        from pokezero import declared_binding as B
+        import dataclasses
+        checkout = self.verify()
+        for field in dataclasses.fields(B.VerifiedCheckout):
+            same = dataclasses.replace(checkout, **{field.name: getattr(checkout, field.name)})
+            with self.subTest(field=field.name), self.assertRaises(B.DeclaredBindingError) as caught:
+                B.check_checkout(same)
+            self.assertIn('verify_mechanics_checkout returned no such object', str(caught.exception))
+        self.assertIs(B.check_checkout(checkout), checkout)
+
+    def test_a_field_changed_in_place_is_refused(self):
+        from pokezero import declared_binding as B
+
+        class Hostile(str):
+            def __eq__(self, other):
+                raise RuntimeError('a caller-controlled comparison ran')
+            __ne__ = __eq__
+            __hash__ = str.__hash__
+        checkout = self.verify()
+        for name in B._CHECKOUT_FIELDS:
+            original = getattr(checkout, name)
+            for label, value, message in (('another value', 'f' * len(original), f"checkout's {name} is "),
+                                          ('an equal str subclass', Hostile(original), f"checkout's {name} is a Hostile")):
+                with self.subTest(field=name, label=label):
+                    object.__setattr__(checkout, name, value)
+                    try:
+                        with self.assertRaises(B.DeclaredBindingError) as caught:
+                            B.check_checkout(checkout)
+                        self.assertIn(message, str(caught.exception))
+                    finally:
+                        object.__setattr__(checkout, name, original)
+        self.assertIs(B.check_checkout(checkout), checkout)
 
     def test_only_the_verifier_makes_a_verified_checkout(self):
         from pokezero import declared_binding as B
-        forged = B.VerifiedCheckout(str(self.root), self.head, 'c' * 64, self.dex, B.dex_sha256(self.dex))
+        checkout = self.verify()
+        forged = B.VerifiedCheckout(checkout.root, checkout.revision, checkout.compiled_tree_sha256, checkout.node_path,
+                                    checkout.node_sha256, self.dex, B.dex_sha256(self.dex))
         for value in (forged, None, NS(**vars(forged))):
-            with self.subTest(value=type(value).__name__), self.assertRaises(B.DeclaredBindingError):
+            with self.subTest(value=type(value).__name__), self.assertRaises(B.DeclaredBindingError) as caught:
                 B.check_checkout(value)
+            self.assertIn('not a verified mechanics checkout', str(caught.exception))
+
+    def test_a_copied_checkout_is_refused(self):
+        from pokezero import declared_binding as B
+        import copy
+        checkout = self.verify()
+        for copier in (copy.copy, copy.deepcopy):
+            with self.subTest(copier=copier.__name__), self.assertRaises(B.DeclaredBindingError) as caught:
+                B.check_checkout(copier(checkout))
+            self.assertIn('verify_mechanics_checkout returned no such object', str(caught.exception))
+
+    def test_checked_dex_is_a_fresh_copy_of_the_verifiers_own_dex(self):
+        from pokezero import declared_binding as B
+        checkout = self.verify()
+        first = B.checked_dex(checkout)
+        self.assertIsNot(first, checkout.dex)
+        self.assertEqual(B.dex_sha256(first), checkout.dex_sha256)
+        first.type_chart['fire']['water'] = 2   # what a consumer does with its copy changes nothing the verifier holds
+        second = B.checked_dex(checkout)
+        self.assertIsNot(second, first)
+        self.assertEqual(second.type_chart['fire']['water'], 1)
+        self.assertIs(B.check_checkout(checkout), checkout)
+
+    def test_a_node_executable_changed_after_verification_is_refused(self):
+        from pokezero import declared_binding as B
+        checkout = self.verify()
+        self.node.write_bytes(b'#!/bin/sh\nexit 2\n')
+        for check in (B.check_checkout, B.checked_dex, B.checked_node):
+            with self.subTest(check=check.__name__), self.assertRaises(B.DeclaredBindingError) as caught:
+                check(checkout)
+            self.assertIn('declared Node executable changed since the checkout was verified', str(caught.exception))
+
+    def test_the_dex_is_loaded_by_the_declared_node(self):
+        checkout = self.verify()
+        self.assertEqual(self.loaded_by, [str(self.node)])
+        self.assertEqual((checkout.node_path, checkout.node_sha256),
+                         (str(self.node), self.runtime['showdown']['node']['sha256']))
+
+    def test_a_declared_node_whose_bytes_differ_from_the_record_is_refused(self):
+        from pokezero import declared_binding as B
+        self.runtime['showdown']['node'] = dict(self.runtime['showdown']['node'], sha256='d' * 64)
+        with self.assertRaises(B.DeclaredBindingError) as caught:
+            self.verify(trees=[], dex=lambda root: self.fail('the dex was loaded by an unverified Node'))
+        self.assertIn(f"declared Node executable {self.node} has sha256", str(caught.exception))
+        self.assertIn(f"not the runtime's recorded {'d' * 64}", str(caught.exception))
+        self.assertEqual(self.loaded_by, [])
+
+    def test_a_node_executable_changed_while_the_dex_loads_is_refused(self):
+        from pokezero import declared_binding as B
+
+        def load(root):
+            self.node.write_bytes(b'#!/bin/sh\nexit 3\n')
+            return self.dex
+        with self.assertRaises(B.DeclaredBindingError) as caught:
+            self.verify(dex=load)
+        self.assertIn('declared Node executable changed while the dex was loaded', str(caught.exception))
+
+    def test_a_runtime_commit_that_is_not_exact_hex_is_refused_before_comparing(self):
+        from pokezero import declared_binding as B
+
+        class Hostile(str):
+            def __eq__(self, other):
+                raise RuntimeError('a caller-controlled comparison ran')
+            __ne__ = __eq__
+            __hash__ = str.__hash__
+        for label, value in (('an equal str subclass', Hostile(self.head)), ('an int', 7), ('upper case', self.head.upper())):
+            with self.subTest(label=label):
+                self.runtime['showdown']['commit'] = value
+                with self.assertRaises(B.DeclaredBindingError) as caught:
+                    self.verify(trees=[])
+                self.assertIn("recorded Showdown commit is not a 40-character lowercase hex str", str(caught.exception))
+
+    def test_a_runtime_that_is_not_exactly_a_dict_is_refused(self):
+        from pokezero import declared_binding as B
+        self.runtime = MappingProxyType(self.runtime)
+        with self.assertRaises(B.DeclaredBindingError) as caught:
+            self.verify(trees=[])
+        self.assertIn('a runtime document is exactly a dict, not mappingproxy', str(caught.exception))
 
     def test_the_declared_device_route_uses_only_the_verified_dex(self):
-        from pokezero import v5_worker as worker
+        from pokezero import declared_binding as B, v5_worker as worker
         checkout = self.verify()
         seen = {}
 
-        def load(name, *, set_source_root, mechanics_root, dex):
-            seen['dex'] = dex
+        def load(name, *, set_source_root, mechanics_root, dex, node):
+            seen['dex'], seen['node'] = dex, node
             raise _Stop
         with mock.patch.object(set_source, 'runtime_declaration', return_value=(DEC, '/unit/december')), \
                 mock.patch.object(set_source, 'load', side_effect=load):
             with self.assertRaises(_Stop):
                 worker.declared_tables(self.runtime, {}, checkout=checkout)
-        self.assertIs(seen['dex'], checkout.dex)
+        # a fresh copy of the verifier's dex, never the object's field, and the verifier's Node executable
+        self.assertIsNot(seen['dex'], checkout.dex)
+        self.assertEqual(B.dex_sha256(seen['dex']), checkout.dex_sha256)
+        self.assertEqual(seen['node'], str(self.node))
         with mock.patch.object(set_source, 'runtime_declaration', return_value=(DEC, '/unit/december')):
             with self.assertRaises(Exception) as caught:
                 worker.declared_tables(self.runtime, {})
             self.assertIn('not a verified mechanics checkout', str(caught.exception))
 
+    def test_a_checkout_verified_for_another_runtime_is_refused(self):
+        from pokezero import declared_binding as B, v5_worker as worker
+        checkout = self.verify()
+        other = Path(self.temp.name) / 'other'
+        other.mkdir()
+        twin = Path(tempfile.mkdtemp()) / 'node'   # the same bytes at another path
+        self.addCleanup(lambda: twin.unlink())
+        twin.write_bytes(self.node.read_bytes())
+        show = self.runtime['showdown']
+        for name, changed in (('root', dict(show, root=str(other))), ('revision', dict(show, commit='e' * 40)),
+                              ('compiled_tree_sha256', dict(show, compiled_tree_sha256='e' * 64)),
+                              ('node_path', dict(show, node=dict(show['node'], path=str(twin)))),
+                              ('node_sha256', dict(show, node=dict(show['node'], sha256='e' * 64)))):
+            runtime = dict(self.runtime, showdown=changed)
+            with self.subTest(field=name):
+                with mock.patch.object(set_source, 'runtime_declaration', return_value=(DEC, '/unit/december')), \
+                        mock.patch.object(set_source, 'load', side_effect=AssertionError('the tables were built')), \
+                        self.assertRaises(B.DeclaredBindingError) as caught:
+                    worker.declared_tables(runtime, {}, checkout=checkout)
+                self.assertIn(f"the verified checkout is not this runtime's mechanics checkout (its {name} is",
+                              str(caught.exception))
+                with mock.patch('pokezero.v5_calc_model.build', side_effect=AssertionError('compiled')), \
+                        self.assertRaises(B.DeclaredBindingError) as caught:
+                    B.admit_calculator(runtime, NS(width=8), {}, set_source=DEC, mechanics_revision=self.head,
+                                       checkout=checkout)
+                self.assertIn(f'calculator admission: the verified checkout is not this runtime', str(caught.exception))
+        hostile = dict(self.runtime, showdown=dict(show, commit=_HostileStr(self.head)))
+        with self.assertRaises(B.DeclaredBindingError) as caught:
+            B.check_association(checkout, hostile, context='unit')
+        self.assertIn('does not record its mechanics checkout exactly', str(caught.exception))
+        self.assertIs(B.check_association(checkout, self.runtime, context='unit'), checkout)
+
+    def test_the_declared_device_route_refuses_a_changed_dex(self):
+        from pokezero import declared_binding as B, v5_worker as worker
+        checkout = self.verify()
+        checkout.dex.type_chart['fire']['water'] = 2
+        object.__setattr__(checkout, 'dex_sha256', B.dex_sha256(checkout.dex))
+        with mock.patch.object(set_source, 'runtime_declaration', return_value=(DEC, '/unit/december')), \
+                mock.patch.object(set_source, 'load', side_effect=AssertionError('the tables were built')):
+            with self.assertRaises(B.DeclaredBindingError) as caught:
+                worker.declared_tables(self.runtime, {}, checkout=checkout)
+        self.assertIn('declared tables:', str(caught.exception))
+
+    @unittest.skipUnless(HAS_JAX, 'requires jax (the device route imports gpu_engine)')
+    def test_the_device_runtime_compiles_with_a_copy_of_the_verifiers_dex(self):
+        from pokezero import declared_binding as B, v5_worker as worker
+        checkout = self.verify()
+        seen = {}
+
+        def compile_encoder(source, dex, vocabulary, **_):
+            seen['dex'] = dex
+            raise _Stop
+        runtime = dict(self.runtime, mechanics_revision=self.head)
+        inputs = NS(runtime=runtime, vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}),
+                    plan=NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=self.head))
+        with mock.patch('pokezero.randbat.load_gen3_randbat_source_cached',
+                        return_value=NS(metadata=NS(source_hash=self.contract.champion().belief_set_source_hash))), \
+                mock.patch('pokezero.dex.load_showdown_dex_cached', side_effect=AssertionError('path-cached dex read')), \
+                mock.patch('gpu_engine.public_belief.compile_source', return_value='COMPILED'), \
+                mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=compile_encoder):
+            with self.assertRaises(_Stop):
+                worker.prepare_device_runtime(inputs, checkout=checkout)
+        self.assertIsNot(seen['dex'], checkout.dex)
+        self.assertEqual(B.dex_sha256(seen['dex']), checkout.dex_sha256)
+        checkout.dex.type_chart['fire']['water'] = 2
+        with mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=AssertionError('compiled')):
+            with self.assertRaises(B.DeclaredBindingError):
+                worker.prepare_device_runtime(inputs, checkout=checkout)
+
+    @unittest.skipUnless(HAS_JAX, 'requires jax (the device route imports gpu_engine)')
+    def test_the_device_runtime_association_is_checked(self):
+        from pokezero import declared_binding as B, v5_worker as worker
+        checkout = self.verify()
+        show = dict(self.runtime['showdown'], node=dict(self.runtime['showdown']['node'], sha256='e' * 64))
+        inputs = NS(runtime=dict(self.runtime, showdown=show, mechanics_revision=self.head),
+                    vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}),
+                    plan=NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=self.head))
+        with mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', side_effect=AssertionError('source read')), \
+                mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=AssertionError('compiled')):
+            with self.assertRaises(B.DeclaredBindingError) as caught:
+                worker.prepare_device_runtime(inputs, checkout=checkout)
+        self.assertIn("device runtime: the verified checkout is not this runtime's mechanics checkout (its node_sha256",
+                      str(caught.exception))
+
+    def test_calculator_admission_compiles_with_a_copy_of_the_verifiers_dex(self):
+        from pokezero import declared_binding as B
+        checkout = self.verify()
+        seen = {}
+
+        def build(runtime, model, k1, *, dex, **_):
+            seen['dex'] = dex
+            raise _Stop
+        with mock.patch('pokezero.v5_calc_model.build', side_effect=build):
+            with self.assertRaises(_Stop):
+                B.admit_calculator(self.runtime, NS(width=8), {}, set_source=DEC, mechanics_revision=self.head, checkout=checkout)
+        self.assertIsNot(seen['dex'], checkout.dex)
+        self.assertEqual(B.dex_sha256(seen['dex']), checkout.dex_sha256)
+        checkout.dex.type_chart['fire']['water'] = 2
+        with mock.patch('pokezero.v5_calc_model.build', side_effect=AssertionError('compiled')):
+            with self.assertRaises(B.DeclaredBindingError):
+                B.admit_calculator(self.runtime, NS(width=8), {}, set_source=DEC, mechanics_revision=self.head, checkout=checkout)
+
+
+@unittest.skipUnless(subprocess.run(['git', '--version'], capture_output=True).returncode == 0, 'requires git')
+class DeclaredNodeTests(unittest.TestCase):
+    """The verifier with no mocks: the real dex loader, node_json and subprocess, a stub Node first on PATH and a
+    declared stub Node bound by its digest. Only the declared one may run."""
+
+    def stub(self, path, body):
+        path.write_text('#!/bin/sh\n' + body)
+        path.chmod(0o755)
+        return path
+
+    def test_a_different_node_first_on_path_is_not_the_one_that_loads_the_dex(self):
+        from pokezero import declared_binding as B
+        from pokezero.live_protocol_actor import ActorContract
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root, path_bin, declared_bin = base / 'showdown', base / 'path', base / 'declared'
+            for folder in (root, path_bin, declared_bin):
+                folder.mkdir()
+            head = _git_repo(root)
+            for name in ('sim/index.js', 'data/moves.js', 'data/pokedex.js'):   # untracked: the status ignores them
+                (root / 'dist' / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / 'dist' / name).write_text('')
+            path_marker, declared_marker = base / 'path-node-ran', base / 'declared-node-ran'
+            self.stub(path_bin / 'node', f'echo ran >> {path_marker}\nexit 1\n')
+            tree = json.dumps(dict(sha256='c' * 64, files=1))
+            dex = json.dumps(dict(moves={}, species={}, typeChart={'fire': {'water': 1}}))
+            node = self.stub(declared_bin / 'node', f'echo "$2" | grep -q compiledTree && kind=tree || kind=dex\n'
+                                                    f'echo $kind >> {declared_marker}\n'
+                                                    f"[ $kind = tree ] && echo '{tree}' || echo '{dex}'\n")
+            runtime = dict(showdown=dict(root=str(root), commit=head, compiled_tree_sha256='c' * 64,
+                                         node=dict(path=str(node), sha256=hashlib.sha256(node.read_bytes()).hexdigest())))
+            with _registered(head), mock.patch.dict(os.environ, PATH=os.pathsep.join((str(path_bin), os.environ['PATH']))):
+                checkout = B.verify_mechanics_checkout(runtime, ActorContract.for_set_source(DEC, head), context='unit')
+                self.assertEqual(B.checked_dex(checkout).type_chart, {'fire': {'water': 1}})
+            self.assertFalse(path_marker.exists(), 'the PATH node ran')
+            self.assertEqual(declared_marker.read_text().split(), ['tree', 'dex', 'tree'])
+
+
+class SetSourceNodeTests(unittest.TestCase):
+    """Every Node step of a declared set source's build (the pin's executed generator build, its resolved dex metadata,
+    a fresh mechanics dex) runs the executable the caller passes; the default stays ``node`` from PATH."""
+
+    def test_load_passes_its_node_to_the_world_tables_and_the_fresh_dex(self):
+        from pokezero import search_tables as ST
+        seen = {}
+
+        def world_tables(name, root, *, cache_dir=None, node='node'):
+            seen['world'] = node
+            raise _Stop
+        for given, expected in (({}, 'node'), (dict(node='/declared/node'), '/declared/node')):
+            with self.subTest(given=given), _patched(_lineage('1' * 64)), \
+                    mock.patch.object(ST, 'world_tables', side_effect=world_tables), self.assertRaises(_Stop):
+                set_source.load(DEC, set_source_root='/unit/dec', mechanics_root='/unit/pin', **given)
+            self.assertEqual(seen['world'], expected)
+        with mock.patch('pokezero.dex.load_showdown_dex', side_effect=lambda root, *, node: node) as load:
+            self.assertEqual(set_source._fresh_dex('/unit/pin', node='/declared/node'), '/declared/node')
+            self.assertEqual(set_source._fresh_dex('/unit/pin'), 'node')
+        self.assertEqual(load.call_count, 2)
+
+    def test_the_search_table_world_and_source_run_their_node_for_the_build_and_the_metadata(self):
+        from pokezero import search_tables as ST
+        pin = ST.SEARCH_TABLE_PINS['pinned']
+        seen = {}
+
+        def digest(root, *, node='node'):
+            seen['digest'] = node
+            return pin.executed_sha256
+
+        def source(root, *, rules, cache_dir=None, node='node'):
+            seen['metadata'] = node
+            raise _Stop
+        def load_source(name, root, *, cache_dir=None, node='node'):
+            seen['world'] = node
+            raise _Stop
+        with tempfile.TemporaryDirectory() as directory:
+            for given, expected in (({}, 'node'), (dict(node='/declared/node'), '/declared/node')):
+                with self.subTest(given=given, route='world_tables'), \
+                        mock.patch.object(ST, 'load_source', side_effect=load_source), self.assertRaises(_Stop):
+                    ST.world_tables('pinned', directory, **given)
+                self.assertEqual(seen['world'], expected)
+                with self.subTest(given=given), mock.patch.object(ST, 'verify_root', return_value=pin), \
+                        mock.patch.object(ST, 'executed_digest', side_effect=digest), \
+                        mock.patch.object(ST.Gen3RandbatSource, 'from_showdown_root', side_effect=source), \
+                        self.assertRaises(ST.SearchTableError):
+                    ST.load_source('pinned', directory, **given)
+                self.assertEqual((seen['digest'], seen['metadata']), (expected, expected))
+
+    def test_the_executed_build_and_the_metadata_run_the_given_executable(self):
+        from pokezero import randbat, search_tables as ST
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'dist' / 'sim').mkdir(parents=True)
+            (root / 'dist' / 'sim' / 'index.js').write_text('')
+            for given, expected in (({}, 'node'), (dict(node='/declared/node'), '/declared/node')):
+                with self.subTest(given=given):
+                    with mock.patch.object(ST, '_run_bounded', return_value=(0, json.dumps('a' * 64).encode())) as run:
+                        self.assertEqual(ST.executed_digest(root, **given), 'a' * 64)
+                    self.assertEqual(run.call_args.args[0][0], expected)
+                    with mock.patch.object(randbat, 'run_node_json', side_effect=_Stop) as run:
+                        with self.assertRaises(_Stop):
+                            randbat._load_showdown_metadata(root, **given)
+                    self.assertEqual(run.call_args.kwargs['node'], expected)
+            with mock.patch.object(ST, '_run_bounded', side_effect=AssertionError('Node ran')):
+                for value in (None, b'node', ''):
+                    with self.subTest(value=value), self.assertRaises(ST.SearchTableError) as caught:
+                        ST.executed_digest(root, node=value)
+                    self.assertIn('the Node executable is a non-empty str', str(caught.exception))
+
+    def test_the_randbat_source_passes_its_node_to_the_metadata(self):
+        from pokezero import randbat
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('data/random-battles/gen3/sets.json', 'dist/data/random-battles/gen3/teams.js'):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text('{}')
+            with mock.patch.object(randbat, '_load_showdown_metadata', side_effect=_Stop) as load:
+                with self.assertRaises(_Stop):
+                    randbat.Gen3RandbatSource.from_showdown_root(root, use_cache=False, node='/declared/node')
+            self.assertEqual(load.call_args.kwargs['node'], '/declared/node')
+
 
 class _Stop(Exception):
     pass
+
+
+class _HostileStr(str):
+    def __eq__(self, other):
+        raise RuntimeError('a caller-controlled comparison ran')
+    __ne__ = __eq__
+    __hash__ = str.__hash__
 
 
 # --------------------------------------------------------------------------------------------- the commitment

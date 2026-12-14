@@ -454,8 +454,8 @@ class AdversaryTests(unittest.TestCase):
         'require_coverage': ('content', ('source', 'vocabulary', 'dex', 'pin'), 'refuses on problems in what it is given'),
         'label_vocabulary': ('content', ('source', 'expected_source_hash'), 'built from the source it is given'),
         'vocabulary_identities': ('vocabulary', ('vocabulary',), ''),
-        'measure': ('name', ('pin_name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex'), ''),
-        'load': ('name', ('name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex'), ''),
+        'measure': ('name', ('pin_name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex', 'node'), ''),
+        'load': ('name', ('name', 'set_source_root', 'mechanics_root', 'k1_tables', 'dex', 'node'), ''),
         'check_k1_tables': ('name', ('name', 'k1_tables', 'context'),
                             'names in: the record is looked up by name; the tables are checked by content against it'),
         'vocabulary_document': ('name', ('name', 'set_source_root', 'mechanics_root'), ''),
@@ -840,7 +840,7 @@ class FreshLoadTests(unittest.TestCase):
         seen = {}
         class Stop(Exception):
             pass
-        def capture(name, root, *, cache_dir=None):
+        def capture(name, root, *, cache_dir=None, node='node'):
             seen['cache_dir'] = cache_dir
             seen['listing'] = None if cache_dir is None else os.listdir(cache_dir)
             raise Stop
@@ -907,7 +907,7 @@ def _fake_entities(root):
             'items': ('Leftovers',), 'statuses': ()}
 
 
-def _fake_dex(root):
+def _fake_dex(root, *, node='node'):
     return mock.Mock(species_info=lambda s: None, move_info=lambda m: None)
 
 

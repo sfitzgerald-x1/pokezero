@@ -1,4 +1,4 @@
-"""The effective binding of a DECLARED run: what every declared route compares with, established once from independent
+"""The verified authorities of a DECLARED run: what every declared route compares with, established once from independent
 authorities and handed on, never reassembled by each route from values its own caller supplied.
 
 Undeclared runs never reach this module: their routes keep their original checks, byte for byte.
@@ -6,13 +6,13 @@ Undeclared runs never reach this module: their routes keep their original checks
 - ``verify_mechanics_checkout(runtime, contract)`` -> ``VerifiedCheckout``. The mechanics checkout ITSELF:
   - git on ``runtime['showdown']['root']``: HEAD equals the contract's Showdown revision (the registry by name, via
     ``ActorContract.for_set_source``), and no tracked file is modified;
-  - the declared Node (bound by its digest) computes the compiled tree of its ``dist``, which equals the runtime's
-    recorded digest;
-  - the dex is loaded FRESH from the checkout (never the path-keyed cache), then git is checked again, and the dex's
-    content digest is recorded. Every declared consumer takes its dex from this object.
-- ``EffectiveBinding``: set source, mechanics revision, the verified checkout (revision, compiled tree, dex digest),
-  category and label identities, the posterior law and the calculator commitment, as one frozen value. Routes compare
-  with it instead of assembling their own subset.
+  - the declared Node executable (its realpath, its bytes equal to the runtime's recorded digest) computes the
+    compiled tree of its ``dist``, which equals the runtime's recorded digest;
+  - the dex is loaded FRESH from the checkout (never the path-keyed cache) by that same Node executable, then git, the
+    compiled tree and the executable's bytes are checked again;
+  - the verifier records what it verified, and its own copy of the dex, in a module-private table keyed by the
+    returned object's identity. ``check_checkout`` compares an object with that record only, and every declared
+    consumer takes its dex from ``checked_dex`` (a fresh copy of the verifier's), never from the object.
 - ``admit_calculator(...)``: the v5 calculator compiled ONCE, at run admission, from verified inputs only (K1 tables
   checked by content against the lineage, the runtime vocabulary, the model config, the verified dex). Returns its
   dense tables, its layer declaration and the commitment ``v5_calc_sha256`` = sha256 of the canonical layer declaration
@@ -25,12 +25,14 @@ Undeclared runs never reach this module: their routes keep their original checks
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+import threading
 from typing import Any
 
 
@@ -61,35 +63,145 @@ def dex_sha256(dex: Any) -> str:
                                      default=repr).encode()).hexdigest()
 
 
-_SEAL = object()
-
-
 @dataclass(frozen=True, eq=False)
 class VerifiedCheckout:
-    """A mechanics checkout verified by ``verify_mechanics_checkout`` (only it makes one: ``seal`` is module-private).
-    ``check_checkout`` re-validates it at every use, including the dex's content against its recorded digest."""
+    """A mechanics checkout verified by ``verify_mechanics_checkout``. The object carries no authority of its own: the
+    verifier keeps, in a module-private table keyed by the object's identity, its own record of what it verified (root,
+    revision, compiled tree, Node executable and digest, dex digest) and its own copy of the dex. ``check_checkout``
+    compares the object with THAT record at every use, and consumers take the dex from ``checked_dex``, a fresh copy of
+    the verifier's, never from ``dex`` here. A copy, a ``dataclasses.replace``, a hand-built instance or an object changed
+    in place is refused."""
     root: str
     revision: str
     compiled_tree_sha256: str
+    node_path: str
+    node_sha256: str
     dex: Any
     dex_sha256: str
-    seal: Any = dataclasses.field(default=None, repr=False)
 
     def identity(self) -> dict[str, str]:
-        check_checkout(self)
-        return dict(revision=self.revision, compiled_tree_sha256=self.compiled_tree_sha256, dex_sha256=self.dex_sha256)
+        record = _record_of(self, context='declared binding')
+        return dict(revision=record.revision, compiled_tree_sha256=record.compiled_tree_sha256,
+                    dex_sha256=record.dex_sha256)
+
+
+@dataclass(frozen=True, eq=False)
+class _Verified:
+    """The verifier's own record of one checkout it verified. Never handed out."""
+    checkout: VerifiedCheckout   # the object itself: held, so its identity is never reused by another object
+    root: str
+    revision: str
+    compiled_tree_sha256: str
+    node_path: str
+    node_sha256: str
+    dex_sha256: str
+    dex: Any   # the verifier's private deep copy of the dex it loaded
+
+
+_CHECKOUT_FIELDS = ('root', 'revision', 'compiled_tree_sha256', 'node_path', 'node_sha256', 'dex_sha256')
+_VERIFIED: dict[int, _Verified] = {}
+_VERIFIED_LOCK = threading.Lock()
+
+
+def _record_of(checkout: Any, *, context: str) -> _Verified:
+    """The verifier's record of ``checkout``, after comparing the object with it field by field (exact types first),
+    its dex's content with the RECORD's digest, and the Node executable's bytes with the record's digest."""
+    if type(checkout) is not VerifiedCheckout:
+        raise _refuse(f'{context}: not a verified mechanics checkout (a {type(checkout).__name__}, not an object '
+                      f'verify_mechanics_checkout returned)')
+    with _VERIFIED_LOCK:
+        record = _VERIFIED.get(id(checkout))
+    if record is None or record.checkout is not checkout:
+        raise _refuse(f'{context}: not a verified mechanics checkout (verify_mechanics_checkout returned no such object: '
+                      f'a copy, a replace() or a hand-built instance is not verified)')
+    for name in _CHECKOUT_FIELDS:
+        held, verified = object.__getattribute__(checkout, name), getattr(record, name)
+        if type(held) is not str:
+            raise _refuse(f"{context}: the verified checkout's {name} is a {type(held).__name__}, not the verifier's str")
+        if held != verified:
+            raise _refuse(f"{context}: the verified checkout's {name} is {held!r}, not the verifier's {verified!r}")
+    if dex_sha256(object.__getattribute__(checkout, 'dex')) != record.dex_sha256:
+        raise _refuse(f'{context}: the verified checkout\'s dex was changed after its verification (its content no '
+                      f'longer hashes to the verifier\'s digest)')
+    _check_node(record.node_path, record.node_sha256, context=context, when='since the checkout was verified')
+    return record
 
 
 def check_checkout(checkout: Any, *, context: str = 'declared binding') -> VerifiedCheckout:
-    """``checkout`` exactly as ``verify_mechanics_checkout`` made it: the exact class, the module's seal, well-formed
-    identities, and its dex's content still hashing to the recorded digest."""
-    if (type(checkout) is not VerifiedCheckout or object.__getattribute__(checkout, 'seal') is not _SEAL
-            or type(checkout.root) is not str or not _hex(checkout.revision, 40)
-            or not _hex(checkout.compiled_tree_sha256) or not _hex(checkout.dex_sha256)):
-        raise _refuse(f'{context}: not a verified mechanics checkout')
-    if dex_sha256(checkout.dex) != checkout.dex_sha256:
-        raise _refuse(f'{context}: the verified checkout\'s dex was changed after its verification')
+    """``checkout`` exactly as ``verify_mechanics_checkout`` returned it: the exact class, the very object the verifier
+    recorded, every field equal to the verifier's record, its dex's content hashing to the record's digest, and the
+    declared Node executable's bytes still the record's."""
+    _record_of(checkout, context=context)
     return checkout
+
+
+def checked_dex(checkout: Any, *, context: str = 'declared binding') -> Any:
+    """The verified dex for a consumer: a fresh deep copy of the VERIFIER's own copy, after ``check_checkout``. A
+    consumer never reads ``checkout.dex``, and what it does with its copy changes nothing the verifier holds."""
+    return copy.deepcopy(_record_of(checkout, context=context).dex)
+
+
+def check_association(checkout: Any, runtime: Any, *, context: str) -> VerifiedCheckout:
+    """``checkout`` after ``check_checkout``, and the RUNTIME document's own mechanics checkout: its root (resolved),
+    commit, compiled tree, and Node executable (resolved path and digest) equal the verifier's record, exact types
+    first. A checkout verified for one runtime is never consumed for another."""
+    record = _record_of(checkout, context=context)
+    show = runtime.get('showdown') if type(runtime) is dict else None
+    node = show.get('node') if type(show) is dict else None
+    if (type(show) is not dict or type(node) is not dict or type(show.get('root')) is not str
+            or not _hex(show.get('commit'), 40) or not _hex(show.get('compiled_tree_sha256'))
+            or type(node.get('path')) is not str or not _hex(node.get('sha256'))):
+        raise _refuse(f'{context}: the runtime document does not record its mechanics checkout exactly')
+    try:
+        root, node_path = str(Path(show['root']).resolve(strict=True)), str(Path(node['path']).resolve(strict=True))
+    except OSError as error:
+        raise _refuse(f"{context}: the runtime's mechanics checkout or Node executable cannot be resolved "
+                      f'({type(error).__name__})') from None
+    runtime_side = dict(root=root, revision=show['commit'], compiled_tree_sha256=show['compiled_tree_sha256'],
+                        node_path=node_path, node_sha256=node['sha256'])
+    for name, value in runtime_side.items():
+        if value != getattr(record, name):
+            raise _refuse(f"{context}: the verified checkout is not this runtime's mechanics checkout (its {name} is "
+                          f"{getattr(record, name)!r}, the runtime's is {value!r})")
+    return checkout
+
+
+def checked_node(checkout: Any, *, context: str = 'declared binding') -> str:
+    """The verified Node executable for a consumer's own Node steps: the VERIFIER's recorded realpath, after
+    ``check_checkout`` (which re-hashes the executable against the record)."""
+    return _record_of(checkout, context=context).node_path
+
+
+def _check_node(path: str, expected_sha256: str, *, context: str, when: str) -> None:
+    from . import v5_worker as worker
+    try:
+        real = str(Path(path).resolve(strict=True))
+        digest = worker._file_sha(real)
+    except OSError as error:
+        raise _refuse(f'{context}: the declared Node executable {path} cannot be read {when} '
+                      f'({type(error).__name__})') from None
+    if real != path or digest != expected_sha256:
+        raise _refuse(f'{context}: the declared Node executable changed {when} ({real} with sha256 {digest}, not the '
+                      f'verified {path} with sha256 {expected_sha256})')
+
+
+def _declared_node(record: Any, *, context: str) -> tuple[str, str]:
+    """(realpath, sha256) of the runtime's declared Node executable, after checking its bytes against the runtime
+    document's record. Every Node run of the verifier, the dex load included, uses this one path."""
+    from . import v5_worker as worker
+    worker._keys(record, ('path', 'sha256'))
+    worker._absolute(record['path'])
+    worker._digest(record['sha256'])
+    try:
+        real = str(Path(record['path']).resolve(strict=True))
+        digest = worker._file_sha(real)
+    except OSError as error:
+        raise _refuse(f"{context}: the declared Node executable {record['path']} cannot be read "
+                      f'({type(error).__name__})') from None
+    if digest != record['sha256']:
+        raise _refuse(f"{context}: the declared Node executable {real} has sha256 {digest}, not the runtime's recorded "
+                      f"{record['sha256']}")
+    return real, digest
 
 
 def _git(root: str, *args: str) -> subprocess.CompletedProcess:
@@ -110,10 +222,15 @@ def verify_mechanics_checkout(runtime: Any, contract: Any, *, context: str = 'ru
     from .dex import load_showdown_dex
     from .live_protocol_actor import ActorContract
     ActorContract.require_set_source_fields(contract)   # exactly an ActorContract, every field re-validated
+    if type(runtime) is not dict:
+        raise _refuse(f'{context}: a runtime document is exactly a dict, not {type(runtime).__name__}')
     show = runtime['showdown']
     worker._keys(show, ('root', 'commit', 'compiled_tree_sha256', 'node'))
     worker._absolute(show['root']); worker._digest(show['compiled_tree_sha256'])
-    worker._record(show['node'], json_value=False)   # the declared Node, bound by its digest
+    if not _hex(show['commit'], 40):
+        raise _refuse(f"{context}: the runtime's recorded Showdown commit is not a 40-character lowercase hex str")
+    # The declared Node, bound by its digest: its realpath runs the compiled-tree hash AND the dex load.
+    node, node_sha256 = _declared_node(show['node'], context=context)
     root = str(Path(show['root']).resolve(strict=True))
     revision = contract.showdown_revision
     head, dirty = _git_state(root, context=context)
@@ -126,7 +243,7 @@ def verify_mechanics_checkout(runtime: Any, contract: Any, *, context: str = 'ru
     code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
 
     def compiled_tree():
-        tree = json.loads(subprocess.check_output([show['node']['path'], '-e', code, str(script), str(Path(root) / 'dist')],
+        tree = json.loads(subprocess.check_output([node, '-e', code, str(script), str(Path(root) / 'dist')],
                                                   text=True, timeout=600))
         if type(tree) is not dict or type(tree.get('sha256')) is not str:
             raise _refuse(f'{context}: the compiled tree of the mechanics checkout could not be computed')
@@ -135,11 +252,19 @@ def verify_mechanics_checkout(runtime: Any, contract: Any, *, context: str = 'ru
     compiled = compiled_tree()
     if compiled['sha256'] != show['compiled_tree_sha256']:
         raise _refuse(f"{context}: the mechanics checkout's compiled tree is not the runtime's recorded one")
-    dex = load_showdown_dex(root)   # fresh: never the path-keyed cache
-    # git AND the compiled tree again after the load: HEAD and a clean status do not show that dist stayed unchanged
+    dex = load_showdown_dex(root, node=node)   # fresh (never the path-keyed cache), by the verified Node
+    # git, the compiled tree AND the Node executable again after the load: HEAD and a clean status do not show that
+    # dist stayed unchanged, and the digest checked before the load does not show the executable that ran it
     if _git_state(root, context=context) != (head, dirty) or compiled_tree()['sha256'] != compiled['sha256']:
         raise _refuse(f'{context}: the mechanics checkout changed while its dex was loaded')
-    return VerifiedCheckout(root, revision, compiled['sha256'], dex, dex_sha256(dex), _SEAL)
+    _check_node(node, node_sha256, context=context, when='while the dex was loaded')
+    digest = dex_sha256(dex)
+    private = copy.deepcopy(dex)
+    checkout = VerifiedCheckout(root, revision, compiled['sha256'], node, node_sha256, dex, digest)
+    with _VERIFIED_LOCK:
+        _VERIFIED[id(checkout)] = _Verified(checkout, root, revision, compiled['sha256'], node, node_sha256, digest,
+                                            private)
+    return checkout
 
 
 # ------------------------------------------------------------------------------------------------- the calculator
@@ -159,14 +284,14 @@ def admit_calculator(runtime_document: Any, model_config: Any, k1: Any, *, set_s
     declared run. The launch owner's script and run admission call THIS function; admission then compares the
     commitment with the run declaration's ``v5_calc_sha256``."""
     from . import v5_calc_model as v5_layer
-    check_checkout(checkout, context='calculator admission')
+    check_association(checkout, runtime_document, context='calculator admission')
     if set_source is None:
         # A mechanics-only declaration: the effective default K1 tables, checked by CONTENT against the frozen
         # default (set_posterior_tables' K1_TABLES_SHA256, the champion source and K1 prior), not by embedded strings.
         k1 = _verified_default_k1(k1)
     tables, declared, meta = v5_layer.build(runtime_document, model_config, k1, rung=rung,
                                             set_posterior_law=set_posterior_law, set_source=set_source,
-                                            dex=checkout.dex)
+                                            dex=checked_dex(checkout, context='calculator admission'))
     if declared['source']['showdown'] != checkout.revision:
         raise _refuse('calculator admission: the calculator was built on another Showdown revision than the verified checkout')
     layer = v5_layer.declaration(declared, width=model_config.width)
@@ -200,74 +325,3 @@ def check_calculator(tables: Any, layer_declaration: Any, expected_v5_calc_sha25
         raise _refuse(f'{context}: the calculator tables do not hash to their declaration')
     if calculator_commitment(layer_declaration) != expected_v5_calc_sha256:
         raise _refuse(f'{context}: the calculator is not the run\'s committed one (v5_calc_sha256 differs)')
-
-
-# ----------------------------------------------------------------------------------------------- the binding
-
-@dataclass(frozen=True, eq=False)
-class EffectiveBinding:
-    """Everything a declared route compares with, from independent authorities (see the module docstring). Built only
-    by ``effective_binding``; ``identity()`` is the canonical value two routes compare."""
-    set_source: str | None
-    mechanics_revision: str | None
-    checkout: VerifiedCheckout
-    category_binding: str
-    category_vocab_size: int
-    label_vocabulary_sha256: str
-    set_posterior_law: int | None
-    v5_calc_sha256: str | None
-    seal: Any = dataclasses.field(default=None, repr=False)
-
-    def identity(self) -> dict[str, Any]:
-        check_binding(self)
-        return dict(set_source=self.set_source, mechanics_revision=self.mechanics_revision,
-                    checkout=VerifiedCheckout.identity(self.checkout),
-                    category_binding=self.category_binding, category_vocab_size=self.category_vocab_size,
-                    label_vocabulary_sha256=self.label_vocabulary_sha256, set_posterior_law=self.set_posterior_law,
-                    v5_calc_sha256=self.v5_calc_sha256)
-
-
-def check_binding(binding: Any, *, context: str = 'declared binding') -> EffectiveBinding:
-    if type(binding) is not EffectiveBinding or object.__getattribute__(binding, 'seal') is not _SEAL:
-        raise _refuse(f'{context}: not an effective binding')
-    check_checkout(binding.checkout, context=context)
-    _validate_binding_fields(binding.set_source, binding.mechanics_revision, binding.category_binding,
-                             binding.category_vocab_size, binding.label_vocabulary_sha256, binding.set_posterior_law,
-                             binding.v5_calc_sha256, checkout=binding.checkout, context=context)
-    return binding
-
-
-def _validate_binding_fields(set_source, mechanics_revision, binding_sha, size, label_sha, law, v5_calc_sha256,
-                             *, checkout, context):
-    from . import set_source as declared_source, mechanics_revision as declared_mechanics
-    from .live_protocol_actor import ActorContract
-    from .posterior_law_flag import check as check_law
-    name = declared_source.check(set_source, context=context)
-    revision = declared_mechanics.check(mechanics_revision, context=context)
-    if name is None and revision is None:
-        raise _refuse(f'{context}: an effective binding is for a declared run only')
-    declared_mechanics.require_supported(name, revision, context=context)
-    contract = ActorContract.for_set_source(name, revision)
-    if checkout.revision != contract.showdown_revision:
-        raise _refuse(f'{context}: the verified checkout is not at the run\'s Showdown revision')
-    if name is not None:
-        record = declared_source.lineage(name)
-        if (binding_sha, size, label_sha) != (record.category_vocabulary_binding, record.category_vocab_size,
-                                              record.label_vocabulary_sha256):
-            raise _refuse(f"{context}: the vocabularies are not set source '{name}''s lineage's")
-    if not (_hex(binding_sha) and _hex(label_sha) and type(size) is int and size > 0):
-        raise _refuse(f'{context}: category and label identities are exact sha256 hex strs and a positive int size')
-    check_law(law, context=context)
-    if v5_calc_sha256 is not None and not _hex(v5_calc_sha256):
-        raise _refuse(f'{context}: v5_calc_sha256 is a sha256 hex str or absent')
-
-
-def effective_binding(plan: Any, checkout: VerifiedCheckout, *, context: str = 'declared run') -> EffectiveBinding:
-    """The effective binding of a DECLARED plan (admitted against the registries by name) and its verified checkout."""
-    check_checkout(checkout, context=context)
-    model = plan.model
-    values = (getattr(plan, 'set_source', None), getattr(plan, 'mechanics_revision', None),
-              model.category_vocabulary_sha256, model.category_vocab_size, model.label_vocabulary.sha256,
-              getattr(plan, 'set_posterior_law', None), getattr(plan, 'v5_calc_sha256', None))
-    _validate_binding_fields(*values, checkout=checkout, context=context)
-    return EffectiveBinding(*values[:2], checkout, *values[2:], _SEAL)
