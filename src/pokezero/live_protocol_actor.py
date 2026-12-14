@@ -192,12 +192,15 @@ class ActorContract:
         _require(type(self.self_moves) is bool, 'self_moves must be a bool')
         from .posterior_law_flag import check as check_law
         check_law(self.set_posterior_law, context='actor contract')
-        self.require_set_source_fields()
+        ActorContract.require_set_source_fields(self)
 
     def require_set_source_fields(self):
         """A declared contract's source, vocabulary and size, compared with values built independently from its lineage
         record (set_source.lineage, an immutable value). Run at construction and again where a contract is used (a frozen
-        dataclass can still be changed in place), so a contract changed after construction is refused at its use."""
+        dataclass can still be changed in place), so a contract changed after construction is refused at its use. The
+        receiver must be exactly an ActorContract: every method below calls this one by name (WORKER-RULES rule 9b), so
+        neither a subclass nor a foreign receiver called unbound can answer in its place."""
+        _require(type(self) is ActorContract, 'actor contract: exactly an ActorContract is required')
         if self.set_source is not None:
             from .set_source import lineage
             record = lineage(self.set_source)   # refuses a name that is not exactly a registered str
@@ -213,24 +216,24 @@ class ActorContract:
                      f'actor contract: mechanics revision {revision} needs it as its showdown_revision')
 
     def _field_values(self):
-        return tuple(getattr(self, f.name) for f in _dataclass_fields(self))
+        return tuple(object.__getattribute__(self, f.name) for f in _dataclass_fields(ActorContract))
 
     def __eq__(self, other):
         """The generated dataclass equality, after both operands' declared set-source fields are re-validated (a contract
         changed in place refuses rather than comparing equal). Undeclared contracts compare exactly as before."""
-        if other.__class__ is not self.__class__:
+        ActorContract.require_set_source_fields(self)
+        if type(other) is not ActorContract:
             return NotImplemented
-        self.require_set_source_fields()
-        other.require_set_source_fields()
-        return self._field_values() == other._field_values()
+        ActorContract.require_set_source_fields(other)
+        return ActorContract._field_values(self) == ActorContract._field_values(other)
 
     def __ne__(self, other):
-        equal = self.__eq__(other)
+        equal = ActorContract.__eq__(self, other)
         return equal if equal is NotImplemented else not equal
 
     def __hash__(self):
-        self.require_set_source_fields()
-        return hash(self._field_values())
+        ActorContract.require_set_source_fields(self)
+        return hash(ActorContract._field_values(self))
 
     @classmethod
     def for_set_source(cls, name, mechanics_revision=None):
@@ -265,8 +268,8 @@ class ActorContract:
         prespec, a provenance document) records it, never asdict(contract) or contract.__dict__. A declared contract is
         re-validated first (require_set_source_fields), so a contract changed in place never gets a namespace; an
         undeclared contract's identity is exactly as before."""
-        self.require_set_source_fields()
-        identity = dict(self.__dict__)
+        ActorContract.require_set_source_fields(self)
+        identity = dict(object.__getattribute__(self, '__dict__'))
         if not identity['self_moves']:del identity['self_moves']
         if identity['set_posterior_law'] is None:del identity['set_posterior_law']
         if identity['set_source'] is None:del identity['set_source']
@@ -275,7 +278,7 @@ class ActorContract:
 
     @property
     def namespace(self):
-        return _sha(_canonical(self.identity()))
+        return _sha(_canonical(ActorContract.identity(self)))
 
     def encoder_masks(self):
         """The mask dict every v4_encoder.compile_encoder call for this contract passes: the declared feature_masks plus each

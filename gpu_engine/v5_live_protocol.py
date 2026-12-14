@@ -190,7 +190,7 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
         raise ValueError(f"v5 factory: the contract's mechanics revision {mechanics!r} is not the expected "
                          f"{expected_mechanics_revision!r}")
     if declared is not None or mechanics is not None:
-        contract.require_set_source_fields()   # a contract changed after construction is refused here
+        live.ActorContract.require_set_source_fields(contract)   # a contract changed after construction is refused here
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.
