@@ -717,11 +717,29 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         D, L = v6.V6BlockDescriptor, v6.V6Declaration
         raw = lambda cls, values: forge(cls, tuple(values))
 
-        class SubD(D):
-            pass
+        class SubD(D):   # overrides inherited dispatch targets (worker rule 9b): the class's own code must not use them
+            def __eq__(self, other):
+                return True
+
+            def __hash__(self):
+                return 0
+
+            def v6_payload(self):
+                return {}
+
+            v6_key = property(lambda self: 'forged.v1')
 
         class SubL(L):
-            pass
+            def __eq__(self, other):
+                return True
+
+            def __hash__(self):
+                return 0
+
+            def v6_payload(self):
+                return {}
+
+            v6_digest = property(lambda self: '0' * 64)
 
         def outcome(call):
             try:
@@ -822,7 +840,9 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
                 self.assertFalse(hasattr(cls, name), name)   # opaque: no sequence protocol to read through
         # Python's own protocol and equality on a plain tuple or a subclass run no v6 code or compare unequal.
         not_for_plain = {'pickle', 'copy', 'deepcopy'}
-        equality = {'__eq__': False, '__eq__ reflected': False, '__ne__': True}
+        # A foreign or subclass RECEIVER is refused by every method (unbound calls included, worker rule 9b); a
+        # foreign OTHER operand of an intact record is simply unequal.
+        equality = {'__eq__ reflected': False}
 
         cases = []
         for label, values in (('slot', slot_values), ('hail', hail_values)):
@@ -878,6 +898,15 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
             self.assertFalse(record == plain)
             self.assertTrue(plain != record)
             self.assertNotIn(plain, {record: 1})
+        # Unbound calls with foreign receivers, both operand orders (worker rule 9b): refused, never answered.
+        for cls, record in ((D, slot), (L, healthy)):
+            for receiver, other in ((None, None), (None, record), (fields_of(record), record), (object(), record)):
+                for method in (cls.__eq__, cls.__ne__, cls.__hash__):
+                    with self.subTest(cls=cls.__name__, method=method.__name__, receiver=type(receiver).__name__):
+                        args = (receiver,) if method is cls.__hash__ else (receiver, other)
+                        self.assertEqual(outcome(lambda: method(*args)), ('refused',))
+            self.assertIs(cls.__eq__(record, None), False)   # an intact receiver, a foreign other: unequal
+            self.assertIs(cls.__ne__(record, None), True)
 
     def test_type_checks_are_by_identity_and_equality_checks_both_operands(self):
         """Worker rule 9, from #2115's review. (1) A list whose type compares equal to tuple, as the open-field list of

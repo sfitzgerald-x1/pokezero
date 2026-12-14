@@ -358,10 +358,12 @@ class V6BlockDescriptor:
 
     def __eq__(self, other):
         """Equal only to an exact descriptor with the same fields; both operands are checked first, so a record that is
-        not intact is refused rather than compared."""
-        if type(self) is not V6BlockDescriptor or type(other) is not V6BlockDescriptor:
+        not intact is refused rather than compared. A receiver that is not an intact exact descriptor (an unbound call,
+        or a subclass instance) is refused; any other value compared with a descriptor is unequal."""
+        view = _descriptor_view(self)
+        if type(other) is not V6BlockDescriptor:
             return False
-        return tuple(_descriptor_view(self)) == tuple(_descriptor_view(other))
+        return tuple(view) == tuple(_descriptor_view(other))
 
     def __ne__(self, other):
         return not V6BlockDescriptor.__eq__(self, other)
@@ -535,10 +537,12 @@ class V6Declaration:
 
     def __eq__(self, other):
         """Equal only to an exact declaration with the same blocks and v5 base; both operands are checked first, so a
-        record that is not intact is refused rather than compared."""
-        if type(self) is not V6Declaration or type(other) is not V6Declaration:
+        record that is not intact is refused rather than compared. A receiver that is not an intact exact declaration
+        (an unbound call, or a subclass instance) is refused; any other value compared with a declaration is unequal."""
+        mine = _declaration_view(self)
+        if type(other) is not V6Declaration:
             return False
-        mine, theirs = _declaration_view(self), _declaration_view(other)
+        theirs = _declaration_view(other)
         return mine.v6_base == theirs.v6_base and mine.v6_blocks == theirs.v6_blocks
 
     def __ne__(self, other):
