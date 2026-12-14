@@ -109,6 +109,27 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'bool train_both_seats'):
                 replace(recipe, train_both_seats=1)
 
+    def test_the_shape_registry_is_an_immutable_value(self):
+        expected = ((512, 3, 8, 512), (512, 6, 8, 2048))   # built independently of the registry
+        shapes = run.RUN_SHAPES
+        self.assertIs(type(shapes), tuple)
+        self.assertTrue(all(type(entry) is tuple and all(type(x) is int for x in entry) for entry in shapes))
+        for target in (shapes, shapes[0], shapes[1]):
+            with self.subTest(target=target):
+                with self.assertRaises(TypeError):
+                    vars(target).update(width=4)
+                with self.assertRaises((AttributeError, TypeError)):
+                    object.__setattr__(target, 'width', 4)
+                with self.assertRaises(AttributeError):
+                    target.width = 4
+                target.__init__((1, 2, 3, 4))   # tuple re-initialisation is a no-op
+        with self.assertRaises(TypeError):
+            shapes[0] = (512, 3, 8, 2048)
+        with self.assertRaises(AttributeError):
+            shapes.append((512, 3, 8, 2048))
+        self.assertEqual(shapes, expected)
+        self.assertEqual(run.ORIGINAL_RUN_SHAPE, expected[0])
+
     def test_literal_banks_keep_the_original_shape(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
