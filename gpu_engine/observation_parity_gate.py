@@ -1187,6 +1187,19 @@ _TIMING = {'out': None}
 _MANIFEST = {'m': None}
 
 
+_ACTIVATION = {}   # run-level: '<reader>|<token>:<kind>:<column>' -> [case, step] of the first non-default value
+
+
+def note_activation(reader, view, case, step):
+    """Record the first (case, step) at which each cell of this reader's view is non-default (non-zero), in view
+    order over the whole run."""
+    for kind, field in (('numeric', 'numeric_features'), ('categorical', 'categorical_ids')):
+        for token, column in zip(*np.nonzero(np.asarray(view[field]))):
+            key = f'{reader}|{int(token)}:{kind}:{int(column)}'
+            if key not in _ACTIVATION:
+                _ACTIVATION[key] = [case, int(step)]
+
+
 def _citations(manifest, case, step):
     """The manifest's cited cells at (case, step): its citation index '<case>|<step>' as a list of
     (reader, token, kind, column). Entries may be dicts {reader, token, kind, column} or strings
@@ -1294,6 +1307,11 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         if w is not None and w[1] is not None:
             row['w_refusal'] = dict(kind=w[1].get('kind'), reason=refusal_reason(w[1].get('reason')),
                                     first_step=observer.w_first_step[seat], detail=w[1])
+        for reader, view in (('D', None if (dev is None or item['pending'] is None)
+                              else item['pending']['observations'][seat]),
+                             ('W', None if (w is None or w[0] is None) else w[0])):
+            if view is not None:
+                note_activation(reader, view, observer.case, index)
         if _MANIFEST['m'] is not None:
             # The bridge's REJECT check: non-zero cells a reader is not registered to write (frozen manifest).
             found = {}
@@ -2006,9 +2024,10 @@ def main(argv=None):
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
-            pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
+            pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
+            first_activation=dict(sorted(_ACTIVATION.items()))),
             indent=1, sort_keys=True) + '\n')
-    header.update(removed_line_kinds=dict(run_removed), request_law_refused_boundaries=run_law_refused, source_binding=run_binding, constructors=run_constructors,
+    header.update(first_activation=dict(sorted(_ACTIVATION.items())), removed_line_kinds=dict(run_removed), request_law_refused_boundaries=run_law_refused, source_binding=run_binding, constructors=run_constructors,
                   finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
                   files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
