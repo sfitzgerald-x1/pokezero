@@ -389,7 +389,7 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         if not lines:raise Refusal('OWN_TRANSFORM_HISTORY_UNAVAILABLE')
         from .phase_d_constructor_rules import own_pp_carry
         maximum={_source_move(n):int(m['pp'])*8//5 for n,m in zip(source.vocabulary['moves'],metadata['moves']) if m and m.get('pp')}
-        _,saved=own_pp_carry(lines,request,maximum,transform_base=True)
+        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=getattr(adapter,'simulator_revision',None))
     own, joined = _exact_own(request,state,catalog,source,metadata,owner,defer_sleep=defer_sleep,protocol_facts=protocol_facts,transform_base=saved)
     from . import public_context
     ctx,beliefs,ok=public_context.observation_boundary_copy(state.context,state.beliefs,state.mons,

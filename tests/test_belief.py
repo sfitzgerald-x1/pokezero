@@ -1839,6 +1839,8 @@ _LEDGER_CALLEES = {
     "PublicBattleBeliefEngine": None, "from_events": None, "build_policy_opponent_view": None,
     "build_policy_opponent_view_from_native_bundle": None, "HostFold": None, "Reference": None,
     "normalize_for_player": "belief_engine",
+    # The own PP ledgers (the self_moves columns and the protocol constructor's world PP) replay the same rule.
+    "OwnMoveHistory": None, "own_move_states": None, "own_pp_carry": None,
 }
 
 
@@ -1984,6 +1986,8 @@ class SimulatorRevisionCallSiteTest(unittest.TestCase):
             ("src/pokezero/policy_opponent_view.py", "from_events"),
             ("src/pokezero/foulplay_bridge.py", "from_events"),
             ("gpu_engine/fp_reply_data.py", "build_policy_opponent_view"),
+            ("src/pokezero/local_showdown.py", "own_move_states"),
+            ("gpu_engine/phase_d_protocol_world.py", "own_pp_carry"),
         ):
             self.assertIn(expected, found)
 

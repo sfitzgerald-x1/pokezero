@@ -1901,7 +1901,8 @@ class LocalShowdownEnv:
             info = dex.move_info(key)
             return info.max_pp if info is not None else 0
 
-        return own_move_states(tuple(self._lines), request, maximum_pp=maximum)
+        return own_move_states(tuple(self._lines), request, maximum_pp=maximum,
+                               simulator_revision=self._simulator_revision)
 
     def tier2_residuals_active(self) -> bool:
         """Whether this env populates Tier-2 residuals into transition tokens.

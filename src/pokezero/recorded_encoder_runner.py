@@ -135,7 +135,8 @@ class JaxRecordedAdapter:
         # override a caller sets for one block (literal_history); both read only under masks.self_moves.
         self._own_log=[];self._own_requests=[];self.own_lines=None
         from .own_moves import OwnMoveHistory
-        self._move_history=OwnMoveHistory() if getattr(self.catalog,'self_moves',None) is not None else None
+        self._move_history=(OwnMoveHistory(simulator_revision=self.simulator_revision)
+                            if getattr(self.catalog,'self_moves',None) is not None else None)
         self._root_set_posterior=None
         # Workstream P's set_posterior_law: the owner's history for the host fold (fed lines plus encoded requests).
         self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None

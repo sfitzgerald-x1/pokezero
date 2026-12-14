@@ -52,13 +52,18 @@ def line(packet):
     return '|request|' + json.dumps(packet)
 
 
-def states(lines, current):
-    return {s.ident: s for s in own_move_states(tuple(lines) + (line(current),), current, maximum_pp=maximum)}
+APRIL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+DECEMBER = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 
 
-def carry(lines, current):
+def states(lines, current, simulator_revision=None):
+    return {s.ident: s for s in own_move_states(tuple(lines) + (line(current),), current, maximum_pp=maximum,
+                                                simulator_revision=simulator_revision)}
+
+
+def carry(lines, current, simulator_revision=None):
     from gpu_engine.phase_d_constructor_rules import own_pp_carry
-    return own_pp_carry(tuple(lines) + (line(current),), current, MAX)
+    return own_pp_carry(tuple(lines) + (line(current),), current, MAX, simulator_revision=simulator_revision)
 
 
 class MoveIdTests(unittest.TestCase):
@@ -70,8 +75,9 @@ class MoveIdTests(unittest.TestCase):
 
 
 class OwnMoveStateTests(unittest.TestCase):
-    def assert_matches_carry(self, lines, current, *, skip=()):
-        got, want = states(lines, current), carry(lines, current)
+    def assert_matches_carry(self, lines, current, *, skip=(), simulator_revision=None):
+        got = states(lines, current, simulator_revision)
+        want = carry(lines, current, simulator_revision)
         for (name, _), row, pp in zip(TEAM, current['side']['pokemon'], want):
             if name.casefold() in skip:continue
             s = got[name.casefold()]
@@ -119,12 +125,16 @@ class OwnMoveStateTests(unittest.TestCase):
                   '|move|p1a: Snorlax|Struggle|p2a: Absol', '|turn|6',
                   '|drag|p1a: Gengar|Gengar, L80|300/300', '|turn|7')
         r3 = request('Gengar', rqid=3)
-        got = states(lines, r3)
         # Snorlax (benched by Whirlwind, no later request): 23 - 2 (Body Slam vs public Pressure) = 21; Curse 15; Rest 15;
-        # Sleep Talk 15; the called Body Slam and Struggle uncharged.
-        self.assertEqual(dict(zip(got['snorlax'].moves, got['snorlax'].pp)), {'bodyslam': 21, 'rest': 15, 'sleeptalk': 15, 'curse': 15})
-        self.assertEqual(got['snorlax'].reason, '')
-        self.assert_matches_carry(lines, r3)
+        # the called Body Slam and Struggle uncharged. Sleep Talk 15 at f76228a1; 14 at 24c80eef, where Sleep Talk also
+        # pays Pressure's extra PP for the called foe-targeted Body Slam.
+        for revision, sleep_talk in ((APRIL, 15), (DECEMBER, 14)):
+            with self.subTest(revision=revision):
+                got = states(lines, r3, revision)
+                self.assertEqual(dict(zip(got['snorlax'].moves, got['snorlax'].pp)),
+                                 {'bodyslam': 21, 'rest': 15, 'sleeptalk': sleep_talk, 'curse': 15})
+                self.assertEqual(got['snorlax'].reason, '')
+                self.assert_matches_carry(lines, r3, simulator_revision=revision)
 
     def test_typed_hidden_power_charges_the_generic_key(self):
         r1 = request('Snorlax', rqid=1)
@@ -224,6 +234,80 @@ class OwnMoveStateTests(unittest.TestCase):
         got = own_move_states((line(r),), r, maximum_pp=maximum)
         self.assertTrue(all(s.pp is None and s.reason == 'OWN_PP_COMPLETE_UNIQUE_START_HISTORY_REQUIRED' for s in got))
         self.assertEqual(got[0].moves, ('bodyslam', 'rest', 'sleeptalk', 'curse'))
+
+
+def _sleep_talk_then(*leave):
+    """Snorlax Rests, then Sleep Talk calls a move into the Pressure foe Absol; `leave` ends that turn."""
+    r1 = request('Snorlax', rqid=1)
+    lines = START + (line(r1), '|move|p1a: Snorlax|Rest|p1a: Snorlax', '|-status|p1a: Snorlax|slp|[from] move: Rest',
+                     '|turn|2')
+    r2 = request('Snorlax', {'rest': 15}, rqid=2)
+    return lines + (line(r2), '|cant|p1a: Snorlax|slp', '|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax') + leave
+
+
+class SleepTalkPressureRevisionTests(unittest.TestCase):
+    """Rule: at 24c80eef a foe-targeted move CALLED by Sleep Talk into Pressure charges Sleep Talk one extra PP; at
+    f76228a1 it charges nothing. The own ledger shows it only for a member that leaves before its next request."""
+
+    def _check(self, lines, current, expected_sleep_talk):
+        for revision, sleep_talk in expected_sleep_talk:
+            with self.subTest(revision=revision):
+                got = states(lines, current, revision)
+                self.assertEqual(dict(zip(got['snorlax'].moves, got['snorlax'].pp))['sleeptalk'], sleep_talk)
+                self.assertEqual(got['snorlax'].reason, '')
+                OwnMoveStateTests.assert_matches_carry(self, lines, current, simulator_revision=revision)
+
+    def test_dragged_out_by_roar_after_a_called_foe_move(self):
+        lines = _sleep_talk_then('|move|p1a: Snorlax|Body Slam|p2a: Absol|[from]Sleep Talk',
+                                 '|move|p2a: Absol|Roar|p1a: Snorlax', '|drag|p1a: Gengar|Gengar, L80|300/300', '|turn|3')
+        self._check(lines, request('Gengar', rqid=3), ((APRIL, 15), (DECEMBER, 14)))
+
+    def test_dragged_out_by_whirlwind_with_the_new_called_move_spelling(self):
+        lines = _sleep_talk_then('|move|p1a: Snorlax|Body Slam|p2a: Absol|[from] move: Sleep Talk',
+                                 '|move|p2a: Absol|Whirlwind|p1a: Snorlax', '|drag|p1a: Starmie|Starmie, L80|300/300',
+                                 '|turn|3')
+        self._check(lines, request('Starmie', rqid=3), ((APRIL, 15), (DECEMBER, 14)))
+
+    def test_called_baton_pass_is_never_charged_extra(self):
+        # The one Baton Pass path that leaves before the next request: Sleep Talk calls it. It targets the user, so
+        # neither revision charges Pressure's extra PP.
+        lines = _sleep_talk_then('|move|p1a: Snorlax|Baton Pass|p1a: Snorlax|[from]Sleep Talk',
+                                 '|switch|p1a: Gengar|Gengar, L80|300/300', '|turn|3')
+        self._check(lines, request('Gengar', rqid=3), ((APRIL, 15), (DECEMBER, 15)))
+
+    def test_active_member_is_overwritten_by_its_next_request(self):
+        lines = _sleep_talk_then('|move|p1a: Snorlax|Body Slam|p2a: Absol|[from]Sleep Talk', '|turn|3')
+        self._check(lines, request('Snorlax', {'rest': 15, 'sleeptalk': 13}, rqid=3), ((APRIL, 13), (DECEMBER, 13)))
+
+    def test_missing_revision_refuses_at_the_dependent_charge_only(self):
+        from pokezero.belief import SimulatorRevisionError
+
+        lines = _sleep_talk_then('|move|p1a: Snorlax|Body Slam|p2a: Absol|[from]Sleep Talk',
+                                 '|move|p2a: Absol|Roar|p1a: Snorlax', '|drag|p1a: Gengar|Gengar, L80|300/300', '|turn|3')
+        r3 = request('Gengar', rqid=3)
+        got = states(lines, r3)
+        self.assertEqual({row.reason for row in got.values()}, {'OWN_PP_SIMULATOR_REVISION_REQUIRED'})
+        self.assertEqual({row.pp for row in got.values()}, {None})
+        with self.assertRaisesRegex(SimulatorRevisionError, 'OWN_PP_SIMULATOR_REVISION_REQUIRED'):
+            carry(lines, r3)
+        # A called move that targets the user depends on no revision, so nothing refuses.
+        self_targeted = _sleep_talk_then('|move|p1a: Snorlax|Curse|p1a: Snorlax|[from]Sleep Talk',
+                                         '|move|p2a: Absol|Roar|p1a: Snorlax', '|drag|p1a: Gengar|Gengar, L80|300/300',
+                                         '|turn|3')
+        got = states(self_targeted, r3)
+        self.assertEqual(got['snorlax'].reason, '')
+        self.assertEqual(dict(zip(got['snorlax'].moves, got['snorlax'].pp))['sleeptalk'], 15)
+        carry(self_targeted, r3)
+
+    def test_unregistered_revision_refuses_at_construction(self):
+        from pokezero.belief import SimulatorRevisionError
+
+        for revision in ('0' * 40, DECEMBER[:8], DECEMBER.encode()):
+            with self.subTest(revision=revision):
+                with self.assertRaises(SimulatorRevisionError):
+                    OwnMoveHistory(simulator_revision=revision)
+                with self.assertRaises(SimulatorRevisionError):
+                    carry(START, request('Snorlax', rqid=1), revision)
 
 
 class PressureSpeciesSourceTests(unittest.TestCase):

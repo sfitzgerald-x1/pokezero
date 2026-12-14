@@ -19,6 +19,9 @@ import os
 import unittest
 from unittest import mock
 
+# The authored history is April wire: Sleep Talk's called Body Slam into Pressure costs Sleep Talk nothing extra.
+APRIL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+
 from _showdown_root import requires_showdown, showdown_root_str
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
@@ -145,7 +148,8 @@ def python_state(*, spite=False, self_moves=True, stop=None):
     state = s.normalize_for_player(s.parse_showdown_replay(list(lines), battle_id='self-moves-fixture'), player_id='p1',
         configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'])
     if self_moves:
-        state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp))
+        state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp,
+                                                                simulator_revision=APRIL))
     return state
 
 
@@ -301,7 +305,7 @@ class B2SelfMovesTests(unittest.TestCase):
     def adapter(self, on, *, spite=False):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter
         lines, final = history(spite=spite)
-        adapter = JaxRecordedAdapter(self.catalogs[on])
+        adapter = JaxRecordedAdapter(self.catalogs[on], simulator_revision=APRIL)
         adapter.reset(stream_id=1, battle_id='self-moves-fixture')
         adapter.feed(tuple(x for x in lines if not x.startswith('|request|')))
         return adapter, lines, final
@@ -369,8 +373,9 @@ class B2SelfMovesTests(unittest.TestCase):
         catalog = self.catalogs[True]
         constructor = module.ProtocolConstructor(catalog=catalog, source=NS(binding_sha256='binding'),
             metadata={}, owning_config=object(), count=16, saved_root_admission=False)
-        adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
-        reference = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
+        adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions, simulator_revision=APRIL)
+        reference = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions,
+                                       simulator_revision=APRIL)
         reference.reset(stream_id=1, battle_id='self-moves-fixture')  # pre-merge #1972 reset ordering
         encode = adapter.encode; actual = []; expected_lines = None
         def record(packet, **kwargs):

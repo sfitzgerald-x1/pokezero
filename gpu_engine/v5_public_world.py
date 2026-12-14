@@ -314,7 +314,8 @@ def materialize(root, start, *, prepared, history, own_static, seed, retained=No
             from .constructor_worlds import line_facts,fix_copied_pp
             mapped_state=fix_copied_pp(mapped_state,history.owner,line_facts(decoded.lines,history.owner),
                 SimpleNamespace(move_names=metadata['vocabulary']['moves']))
-            mapped_state=transform_facts.retained_copy(mapped_state,public,state.self_request,decoded.lines,metadata,catalog,history.owner)
+            mapped_state=transform_facts.retained_copy(mapped_state,public,state.self_request,decoded.lines,metadata,catalog,history.owner,
+                simulator_revision=state.belief_engine.simulator_revision)
         body=dict(scope='HYPOTHETICAL_PUBLIC_WORLD_NOT_ORDINARY_SESSION',root=root.owner_lines_sha256,
             engine=np.asarray(runtime['request']['rules'].device.engine_binding).tolist(),
             sampled_teams=dict(start.player_teams),seed=seed)
