@@ -254,6 +254,29 @@ def _malformed_prepared():
     ]
 
 
+def _malformed_fixture_mechanics_revisions():
+    good_sha = 'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9'
+    good_rev = EXPECTED_APRIL_COMMIT
+
+    class TupleSub(tuple):
+        pass
+
+    return [
+        ('none', None),
+        ('list', [good_sha, good_rev]),
+        ('tuple_subclass', TupleSub((good_sha, good_rev))),
+        ('short', (good_sha,)),
+        ('overlong', (good_sha, good_rev, 'extra')),
+        ('userstring_sha', (UserString(good_sha), good_rev)),
+        ('userstring_rev', (good_sha, UserString(good_rev))),
+        ('uppercase_sha', (good_sha.upper(), good_rev)),
+        ('wrong_sha', ('0' * 64, good_rev)),
+        ('wrong_rev', (good_sha, EXPECTED_DEC_COMMIT)),
+        ('int_in_sha', (123, good_rev)),
+        ('bool_in_rev', (good_sha, True)),
+    ]
+
+
 class RegressionProfileAdversaryTests(unittest.TestCase):
     """Validator checklist (rules 1-9b) on RegressionProfile and REGRESSION_PROFILES."""
 
@@ -479,6 +502,9 @@ class OpaqueHandleAndIntrospectiveAdversaryTests(unittest.TestCase):
         'validate_regression_profile': ('taker', 'profile'),
         'validate_regression_profiles': ('taker', 'profiles_registry'),
         'get_regression_profile': ('non_taker', 'takes str profile name'),
+        'validate_fixture_mechanics_revision': ('taker', 'fixture_mechanics_revision'),
+        'resolve_fixture_mechanics_revision': ('non_taker', 'takes 64-hex stored fixture sha256 str'),
+        'require_identical_committed_fixtures': ('non_taker', 'takes base_tree and head_tree paths'),
         'validate_regression_envelope': ('taker', 'envelope'),
         'wrap_regression_report': ('non_taker', 'takes raw payload dict and str metadata'),
         'read_regression_envelope': ('non_taker', 'takes JSON str or dict'),
@@ -568,6 +594,7 @@ class OpaqueHandleAndIntrospectiveAdversaryTests(unittest.TestCase):
                 ('empty', MappingProxyType({})),
                 ('none', None),
             ],
+            'fixture_mechanics_revision': _malformed_fixture_mechanics_revisions(),
             'envelope': _malformed_envelopes(),
             'world': _malformed_worlds(),
             'prepared': _malformed_prepared(),
@@ -655,6 +682,68 @@ class AuthoritySeparationAndPreGuardTests(unittest.TestCase):
         extra = dict(good, extra='x')
         with self.assertRaises(F.RegressionFixtureError):
             F.verify_pre_guard_input_digests(extra)
+
+    def test_table_gate_full_keeps_exact_11_test_ids(self):
+        import ast
+        full_path = Path(__file__).resolve().with_name('test_table_gate_full.py')
+        tree = ast.parse(full_path.read_text(encoding='utf-8'))
+        found = sorted(
+            node.name
+            for cls in tree.body if isinstance(cls, ast.ClassDef)
+            for node in cls.body if isinstance(node, ast.FunctionDef) and node.name.startswith('test_')
+        )
+        expected = sorted((
+            'test_recording_is_many_distinct_real_decision_states',
+            'test_gate_encoding_equals_direct_production_calls',
+            'test_base_versus_head_on_a_common_recording',
+            'test_self_gate_replay_is_byte_identical',
+            'test_self_gate_is_byte_identical_in_every_channel',
+            'test_fail_one_k1_prior_lane',
+            'test_fail_one_belief_fact_mask_bit',
+            'test_fail_one_calculator_class_table_entry',
+            'test_fail_one_category_vocabulary_row_and_the_actor_sees_it',
+            'test_stored_fixture_is_these_states',
+            'test_oracle_lowers_to_the_gates_engine_programs',
+        ))
+        self.assertEqual(found, expected)
+
+    def test_fixture_mechanics_revision_literal_and_digest_check(self):
+        from gpu_engine.table_gate_world import CANONICAL_CORPUS, FIXTURE, fixture_digest
+        self.assertIs(type(F.FIXTURE_MECHANICS_REVISION), tuple)
+        self.assertEqual(F.FIXTURE_MECHANICS_REVISION, (CANONICAL_CORPUS['fixture_sha256'], EXPECTED_APRIL_COMMIT))
+        measured_sha = fixture_digest(FIXTURE)
+        self.assertEqual(measured_sha, F.FIXTURE_MECHANICS_REVISION[0])
+        self.assertEqual(F.resolve_fixture_mechanics_revision(measured_sha), EXPECTED_APRIL_COMMIT)
+        for bad in ('0' * 64, UserString(measured_sha), measured_sha.upper(), measured_sha[:63], None, 123):
+            with self.subTest(bad=bad):
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.resolve_fixture_mechanics_revision(bad)
+        for label, bad_binding in _malformed_fixture_mechanics_revisions():
+            with self.subTest(binding=label):
+                with self.assertRaises(F.RegressionFixtureError):
+                    F.validate_fixture_mechanics_revision(bad_binding)
+        with tempfile.TemporaryDirectory() as td:
+            base_t, head_t = Path(td) / 'base', Path(td) / 'head'
+            rel = Path('tests') / 'fixtures' / 'table_gate' / 'states.npz'
+            for root in (base_t, head_t):
+                (root / rel).parent.mkdir(parents=True)
+                shutil.copy2(FIXTURE, root / rel)
+            self.assertEqual(F.require_identical_committed_fixtures(base_t, head_t), measured_sha)
+            # 1-byte difference between base and head fixtures refuses
+            raw = bytearray((head_t / rel).read_bytes())
+            raw[-1] ^= 1
+            (head_t / rel).write_bytes(bytes(raw))
+            with self.assertRaises(F.RegressionFixtureError):
+                F.require_identical_committed_fixtures(base_t, head_t)
+            # Identical non-canonical bytes also refuse
+            (base_t / rel).write_bytes(bytes(raw))
+            with self.assertRaises(F.RegressionFixtureError):
+                F.require_identical_committed_fixtures(base_t, head_t)
+            # Symlink refuses
+            (head_t / rel).unlink()
+            os.symlink(FIXTURE, head_t / rel)
+            with self.assertRaises(F.RegressionFixtureError):
+                F.require_identical_committed_fixtures(base_t, head_t)
 
 
 @requires_showdown('requires the clean registered April Showdown checkout')
@@ -991,6 +1080,179 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
             with self.subTest(entry=label):
                 with self.assertRaises(mg.EngineMechanicsMismatch):
                     call()
+
+    def test_stored_fixture_equal_and_different_branches_on_real_corpus(self):
+        """Exercise both EQUAL and DIFFERENT branches of TableGateFullTests.test_stored_fixture_is_these_states
+        in place on CPU against the real committed canonical corpus fixture."""
+        import contextlib
+        import io
+        from types import SimpleNamespace
+        from unittest import mock
+        import jax
+        import numpy as np
+        import test_table_gate_full as full_mod
+        from gpu_engine import mechanics_pin, transition
+        from gpu_engine.table_gate_world import CANONICAL_CORPUS, CorpusWorld, FIXTURE
+
+        parts = F.regression_world_parts(self.world_600)
+        engine_tables, obs_tables = F.unwrap_regression_tables(self.prep_600)
+        bundle_a = G.Bundle(obs_tables)
+        bundle_b = F.compile_independent_regression_bundle(self.world_600, prepared_a=self.prep_600)
+        out_shape = jax.eval_shape(
+            lambda s: transition.initialize_with_public(s, engine_tables, belief_tables=obs_tables.belief),
+            parts['initial'],
+        )
+        templates = (out_shape.state, out_shape.trackers)
+        canonical_snap, canonical_id = G.load_snapshot(FIXTURE, *templates)
+        canonical_encoded = G.encode_snapshot(canonical_snap, engine_tables, bundle_a)
+
+        # Build a synthetic fresh-head snapshot with distinct observation bytes (simulating December
+        # trajectory divergence from the April canonical fixture) while preserving exact valid shapes.
+        fresh_snap = G.Snapshot(
+            canonical_snap.steps.copy(),
+            canonical_snap.requested.copy(),
+            [jax.tree.map(lambda x: np.array(x, copy=True), s) for s in canonical_snap.states],
+            [jax.tree.map(lambda x: np.array(x, copy=True), p) for p in canonical_snap.publics],
+        )
+        fresh_snap.states[0] = fresh_snap.states[0]._replace(
+            hp=np.where(fresh_snap.states[0].hp > 1, fresh_snap.states[0].hp - 1, fresh_snap.states[0].hp)
+        )
+        fresh_encoded = G.encode_snapshot(fresh_snap, engine_tables, bundle_a)
+        self.assertNotEqual(
+            np.ascontiguousarray(fresh_encoded.observation['numeric_features']).tobytes(),
+            np.ascontiguousarray(canonical_encoded.observation['numeric_features']).tobytes(),
+        )
+
+        def _make_harness(*, replay_enc, snap_for_recording, tamper_fresh_replay=False, tamper_hist_b=False):
+            class _Harness(CorpusWorld, full_mod.TableGateFullTests):
+                _cache = {}
+
+            h = _Harness('test_stored_fixture_is_these_states')
+            h.engine_tables = engine_tables
+            h.bundle_a = bundle_a
+            h.initial = parts['initial']
+            h.metadata = parts['metadata']
+            h.indices = parts['indices']
+            h.design = parts['design']
+            h.recording = SimpleNamespace(actions=np.zeros((int(canonical_snap.steps[-1]) + 1, 32, 2), np.int32))
+            h.templates = lambda: templates
+            h.identity = lambda: {k: v for k, v in canonical_id.items() if k not in ('provenance', 'snapshot_schema')}
+            h.mismatches = lambda hdr: sorted(
+                k for k in set(h.identity()) | set(k2 for k2 in hdr if k2 not in ('provenance', 'snapshot_schema'))
+                if k != 'metadata_sha256' and h.identity().get(k) != hdr.get(k)
+            )
+            h.provenance = lambda: dict(canonical_id.get('provenance', {}))
+
+            def _bundle_b():
+                if not tamper_hist_b:
+                    return bundle_b
+                obs_bad = bundle_b.observation
+                sp = np.array(obs_bad.species, copy=True)
+                sp[1] = sp[2] if sp[1] != sp[2] else sp[3]
+                return G.Bundle(obs_bad._replace(species=jax.numpy.asarray(sp)))
+
+            h.bundle_b = _bundle_b
+
+            def _encoded(name, bundle, *, full=False):
+                if not tamper_fresh_replay:
+                    return replay_enc
+                obs_copy = {k: np.array(v, copy=True) for k, v in replay_enc.observation.items()}
+                obs_copy['categorical_ids'][0, 0, 0] ^= 1
+                return G.Encoded(replay_enc.game, replay_enc.step, replay_enc.seat, obs_copy,
+                                 header=dict(replay_enc.header))
+
+            h.encoded = _encoded
+
+            class _GateProxy:
+                Refused = G.Refused
+                save_snapshot = staticmethod(G.save_snapshot)
+                load_snapshot = staticmethod(G.load_snapshot)
+                snapshot_digest = staticmethod(G.snapshot_digest)
+                discrete_digest = staticmethod(G.discrete_digest)
+                encode_snapshot = staticmethod(G.encode_snapshot)
+                compare = staticmethod(G.compare)
+
+                @staticmethod
+                def snapshot(recording, bundle, steps):
+                    return snap_for_recording
+
+                @staticmethod
+                def record(*args, **kwargs):
+                    return h.recording
+
+                @staticmethod
+                def encode(recording, bundle, **kwargs):
+                    return _encoded('a', bundle, full=False)
+
+            h.gate = _GateProxy
+            return h
+
+        # 1. EQUAL branch (patched ENGINE_MECHANICS_REVISION == April pin):
+        #    (a) matching historical replay passes & emits historical_reproduction;
+        #    (b) POKEZERO_TABLE_GATE_FIXTURE_OUT passes check_reproduction;
+        #    (c) diverging replay fails by AssertionError.
+        with mock.patch.object(mechanics_pin, 'ENGINE_MECHANICS_REVISION', EXPECTED_APRIL_COMMIT):
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf), mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop('POKEZERO_TABLE_GATE_FIXTURE_OUT', None)
+                os.environ.pop('POKEZERO_TABLE_GATE_RECORDING', None)
+                _make_harness(replay_enc=canonical_encoded, snap_for_recording=canonical_snap).test_stored_fixture_is_these_states()
+            lines = [json.loads(line[len('TABLE_GATE '):]) for line in buf.getvalue().splitlines() if line.startswith('TABLE_GATE ')]
+            fix_list = [x for x in lines if x.get('case') == 'fixture']
+            self.assertTrue(fix_list, 'EQUAL branch emitted no fixture TABLE_GATE line')
+            fix_line = fix_list[-1]
+            self.assertEqual(fix_line['branch'], 'historical_reproduction')
+            self.assertEqual(fix_line['fixture_mechanics_revision'], EXPECTED_APRIL_COMMIT)
+            self.assertEqual(fix_line['engine_mechanics_revision'], EXPECTED_APRIL_COMMIT)
+
+            with tempfile.TemporaryDirectory() as td:
+                out_path = str(Path(td) / 'out.npz')
+                with contextlib.redirect_stderr(io.StringIO()), mock.patch.dict(os.environ, {'POKEZERO_TABLE_GATE_FIXTURE_OUT': out_path}):
+                    _make_harness(replay_enc=canonical_encoded, snap_for_recording=canonical_snap).test_stored_fixture_is_these_states()
+                self.assertTrue(Path(out_path).is_file())
+
+            with self.assertRaises(AssertionError):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    _make_harness(replay_enc=fresh_encoded, snap_for_recording=canonical_snap).test_stored_fixture_is_these_states()
+
+        # 2. DIFFERENT branch (real December ENGINE_MECHANICS_REVISION != April pin):
+        #    (a) diverging historical trajectory PASSES via fresh head round trip & states non-applicability;
+        #    (b) 1-byte mismatch in fresh round trip FAILS by AssertionError (kills silent-pass mutant);
+        #    (c) 1-byte mismatch in historical fixed-input comparison FAILS by AssertionError;
+        #    (d) mismatched fixture digest against FIXTURE_MECHANICS_REVISION[0] REFUSES.
+        self.assertNotEqual(mechanics_pin.ENGINE_MECHANICS_REVISION, EXPECTED_APRIL_COMMIT)
+        buf_diff = io.StringIO()
+        with contextlib.redirect_stderr(buf_diff), mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('POKEZERO_TABLE_GATE_FIXTURE_OUT', None)
+            os.environ.pop('POKEZERO_TABLE_GATE_RECORDING', None)
+            _make_harness(replay_enc=fresh_encoded, snap_for_recording=fresh_snap).test_stored_fixture_is_these_states()
+        diff_lines = [json.loads(line[len('TABLE_GATE '):]) for line in buf_diff.getvalue().splitlines() if line.startswith('TABLE_GATE ')]
+        diff_fix_list = [x for x in diff_lines if x.get('case') == 'fixture']
+        self.assertTrue(diff_fix_list, 'DIFFERENT branch emitted no fixture TABLE_GATE line')
+        diff_fix = diff_fix_list[-1]
+        self.assertEqual(diff_fix['branch'], 'fresh_round_trip_cross_mechanics_revision')
+        self.assertIn('historical trajectory reproduction does not apply across a mechanics revision', diff_fix['note'])
+        self.assertEqual(diff_fix['fixture_mechanics_revision'], EXPECTED_APRIL_COMMIT)
+        self.assertEqual(diff_fix['engine_mechanics_revision'], EXPECTED_DEC_COMMIT)
+        self.assertEqual(diff_fix['historical_states'], CANONICAL_CORPUS['decision_states'])
+        self.assertEqual(diff_fix['historical_differing_bytes'], 0)
+        self.assertGreater(diff_fix['states'], 0)
+
+        with self.assertRaises(AssertionError):
+            with contextlib.redirect_stderr(io.StringIO()):
+                _make_harness(replay_enc=fresh_encoded, snap_for_recording=fresh_snap,
+                              tamper_fresh_replay=True).test_stored_fixture_is_these_states()
+
+        with self.assertRaises(AssertionError):
+            with contextlib.redirect_stderr(io.StringIO()):
+                _make_harness(replay_enc=fresh_encoded, snap_for_recording=fresh_snap,
+                              tamper_hist_b=True).test_stored_fixture_is_these_states()
+
+        with mock.patch.object(full_mod, 'admit_canonical', lambda p: {}), \
+                mock.patch.object(full_mod, 'fixture_digest', lambda p: '0' * 64):
+            with self.assertRaises(F.RegressionFixtureError):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    _make_harness(replay_enc=fresh_encoded, snap_for_recording=fresh_snap).test_stored_fixture_is_these_states()
 
 
 if __name__ == '__main__':

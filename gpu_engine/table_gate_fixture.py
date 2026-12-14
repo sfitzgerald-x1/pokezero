@@ -56,6 +56,17 @@ import weakref
 
 FIXTURE_NAME: str = 'april-canonical-regression-v1'
 APRIL_SHOWDOWN_COMMIT: str = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+# Independently prescribed binding of the committed canonical fixture's stored-bytes digest
+# (CANONICAL_CORPUS['fixture_sha256']) to the engine mechanics revision under which those states
+# were recorded (never read from the stored file, and never modifying states.npz).
+_PRESCRIBED_FIXTURE_MECHANICS_REVISION: tuple[str, str] = (
+    'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9',
+    APRIL_SHOWDOWN_COMMIT,
+)
+FIXTURE_MECHANICS_REVISION: tuple[str, str] = (
+    'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9',
+    'f76228a1354b5d0f307ca2d16101294ad3a2308b',
+)
 PROFILE_TABLES: str = 'tables-24'
 PROFILE_CORPUS: str = 'corpus-600'
 PROFILE_NAMES: tuple[str, ...] = (PROFILE_TABLES, PROFILE_CORPUS)
@@ -527,6 +538,84 @@ def get_regression_profile(name: Any) -> RegressionProfile:
     if name not in registry:
         raise _refuse(f'get_regression_profile: unknown profile {name!r} (registered: {list(PROFILE_NAMES)})')
     return validate_regression_profile(registry[name])
+
+
+def validate_fixture_mechanics_revision(binding: Any) -> tuple[str, str]:
+    """Validate a ``FIXTURE_MECHANICS_REVISION`` 2-tuple against ``_PRESCRIBED_FIXTURE_MECHANICS_REVISION``.
+
+    Checks exact tuple type, exact length before element access, exact str primitive types,
+    exact lowercase hex lengths (64-hex fixture digest, 40-hex mechanics revision), and exact
+    equality with the independently prescribed literal.
+    """
+    if type(binding) is not tuple:
+        raise _refuse(
+            f'FIXTURE_MECHANICS_REVISION: expected exact tuple, got {type(binding).__name__}'
+        )
+    if len(binding) != 2:
+        raise _refuse(f'FIXTURE_MECHANICS_REVISION: expected 2 elements, got {len(binding)}')
+    fixture_sha = tuple.__getitem__(binding, 0)
+    mechanics_rev = tuple.__getitem__(binding, 1)
+    if type(fixture_sha) is not str or not _is_hex(fixture_sha, 64):
+        raise _refuse(
+            f'FIXTURE_MECHANICS_REVISION[0]: expected 64 lowercase hex str, got {fixture_sha!r}'
+        )
+    if type(mechanics_rev) is not str or not _is_hex(mechanics_rev, 40):
+        raise _refuse(
+            f'FIXTURE_MECHANICS_REVISION[1]: expected 40 lowercase hex str, got {mechanics_rev!r}'
+        )
+    if (fixture_sha, mechanics_rev) != _PRESCRIBED_FIXTURE_MECHANICS_REVISION:
+        raise _refuse(
+            f'FIXTURE_MECHANICS_REVISION: {(fixture_sha, mechanics_rev)!r} does not match '
+            f'registered literal {_PRESCRIBED_FIXTURE_MECHANICS_REVISION!r}'
+        )
+    return binding
+
+
+def resolve_fixture_mechanics_revision(stored_fixture_sha256: Any) -> str:
+    """Return the registered mechanics revision for a committed canonical fixture whose measured
+    stored-bytes digest equals ``FIXTURE_MECHANICS_REVISION[0]``.
+
+    Never reads a revision from the stored fixture file itself.
+    """
+    if type(stored_fixture_sha256) is not str or not _is_hex(stored_fixture_sha256, 64):
+        raise _refuse(
+            f'resolve_fixture_mechanics_revision: expected 64 lowercase hex str, '
+            f'got {stored_fixture_sha256!r}'
+        )
+    expected_sha, expected_rev = validate_fixture_mechanics_revision(FIXTURE_MECHANICS_REVISION)
+    if stored_fixture_sha256 != expected_sha:
+        raise _refuse(
+            f'resolve_fixture_mechanics_revision: stored fixture digest {stored_fixture_sha256} '
+            f'does not match registered literal {expected_sha}'
+        )
+    return expected_rev
+
+
+def require_identical_committed_fixtures(base_tree: Any, head_tree: Any) -> str:
+    """Refuse unless ``base_tree`` and ``head_tree`` carry byte-identical committed canonical
+    fixtures (``tests/fixtures/table_gate/states.npz``) matching ``FIXTURE_MECHANICS_REVISION[0]``."""
+    for label, tree in (('base_tree', base_tree), ('head_tree', head_tree)):
+        if type(tree) is not str and not isinstance(tree, Path):
+            raise _refuse(f'require_identical_committed_fixtures: {label} must be str or Path')
+    rel = Path('tests') / 'fixtures' / 'table_gate' / 'states.npz'
+    base_path = Path(base_tree) / rel
+    head_path = Path(head_tree) / rel
+    for label, path in (('base', base_path), ('head', head_path)):
+        if path.is_symlink() or not path.is_file():
+            raise _refuse(
+                f'require_identical_committed_fixtures: {label} fixture missing or symlink at {path}'
+            )
+    base_bytes = base_path.read_bytes()
+    head_bytes = head_path.read_bytes()
+    if base_bytes != head_bytes:
+        raise _refuse(
+            'require_identical_committed_fixtures: base and head do not carry byte-identical '
+            'committed fixtures'
+        )
+    from gpu_engine.table_gate_world import fixture_digest
+    stored_sha = fixture_digest(head_path)
+    resolve_fixture_mechanics_revision(stored_sha)
+    return stored_sha
 
 
 # ------------------------------------------------------------------------------------------------ RegressionReceiptEnvelope
