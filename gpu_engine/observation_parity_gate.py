@@ -2034,6 +2034,20 @@ class _Snapshot(NamedTuple):
     bridge_snapshot: dict
 
 
+def witness_sets_outside(scenarios, source):
+    """(scenario, species) pairs whose authored species the declared source does not carry (a randbat-legal witness
+    has none)."""
+    species = {_norm(name) for name in getattr(source, 'universes', {}) or ()}
+    out = []
+    for scenario in scenarios:
+        for team in scenario.get('teams') or ():
+            for mon in team:
+                name = _norm(mon.get('species', '')) if isinstance(mon, dict) else None
+                if name and species and name not in species:
+                    out.append((scenario.get('move') or scenario.get('name'), name))
+    return out
+
+
 def witness_catalog_source(scenarios, showdown, showdown_root):
     """The literal belief source over the authored sets of the run's witness scenarios (effect_probe_device.
     literal_source, the effect-probe device mode's construction). The universe is the run's registered witness set,
@@ -2382,6 +2396,9 @@ def main(argv=None):
     p.add_argument('--no-persist-d', action='store_true', help='do not persist the D shards (development only)')
     p.add_argument('--registered-root', default=None, help='the registered December checkout; REFUSE_DEX_ROOT otherwise')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
+    p.add_argument('--witness-source', default='literal', choices=('literal', 'declared'),
+                   help='literal (default): the witnesses\' own authored sets; declared: randbat-legal witnesses on the '
+                        'recipe\'s declared set source and K1 prior (production W), refused for any set outside it')
     p.add_argument('--universe', default=None, help='a declared belief universe file: the witness literal source is '
                    'compiled from exactly it; the run\'s witnesses must equal its bound scenarios')
     p.add_argument('--run-name', default=None, help="the roster entry's name")
@@ -2606,9 +2623,23 @@ def main(argv=None):
                 _UNIVERSE.update(document=universe, sha256=_file_sha(a.universe))
             showdown = EP.Showdown(a.node, a.showdown_root)
             try:
-                source = witness_catalog_source(scenarios, showdown, a.showdown_root)
-                readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
-                source_hashes['witness_literal'] = readers.source.metadata.source_hash
+                if a.witness_source == 'declared':
+                    # Randbat-legal witnesses on the DECLARED source and its K1 prior: the bridge-style readers
+                    # (production W through JaxBackend), never a literal subset. Every authored set must belong to
+                    # the declared namespace; a witness outside it refuses here.
+                    if a.universe:
+                        raise SystemExit('refused: --universe binds a literal source; not with --witness-source declared')
+                    if not recipe.get('set_source_root'):
+                        raise SystemExit('refused: --witness-source declared needs the recipe set_source_root')
+                    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+                    outside = witness_sets_outside(scenarios, readers.source)
+                    if outside:
+                        raise SystemExit(f'refused: witness sets outside the declared source: {outside[:5]}')
+                    source_hashes['witness_declared'] = readers.source.metadata.source_hash
+                else:
+                    source = witness_catalog_source(scenarios, showdown, a.showdown_root)
+                    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                    source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 run_constructors['witness'] = readers.constructors
                 if a.probe_lines:
                     (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
@@ -2672,7 +2703,7 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
-            w_p_source='online', process_identity=_PROCESS['identity'],
+            w_p_source='online', process_identity=_PROCESS['identity'], witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
                                                                or {}).items() if v)),
