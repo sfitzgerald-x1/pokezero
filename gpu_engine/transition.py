@@ -895,7 +895,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         suspend = (order == 1) & replacement & wants_switch[rows,side] & continues & switch_faint
         next_queued_switch_target = next_queued_switch_target.at[rows,side].set(
             jnp.where(suspend,target[rows,side],next_queued_switch_target[rows,side]))
-        do_switch = wants_switch[rows,side] & continues & ~switch_faint
+        # Showdown 24c80eef sim/battle-actions.ts:69,116 & sim/battle.ts:2646 (commit 437926906):
+        # runPursuitActivation calls resolveFaints({checkWin: false}) in Gen <= 4 and suppresses
+        # checkWin even when Destiny Bond (or contact recoil) KOs the Pursuer's last Pokemon.
+        # The switching side's bench Pokemon still enters (EntryHazard + AfterEntryHazard) before
+        # runAction's resolveFaints({checkWinIfNoFaints: true, checkWin: true}) checks for a win.
+        pursuit_switch = ~replacement & pursuit_used[rows,1-side]
+        do_switch = wants_switch[rows,side] & (continues | pursuit_switch) & ~switch_faint
         if _lifecycle_trace:
             switch_baton=work.baton_pass[rows,side]
             # Retain outgoing Natural Cure before departure for the exact same-call
@@ -979,8 +985,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             work,_public_trace=_forecast(work,table,do_switch,entered=(_forecast_before,side),
                 _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
             # Ordinary switch (order 103) inserts runSwitch (order 101) ahead of any second ordinary switch,
-            # so its runSwitch resolves immediately here.
-            ord_survived = survived & ~replacement
+            # so its runSwitch resolves immediately here — unless runAction's resolveFaints({checkWinIfNoFaints:
+            # true, checkWin: true}) (sim/battle.ts:2909) ends the battle right after switchIn (e.g. Pursuit +
+            # Destiny Bond KO'd the Pursuer's last Pokemon), in which case the queued runSwitch never runs.
+            post_switch_continues = jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
+            ord_survived = survived & ~replacement & post_switch_continues
             ord_entering = jnp.zeros_like(switches).at[rows,side].set(ord_survived)
             ord_coin = jnp.where(ord_ran,entry_ties[:,0],entry_coin)
             work,_public_trace = _run_switch_phase(work,table,ord_entering,active_battle=ord_survived,
@@ -993,7 +1002,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             run_switch_ready = run_switch_ready.at[rows,side].set(run_switch_ready[rows,side] | (survived & replacement))
             switch_faint |= knocked_out
         else:
-            work=arrival.switch_in_status(work,side,eligible=do_switch)
+            work=arrival.switch_in_status(work,side,eligible=do_switch & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1))
     if table.entry is not None:
         # Batched runSwitch for all queued forced-replacement entrants once no Spikes KO paused the batch.
         continues = jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
@@ -1005,8 +1014,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         next_queued_run_switch = jnp.where((replacement & continues & switch_faint)[:,None],run_switch_ready,False)
     else:
         next_queued_run_switch = jnp.zeros_like(state.queued_run_switch)
-    if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live,_public_trace,_device_public=_device_public)
-    else:work = _lum_update(work,table,live,_device_public=_device_public)
+    post_switches_continues = jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
+    if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & post_switches_continues,_public_trace,_device_public=_device_public)
+    else:work = _lum_update(work,table,live & post_switches_continues,_device_public=_device_public)
     priority = table.priority[moves]
     first = jnp.where(priority[:, 0] != priority[:, 1], priority[:, 1] > priority[:, 0],
         jnp.where(speed[:, 0] != speed[:, 1], speed[:, 1] > speed[:, 0], draws[:, 0, 0] == 1)).astype(jnp.int32)

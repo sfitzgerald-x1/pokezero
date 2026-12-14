@@ -133,6 +133,61 @@ class PursuitTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(x[:2],y)))
         for x,y in zip(s,a.state):self.assertTrue(bool(j.array_equal(x[2:],y[2:])))
 
+    def test_pursuit_destiny_bond_last_mon_switches_before_win_check(self):
+        from gpu_engine.state import DESTINY_BOND
+        j=self.j
+        # Case 1: Pursuer's last mon KO'd by Destiny Bond; switching side's only bench mon faints to Spikes -> TIE.
+        s=self.live()
+        s=s._replace(
+            hp=s.hp.at[0,0,1:].set(0).at[0,1,0].set(1).at[0,1,1].set(100).at[0,1,2:].set(0),
+            volatile=s.volatile.at[0,1,0].set(j.uint32(DESTINY_BOND)),
+            spikes=s.spikes.at[0,1].set(3))
+        r=self.play(s).state
+        self.assertEqual((int(r.hp[0,0,0]),int(r.hp[0,1,0]),int(r.active[0,1]),int(r.hp[0,1,1])),(0,0,1,0))
+        self.assertTrue(bool(r.done[0]))
+        self.assertEqual(int(r.winner[0]),2)
+
+        # Case 2: No Spikes; bench Drizzle mon enters (AfterEntryHazard sets Rain), battle ends before runSwitch
+        # (so Toxic stage is NOT reset by runSwitch's switch_in_status).
+        s2=self.live()
+        s2=s2._replace(
+            hp=s2.hp.at[0,0,1:].set(0).at[0,1,0].set(1).at[0,1,1].set(500).at[0,1,2:].set(0),
+            volatile=s2.volatile.at[0,1,0].set(j.uint32(DESTINY_BOND)),
+            ability=s2.ability.at[0,1,1].set(2),
+            status=s2.status.at[0,1,1].set(self.m.TOX),
+            status_counter=s2.status_counter.at[0,1,1].set(3))
+        r2=self.play(s2).state
+        self.assertEqual((int(r2.hp[0,0,0]),int(r2.hp[0,1,0]),int(r2.active[0,1]),int(r2.hp[0,1,1])),(0,0,1,500))
+        self.assertEqual((int(r2.weather[0]),int(r2.status_counter[0,1,1])),(1,3))
+        self.assertTrue(bool(r2.done[0]))
+        self.assertEqual(int(r2.winner[0]),1)
+
+        # Case 3: Non-lethal Spikes chip + AfterEntryHazard weather.
+        s3=s2._replace(spikes=s2.spikes.at[0,1].set(3))
+        r3=self.play(s3).state
+        self.assertEqual((int(r3.active[0,1]),int(r3.hp[0,1,1]),int(r3.weather[0]),int(r3.winner[0])),(1,250,1,1))
+        self.assertTrue(bool(r3.done[0]))
+
+        # Case 4: Switching side has 2 bench mons; 1st bench dies to Spikes, 2nd bench survives -> switching side wins.
+        s4=s._replace(hp=s.hp.at[0,1,2].set(1000))
+        r4=self.play(s4).state
+        self.assertEqual((int(r4.active[0,1]),int(r4.hp[0,1,1]),int(r4.hp[0,1,2])),(1,0,1000))
+        self.assertTrue(bool(r4.done[0]))
+        self.assertEqual(int(r4.winner[0]),1)
+
+        # Case 5: No bench on either side (ordinary non-switch Pursuit + DBond) -> Tie; Pursuit without DBond -> Pursuer wins.
+        s5=self.live()
+        s5=s5._replace(hp=s5.hp.at[0,0,1:].set(0).at[0,1,0].set(1).at[0,1,1:].set(0),
+            volatile=s5.volatile.at[0,1,0].set(j.uint32(DESTINY_BOND)))
+        r5=self.play(s5,actions=j.array([[0,0]])).state
+        self.assertTrue(bool(r5.done[0]))
+        self.assertEqual(int(r5.winner[0]),2)
+
+        s6=s._replace(volatile=j.zeros_like(s.volatile))
+        r6=self.play(s6).state
+        self.assertEqual((int(r6.active[0,1]),int(r6.hp[0,1,1]),int(r6.winner[0])),(1,0,0))
+        self.assertTrue(bool(r6.done[0]))
+
     @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
     def test_pinned_interception_events(self):
         p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_pursuit_oracle.cjs")),
