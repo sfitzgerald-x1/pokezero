@@ -58846,9 +58846,12 @@
     ],
     "source_hash": "c77b19b6990ed2e5",
     "literal_universe_witness": {
-     "case": "pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)",
-     "step": null,
-     "seat": null,
+     "case": "a2_witnesses/a2_belief_law3_conflict/base",
+     "step": 1,
+     "seat": 0,
+     "side": 1,
+     "token": 23,
+     "column": 131,
      "status": "planned",
      "expected": "1 where every variant of the struck species omits the true set and the strike fits none; 0 on its control that adds the true set back"
     }
@@ -68917,9 +68920,12 @@
     ],
     "source_hash": "c77b19b6990ed2e5",
     "literal_universe_witness": {
-     "case": "pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)",
-     "step": null,
-     "seat": null,
+     "case": "a2_witnesses/a2_belief_law3_conflict/base",
+     "step": 1,
+     "seat": 0,
+     "side": 1,
+     "token": 23,
+     "column": 131,
      "status": "planned",
      "expected": "1 where every variant of the struck species omits the true set and the strike fits none; 0 on its control that adds the true set back"
     }
