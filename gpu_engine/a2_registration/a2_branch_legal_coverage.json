@@ -166,6 +166,16 @@
     "token": "abilities:earlybird",
     "note": "every Rest set among Early-Bird-candidate species has Early Bird (girafarig 3, kangaskhan 1, ledian 1, xatu 1); shiftry and dodrio have no Rest set"
    }
+  },
+  {
+   "branch": "seat.suspended_spikes_ko_replacement",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_seat_spikes_ko_suspended_p1/base",
+    "effect_probes/a2_rb_seat_spikes_ko_suspended_p2/base",
+    "effect_probes/a2_rb_seat_spikes_ko_control/base"
+   ],
+   "census_ref": null
   }
  ]
 }

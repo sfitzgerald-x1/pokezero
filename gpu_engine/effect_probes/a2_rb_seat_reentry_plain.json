@@ -427,5 +427,9 @@
    "move": null
   }
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [],
+ "a2_status": {
+  "legality": "held receipt 20261214T202702Z (tree 23a858145e32), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T202702Z (tree 23a858145e32), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
+ }
 }
