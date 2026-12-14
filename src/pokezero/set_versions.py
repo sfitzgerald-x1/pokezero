@@ -309,7 +309,7 @@ def check_set_list(result: Any) -> Any:
     """A built set list, in the checklist's order: exact type, exact length, its entry (``_validate_version``), each table
     an exact read-only mapping, the source (None or exactly a randbat source); then the contents: every mapping non-empty
     and keyed by exact str; the sets' rows non-empty tuples of checked listed sets (``check_listed_set``) under their own
-    species key; the weights and the prior keyed exactly like the sets, with one column and one probability per listed set;
+    species key; the weights and the prior keyed by exactly the sets' species (each table in its own order), with one column and one probability per listed set;
     for a port list, the sets exactly the source's species and row counts; and finally the computed row census, the
     team-context counts and the prior against the entry's ``rows_sha256``, ``contexts_sha256`` and ``prior_sha256``.
     Returns it."""
@@ -333,7 +333,7 @@ def check_set_list(result: Any) -> Any:
             _require(row.species == key, f'set list sets: a listed set of {row.species!r} under the key {key!r}')
     species = list(result.sets)
     for field in ('weights', 'prior'):
-        _require(list(getattr(result, field)) == species, f'set list {field}: keyed exactly like the sets, in order')
+        _require(set(getattr(result, field)) == set(species), f'set list {field}: keyed exactly like the sets')
     for key in species:
         weights, prior, count = result.weights[key], result.prior[key], len(result.sets[key])
         _require(type(weights) is SpeciesWeights and type(weights.variant_ids) is tuple and len(weights.variant_ids) == count,
