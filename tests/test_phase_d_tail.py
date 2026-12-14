@@ -351,6 +351,16 @@ class SpikesKoReplacementQueue(unittest.TestCase):
         with patch.object(tail,'_check_requests',suspend),self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT$'):
             tail.restore(mapped.state,spec,cursors,facts,metadata=meta,checks=[])
 
+    def test_the_owners_forced_leaf_is_the_request_laws_verdict(self):
+        from gpu_engine import phase_d_live_worlds as live
+        for owner in (0,1):
+            with self.subTest(owner=owner):
+                self.assertIs(live._own_forced(dict(condition='0 fnt'),owner,True),True)
+                self.assertIs(live._own_forced(dict(condition='100/100'),owner,False),False)
+                for member,replacement in ((dict(condition='0 fnt'),False),(dict(condition='100/100'),True)):
+                    with self.assertRaisesRegex(live.Refusal,'OWN_REQUEST_LAW_DISAGREEMENT'):
+                        live._own_forced(member,owner,replacement)
+
     def test_the_forced_seats_are_the_public_boundary(self):
         request,payload,lines=spikes_ko('p2',peer_installed=True)
         self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)['forced_seats'],(False,True))
