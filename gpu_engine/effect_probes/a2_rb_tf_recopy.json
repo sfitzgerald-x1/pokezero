@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_tf_recopy",
- "note": "Our Mew re-copies through a copied Transform. Our Mew (winning the Speed tie) Transforms into the foe Mew and so copies its Transform at 5 PP. The foe switches to Zapdos (Pressure); our copied Transform then targets Zapdos and pays 2, replacing the copy with Zapdos's moves at 5 PP; the copied Thunderbolt into Zapdos pays 2. Mew then switches out (revert) and back in. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
+ "note": "Our Mew re-copies through a copied Transform, then is dragged out before its next request (recording-shaped). Our Mew (winning the Speed tie) Transforms into the foe Mew and so copies its Transform at 5 PP. The foe switches to Skarmory while our copy's Psychic hits it; next turn our copied Transform targets Skarmory (1 PP, no Pressure), replacing the copy with Skarmory's moves at 5 PP, and Skarmory's Whirlwind then drags the re-transformed Mew out, reverting it. Mew later returns with its base PP. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
  "teams": [
   [
    {
@@ -205,34 +205,6 @@
     }
    },
    {
-    "species": "Zapdos",
-    "level": 73,
-    "ability": "Pressure",
-    "item": "Leftovers",
-    "moves": [
-     "hiddenpowerice",
-     "protect",
-     "thunderbolt",
-     "toxic"
-    ],
-    "evs": {
-     "hp": 85,
-     "atk": 0,
-     "def": 85,
-     "spa": 85,
-     "spd": 85,
-     "spe": 85
-    },
-    "ivs": {
-     "hp": 31,
-     "atk": 2,
-     "def": 30,
-     "spa": 31,
-     "spd": 31,
-     "spe": 31
-    }
-   },
-   {
     "species": "Skarmory",
     "level": 71,
     "ability": "Keen Eye",
@@ -347,6 +319,34 @@
      "spe": 31
     },
     "gender": "M"
+   },
+   {
+    "species": "Zapdos",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "hiddenpowerice",
+     "protect",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 2,
+     "def": 30,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
    }
   ]
  ],
@@ -356,20 +356,24 @@
    "move 3"
   ],
   [
-   "move 4",
+   "move 2",
    "switch 2"
   ],
   [
-   "move 3",
-   "move 3"
+   "move 4",
+   "move 4"
   ],
   [
-   "switch 2",
-   "move 3"
+   "move 3",
+   "move 1"
   ],
   [
    "switch 1",
-   "move 2"
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
   ]
  ],
  "axes": [],
@@ -393,11 +397,11 @@
   ],
   [
    "mew-1-variant-8",
-   "zapdos-1-variant-1",
    "skarmory-2-variant-2",
    "machamp-1-variant-2",
    "aipom-2-variant-9",
-   "heracross-1-variant-1"
+   "heracross-1-variant-1",
+   "zapdos-1-variant-1"
   ]
  ],
  "a2_semantic_keys": [
@@ -415,160 +419,6 @@
    "id": "OWN_TRANSFORM_PP_CLAMP_REVERT",
    "obligation": "switch-out revert restores the base slots and PP",
    "firing_step": 4
-  }
- ],
- "a2_guard_keys": [
-  {
-   "branch": "PRESSURE_FOE_NONHOLDER",
-   "context": "-",
-   "firing_step": 1,
-   "side": 0,
-   "physical": 0,
-   "move": "transform"
-  },
-  {
-   "branch": "OWN_TRANSFORM_ONCE",
-   "context": "plain",
-   "firing_step": 1,
-   "side": 0,
-   "physical": 0,
-   "move": "transform"
-  },
-  {
-   "branch": "PRESSURE_FOE_NONHOLDER",
-   "context": "-",
-   "firing_step": 1,
-   "side": 1,
-   "physical": 0,
-   "move": "softboiled"
-  },
-  {
-   "branch": "MOVE_COST_SELF",
-   "context": "plain",
-   "firing_step": 1,
-   "side": 1,
-   "physical": 0,
-   "move": "softboiled"
-  },
-  {
-   "branch": "PAID_BUT_FAILED",
-   "context": "plain",
-   "firing_step": 1,
-   "side": 1,
-   "physical": 0,
-   "move": "softboiled"
-  },
-  {
-   "branch": "PRESSURE_FOE_HOLDER",
-   "context": "-",
-   "firing_step": 2,
-   "side": 0,
-   "physical": 0,
-   "move": "transform"
-  },
-  {
-   "branch": "OWN_TRANSFORM_RECOPY",
-   "context": "-",
-   "firing_step": 2,
-   "side": 0,
-   "physical": 0,
-   "move": "transform"
-  },
-  {
-   "branch": "PRESSURE_FOE_HOLDER",
-   "context": "-",
-   "firing_step": 3,
-   "side": 0,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "MOVE_COST_TARGET",
-   "context": "pressure",
-   "firing_step": 3,
-   "side": 0,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PRESSURE_FOE_HOLDER",
-   "context": "-",
-   "firing_step": 3,
-   "side": 1,
-   "physical": 1,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
-   "context": "-",
-   "firing_step": 3,
-   "side": 1,
-   "physical": 1,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "MOVE_COST_TARGET",
-   "context": "pressure",
-   "firing_step": 3,
-   "side": 1,
-   "physical": 1,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PRESSURE_FOE_NONHOLDER",
-   "context": "-",
-   "firing_step": 4,
-   "side": 1,
-   "physical": 1,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "MOVE_COST_TARGET",
-   "context": "plain",
-   "firing_step": 4,
-   "side": 1,
-   "physical": 1,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PAID_BUT_FAILED",
-   "context": "plain",
-   "firing_step": 4,
-   "side": 1,
-   "physical": 1,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PRESSURE_FOE_NONHOLDER",
-   "context": "-",
-   "firing_step": 5,
-   "side": 1,
-   "physical": 1,
-   "move": "protect"
-  },
-  {
-   "branch": "MOVE_COST_SELF",
-   "context": "plain",
-   "firing_step": 5,
-   "side": 1,
-   "physical": 1,
-   "move": "protect"
-  },
-  {
-   "branch": "PAID_BUT_FAILED",
-   "context": "plain",
-   "firing_step": 5,
-   "side": 1,
-   "physical": 1,
-   "move": "protect"
-  },
-  {
-   "branch": "REENTRY",
-   "context": "pressure",
-   "firing_step": 5,
-   "side": 0,
-   "physical": 0,
-   "move": null
   }
  ]
 }

@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_tf_once_pressure",
- "note": "Our Mew Transforms once into a Pressure holder. Zapdos (faster) Thunderbolts; Mew's Transform targets Zapdos and pays Pressure (2 PP). The copy has Zapdos's moves at 5 PP each; Mew's copied Thunderbolt into Zapdos pays 2. Mew switches out, which reverts the Transform and restores its own move slots and PP, and switches back in, showing the base PP on re-entry. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
+ "note": "Our Mew Transforms once into a Pressure holder, then faints before its next request (recording-shaped). Zapdos badly poisons Mew and Thunderbolts it twice while Mew's Psychic pays 2 into the Pressure holder; Zapdos's Toxic then fails on the poisoned Mew, Mew Transforms into Zapdos (paying 2 for Pressure; the copy has Zapdos's moves at 5 PP each), and Toxic knocks it out at the residual. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
  "teams": [
   [
    {
@@ -353,24 +353,24 @@
  ],
  "script": [
   [
-   "move 4",
-   "move 3"
-  ],
-  [
-   "move 3",
-   "move 3"
-  ],
-  [
-   "switch 2",
-   "move 3"
-  ],
-  [
-   "switch 1",
-   "move 2"
+   "move 1",
+   "move 4"
   ],
   [
    "move 1",
    "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 4",
+   "move 4"
+  ],
+  [
+   "switch 2",
+   ""
   ]
  ],
  "axes": [],
@@ -411,136 +411,6 @@
    "id": "OWN_TRANSFORM_PP_CLAMP_REVERT",
    "obligation": "switch-out revert restores the base slots and PP",
    "firing_step": 3
-  }
- ],
- "a2_guard_keys": [
-  {
-   "branch": "PRESSURE_FOE_NONHOLDER",
-   "context": "-",
-   "firing_step": 1,
-   "side": 1,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "MOVE_COST_TARGET",
-   "context": "plain",
-   "firing_step": 1,
-   "side": 1,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PRESSURE_FOE_HOLDER",
-   "context": "-",
-   "firing_step": 1,
-   "side": 0,
-   "physical": 0,
-   "move": "transform"
-  },
-  {
-   "branch": "OWN_TRANSFORM_ONCE",
-   "context": "pressure",
-   "firing_step": 1,
-   "side": 0,
-   "physical": 0,
-   "move": "transform"
-  },
-  {
-   "branch": "PRESSURE_FOE_HOLDER",
-   "context": "-",
-   "firing_step": 2,
-   "side": 0,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "MOVE_COST_TARGET",
-   "context": "pressure",
-   "firing_step": 2,
-   "side": 0,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PRESSURE_FOE_HOLDER",
-   "context": "-",
-   "firing_step": 2,
-   "side": 1,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
-   "context": "-",
-   "firing_step": 2,
-   "side": 1,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "MOVE_COST_TARGET",
-   "context": "pressure",
-   "firing_step": 2,
-   "side": 1,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PAID_BUT_FAILED",
-   "context": "plain",
-   "firing_step": 3,
-   "side": 1,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
-   "branch": "PRESSURE_FOE_NONHOLDER",
-   "context": "-",
-   "firing_step": 4,
-   "side": 1,
-   "physical": 0,
-   "move": "protect"
-  },
-  {
-   "branch": "MOVE_COST_SELF",
-   "context": "plain",
-   "firing_step": 4,
-   "side": 1,
-   "physical": 0,
-   "move": "protect"
-  },
-  {
-   "branch": "PAID_BUT_FAILED",
-   "context": "plain",
-   "firing_step": 4,
-   "side": 1,
-   "physical": 0,
-   "move": "protect"
-  },
-  {
-   "branch": "REENTRY",
-   "context": "pressure",
-   "firing_step": 4,
-   "side": 0,
-   "physical": 0,
-   "move": null
-  },
-  {
-   "branch": "PRESSURE_FOE_HOLDER",
-   "context": "-",
-   "firing_step": 5,
-   "side": 0,
-   "physical": 0,
-   "move": "psychic"
-  },
-  {
-   "branch": "MOVE_COST_TARGET",
-   "context": "pressure",
-   "firing_step": 5,
-   "side": 0,
-   "physical": 0,
-   "move": "psychic"
   }
  ]
 }
