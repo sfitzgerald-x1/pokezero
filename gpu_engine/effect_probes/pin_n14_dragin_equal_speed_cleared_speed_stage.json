@@ -1,0 +1,212 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n14_dragin_equal_speed_cleared_speed_stage",
+ "note": "Captain audit Case 3b: L52 Metagross (20 Spe EV, raw Speed 96) boosts to +2 Speed (192) via Agility, then switches out (clearVolatile resets boosts to 0 and .speed to raw 96 via sim/pokemon.ts:1440). 96-Speed Snorlax uses Roar dragging Metagross back in: 24c80eef ties on raw reset Speed 96 (drag_entry_tie + Update).",
+ "teams": [
+  [
+   {
+    "species": "Shuckle",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Sturdy",
+    "item": "",
+    "moves": [
+     "splash",
+     "protect",
+     "rest",
+     "encore"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 100,
+    "nature": "Serious",
+    "ability": "Immunity",
+    "item": "",
+    "evs": {
+     "spe": 0
+    },
+    "moves": [
+     "splash",
+     "roar",
+     "bodyslam",
+     "protect"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Metagross",
+    "level": 52,
+    "nature": "Serious",
+    "ability": "Clear Body",
+    "item": "",
+    "evs": {
+     "spe": 20
+    },
+    "moves": [
+     "agility",
+     "splash",
+     "protect",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Shuckle",
+    "level": 75,
+    "nature": "Hardy",
+    "ability": "Sturdy",
+    "item": "",
+    "moves": [
+     "splash",
+     "protect",
+     "rest",
+     "encore"
+    ]
+   },
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Serene Grace",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 4"
+  ]
+ ],
+ "tape": {
+  "phazing.0": 0
+ },
+ "axes": [
+  {
+   "name": "drag_tie",
+   "field": "entry_ties.1",
+   "values": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "move_tie",
+   "field": "draws.0.0",
+   "values": [
+    0,
+    1
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}
