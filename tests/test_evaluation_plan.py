@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from pokezero import evaluation_plan as ep, mechanics_revision
+from pokezero import checked_record, evaluation_plan as ep, mechanics_revision
 from pokezero.evaluation_plan import EvaluationPlan, EvaluationPlanError, FoulPlayCadence, InEnginePanel
 
 APRIL, DEC = 'gen3rb-2026-04', 'gen3rb-2026-12'
@@ -302,6 +302,23 @@ class VerifyTests(Refusals):
                                                                                    declaration_sha256='0' * 64), declaration),
                                 'plain JSON data')
 
+    def test_a_half_declared_pair_is_not_admitted_even_when_it_matches(self):
+        from pokezero import set_source
+        source_only = set_source.write_declaration({}, DEC_SETS)
+        # The unfinished template's shape: December's set source, the mechanics revision still open.
+        data = _bytes(plan_instance(december_world(mechanics_revision=None)))
+        digest = hashlib.sha256(data).hexdigest()
+        declaration = self.declaration(digest, **source_only)
+        self.assert_refused('set source only', lambda: ep.verify(data, self.request(declaration, digest), declaration),
+                            'not launchable')
+        self.assertEqual(self.handle(data).sha256, digest)   # load still opens it for inspection
+        with _registered(DEC_REV):
+            data = _bytes(plan_instance(december_world(set_source=None)))
+            digest = hashlib.sha256(data).hexdigest()
+            declaration = self.declaration(digest, mechanics_revision=DEC_REV)
+            self.assert_refused('mechanics revision only', lambda: ep.verify(data, self.request(declaration, digest), declaration),
+                                'not launchable')
+
 
 class SurrogateTests(Refusals):
     def test_lone_surrogates_in_plan_keys_and_strings_are_refused(self):
@@ -503,6 +520,84 @@ class BoundTests(Refusals):
         self.assert_plan_refused('a schedule of about 2**53 matches', plan, f'more than {ep.MAX_ROSTER_ROWS} matches')
 
 
+def _substitute(value):
+    """A different value of another kind, for shadowing a field on its class."""
+    return 'shadow' if type(value) is not str else 1
+
+
+class OutputRecordTests(Refusals):
+    """Both output record classes are checked records: a field shadowed on its class (generated from each class's
+    own field list, which must equal the module's literal order), or a field that does not read back as its value,
+    makes every reader refuse."""
+    def readers(self, handle):
+        return {'panels': lambda: ep.panels(handle), 'roster_member': lambda: ep.roster_member(handle, 'P-FIXED', 1000),
+                'ruleset': lambda: ep.ruleset(handle), 'document': lambda: ep.document(handle)}
+
+    def test_every_field_of_both_output_classes_shadowed_is_refused(self):
+        handle = self.handle(plan_instance())
+        panel, cadence = ep.panels(handle)[0][0], ep.panels(handle)[1]
+        for record_class, literal, sample in ((InEnginePanel, ep.PANEL_FIELDS, panel), (FoulPlayCadence, ep.CADENCE_FIELDS, cadence)):
+            self.assertEqual(record_class._fields, literal)
+            for index, field in enumerate(record_class._fields):
+                with mock.patch.object(record_class, field, _substitute(tuple.__getitem__(sample, index))):
+                    for name, call in self.readers(handle).items():
+                        self.assert_refused(f'{record_class.__name__}.{field}: {name}', call, 'record class is not intact')
+        self.assertEqual(ep.panels(handle)[0][0], panel)
+
+    def test_a_field_not_reading_back_as_its_value_is_refused_even_when_the_layout_passes(self):
+        handle = self.handle(plan_instance())
+        panel, cadence = ep.panels(handle)[0][0], ep.panels(handle)[1]
+        for record_class, sample in ((InEnginePanel, panel), (FoulPlayCadence, cadence)):
+            for index, field in enumerate(record_class._fields):
+                with mock.patch.object(checked_record, 'layout_intact', return_value=True), \
+                        mock.patch.object(record_class, field, _substitute(tuple.__getitem__(sample, index))):
+                    self.assert_refused(f'{record_class.__name__}.{field}', lambda: ep.panels(handle), 'does not read back')
+
+    def test_an_anchor_panel_relabelled_as_another_opponent_is_refused(self):
+        handle = self.handle(plan_instance())
+        with mock.patch.object(InEnginePanel, 'opponent_kind', 'max_damage'):
+            for name, call in self.readers(handle).items():
+                self.assert_refused(f'opponent_kind shadowed: {name}', call)
+
+    def test_shadowed_cadence_bounds_are_refused(self):
+        handle = self.handle(plan_instance())
+        with mock.patch.object(FoulPlayCadence, 'cluster_start', 1), mock.patch.object(FoulPlayCadence, 'cluster_stop', 2):
+            self.assert_refused('cadence bounds shadowed', lambda: ep.panels(handle))
+
+    def test_an_equal_width_shift_through_replaced_properties_is_refused(self):
+        handle = self.handle(plan_instance())
+        shifted = {field: property(lambda self, i=ep.PANEL_FIELDS.index(field): tuple.__getitem__(self, i) + 399)
+                   for field in ('cluster_start', 'cluster_stop')}
+        with mock.patch.object(InEnginePanel, 'cluster_start', shifted['cluster_start']), \
+                mock.patch.object(InEnginePanel, 'cluster_stop', shifted['cluster_stop']):
+            for name, call in self.readers(handle).items():
+                self.assert_refused(f'shifted range: {name}', call)
+            with mock.patch.object(checked_record, 'layout_intact', return_value=True):
+                self.assert_refused('shifted range, layout check off', lambda: ep.panels(handle), 'does not read back')
+
+
+class StateProbeTests(Refusals):
+    """Ordinary copy, pickle and state probes on a handle or an output record refuse cleanly or return, and never stop
+    later reads (the slot-name cache they add to a class is allowed exactly when empty)."""
+    def test_state_probes_leave_reads_working(self):
+        from tests.test_checked_record import assert_state_probes_leave_reads_working
+        handle = self.handle(plan_instance())
+
+        def read():
+            self.assertEqual(ep.panels(handle)[0][0].id, 'P-FIXED')
+            self.assertEqual(self.handle(plan_instance()).sha256, handle.sha256)
+        assert_state_probes_leave_reads_working(self, EvaluationPlan, lambda: handle, read, (EvaluationPlanError, TypeError))
+        assert_state_probes_leave_reads_working(self, InEnginePanel, lambda: ep.panels(handle)[0][0], read, (TypeError,))
+        assert_state_probes_leave_reads_working(self, FoulPlayCadence, lambda: ep.panels(handle)[1], read, (TypeError,))
+
+    def test_the_handles_own_state_methods_refuse(self):
+        handle = self.handle(plan_instance())
+        for label, call in (('__getstate__', lambda: handle.__getstate__()), ('__reduce__', lambda: handle.__reduce__()),
+                            ('__reduce_ex__', lambda: handle.__reduce_ex__(2))):
+            self.assert_refused(label, call)
+        self.assertEqual(ep.panels(handle)[0][0].id, 'P-FIXED')
+
+
 class ReaderBoundaryTests(unittest.TestCase):
     def test_the_reader_imports_only_the_rule_sets_and_the_run_types(self):
         import ast
@@ -515,7 +610,7 @@ class ReaderBoundaryTests(unittest.TestCase):
                 imported.update(f'{"." * node.level}{node.module or ""}:{alias.name}' for alias in node.names)
         self.assertEqual(imported, {'hashlib', 'json', 'math', 're', 'weakref', '__future__:annotations', 'pathlib:Path',
                                     'pathlib:PosixPath', 'pathlib:WindowsPath', 'typing:Any', 'typing:NamedTuple',
-                                    '.:rulesets', '.:v5_run', '.:mechanics_revision', '.:set_source', '.rulesets:_layout_intact'})
+                                    '.:rulesets', '.:v5_run', '.:mechanics_revision', '.:set_source', '.:checked_record'})
 
 
 if __name__ == '__main__':

@@ -13,13 +13,19 @@ registered ones is the freeze's job, not this reader's.
   revision).
 - ``ruleset(plan)``: the plan's rule set (``rulesets.get``). Its pair, simulator tree, format and team builder must equal
   the plan's world and the plan's bank builder.
-- ``panels(plan)``: the in-engine panels and the Foul Play cadence block, as typed values.
+- ``panels(plan)``: the in-engine panels and the Foul Play cadence block, as typed values: checked records
+  (``checked_record``) built from the plan's values in a fixed field order, whose every named field must read back as
+  exactly its value and whose classes must keep their sealed layout.
 - ``roster_member(plan, panel_id, declared_games)``: whether a match is in the plan's in-engine roster. The roster is
   re-derived from the panel schedules on every call and must equal the embedded one exactly.
 - ``document(plan)``: a fresh copy of the whole plan, parsed again from the verified bytes; nothing accepts it back.
 
 ``load`` and ``verify`` return an ``EvaluationPlan``: an opaque, immutable handle to the verified bytes and their digest,
-created only by those two functions. Every other function accepts only such a handle, re-checks it (its class, its
+created only by those two functions. Both issue the same type, so HOLDING A HANDLE IS NOT PROOF OF REQUEST ADMISSION:
+``load`` checks only that the bytes hash to the digest its caller gives (a modified plan loads under its own digest). An
+evaluator calls ``verify`` itself for each request and compares the handle's ``sha256`` with its independent execution
+registration. ``verify`` admits only a pair the trainer can launch (both declared, or neither); ``load`` still opens an
+unfinished template for inspection. Every other function accepts only such a handle, re-checks it (its class, its
 registration, the bytes' sha256 against the stored digest) and parses the plan again from those bytes, so a plan
 cannot be edited after it was verified. Parsing checks exact JSON types throughout (finite floats, ints within MAX_INT,
 no surrogate code points) and at most MAX_ROSTER_ROWS derived matches. Every value returned is fresh.
@@ -38,6 +44,8 @@ import re
 import weakref
 from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, NamedTuple
+
+from . import checked_record as _checked_record
 
 SCHEMA = 'pokezero.v5.evaluation_plan.v1'
 TOP_LEVEL = ('analysis', 'authority', 'bank_e', 'foulplay', 'in_engine', 'model_bindings', 'plan_revision', 'preflight',
@@ -80,6 +88,33 @@ class FoulPlayCadence(NamedTuple):
     cluster_start: int
     cluster_stop: int
     quarter_cluster_stop: int | None
+
+
+# The literal field order of each output record, and its seal (``checked_record``): every panel or cadence returned is
+# built from plain values in this order and checked as a consumer reads it; the classes' own _fields are never used.
+PANEL_FIELDS = ('id', 'opponent_kind', 'opponent_declared_games', 'first_declared_games', 'last_declared_games', 'step',
+                'cluster_start', 'cluster_stop')
+CADENCE_FIELDS = ('cadence', 'candidate_rule_json', 'cluster_start', 'cluster_stop', 'quarter_cluster_stop')
+_PANEL_SEAL = _checked_record.seal(InEnginePanel, PANEL_FIELDS)
+_CADENCE_SEAL = _checked_record.seal(FoulPlayCadence, CADENCE_FIELDS)
+# Positions in PANEL_FIELDS.
+_ID, _KIND, _OPPONENT, _FIRST, _LAST, _STEP, _START, _STOP = range(len(PANEL_FIELDS))
+
+
+def _panel_ok(values: tuple) -> bool:
+    """A panel's values as exact types (their ranges were checked when the plan was read)."""
+    return (len(values) == len(PANEL_FIELDS) and type(values[_ID]) is str and type(values[_KIND]) is str
+            and (values[_OPPONENT] is None or type(values[_OPPONENT]) is int)
+            and all(type(values[i]) is int for i in (_FIRST, _LAST, _STEP, _START, _STOP)))
+
+
+def _cadence_ok(values: tuple) -> bool:
+    return (len(values) == len(CADENCE_FIELDS) and type(values[0]) is str and (values[1] is None or type(values[1]) is str)
+            and type(values[2]) is int and type(values[3]) is int and (values[4] is None or type(values[4]) is int))
+
+
+def _records_intact() -> bool:
+    return _checked_record.class_intact(_PANEL_SEAL) and _checked_record.class_intact(_CADENCE_SEAL)
 
 
 # ------------------------------------------------------------------------------------------------ strict JSON
@@ -166,7 +201,8 @@ def _run(plan: dict) -> tuple[int, int, int]:
     return first, interval, last
 
 
-def _panels(plan: dict, schedule: tuple[int, int, int]) -> tuple[InEnginePanel, ...]:
+def _panels(plan: dict, schedule: tuple[int, int, int]) -> tuple[tuple, ...]:
+    """Each panel's values, in PANEL_FIELDS order, read from the plan's JSON and checked."""
     first_run, interval, last_run = schedule
     in_engine = plan['in_engine']
     if type(in_engine) is not dict or type(in_engine.get('panels')) is not list or not in_engine['panels']:
@@ -174,30 +210,32 @@ def _panels(plan: dict, schedule: tuple[int, int, int]) -> tuple[InEnginePanel, 
     out = []
     for index, panel in enumerate(in_engine['panels']):
         panel = _keys(panel, PANEL_KEYS, f'in_engine.panels[{index}]')
-        values = InEnginePanel(*(panel[field] for field in InEnginePanel._fields))
-        first, last, step, opponent = values.first_declared_games, values.last_declared_games, values.step, values.opponent_declared_games
-        if (type(values.id) is not str or not values.id or type(values.opponent_kind) is not str or not values.opponent_kind
-                or not all(_int(v) for v in (first, last, step, values.cluster_start, values.cluster_stop))
+        values = tuple(panel[field] for field in PANEL_FIELDS)
+        panel_id, kind, opponent = values[_ID], values[_KIND], values[_OPPONENT]
+        first, last, step, start, stop = (values[i] for i in (_FIRST, _LAST, _STEP, _START, _STOP))
+        if (type(panel_id) is not str or not panel_id or type(kind) is not str or not kind
+                or not all(_int(v) for v in (first, last, step, start, stop))
                 or not (opponent is None or _int(opponent))
-                or not 0 <= values.cluster_start < values.cluster_stop or step <= 0 or first > last or (last - first) % step):
+                or not 0 <= start < stop or step <= 0 or first > last or (last - first) % step):
             raise _refuse(f'evaluation plan: in_engine.panels[{index}] is not a well-formed panel')
         if first < first_run or last > last_run or first % interval or step % interval:
-            raise _refuse(f"evaluation plan: panel {values.id!r}'s schedule is not on the run's milestones")
+            raise _refuse(f"evaluation plan: panel {panel_id!r}'s schedule is not on the run's milestones")
         # A named opponent milestone is an EARLIER milestone of the same run, on its grid; a run_milestone panel names one.
         if opponent is None:
-            if values.opponent_kind == 'run_milestone':
-                raise _refuse(f"evaluation plan: panel {values.id!r}'s opponent is not an earlier milestone of the run")
+            if kind == 'run_milestone':
+                raise _refuse(f"evaluation plan: panel {panel_id!r}'s opponent is not an earlier milestone of the run")
         elif not (first_run <= opponent < first and opponent % interval == 0):
-            raise _refuse(f"evaluation plan: panel {values.id!r}'s opponent is not an earlier milestone of the run")
+            raise _refuse(f"evaluation plan: panel {panel_id!r}'s opponent is not an earlier milestone of the run")
         out.append(values)
-    if len({panel.id for panel in out}) != len(out):
+    if len({values[_ID] for values in out}) != len(out):
         raise _refuse('evaluation plan: two in-engine panels share an id')
-    if sum((panel.last_declared_games - panel.first_declared_games) // panel.step + 1 for panel in out) > MAX_ROSTER_ROWS:
+    if sum((values[_LAST] - values[_FIRST]) // values[_STEP] + 1 for values in out) > MAX_ROSTER_ROWS:
         raise _refuse(f'evaluation plan: the panel schedules derive more than {MAX_ROSTER_ROWS} matches')
     return tuple(out)
 
 
-def _cadence(plan: dict) -> FoulPlayCadence:
+def _cadence(plan: dict) -> tuple:
+    """The Foul Play cadence block's values, in CADENCE_FIELDS order, checked."""
     block = plan['foulplay']
     if type(block) is not dict:
         raise _refuse('evaluation plan: foulplay must be an object')
@@ -209,15 +247,15 @@ def _cadence(plan: dict) -> FoulPlayCadence:
             or not (quarter is None or (_int(quarter) and start < quarter <= stop))):
         raise _refuse('evaluation plan: the Foul Play cadence block is not well formed')
     rule_json = None if rule is None else json.dumps(rule, sort_keys=True, separators=(',', ':'), allow_nan=False)
-    return FoulPlayCadence(block['cadence'], rule_json, start, stop, quarter)
+    return (block['cadence'], rule_json, start, stop, quarter)
 
 
-def _derived_in_engine(panels: tuple[InEnginePanel, ...]) -> list:
-    return [[panel.id, games, panel.opponent_declared_games, 2 * (panel.cluster_stop - panel.cluster_start)]
-            for panel in panels for games in range(panel.first_declared_games, panel.last_declared_games + 1, panel.step)]
+def _derived_in_engine(panels: tuple[tuple, ...]) -> list:
+    return [[values[_ID], games, values[_OPPONENT], 2 * (values[_STOP] - values[_START])]
+            for values in panels for games in range(values[_FIRST], values[_LAST] + 1, values[_STEP])]
 
 
-def _roster(plan: dict, panels: tuple[InEnginePanel, ...]) -> list:
+def _roster(plan: dict, panels: tuple[tuple, ...]) -> list:
     roster = _keys(plan['roster'], ('foulplay', 'in_engine', 'totals'), 'roster')
     derived = _derived_in_engine(panels)
     embedded = roster['in_engine']
@@ -240,7 +278,7 @@ def _roster(plan: dict, panels: tuple[InEnginePanel, ...]) -> list:
     return derived
 
 
-def _checked(plan: Any) -> tuple[dict, tuple[InEnginePanel, ...], list]:
+def _checked(plan: Any) -> tuple[dict, tuple[tuple, ...], list]:
     """The whole plan checked; returns a private copy, its panels and its derived in-engine roster."""
     if type(plan) is not dict or not _plain(plan):
         raise _refuse('evaluation plan: a plan is plain JSON data (exact types, finite numbers)')
@@ -292,6 +330,12 @@ class EvaluationPlan:
     def __reduce_ex__(self, protocol: Any):
         raise _refuse('evaluation plan: a plan handle cannot be copied or pickled; load or verify the bytes again')
 
+    def __reduce__(self):
+        raise _refuse('evaluation plan: a plan handle cannot be copied or pickled; load or verify the bytes again')
+
+    def __getstate__(self):
+        raise _refuse('evaluation plan: a plan handle has no state to give; load or verify the bytes again')
+
     def __copy__(self):
         raise _refuse('evaluation plan: a plan handle cannot be copied; load or verify the bytes again')
 
@@ -299,9 +343,7 @@ class EvaluationPlan:
         raise _refuse('evaluation plan: a plan handle cannot be copied; load or verify the bytes again')
 
 
-_HANDLE_LAYOUT = tuple(vars(EvaluationPlan).items())
-_HANDLE_MRO = (EvaluationPlan, object)
-_HANDLE_ACCESSORS = tuple((key, value.fget, value.fset, value.fdel) for key, value in _HANDLE_LAYOUT if type(value) is property)
+_HANDLE_LAYOUT, _HANDLE_MRO, _HANDLE_ACCESSORS = _checked_record.capture(EvaluationPlan)
 _STORE: dict = {}   # id(handle) -> (weakref to the handle, verified bytes, their sha256); written once, by _issue only
 
 
@@ -319,8 +361,8 @@ def _issue(data: bytes, digest: str) -> EvaluationPlan:
 
 def _contents(handle: Any) -> tuple[bytes, str]:
     """The verified bytes and digest of an intact, registered handle; refused otherwise."""
-    from .rulesets import _layout_intact
-    if not _layout_intact(EvaluationPlan, _HANDLE_LAYOUT, _HANDLE_MRO, _HANDLE_ACCESSORS) or type(handle) is not EvaluationPlan:
+    if (not _checked_record.layout_intact(EvaluationPlan, _HANDLE_LAYOUT, _HANDLE_MRO, _HANDLE_ACCESSORS)
+            or type(handle) is not EvaluationPlan):
         raise _refuse('evaluation plan: a verified plan handle (from load or verify) is required')
     entry = _STORE.get(id(handle))
     if type(entry) is not tuple or len(entry) != 3 or entry[0]() is not handle:
@@ -331,9 +373,13 @@ def _contents(handle: Any) -> tuple[bytes, str]:
     return data, digest
 
 
-def _read(handle: Any) -> tuple[dict, tuple[InEnginePanel, ...], list]:
-    """The plan parsed again from a handle's verified bytes, checked, with its panels and derived roster."""
-    return _checked(_parse(_contents(handle)[0]))
+def _read(handle: Any) -> tuple[dict, tuple[tuple, ...], list]:
+    """The plan parsed again from a handle's verified bytes, checked, with its panels' values and derived roster. The
+    output record classes must still have their sealed layout."""
+    data = _contents(handle)[0]
+    if not _records_intact():
+        raise _refuse('evaluation plan: the panel or cadence record class is not intact')
+    return _checked(_parse(data))
 
 
 # ------------------------------------------------------------------------------------------------ the public reader
@@ -389,6 +435,12 @@ def verify(plan_bytes: Any, request: Any, declaration: Any) -> EvaluationPlan:
     for key, value in zip(('set_source', 'mechanics_revision'), pair):
         if type(world[key]) is not type(value) or world[key] != value:
             raise _refuse(f"evaluation plan: the declaration's {key} is not the plan's world.{key}")
+    # Admission is for a pair the trainer can launch: both declared, or neither (April's).
+    try:
+        declared_mechanics.require_supported(*pair, context='declaration')
+        declared_mechanics.require_launch(*pair, context='declaration')
+    except declared_mechanics.MechanicsRevisionError as error:
+        raise _refuse(f"evaluation plan: the declared pair is not launchable ({error})") from None
     return _issue(plan_bytes, digest)
 
 
@@ -425,7 +477,11 @@ def ruleset(plan: Any):
 def panels(plan: Any) -> tuple[tuple[InEnginePanel, ...], FoulPlayCadence]:
     """The in-engine panels, in plan order, and the Foul Play cadence block."""
     document, in_engine, _ = _read(plan)
-    return in_engine, _cadence(document)
+    records = tuple(_checked_record.build(_PANEL_SEAL, values, _panel_ok) for values in in_engine)
+    cadence = _checked_record.build(_CADENCE_SEAL, _cadence(document), _cadence_ok)
+    if cadence is None or any(record is None for record in records):
+        raise _refuse('evaluation plan: a panel or cadence record does not read back as its values')
+    return records, cadence
 
 
 def roster_member(plan: Any, panel_id: Any, declared_games: Any) -> bool:
