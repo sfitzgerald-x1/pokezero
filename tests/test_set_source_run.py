@@ -464,6 +464,25 @@ class ArchiveTests(unittest.TestCase):
             self.assertIn(f"v5 factory: the contract's set source {contract.set_source!r} is not the expected {expected!r}",
                           str(caught.exception))
 
+    def test_a_contract_changed_after_construction_is_refused_at_its_use(self):
+        from gpu_engine import v5_live_protocol as protocol
+        from pokezero.live_protocol_actor import ActorContract
+        changes = {'object.__setattr__': lambda c: object.__setattr__(c, 'belief_set_source_hash', 'f5a5265143d423af'),
+                   'vars().update': lambda c: vars(c).update(categorical_vocab_size=916),
+                   'vocabulary digest': lambda c: object.__setattr__(c, 'category_vocab_sha256', 'a' * 64)}
+        for label, change in changes.items():
+            contract = ActorContract.for_set_source(DEC)
+            change(contract)
+            with self.subTest(change=label), \
+                    mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
+                    mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
+                with self.assertRaises(ValueError) as caught:
+                    protocol.load_factory('/unit/a.npz', catalog=None, contract=contract, expected_archive_sha256='a' * 64,
+                                          expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                                          expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+                self.assertIn(f"set source '{DEC}' needs its lineage's source, vocabulary and size", str(caught.exception))
+        self.assertEqual(ActorContract.for_set_source(DEC).belief_set_source_hash, set_source.LINEAGES[DEC].source_hash)
+
     def test_the_catalog_law_hash_uses_its_sources_prior(self):
         from gpu_engine.v5_live_protocol import catalog_law_declaration
         from pokezero.posterior_law_flag import run_declaration

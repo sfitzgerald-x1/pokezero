@@ -188,6 +188,12 @@ class ActorContract:
         _require(type(self.self_moves) is bool, 'self_moves must be a bool')
         from .posterior_law_flag import check as check_law
         check_law(self.set_posterior_law, context='actor contract')
+        self.require_set_source_fields()
+
+    def require_set_source_fields(self):
+        """A declared contract's source, vocabulary and size, compared with values built independently from its lineage
+        record (set_source.lineage, an immutable value). Run at construction and again where a contract is used (a frozen
+        dataclass can still be changed in place), so a contract changed after construction is refused at its use."""
         if self.set_source is not None:
             from .set_source import lineage
             record = lineage(self.set_source)
