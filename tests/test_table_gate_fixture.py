@@ -1720,7 +1720,7 @@ STORED_FIXTURE_MUTATIONS = (
     dict(id='sf5-allow-list-widened', change='numeric_features added to the allow-list without its hash', file=_FIX,
          old="STORED_STATE_ALLOWED_DIFFERENCES: tuple[str, ...] = ()",
          new="STORED_STATE_ALLOWED_DIFFERENCES: tuple[str, ...] = ('numeric_features',)",
-         tests=_ROW_TESTS, expect=(S_FRESH, S_EXPECT, R_BRANCHES)),
+         tests=_ROW_TESTS, expect=(S_FRESH, S_EXPECT, S_ARCH, R_BRANCHES)),
     dict(id='sf6-field-comparison-dropped', change='every field reported equal to the expectation', file=_FIX,
          old='        equal = found[name] == expected\n',
          new='        equal = True\n',
