@@ -94,9 +94,9 @@ class OwningActorFactory:
             'explicit owning encoder and bound factories required')
         if self.encoder_kind == 'python-owning':
             # Selected to serve: refused by name under a declared set-posterior law (showdown.PythonLawNotThreaded).
-            from .showdown import require_python_law_threaded
+            from .showdown import require_serving_law_threaded
             ActorContract.require_set_source_fields(self.contract)
-            require_python_law_threaded(object.__getattribute__(self.contract, 'set_posterior_law'),
+            require_serving_law_threaded(object.__getattribute__(self.contract, 'set_posterior_law'),
                                         context='OwningActorFactory python-owning')
 
     def actor(self, runtime):

@@ -3138,6 +3138,27 @@ def transformer_model_configs_from_policies(policies: Iterable[Any]) -> tuple[Tr
     return tuple(configs)
 
 
+def _refuse_declared_law(payload: Mapping[str, Any]) -> None:
+    """The legacy checkpoint loader admits no artefact that declares a set-posterior law. Its model config keeps only the
+    fields it knows (``TransformerPolicyConfig.from_dict``), so a declared law would be dropped silently and the
+    checkpoint served by the Python reader, which does not thread the law (showdown.PythonLawNotThreaded). The
+    authoritative provenance is read here, before that lossy conversion: the payload, its model config and any
+    metadata mapping it carries. Lifted only by threading the law into the Python reader and passing the
+    observation-parity leg with the Python view fully gated."""
+    from .posterior_law_flag import KEY, SHA_KEY
+    from .showdown import require_serving_law_threaded
+    documents = [("checkpoint payload", payload)]
+    for name in ("model_config", "metadata", "training_config"):
+        value = payload.get(name) if isinstance(payload, Mapping) else None
+        if isinstance(value, Mapping):
+            documents.append((f"checkpoint {name}", value))
+    for where, document in documents:
+        declared = document.get(KEY)
+        if declared is None and document.get(SHA_KEY) is not None:
+            declared = f"(hash {document.get(SHA_KEY)})"
+        require_serving_law_threaded(declared, context=f"legacy checkpoint loader ({where})")
+
+
 def parse_transformer_model_config(payload: Mapping[str, Any]) -> TransformerPolicyConfig:
     """Validate the schema and extract the model config from an ALREADY-LOADED payload.
 
@@ -3149,6 +3170,7 @@ def parse_transformer_model_config(payload: Mapping[str, Any]) -> TransformerPol
     """
     if not is_supported_neural_policy_schema_version(payload.get("schema_version")):
         raise ValueError(f"Unsupported neural policy schema: {payload.get('schema_version')!r}.")
+    _refuse_declared_law(payload)
     model_config = TransformerPolicyConfig.from_dict(payload["model_config"])
     expected_schema = neural_policy_schema_version_for_model_config(model_config)
     if payload.get("schema_version") != expected_schema:

@@ -627,7 +627,7 @@ def require_servable_backend(contract, backend, *, context):
     """The backend an actor is about to serve with: never the reference-only Python view, and never a Python backend
     under a declared set-posterior law (showdown.PythonLawNotThreaded: lifted only by threading the law into the
     Python reader and passing the observation-parity leg with the Python view fully gated)."""
-    from .showdown import PYTHON_LAW_NOT_THREADED, PythonLawNotThreaded, require_python_law_threaded
+    from .showdown import PYTHON_LAW_NOT_THREADED, PythonLawNotThreaded, require_serving_law_threaded
     if type(backend) is PythonReferenceBackend:
         raise PythonLawNotThreaded(f'{PYTHON_LAW_NOT_THREADED}: {context}: a reference-only Python view cannot serve '
                                    f'an actor')
@@ -635,10 +635,10 @@ def require_servable_backend(contract, backend, *, context):
         # Keyed on the contract AND on the masks the backend's env encodes with: either one declaring a law refuses,
         # so a contract and masks that disagree cannot serve a law-less Python view.
         ActorContract.require_set_source_fields(contract)
-        require_python_law_threaded(object.__getattribute__(contract, 'set_posterior_law'), context=context)
+        require_serving_law_threaded(object.__getattribute__(contract, 'set_posterior_law'), context=context)
         env = getattr(backend, 'env', None)
         masks = getattr(getattr(env, 'config', None), 'feature_masks', None)
-        require_python_law_threaded(getattr(masks, 'set_posterior_law', None), context=context + ' (encoder masks)')
+        require_serving_law_threaded(getattr(masks, 'set_posterior_law', None), context=context + ' (encoder masks)')
 
 class JaxBackend(OwnedProvider):
     """Public fold, own requests, and explicit non-feature terminal lifecycle."""
