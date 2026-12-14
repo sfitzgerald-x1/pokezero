@@ -41,8 +41,8 @@ FIELD_VALUES = {
                                census_path='census.json', census_sha256='a' * 64),
     pgr.DeclaredRandomMismatch: dict(pair=3, step=17, field='0:1:hp', reason='named difference',
                                      optional=True, optional_reason='seen only on some seeds'),
-    pgr.DeclaredDirectedMismatch: dict(scenario='pin_x', step=1, field='0:0:hp', reason='named difference',
-                                       optional=False, optional_reason=''),
+    pgr.DeclaredDirectedMismatch: dict(scenario='pin_x', case='case_0', seed=(1, 2, 3, 4), step=1, field='0:0:hp',
+                                       reason='named difference', optional=False, optional_reason=''),
 }
 
 
@@ -432,8 +432,10 @@ class HonestRecordTests(unittest.TestCase):
             (pgr.UnreachableCause('grudge_recoil_ko', 'no set carries Grudge', 'census.json', 'a' * 64),
              'e8fb65cc9ef768097761c46e785a48796f1cb3f15b7392bf57623e7a9e1b7805'),
             (random_entry, '0867f520053b9c2c8428d4551be6e03d662e8726ac4653acbcf3a0d7a03f72a0'),
+            # The named-mismatches schema is now v2 (waivers per case and seed), so this example's digest
+            # covers the new schema string; the encoding itself is unchanged.
             (pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (random_entry,), ()),
-             '6da5c3cc66550aa36e24ad0c669d0bc8ac49a198a609d91972dbe85745ca0275'),
+             'a0557f4594d43804125e2e7b0c3b411bbabc12d7dd74998665b2c04af4a7e9e6'),
             (pgr.CAUSES, '93e7532ea1e45c8dbf869fe47398e2574e3637d13396a504f448831f7c735fb1'),
         )
         for record, digest in cases:
