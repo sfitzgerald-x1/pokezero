@@ -106,6 +106,7 @@ class K1ContentTests(unittest.TestCase):
 
     def test_an_incomplete_or_non_json_payload_is_refused(self):
         for label, value in (('no species', {k: v for k, v in self.k1.items() if k != 'species'}),
+                             ('no digest', {k: v for k, v in self.k1.items() if k != 'sha256'}),
                              ('empty species', dict(self.k1, species={})), ('not a mapping', [self.k1]),
                              ('a non-str key', dict(self.k1, **{'x': {1: 2}}))):
             with self.subTest(label=label), self.assertRaises(SetSourceError):
@@ -336,9 +337,10 @@ class CommitmentTests(unittest.TestCase):
         from pokezero import declared_binding as B
         tables, layer, _ = _calculator()
         for value in (None, 'x', 'A' * 64):
-            with self.subTest(value=value), self.assertRaises(B.DeclaredBindingError) as caught:
-                B.check_calculator(tables, layer, value, context='unit')
-            self.assertIn("needs the run's v5_calc_sha256", str(caught.exception))
+            with self.subTest(value=value):
+                with self.assertRaises(B.DeclaredBindingError) as caught:
+                    B.check_calculator(tables, layer, value, context='unit')
+                self.assertIn("needs the run's v5_calc_sha256", str(caught.exception))
 
     def test_every_array_the_inference_path_reads_is_under_the_commitment(self):
         """The coverage of the digest, enumerated independently of the producer: every key ``features_of`` (the
@@ -405,9 +407,10 @@ class TrainerCommitmentTests(unittest.TestCase):
                  ('commitment on an undeclared run', ((tables, layer), None, None, commitment), "declared run's commitment"),
                  ('another commitment', ((tables, layer), DEC, None, '0' * 64), "is not the run's committed one"))
         for label, args, message in cases:
-            with self.subTest(label=label), self.assertRaises(ValueError) as caught:
-                _check_run_calculator(*args, context='unit')
-            self.assertIn(message, str(caught.exception))
+            with self.subTest(label=label):
+                with self.assertRaises(ValueError) as caught:
+                    _check_run_calculator(*args, context='unit')
+                self.assertIn(message, str(caught.exception))   # read only once the refusal was raised
 
 
 class ArtifactExpectationTests(unittest.TestCase):
@@ -484,9 +487,10 @@ class ContractValidationTests(unittest.TestCase):
         record = set_source.LINEAGES[DEC]
         for field, value in (('belief_set_source_hash', record.source_hash),
                              ('category_vocab_sha256', record.category_vocabulary_sha256)):
-            with self.subTest(field=field), self.assertRaises(ValueError) as caught:
-                replace(ActorContract.champion(), **{field: value})
-            self.assertIn('needs that set source declared', str(caught.exception))
+            with self.subTest(field=field):
+                with self.assertRaises(ValueError) as caught:
+                    replace(ActorContract.champion(), **{field: value})
+                self.assertIn('needs that set source declared', str(caught.exception))
 
     def test_an_undeclared_contract_may_not_carry_a_declarable_revision(self):
         from pokezero.live_protocol_actor import ActorContract
@@ -547,8 +551,9 @@ class PhaseCBuilderTests(unittest.TestCase):
                 mock.patch.object(phase.runs, 'Plan', side_effect=lambda *a, **k: captured.append(k) or k):
             phase._bind_plan(profile, None, None, 'unit', 'B', 0, (), 'a' * 64, 1, set_source=DEC, mechanics_revision=REV)
             phase._bind_plan(profile, None, None, 'unit', 'B', 0, (), 'a' * 64, 1)
-        self.assertEqual((captured[0]['set_source'], captured[0]['mechanics_revision']), (DEC, REV))
-        self.assertEqual((captured[1]['set_source'], captured[1]['mechanics_revision']), (None, None))
+        # .get: a declaration the builder dropped is an assertion failure here, not a KeyError
+        self.assertEqual((captured[0].get('set_source'), captured[0].get('mechanics_revision')), (DEC, REV))
+        self.assertEqual((captured[1].get('set_source'), captured[1].get('mechanics_revision')), (None, None))
 
 
 # ------------------------------------------------------------------------------- routes refused until part 3

@@ -679,11 +679,12 @@ class TrainerTests(unittest.TestCase):
             self.addCleanup(lineage_patch.stop)
             for name in (None, DEC):
                 other = DEC if name is None else None
-                with self.subTest(expected=other, checkpoint=name), self.assertRaises(ValueError) as caught:
-                    v2.export_actor(paths[name], Path(directory) / 'refused.npz', expected_self_moves=True,
-                                    expected_set_source=other)
-                self.assertIn(f"v5 checkpoint export: built on set source '{name or 'pinned'}', but this consumer is built on "
-                              f"'{other or 'pinned'}'", str(caught.exception))
+                with self.subTest(expected=other, checkpoint=name):
+                    with self.assertRaises(ValueError) as caught:
+                        v2.export_actor(paths[name], Path(directory) / 'refused.npz', expected_self_moves=True,
+                                        expected_set_source=other)
+                    self.assertIn(f"v5 checkpoint export: built on set source '{name or 'pinned'}', but this consumer is built on "
+                                  f"'{other or 'pinned'}'", str(caught.exception))
                 out = Path(directory) / f'{name}.npz'
                 v2.export_actor(paths[name], out, expected_self_moves=True, expected_set_source=name)
                 with np.load(out) as archive:
@@ -1074,9 +1075,10 @@ class MechanicsPlanAndRuntimeTests(unittest.TestCase):
                          (sets_only, self.runtime_at('dec', record, revision=REV, commit=REV),
                           f"runtime: built on mechanics revision {REV}, but this consumer is built on the champion's")}
             for label, (document, runtime, message) in cases.items():
-                with self.subTest(case=label), self.assertRaises(ValueError) as caught:
-                    self.authored.load(document, runtime, self.contract)
-                self.assertIn(message, str(caught.exception))
+                with self.subTest(case=label):
+                    with self.assertRaises(ValueError) as caught:
+                        self.authored.load(document, runtime, self.contract)
+                    self.assertIn(message, str(caught.exception))
 
     def test_the_v5_trainer_and_python_routes_refuse_a_declared_plan(self):
         from pokezero import v5_run, v5_worker as w, v5_python_backend as python
