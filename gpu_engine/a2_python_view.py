@@ -321,7 +321,8 @@ def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusa
     """P's PublicFacts for the owner's seat at one boundary: carry facts from the production belief ledger P encodes
     from (`PublicBattleBeliefEngine.resolved_player_view`, the parser's volatiles, Encore count and Sleep Clause
     victims), model columns from P's own view, read by the same column readers as D and W (a2_facts). Pokemon map to
-    the stable authored index by species identity. P keeps no knocked-off mark: knocked_mark is None.
+    the stable authored index by species identity. knocked_mark is the ledger's Knock Off mark where the ledger keeps
+    one (`_knocked_off`), else None.
     With the seat's `request`, the OWN side is completed exactly as D and W complete it (a2_facts._own_from_request):
     all six own Pokemon, the real moveset (`base_moves`, from a2_facts.first_request_moves), P's charge ledger (0 for a
     move it has not charged) and the self_moves PP and PP-valid columns on the own token."""
@@ -337,6 +338,9 @@ def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusa
     beliefs = env._belief_engine.resolved_player_view(owner.owner)
     slots = {observer: owner.owner, 1 - observer: 'p%d' % (2 - observer)}
     by_side = {observer: beliefs.self_pokemon, 1 - observer: beliefs.opponent_pokemon}
+    # The ledger's Knock Off mark (the simulator's itemKnockedOff, kept for the battle) where this tree's ledger keeps
+    # one; None where it keeps none.
+    knocked = getattr(env._belief_engine, '_knocked_off', None)
     sides, side_views, own_carries = [], [], {}
     for side in (0, 1):
         opponent = side != observer
@@ -361,7 +365,7 @@ def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusa
             if 0 <= physical < 6 and out[physical] is None:
                 out[physical] = a2_records.MonFacts(
                     physical, carry['species'], moves, pp, valid, copied, held, carry['shown_item'],
-                    carry['item_removed'], None,
+                    carry['item_removed'], None if knocked is None else belief.key in knocked,
                     (carry['sleep_turns'], carry['sleep_skipped_turns'], carry['rest_sleep'], 0), sleep, carry['status'])
         sides.append(tuple(out))
         slot = slots[side]

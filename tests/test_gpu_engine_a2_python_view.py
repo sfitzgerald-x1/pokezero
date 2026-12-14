@@ -153,7 +153,7 @@ class FactsTests(unittest.TestCase):
                                      revealed_moves=('Rest', 'Body Slam'), move_uses=(('bodyslam', 2),),
                                      revealed_item='Leftovers')]
         engine = SimpleNamespace(resolved_player_view=lambda slot: SimpleNamespace(self_pokemon=own, opponent_pokemon=opp),
-                                 sleep_clause_holders={'p1': 'p2:snorlax', 'p2': None})
+                                 sleep_clause_holders={'p1': 'p2:snorlax', 'p2': None}, _knocked_off={'p2:suicune'})
         parser = SimpleNamespace(volatiles={'p1': set(), 'p2': {'encore'}}, encore_elapsed={'p1': 0, 'p2': 1},
                                  induced_sleep_victims={'p1': {'p2:snorlax'}, 'p2': set()})
         owner = SimpleNamespace(owner_side=0, owner='p1', refusal=None, step=3,
@@ -164,8 +164,8 @@ class FactsTests(unittest.TestCase):
         self.assertEqual((facts.reader, facts.observer, facts.refusal), ('P', 0, None))
         snorlax = facts.opponent[1]
         self.assertEqual((snorlax.species, snorlax.moves, snorlax.shown_item, snorlax.sleep_raw[0], snorlax.knocked_mark),
-                         ('snorlax', (('rest', 0), ('bodyslam', 2)), 'leftovers', 2, None))
-        self.assertEqual(facts.opponent[4].species, 'suicune')
+                         ('snorlax', (('rest', 0), ('bodyslam', 2)), 'leftovers', 2, False))
+        self.assertEqual((facts.opponent[4].species, facts.opponent[4].knocked_mark), ('suicune', True))
         self.assertEqual(facts.own[0].moves, (('hypnosis', 1),))
         self.assertEqual(facts.sleep_clause[1], (1, (False, True, False, False, False, False)))
         self.assertEqual(facts.sleep_clause[0], (-1, (False,) * 6))
