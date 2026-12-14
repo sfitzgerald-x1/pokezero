@@ -171,8 +171,12 @@ def sleep_support(count,rest,*,early_bird=False,skipped=0,pending=False,refunded
     if attempt_rates is None:attempt_rates=(2 if early_bird else 1,)*(count+refunded)
     if len(attempt_rates)!=count+refunded or any(type(rate)is not int or rate not in (1,2) for rate in attempt_rates):
         raise ValueError('PUBLIC_SLEEP_ATTEMPT_HISTORY_INVALID')
-    # B2 count has one unit removed per actual switch-in refund, even under
-    # Early Bird. A refund adds ONE clock unit; it never refunds two.
+    # B2 count has one unit removed per refunded skipped attempt, even under
+    # Early Bird. A refund adds ONE clock unit per attempt; it never refunds two.
+    # The refund is revision-timed (next switch-in at f76228a1, departure at
+    # 24c80eef); refunded/attempt_refunds carry that chronology from the
+    # caller (phase_d_protocol_world._sleep_origins), so this support is
+    # the same function at both revisions.
     if attempt_refunds is None:
         if refunded:raise ValueError('PUBLIC_SLEEP_REFUND_CHRONOLOGY_UNAVAILABLE')
         attempt_refunds=(0,)*len(attempt_rates)
