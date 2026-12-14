@@ -1669,6 +1669,54 @@ class StoredStatesAcrossMechanicsTests(unittest.TestCase):
             self.assertEqual(found, [], fn.__name__)
 
 
+    def test_the_stored_state_proof_tool_exits_by_where_rows_changed(self):
+        """gpu_engine.table_gate_stored_proof.prove_rows, whose code is the tool's exit status: no change exits 0 with
+        zero counts and the registered digests; a planted change on a seat the request law marks waiting (or suspended)
+        exits 0 and is counted; the same change on an unmarked seat exits 1 and is listed; a BEFORE that is not the
+        registered encoding, rows of other decision coordinates, or a changed row the law does not cover exit 2."""
+        from types import SimpleNamespace
+        import numpy as np
+        from gpu_engine import table_gate_stored_proof as P
+        before = P.rows_of(self.stored)
+        keys = [(int(t), int(g), int(s)) for t, g, s in zip(before['step'], before['game'], before['seat'])]
+        unmarked = {k: (False, False) for k in keys}
+
+        def copied():
+            return {name: np.array(value, copy=True) for name, value in before.items()}
+        code, report, text = P.prove_rows(before, copied(), unmarked, F)
+        self.assertEqual(code, P.PROVEN)
+        self.assertEqual((report['changed_state_seat_pairs'], report['changed_elsewhere']), (0, 0))
+        self.assertEqual(report['fields_changed'], [])
+        self.assertEqual(report['new_digests'], {name: sha for name, _, sha in EXPECTED_STORED_STATE_FIELDS})
+        self.assertEqual(json.loads(text)['fields'], [list(field) for field in EXPECTED_STORED_STATE_FIELDS])
+        row = 5
+        planted = copied()
+        planted['categorical_ids'][row].reshape(-1)[0] += 1
+        for mark in ((True, False), (False, True)):
+            code, report, _ = P.prove_rows(before, planted, {**unmarked, keys[row]: mark}, F)
+            self.assertEqual(code, P.PROVEN, mark)
+            self.assertEqual(report['changed_on_waiting_or_suspended_pairs'], [keys[row]])
+            self.assertEqual(report['fields_changed'], ['categorical_ids'])
+        code, report, _ = P.prove_rows(before, planted, unmarked, F)
+        self.assertEqual(code, P.CHANGED_ELSEWHERE)
+        self.assertEqual(report['changed_elsewhere_pairs'], [keys[row]])
+        not_registered = copied()
+        not_registered['legal_action_mask'][row] = ~not_registered['legal_action_mask'][row]
+        self.assertEqual(P.prove_rows(not_registered, copied(), unmarked, F)[0], P.REFUSED)
+        other_rows = copied()
+        other_rows['step'] = other_rows['step'] + 1
+        self.assertEqual(P.prove_rows(before, other_rows, unmarked, F)[0], P.REFUSED)
+        self.assertEqual(P.prove_rows(before, planted, {}, F)[0], P.REFUSED)
+        # The marks come from the request law the running tree supplies, seat by seat, for every stored state.
+        def law(state, *, hp, done, xp):
+            waiting = xp.zeros(np.asarray(state.done).shape + (2,), bool)
+            waiting[:, 1] = True
+            return SimpleNamespace(waiting=waiting, suspended=None)
+        marks = P.seat_law_marks(self.snap, law)
+        self.assertEqual(len(marks), len(self.snap.steps) * np.asarray(self.snap.states[0].done).shape[0] * 2)
+        self.assertTrue(all(marks[k] == ((k[2] == 1), False) for k in marks))
+
+
 # ------------------------------------------------------------------------------------------------ mutation rows
 
 # Each row breaks one property of the trajectory-free comparison in a fresh copy of the source tree (its own
