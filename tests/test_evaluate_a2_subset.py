@@ -1085,6 +1085,9 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].pop('consumed_check'))   # TRIAL: labelled
         self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check='NOT_RUN')), 'NOT_RUN')
 
+    def test_superseded_tree_refuses(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(source_tree='8a494383' + '0' * 32), 'superseded')
+
     def test_law3_runs_need_the_prior_commit(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3), 'aea3a15f3')
         self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=False), 'aea3a15f3')

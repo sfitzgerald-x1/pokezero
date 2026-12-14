@@ -1228,6 +1228,8 @@ def check_replay_equality(runs, receipt, receipt_sha, v):
 # The law-3 prior (Captain ruling, 18:42Z): a December law-3 result is valid only from a tree containing the commit
 # that redirects k1_prior to the lineage prior; the runner records the ancestry check as run.json contains_aea3a15f3.
 LAW3_PRIOR_COMMIT = 'aea3a15f3'
+# Superseded trees (force-updated away): a run whose source_tree is one of these is non-current and refuses.
+SUPERSEDED_TREES = ('8a494383',)
 # Defence in depth: run.json law_prior_consumed_sha256 (the prior W's fold and D's law tables actually read, from the
 # consumed-object check) must equal the registered lineage K1 prior on law-3 runs. Unregistered fails (or is a TRIAL
 # deviation); a different value refuses.
@@ -1270,6 +1272,9 @@ def check_consumed(runs, v):
 
 def check_law3_prior(runs, v):
     for run in runs:
+        tree = str(run.meta.get('source_tree') or '')
+        if any(tree.startswith(x) for x in SUPERSEDED_TREES):
+            raise Refuse(f'{run.name}: source tree {tree[:12]} is superseded (non-current)')
         law = run.meta.get('set_posterior_law')
         if law not in (None, 1, 2, 3):raise Refuse(f'{run.name}: set_posterior_law {law!r}')
         if law == 3 and run.meta.get(f'contains_{LAW3_PRIOR_COMMIT}') is not True:
