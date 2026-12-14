@@ -134,7 +134,7 @@ class CompiledFormTests(unittest.TestCase):
 
         def body(x, rules):
             traces.append(rules.revision)
-            return x + (1 if rules.pressure_extra_pp == 'pp_bearing_caller' else 0)
+            return x + (1 if rules.pressure_extra_pp == 'charged_to_pp_bearing_caller' else 0)
 
         fn = jax.jit(body)
         a, s = rd.compiled_for_revision(CHAMPION), rd.compiled_for_revision(SUCCESSOR)
