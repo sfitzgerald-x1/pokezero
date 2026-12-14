@@ -181,7 +181,9 @@ def of_reference_run(run, first):
     if not archive.is_relative_to(root) or _snapshot(archive)[1] != first.archive_sha256:
         raise ValueError(f"{context}: the initializer archive is not the journal's")
     _, layers = _initializer(run, first.checkpoint, first.checkpoint_sha256, context=context)
-    return _proof({(ARCHIVE, first.archive_sha256): (layers, 'initializer', 'reference run')})
+    # The initializer's archive and the untrained checkpoint it was exported from, both journal-bound to the snapshot.
+    return _proof({(ARCHIVE, first.archive_sha256): (layers, 'initializer', 'reference run'),
+                   (CHECKPOINT, first.checkpoint_sha256): (layers, 'initializer', 'reference run')})
 
 
 def _parent_entries(root, *, declaration_fallback=None, ancestor_root=None):
@@ -193,8 +195,12 @@ def _parent_entries(root, *, declaration_fallback=None, ancestor_root=None):
     declaration = read_evaluation_declaration(root, state['declaration_sha256'], fallback=declaration_fallback)
     layers = pre_layers(declaration, context='cooldown parent declaration')
     # The parent's own archives: every committed snapshot after its initializer (the child's first and its history).
-    entries = {(ARCHIVE, Snapshot(**payload).archive_sha256): (layers, 'cooldown parent', str(root))
-               for payload in state['snapshots'][1:]}
+    entries = {}
+    for payload in state['snapshots'][1:]:
+        snapshot = Snapshot(**payload)
+        # each committed snapshot's archive and the checkpoint it was exported from (the state binds both)
+        entries[(ARCHIVE, snapshot.archive_sha256)] = (layers, 'cooldown parent', str(root))
+        entries[(CHECKPOINT, snapshot.checkpoint_sha256)] = (layers, 'cooldown parent', str(root))
     if state.get('cooldown_parent') is not None:
         if ancestor_root is None:
             raise ValueError('cooldown parent provenance: a parent that is itself a fork needs its ancestor output')

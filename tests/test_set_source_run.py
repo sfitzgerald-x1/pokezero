@@ -886,7 +886,10 @@ class TrainerTests(unittest.TestCase):
                     runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, set_source=name)
                     metadata = v2._v5_metadata(runtime)
                     self.assertEqual(set_source.read_declaration(metadata), set_source.run_declaration(name))
-                    v2.save_checkpoint(paths[name], runtime)   # save writes the declaration again: under the same record
+                    # save writes the declaration again, under the same record; a declared runtime only against its
+                    # admitted plan's declaration
+                    v2.save_checkpoint(paths[name], runtime, **({} if name is None else
+                                                                 dict(run_declaration=(name, None, None, None))))
                 if name is None:
                     self.assertFalse({'set_source', 'set_source_sha256'} & set(metadata))
             with lineage(DEC):
@@ -1420,7 +1423,7 @@ class MechanicsTrainerTests(unittest.TestCase):
                 if revision is None:
                     self.assertNotIn('mechanics_revision', metadata)
                 paths[revision] = Path(directory) / f'{revision}.pt'
-                v2.save_checkpoint(paths[revision], runtime)
+                v2.save_checkpoint(paths[revision], runtime, run_declaration=(DEC, revision, None, None))
             self.assertEqual(v2.load_checkpoint(paths[REV], enable_v5=True, set_source=DEC,
                                                 mechanics_revision=REV).mechanics_revision, REV)
             self.assertIsNone(v2.load_checkpoint(paths[None], enable_v5=True, set_source=DEC).mechanics_revision)

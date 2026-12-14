@@ -130,6 +130,16 @@ def _law_expectation(metadata, expected_set_posterior_law, expected_set_source, 
     if pre_law_ok and recorded == (None, None):
         return
     require_equal_declaration(recorded, expected, context=context)
+    # A declared artifact's calculator: the law it was BUILT under (its K1 entry) is the run's law too.
+    from pokezero import v5_calc_model as v5_layer
+    layer = metadata.get(v5_layer.METADATA_KEY)
+    revision = declared_mechanics.read_declaration(metadata, context=context)
+    if layer is not None and (declared_source.read_declaration(metadata, context=context)[0] is not None
+                              or revision is not None):
+        # (the artifact's set source and mechanics already equal the caller's: _declared_expectations)
+        from pokezero.declared_binding import check_calculator_inputs
+        check_calculator_inputs(layer, set_posterior_law=expected_set_posterior_law, set_source=expected_set_source,
+                                mechanics_revision=revision, context=context)
 
 
 def _proven(pre_layer, digest, layer, *, kind='archive', context='v5 actor archive'):

@@ -360,3 +360,44 @@ def check_calculator(tables: Any, layer_declaration: Any, expected_v5_calc_sha25
         raise _refuse(f'{context}: the calculator tables do not hash to their declaration')
     if calculator_commitment(layer_declaration) != expected_v5_calc_sha256:
         raise _refuse(f'{context}: the calculator is not the run\'s committed one (v5_calc_sha256 differs)')
+
+
+def check_calculator_inputs(layer_declaration: Any, *, set_posterior_law: Any, set_source: Any, mechanics_revision: Any,
+                            context: str) -> None:
+    """What a calculator layer was BUILT from (its declaration's ``calc``: the K1 entry and the Showdown revision)
+    against the run's own declarations, independently of any commitment: the K1 tables' digest, prior and source hash
+    are the run's set source's (the lineage's, or the frozen defaults); the law version and hash are the run's law,
+    recomputed from its version and set source; the Showdown revision is the run's mechanics (the champion's when
+    none is declared). A layer that matches some commitment but was built under other inputs (another law changes the
+    held-item column) is refused."""
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    from .posterior_law_flag import check as check_law, run_declaration as law_of
+    calc = layer_declaration.get('calc') if type(layer_declaration) is dict else None
+    k1 = calc.get('k1') if type(calc) is dict else None
+    source = calc.get('source') if type(calc) is dict else None
+    if type(k1) is not dict or type(source) is not dict:
+        raise _refuse(f'{context}: the calculator declaration carries no K1 entry or source')
+    name = declared_source.check(set_source, context=context)
+    revision = declared_mechanics.check(mechanics_revision, context=context)
+    if name is None:
+        from .live_protocol_actor import ActorContract
+        from .set_posterior_tables import K1_PRIOR_SHA256, K1_TABLES_SHA256
+        expected_k1 = (K1_TABLES_SHA256, K1_PRIOR_SHA256, ActorContract.champion().belief_set_source_hash)
+    else:
+        record = declared_source.lineage(name)
+        expected_k1 = (record.k1_tables_sha256, record.k1_prior_sha256, record.source_hash)
+    found_k1 = (k1.get('sha256'), k1.get('prior_sha256'), k1.get('source_hash'))
+    if any(type(value) is not str for value in found_k1) or found_k1 != expected_k1:
+        raise _refuse(f"{context}: the calculator's K1 tables are not the run's set source's")
+    showdown = source.get('showdown')
+    expected_showdown = declared_mechanics.champion_revision() if revision is None else revision
+    if type(showdown) is not str or showdown != expected_showdown:
+        raise _refuse(f"{context}: the calculator was built on Showdown {showdown!r}, not the run's mechanics "
+                      f"{expected_showdown!r}")
+    version, law_hash = law_of(check_law(set_posterior_law), set_source)
+    built, built_hash = k1.get('law'), k1.get('law_sha256')
+    if (built is not None and type(built) is not int) or (built_hash is not None and type(built_hash) is not str):
+        raise _refuse(f"{context}: the calculator's K1 law entry is malformed")
+    if built != version or built_hash != law_hash:
+        raise _refuse(f"{context}: the calculator was built under set-posterior law {built!r} ({built_hash!r}), not the "
+                      f"run's {version!r} ({law_hash!r})")

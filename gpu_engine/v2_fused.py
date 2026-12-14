@@ -225,6 +225,12 @@ def archive_loads(digest, inherited_history, snapshots):
     return frozenset(loads)
 
 
+def layer_provenance_for(provenance, loads):
+    """The run's pre-layer proof restricted to the roles one digest holds now (gpu_engine.layer_provenance.for_roles)."""
+    from gpu_engine import layer_provenance
+    return layer_provenance.for_roles(provenance, loads, context='v2 fused checkpoint load')
+
+
 def warm_starts(plan, provenance, snapshot, loads, *, calculator, law):
     """(calc_warm_start, law_warm_start) for a checkpoint load: the requested ones, and for a declared run's committed
     calculator or declared law, only where the checkpoint's snapshot is proven to predate that layer in every role it
@@ -1587,9 +1593,12 @@ def main(argv=None, *, distribution=None):
         check_token_backward_resume_owner(args, own_checkpoint)
         expected_loss = replace(plan.loss, **args.loss_override) if args.loss_override and own_checkpoint else plan.loss
         # A branch's first load reads the SOURCE checkpoint: it may predate the layer and use another rank count.
+        loads = archive_loads(snapshots[-1].archive_sha256, inherited_history, snapshots)
         calc_warm_start, law_warm_start = warm_starts(
-            plan, provenance, snapshots[-1], archive_loads(snapshots[-1].archive_sha256, inherited_history, snapshots),
-            calculator=not own_checkpoint, law=branch is not None and not own_checkpoint)
+            plan, provenance, snapshots[-1], loads, calculator=not own_checkpoint,
+            law=branch is not None and not own_checkpoint)
+        # the trainer itself re-checks a declared warm start against the proof, by the checkpoint's own digest
+        proof = {} if provenance is None else dict(pre_layer=layer_provenance_for(provenance, loads))
         runtime = _load_committed_checkpoint(checkpoint, snapshots[-1].checkpoint_sha256, reports, args,
             enable_v5=True, v2_config=v2_config, expected_model_config=plan.model,
             expected_loss_config=expected_loss, expected_train_config=plan.train, device='cuda',
@@ -1597,7 +1606,7 @@ def main(argv=None, *, distribution=None):
             calc_warm_start=calc_warm_start, allow_world_size_change=branch is not None and not own_checkpoint,
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=law_warm_start,
             set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
-            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **placement)
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **proof, **placement)
         if args.rank_state_digests:
             check_restored_rank_state(runtime, reports, own_checkpoint, distribution, receipt=dict(
                 out=out, attempt=refusal_attempt, committed_rounds=len(reports),
@@ -1627,7 +1636,9 @@ def main(argv=None, *, distribution=None):
                                         calculator=True, law=False)[0],
             v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
             mechanics_revision=getattr(plan, 'mechanics_revision', None),
-            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **placement)
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None),
+            **({} if provenance is None else dict(pre_layer=layer_provenance_for(
+                provenance, archive_loads(first.archive_sha256, inherited_history, snapshots)))), **placement)
 
         def check_parent_origin():
             if (runtime.steps, runtime.rows, runtime.window.end_game) != origin:
