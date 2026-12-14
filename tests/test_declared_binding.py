@@ -403,6 +403,20 @@ class CheckoutTests(unittest.TestCase):
                 B.checked_node(checkout)
         self.assertIn('declared Node executable changed since the checkout was verified', str(caught.exception))
 
+    def test_the_compiled_tree_is_hashed_by_the_declared_node(self):
+        # The executable of every compiled-tree hash, as the verifier hands it to subprocess (an assertion witness; the
+        # real-subprocess witness is DeclaredNodeTests).
+        from pokezero import declared_binding as B
+        argv0, trees = [], [self.tree, self.tree]
+
+        def run(args, *a, **k):
+            argv0.append(args[0])
+            return trees.pop(0)
+        with mock.patch('subprocess.check_output', side_effect=run), \
+                mock.patch('pokezero.dex.load_showdown_dex', side_effect=lambda root, *, node: self.dex):
+            B.verify_mechanics_checkout(self.runtime, self.contract, context='unit')
+        self.assertEqual(argv0, [str(self.node), str(self.node)])
+
     def test_the_dex_is_loaded_by_the_declared_node(self):
         checkout = self.verify()
         self.assertEqual(self.loaded_by, [str(self.node)])
