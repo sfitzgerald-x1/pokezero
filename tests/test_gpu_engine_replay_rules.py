@@ -20,7 +20,7 @@ EXPECTED = {
     CHAMPION: dict(
         pressure_extra_pp='charged_to_called_move', white_herb_entry_drop='restored_after_entry',
         encore_without_queued_move='extra_turn', simultaneous_weather='sorted_switch_in',
-        forecast_with_suppressor='on_switch_in', spikes_ko_replacement='other_entry_skipped',
+        forecast_with_suppressor='reformed_on_switch_in', spikes_ko_replacement='other_entry_skipped',
         entry_ability_after_hazard_ko='targets_doomed_entrant', knocked_off_item='never_received',
         tied_switch_in_sorts='per_switcher_update', phazing_switch_in='phazed_via_queued_run_switch',
         sleep_skipped_time_refund='refund_at_switch_in', pursuit_faint_order='win_check_first',
@@ -29,7 +29,7 @@ EXPECTED = {
     SUCCESSOR: dict(
         pressure_extra_pp='charged_to_pp_bearing_caller', white_herb_entry_drop='restored_during_entry',
         encore_without_queued_move='no_extra_turn', simultaneous_weather='last_surviving_setter',
-        forecast_with_suppressor='after_entry_hazard', spikes_ko_replacement='replacement_queued_behind_entry',
+        forecast_with_suppressor='reformed_after_entry_hazard', spikes_ko_replacement='replacement_queued_behind_entry',
         entry_ability_after_hazard_ko='targets_replacement', knocked_off_item='stripped_on_switch_in',
         tied_switch_in_sorts='grouped_run_switch', phazing_switch_in='phazed_at_once_on_retained_speed',
         sleep_skipped_time_refund='refund_at_switch_out', pursuit_faint_order='bench_entry_first',
@@ -147,20 +147,70 @@ class RecordTests(unittest.TestCase):
                 rr.described_rules(bad)
 
 
+def _successor_contract():
+    """A world contract on the successor revision, built the way this tree builds one. A tree that can declare
+    mechanics declares it, with the set source that goes with those mechanics; a tree that cannot (no
+    `mechanics_revision` parameter) replaces the champion contract's revision."""
+    import inspect
+    from dataclasses import replace
+    from pokezero.live_protocol_actor import ActorContract
+    declare = getattr(ActorContract, 'for_set_source', None)
+    if declare is not None and 'mechanics_revision' in inspect.signature(declare).parameters:
+        return declare('sets-' + SUCCESSOR[:8], mechanics_revision=SUCCESSOR)
+    return replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
+
+
+def _identifiers(text):
+    """The identifiers a module defines or uses, read from its syntax tree; string literals are not identifiers."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            out.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            out.add(node.attr)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out.add(node.name)
+        elif isinstance(node, ast.arg):
+            out.add(node.arg)
+        elif isinstance(node, ast.keyword) and node.arg:
+            out.add(node.arg)
+        elif isinstance(node, ast.alias):
+            out.add(node.asname or node.name.split('.')[-1])
+    return out
+
+
 class DistinctValueTests(unittest.TestCase):
+    def _clashes(self, identifiers):
+        return sorted(c for spec in rr.FIELDS for c in spec.choices if c in identifiers)
+
     def test_no_rule_value_is_an_identifier_of_the_engine_or_its_trackers(self):
-        """A rule value never spells a state leaf, a field or a function name, so the structural guard reads a
-        comparison against it as a rule comparison and nothing else."""
-        import re
+        """A rule value never spells a state leaf, a field, a function or an argument name, so the structural
+        guard reads a comparison against it as a rule comparison and nothing else. A value written as a compared
+        string literal is the accepted reading form and is not an identifier."""
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
         names = set()
         for top in ('gpu_engine', 'src/pokezero'):
             for path in (root / top).rglob('*.py'):
                 if path.name != 'replay_rules.py':
-                    names.update(re.findall(r'\b[a-z][a-z0-9_]*\b', path.read_text(errors='replace')))
-        clashes = sorted(c for spec in rr.FIELDS for c in spec.choices if c in names)
-        self.assertEqual(clashes, [])
+                    names |= _identifiers(path.read_text(errors='replace'))
+        self.assertEqual(self._clashes(names), [])
+
+    def test_a_value_spelled_as_an_identifier_is_found(self):
+        value = rr.FIELDS[0].choices[0]
+        self.assertEqual(self._clashes(_identifiers(f'def {value}(state):\n    return state\n')), [value])
+        self.assertEqual(self._clashes(_identifiers(f'x = state.{value}\n')), [value])
+
+    def test_a_value_compared_as_a_string_literal_is_not_an_identifier(self):
+        spec = rr.FIELDS[0]
+        text = f"def f(rules):\n    return rules.{spec.name} == {spec.choices[1]!r}\n"
+        self.assertEqual(self._clashes(_identifiers(text)), [])
+
 
 class SpecificationMutationTests(unittest.TestCase):
     """Every route that would change a record's specification after import is refused, at once or at use."""
@@ -291,11 +341,11 @@ class BindingTests(unittest.TestCase):
     def test_both_described_worlds_are_admitted_and_nothing_else(self):
         self.assertEqual(set(rr.ADMITTED_WORLD_REVISIONS), {CHAMPION, SUCCESSOR})
         self.assertEqual(len(rr.ADMITTED_WORLD_REVISIONS), 2)
-        from dataclasses import replace
-        from pokezero.live_protocol_actor import ActorContract
-        other = replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
+        other = _successor_contract()
         self.assertEqual(other.showdown_revision, SUCCESSOR)
         self.assertIs(rr.world_rules(other), rr.described_rules(SUCCESSOR))
+        from dataclasses import replace
+        from pokezero.live_protocol_actor import ActorContract
         unknown = replace(ActorContract.champion(), showdown_revision='0' * 40)
         with self.assertRaises(ReplayRuleError):
             rr.world_rules(unknown)
