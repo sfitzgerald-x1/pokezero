@@ -37,10 +37,42 @@ LEGACY_EVALUATION_INTERVAL_GAMES = 500_000
 # checks a run's trunk shape reads this tuple; widening it is a reviewed change.
 RUN_SHAPES = ((512, 3, 8, 512), (512, 6, 8, 2048))
 ORIGINAL_RUN_SHAPE = RUN_SHAPES[0]
+RUN_SHAPE_FIELDS = ('width', 'layers', 'attention_heads', 'expert_width')
+
+
+def checked_run_shapes(shapes=None):
+    """RUN_SHAPES re-validated before use: an exact nonempty tuple of exact 4-tuples of exact positive ints."""
+    shapes = RUN_SHAPES if shapes is None else shapes
+    if type(shapes) is not tuple or not shapes:
+        raise ValueError('RUN_SHAPES must be a nonempty tuple')
+    for entry in shapes:
+        if type(entry) is not tuple or len(entry) != len(RUN_SHAPE_FIELDS):
+            raise ValueError('each RUN_SHAPES entry must be a tuple of four dimensions')
+        if any(type(value) is not int or value <= 0 for value in entry):
+            raise ValueError('each RUN_SHAPES dimension must be a positive int')
+    return shapes
 
 
 def run_shape(model):
-    return (model.width, model.layers, model.attention_heads, model.expert_width)
+    """The (width, layers, attention heads, role-expert width) of a model configuration, validated: every dimension
+    present and an exact positive int (bool, float and int subclasses refused)."""
+    shape = []
+    for name in RUN_SHAPE_FIELDS:
+        if not hasattr(model, name):
+            raise ValueError(f'model shape omits {name}')
+        value = getattr(model, name)
+        if type(value) is not int or value <= 0:
+            raise ValueError(f'model shape {name} must be a positive int')
+        shape.append(value)
+    return tuple(shape)
+
+
+def declared_run_shape(model):
+    """run_shape(model), refused unless it is one of the declared RUN_SHAPES."""
+    shape = run_shape(model)
+    if shape not in checked_run_shapes():
+        raise ValueError('declared trunk shape outside RUN_SHAPES')
+    return shape
 
 
 class MissingDependency(RuntimeError):pass
@@ -410,8 +442,9 @@ class Plan:
                 or self.loss.arm!=self.model.arm or type(self.watchdog) is not Watchdog
                 or not self.iterations or any(not x or any(type(b) not in (Batch, CampaignBatch) for b in x) for x in self.iterations)):
             raise ValueError('explicit same-arm scratch model/loss/trainer and finite declaration required')
-        if (self.model.value_hidden,self.model.value_bins)!=((512,512),101) or run_shape(self.model) not in RUN_SHAPES:
+        if (self.model.value_hidden,self.model.value_bins)!=((512,512),101):
             raise ValueError('declared trunk shape outside RUN_SHAPES or Phase C value head differs')
+        declared_run_shape(self.model)
         if not self.compact and run_shape(self.model)!=ORIGINAL_RUN_SHAPE:
             raise ValueError('literal banks require the original Phase C 512x3 shape')
         if self.model.arm!='A' and (self.model.value_sigma_ratio!=.75 or self.loss.entropy_coefficient<=0

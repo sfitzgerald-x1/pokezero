@@ -119,16 +119,22 @@ class ProfileShapeTests(unittest.TestCase):
         from gpu_engine.v2_profile_learner import check_profile_model
 
         def model(**changes):
-            return SimpleNamespace(**dict(dict(width=512, layers=3, attention_heads=8, expert_width=512, dropout=.1),
-                                          **changes))
+            return SimpleNamespace(**dict(dict(width=512, layers=3, attention_heads=8, expert_width=512, dropout=.1,
+                                               value_hidden=(512, 512), value_bins=101), **changes))
 
         check_profile_model(model())
         check_profile_model(model(layers=6, expert_width=2048))
         for change in (dict(layers=6), dict(expert_width=2048), dict(width=256), dict(attention_heads=4),
-                       dict(dropout=0.)):
+                       dict(dropout=0.), dict(value_hidden=(256, 256)), dict(value_bins=51), dict(layers=True),
+                       dict(width=512.0)):
             with self.subTest(change=change):
                 with self.assertRaisesRegex(ValueError, 'declared run shape'):
                     check_profile_model(model(**change))
+        for omitted in ('expert_width', 'value_hidden'):
+            with self.subTest(omitted=omitted):
+                value = model(); delattr(value, omitted)
+                with self.assertRaisesRegex(ValueError, 'declared run shape'):
+                    check_profile_model(value)
 
     def test_the_profiler_entry_checks_the_loaded_model(self):
         import ast

@@ -29,10 +29,15 @@ def sha256(path):
 
 
 def check_profile_model(model):
-    """The profiled checkpoint must have a declared run shape (``pokezero.v5_run.RUN_SHAPES``) and dropout 0.1."""
-    from pokezero.v5_run import RUN_SHAPES, run_shape
-    if run_shape(model) not in RUN_SHAPES or model.dropout != .1:
-        raise ValueError('declared run shape (v5_run.RUN_SHAPES) with production dropout0.1 required')
+    """The profiled checkpoint must have a whole declared run model shape: a trunk in ``pokezero.v5_run.RUN_SHAPES``,
+    the Phase C value head ((512, 512) hidden, 101 bins), and dropout 0.1."""
+    from pokezero.v5_run import declared_run_shape
+    try:
+        declared_run_shape(model)
+    except ValueError as error:
+        raise ValueError(f'declared run shape (v5_run.RUN_SHAPES) required: {error}') from None
+    if (getattr(model, 'value_hidden', None), getattr(model, 'value_bins', None)) != ((512, 512), 101) or model.dropout != .1:
+        raise ValueError('declared run shape (v5_run.RUN_SHAPES) with the Phase C value head and production dropout0.1 required')
 
 
 def compare_statistics(reference, candidate, *, atol=2e-5, rtol=2e-4):

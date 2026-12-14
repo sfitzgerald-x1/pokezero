@@ -130,6 +130,74 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(shapes, expected)
         self.assertEqual(run.ORIGINAL_RUN_SHAPE, expected[0])
 
+    def test_the_shape_registry_reader_refuses_malformed_registries(self):
+        from collections import UserList
+
+        class Int(int):
+            pass
+
+        class Shapes(tuple):
+            pass
+
+        good = ((512, 3, 8, 512), (512, 6, 8, 2048))       # spelled out independently of run.RUN_SHAPES
+        self.assertEqual(run.checked_run_shapes(), good)
+        self.assertIs(run.checked_run_shapes(good), good)
+        bad = {
+            'a list registry': [good[0], good[1]],
+            'a tuple subclass registry': Shapes(good),
+            'a list-like registry': UserList(good),
+            'an empty registry': (),
+            'a list entry': (list(good[0]), good[1]),
+            'a tuple subclass entry': (Shapes(good[0]), good[1]),
+            'an over-long entry': (good[0] + (2048,), good[1]),
+            'a shortened entry': (good[0][:3], good[1]),
+            'a bool dimension': ((512, True, 8, 512), good[1]),
+            'a float dimension': ((512.0, 3, 8, 512), good[1]),
+            'an int subclass dimension': ((Int(512), 3, 8, 512), good[1]),
+            'a str dimension': (('512', 3, 8, 512), good[1]),
+            'a zero dimension': ((512, 0, 8, 512), good[1]),
+        }
+        for label, registry in bad.items():
+            with self.subTest(label):
+                with self.assertRaisesRegex(ValueError, 'RUN_SHAPES'):
+                    run.checked_run_shapes(registry)
+        with patch.object(run, 'RUN_SHAPES', [good[0], good[1]]):
+            with self.assertRaisesRegex(ValueError, 'RUN_SHAPES must be a nonempty tuple'):
+                run.declared_run_shape(NS(width=512, layers=3, attention_heads=8, expert_width=512))
+
+    def test_run_shape_validates_every_dimension(self):
+        class Int(int):
+            pass
+
+        model = dict(width=512, layers=6, attention_heads=8, expert_width=2048)
+        self.assertEqual(run.run_shape(NS(**model)), (512, 6, 8, 2048))
+        self.assertEqual(run.declared_run_shape(NS(**model)), (512, 6, 8, 2048))
+        for name in model:
+            with self.subTest(omitted=name):
+                with self.assertRaisesRegex(ValueError, f'omits {name}'):
+                    run.run_shape(NS(**{k: v for k, v in model.items() if k != name}))
+            for value in (True, float(model[name]), Int(model[name]), str(model[name]), 0, -model[name], None):
+                with self.subTest(name=name, value=value):
+                    with self.assertRaisesRegex(ValueError, f'{name} must be a positive int'):
+                        run.run_shape(NS(**dict(model, **{name: value})))
+        with self.assertRaisesRegex(ValueError, 'outside RUN_SHAPES'):
+            run.declared_run_shape(NS(**dict(model, layers=4)))
+
+    def test_a_declaration_omitting_a_shape_dimension_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            recipe, contract, original, runtime, _ = self.fixture(root)
+            for name in ('layers', 'expert_width', 'attention_heads', 'width', 'value_hidden', 'value_bins'):
+                with self.subTest(omitted=name):
+                    document = recipe.manifest()
+                    document['model'] = {k: v for k, v in document['model'].items() if k != name}
+                    with self.assertRaisesRegex(ValueError, f'declared model omits {name}'):
+                        self.load(record(root / f'omits-{name}.json', json.loads(run._json(document))), runtime, contract)
+            document = recipe.manifest()
+            document['model'] = dict(document['model'], depth_multiplier=2)
+            with self.assertRaisesRegex(ValueError, 'declared model keys differ'):
+                self.load(record(root / 'extra-key.json', json.loads(run._json(document))), runtime, contract)
+
     def test_literal_banks_keep_the_original_shape(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
