@@ -44,7 +44,7 @@ EXEMPT = {
         "records the loaded crate's file, model flag and binary hash in a witness"),
     ('src/pokezero/truth_differential.py', 'identity_witness'): (frozenset({'__file__', '__version__', 'MODEL_FEATURE_ENABLED'}),
         "records the loaded crate's file, model flag and binary hash in a witness"),
-    ('src/pokezero/root_prior_correspondence.py', 'input_binding'): (frozenset(),
+    ('src/pokezero/root_prior_correspondence.py', 'input_binding'): (frozenset({'__file__'}),
         "hashes the crate's extension file (native_extension_path) into an input binding"),
     ('src/pokezero/failure_capture.py', 'runtime_build'): (frozenset({'__file__'}),
         "locates the loaded crate's binary to identify the build"),
@@ -52,6 +52,21 @@ EXEMPT = {
         "hashes the crate's binary and Python sources and reads its oracle flag (an attestation; no step)"),
     ('gpu_engine/source_provenance.py', '_runtime'): (frozenset(),
         "compares the attested consumer names; touches no module"),
+    ('scripts/cert_execution_manifest.py', '_engine_provenance'): (frozenset(),
+        'checks that the build stamp names both installed consumers; touches no module'),
+    ('scripts/cert_sweep_readout.py', '_contract_gates'): (frozenset(),
+        'checks that the build stamp names both installed consumers; touches no module'),
+    ('scripts/engine_build_fingerprint.py', '_installed_binaries'): (frozenset({'__file__'}),
+        "locates both consumers' installed extension files"),
+    ('scripts/engine_build_fingerprint.py', '_installed_artifacts'): (frozenset({'__file__'}),
+        "hashes both consumers' installed extension files"),
+    ('scripts/price_uniform_rollout_leaves.py', '_native_extension_sha256'): (frozenset({'__file__'}),
+        "hashes the loaded crate's extension file for provenance"),
+    ('scripts/run_policy_opponent_root_profile.py', 'load_image_receipt'): (frozenset(),
+        "checks that an image receipt binds both consumers' files; touches no module"),
+    ('scripts/v4_boundary_encode_differential.py', 'native_build_identity'): (
+        frozenset({'__file__', '__version__', 'ENGINE_FEATURES', 'MODEL_FEATURE_ENABLED'}),
+        "records the loaded crate's version, feature flags and binary hash"),
 }
 
 
@@ -286,10 +301,21 @@ class RealCallerTests(unittest.TestCase):
         self.addCleanup(engine.stop)
 
     def collector(self, root):
+        # The collector's real factory and policy class; only the model artifacts are stand-ins (the search never runs).
+        import tempfile
+        from pokezero import engine_search, neural_policy
         from pokezero.collection import policy_from_spec
+        folder = Path(tempfile.mkdtemp(prefix='n90-'))
+        for name in ('checkpoint.pt', 'model.ts', 'tables.json'):
+            (folder / name).write_text('{}')
         env = {'POKEZERO_SHOWDOWN_ROOT': str(root), 'POKEZERO_BELIEF_SET_SOURCE': '1'}
-        with patch.dict(os.environ, env):
-            return policy_from_spec('engine-mcts:/none/checkpoint.pt?depth=1&sims=4&batch=1&model=/none/model.ts&tables=/none/tables.json')()
+        spec = f'engine-mcts:{folder}/checkpoint.pt?depth=1&sims=4&batch=1&model={folder}/model.ts&tables={folder}/tables.json'
+        with patch.dict(os.environ, env), \
+                patch.object(neural_policy, 'load_transformer_checkpoint_payload', lambda path: {}), \
+                patch.object(neural_policy, 'parse_transformer_model_config', lambda payload: None), \
+                patch.object(engine_search, '_fence_calibration_seam', lambda *a, **k: None), \
+                patch.object(engine_search, '_latch_encoder_tables_to_model_config', lambda text, config: text):
+            return policy_from_spec(spec)()
 
     def test_a_declared_set_source_refuses_at_construction(self):
         # A declared pin, loaded as a run that declares it loads it: every caller builds this class with it.
