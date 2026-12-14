@@ -942,11 +942,15 @@ class ConstructorTruthTests(unittest.TestCase):
         for source_hash, refused in ((set_source.LINEAGES[DEC].source_hash, True), ('f5a5265143d423af', False)):
             source = NS(metadata=NS(source_hash=source_hash))
             compiled = Compiled(); compiled.source_hash = source_hash
-            with (mock.patch.object(rollout.contract, 'source_variant_census', return_value=dict(source_rows_sha256='r')),
+            # The census and the compiled tables are the lineage's (their own refusals are tested in
+            # test_declared_device_source); this test is about members that match no variant.
+            rows = set_source.LINEAGES[DEC].source_rows_sha256
+            with (mock.patch.object(rollout.contract, 'source_variant_census', return_value=dict(source_rows_sha256=rows)),
                   mock.patch.object(public_belief, 'SourceTables', Compiled),
+                  mock.patch('gpu_engine.declared_device_source.require_compiled'),
                   mock.patch('gpu_engine.v5_collection_data.matching_hidden_set', return_value=None)):
                 call = lambda: rollout.constructor_truth(raw, pool, indices, source=source,
-                                                         vocabulary=NS(source_binding_sha256='r'), compiled_source=compiled)
+                                                         vocabulary=NS(source_binding_sha256=rows), compiled_source=compiled)
                 if refused:
                     with self.assertRaises(ValueError) as caught:
                         call()
