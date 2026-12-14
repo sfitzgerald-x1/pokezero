@@ -1324,7 +1324,7 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
 
         # 6. v5_teacher_public_root.capture_root
         from pokezero.v5_contract import DecisionAddress
-        addr = DecisionAddress(0, 0, 0, 0)
+        addr = DecisionAddress(0, 0, 0)
         with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=DEC_REV):
             with self.assertRaises(SimulatorRevisionError):
                 tpr.capture_root(
