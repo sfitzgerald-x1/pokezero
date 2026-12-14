@@ -324,6 +324,8 @@ def main(argv=None):
     p.add_argument('--node', default='node')
     p.add_argument('--recipe', required=True)
     p.add_argument('--capabilities', required=True, help='reader capability manifest (JSON) the anchors require')
+    p.add_argument('--capabilities-tree', default=None,
+                   help='the source tree entry to read from a manifest keyed by tree (its `trees` map)')
     p.add_argument('--out', required=True)
     p.add_argument('--request-cap', type=int, default=2000, help='harness safety stop; a capped game fails G')
     p.add_argument('--execution', default='compiled', choices=('compiled', 'eager'))
@@ -357,6 +359,14 @@ def main(argv=None):
     if readers.law_prior is not None or readers.law_prior_sha256 is not None:
         raise SystemExit('refused: the real-wire leg uses the real public source and its K1 prior')
     capabilities = json.loads(Path(a.capabilities).read_text())
+    capabilities_doc = dict(schema=capabilities.get('schema'), status=capabilities.get('status'), tree=None)
+    if 'trees' in capabilities:
+        # A manifest keyed by source tree: the run names the tree whose readers it runs, and refuses an unlisted one.
+        if a.capabilities_tree not in capabilities['trees']:
+            raise SystemExit(f'refused: capability tree {a.capabilities_tree!r} is not listed in the manifest')
+        capabilities_doc.update(tree=a.capabilities_tree, label=capabilities['trees'][a.capabilities_tree].get('label'))
+        capabilities = capabilities['trees'][a.capabilities_tree]
+    capabilities_doc['knocked_mark'] = {r: v.get('knocked_mark') for r, v in (capabilities.get('readers') or {}).items()}
     source_tree = _source_tree()
     # The set-source binding of both readers (term B). P's ledger source is read from a constructed owner.
     from .a2_python_view import PythonOwner
@@ -392,6 +402,7 @@ def main(argv=None):
                   catalog_simulator_revision=readers.catalog.moves.device.pressure_rule.simulator_revision,
                   execution=a.execution, request_cap=a.request_cap,
                   capabilities_sha256=hashlib.sha256(Path(a.capabilities).read_bytes()).hexdigest(),
+                  capabilities=capabilities_doc,
                   pw_tolerance={k: (list(v) if isinstance(v, tuple) else v) for k, v in reg.PW_TOLERANCE.items()},
                   registration=dict(base_seed=reg.BASE_SEED, games=reg.GAMES, choice_offset=reg.CHOICE_OFFSET,
                                     choice_rule=reg.CHOICE_RULE),
