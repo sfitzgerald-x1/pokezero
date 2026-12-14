@@ -587,7 +587,7 @@ class GroupedEntryPointRefusalTests(catalogs.EntryPointRefusalTests):
 
 class ContractFillTests(unittest.TestCase):
     def reverted(self, block):
-        return dataclasses.replace(block, v6_rules=None, v6_open=(('v6_rules', V0_OPEN[block.v6_key]),))
+        return block._replace(v6_rules=None, v6_open=(('v6_rules', V0_OPEN[block.v6_key]),))
 
     def test_old_digest_is_the_catalogue_with_the_two_fields_open_again(self):
         import test_v6_contract as contract

@@ -191,12 +191,12 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         self.built(assembler._assemble_unbound, screens, np.ones((2, 12), bool), batch=2)   # control
 
     def test_the_optional_declaration_is_revalidated_before_its_digest_is_compared(self):
-        """Another declaration whose cached digest is forced to the catalogue's: refused by the contract, never
-        compared as if it were the catalogue."""
+        """The catalogue's blocks over another v5 base: refused by the contract, never compared as if it were the
+        catalogue."""
         assembler = assembly().V6Assembler(catalogue())
-        forged = projector_tests.reopened_declaration()
-        object.__setattr__(forged, '_v6_digest', catalogue().v6_digest)
-        self.assertEqual(forged.v6_digest, catalogue().v6_digest)
+        other_base = catalogue().v6_base.replace(catalogue().v6_payload()['base']['contract_descriptor_sha256'], 'f' * 64)
+        forged = v6.V6Declaration(catalogue().v6_blocks, other_base)
+        self.assertTrue(forged.v6_same_blocks(catalogue()))
         for call in (lambda: assembler._assemble_unbound({}, batch=2, declaration=forged),
                      lambda: assembler.assemble({}, OBSERVERS, MIXED, batch=2, declaration=forged)):
             with self.assertRaises(ValueError) as caught:
