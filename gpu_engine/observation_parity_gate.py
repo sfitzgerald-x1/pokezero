@@ -1661,6 +1661,17 @@ def witness_catalog_source(scenarios, showdown, showdown_root):
 _UNIVERSE = {'document': None, 'sha256': None}
 
 
+def universe_bound_scenarios():
+    """Every scenario name bound by a declared belief universe file in gpu_engine/a2_registration."""
+    names = set()
+    for path in sorted((ROOT / 'gpu_engine' / 'a2_registration').glob('a2_belief_universe*.json')):
+        try:
+            names.update(json.loads(path.read_text()).get('scenarios') or ())
+        except ValueError:
+            continue
+    return names
+
+
 def apply_universe(set_lists, universe):
     """The authored sets with each declared species' variants REPLACED by the universe file's declared_variants (the
     played set may be deliberately absent). Every other species keeps its authored sets."""
@@ -2131,6 +2142,16 @@ def main(argv=None):
                 raise SystemExit(f'refused: witness directories are exactly {WITNESS_DIRS}')
         scenario_paths = [Path(x) for x in a.witness] + [q for d in a.witness_dir for q in sorted(Path(d).glob('*.json'))
                                                          if is_witness_scenario(q)]
+        if not a.universe:
+            # Scenarios bound to a declared universe never run pooled: each runs in its own --universe run.
+            bound = universe_bound_scenarios()
+            pooled_out = sorted(q.stem for q in scenario_paths if q.stem in bound)
+            if pooled_out and a.witness:
+                named = sorted(Path(x).stem for x in a.witness if Path(x).stem in bound)
+                if named:
+                    raise SystemExit(f'refused: {named} are bound to a declared universe; run them with --universe')
+            scenario_paths = [q for q in scenario_paths if q.stem not in bound]
+            header['universe_bound_excluded'] = pooled_out
         if scenario_paths:
             from . import effect_probe as EP
             scenarios = [EP.load_scenario(q) for q in scenario_paths]
