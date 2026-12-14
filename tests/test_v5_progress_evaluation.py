@@ -430,6 +430,22 @@ class _Stop(Exception):
 class StagedDeclaredRefusalTests(unittest.TestCase):
     """The staged progress caller evaluates undeclared runs only (no declared caller exists)."""
 
+    def test_the_archive_side_reads_only_the_bytes_its_request_binds(self):
+        # The archive's declarations are parsed from bytes read once and checked against the request's archive digest;
+        # bytes that are not the bound archive are refused before anything is parsed from them.
+        import hashlib
+        from pokezero import v5_deferred_evaluation as deferred
+        with tempfile.TemporaryDirectory() as root:
+            archive = Path(root) / 'actor.npz'
+            archive.write_bytes(b'not the bound archive')
+            bound = hashlib.sha256(b'the bound archive').hexdigest()
+            request = SimpleNamespace(archive_path=str(archive), snapshot=SimpleNamespace(archive_sha256=bound))
+            with self.assertRaises(ValueError) as caught:
+                deferred.refuse_staged_declared_archive(request)
+            self.assertIn(f'not the bound {bound}', str(caught.exception))
+            request.snapshot.archive_sha256 = hashlib.sha256(b'not the bound archive').hexdigest()
+            deferred.refuse_staged_declared_archive(request)   # the bound bytes, a non-archive: it declares nothing
+
     def milestone(self, base, *, staged=True, declaration=None, runtime=None, archive=None, champion=False):
         """A deferred milestone as the trainer publishes it (MilestoneDispatch, protocol None), copied to a staged root
         (or read in place), with a progress profile naming its registry. Returns (dispatch, protocol, registry)."""
