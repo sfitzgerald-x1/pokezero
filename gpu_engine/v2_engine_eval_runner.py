@@ -280,7 +280,7 @@ DECLARED_CONFIG_KEYS = ('bank', 'cluster_start', 'constructor_metadata', 'max_re
 DECLARED_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.declared_receipt.v1'
 ATTEMPT_SCHEMA = 'pokezero.v2.engine_eval.attempt.v1'
 OWNER_FILE = 'owner.json'
-_DIGESTS = ('compiled_tree_sha256', 'dex_sha256', 'category_vocabulary_binding', 'label_vocabulary_sha256',
+_DIGESTS = ('ruleset_sha256', 'compiled_tree_sha256', 'dex_sha256', 'category_vocabulary_binding', 'label_vocabulary_sha256',
             'set_posterior_law_sha256', 'v5_calc_sha256')
 
 
@@ -315,7 +315,7 @@ def _refuse_declared_run(request):
                                       f'evaluate_declared, never by the original panels')
 
 
-_EXPECTATION_FIELDS = ('ruleset', 'set_source', 'mechanics_revision', 'compiled_tree_sha256', 'dex_sha256',
+_EXPECTATION_FIELDS = ('ruleset', 'ruleset_sha256', 'set_source', 'mechanics_revision', 'compiled_tree_sha256', 'dex_sha256',
                        'category_vocabulary_binding', 'category_vocab_size', 'label_vocabulary_sha256',
                        'set_posterior_law', 'set_posterior_law_sha256', 'self_moves', 'v5_calc_sha256')
 
@@ -325,9 +325,10 @@ class DeclaredExpectations:
     """What a declared match must find, from the frozen plan, the run declaration and the verified runtime (never from
     an archive). Every field is required and exactly typed. Consumers never read these attributes: ``_expected`` reads
     the instance's own values once, checks them, and returns the plain dict every consumer of one call uses. The rule
-    set (pokezero.rulesets, by name) must be the record of exactly this set source, mechanics revision and compiled
-    simulator tree."""
+    set (pokezero.rulesets, by name) must hash, from its own slot values, to ``ruleset_sha256`` (the caller's pin, never
+    the module's) and be exactly this set source, mechanics revision and compiled simulator tree."""
     ruleset: str
+    ruleset_sha256: str
     set_source: str
     mechanics_revision: str
     compiled_tree_sha256: str
@@ -344,12 +345,13 @@ class DeclaredExpectations:
         _expected(self)
 
     @classmethod
-    def from_plan(cls, world, model_bindings, *, dex_sha256):
-        """From a frozen plan's world and model-binding blocks and the verified runtime's dex digest."""
+    def from_plan(cls, world, model_bindings, *, dex_sha256, ruleset_sha256):
+        """From a frozen plan's world and model-binding blocks, the verified runtime's dex digest and the rule set's pinned
+        canonical digest (from the execution registration)."""
         if type(world) is not dict or type(model_bindings) is not dict:
             raise DeclaredEvaluationError('declared expectations: the plan blocks are dicts')
         b = model_bindings
-        return cls(world['ruleset'], world['set_source'], world['mechanics_revision'], world['simulator_compiled_tree_sha256'],
+        return cls(world['ruleset'], ruleset_sha256, world['set_source'], world['mechanics_revision'], world['simulator_compiled_tree_sha256'],
                    dex_sha256, b['category_vocabulary_binding'], b['category_vocab_size'], b['label_vocabulary_sha256'],
                    b['set_posterior_law'], b['set_posterior_law_sha256'], b['self_moves'], b['v5_calc_sha256'])
 
@@ -375,13 +377,13 @@ def _expected(expectations):
             or type(e['set_posterior_law']) is not int):
         raise DeclaredEvaluationError(f'{context}: a positive int vocabulary size, a bool self_moves and an int '
                                       f'posterior law are required')
-    # The rule set by name: its record (read once, as its checked identity) names exactly this world.
-    record = rulesets.get(e['ruleset']).identity()   # refused by name while not usable on this tree
-    if (record['set_source'], record['mechanics_revision'], record['simulator_compiled_tree_sha256']) != (
-            e['set_source'], e['mechanics_revision'], e['compiled_tree_sha256']):
+    # The rule set by name (refused by name while not usable on this tree), read from its own slots against the pin.
+    record = _ruleset(rulesets.get(e['ruleset']), e['ruleset_sha256'], context=context)
+    if (record['name'], record['set_source'], record['mechanics_revision'],
+            record['simulator_compiled_tree_sha256']) != (e['ruleset'], e['set_source'], e['mechanics_revision'],
+                                                          e['compiled_tree_sha256']):
         raise DeclaredEvaluationError(f"{context}: rule set '{e['ruleset']}' is not this set source, mechanics revision "
                                       f"and compiled simulator tree")
-    e['ruleset_sha256'] = hashlib.sha256(_canon(record).encode()).hexdigest()
     declared_source.check(e['set_source'], context=context)
     declared_mechanics.check(e['mechanics_revision'], context=context)
     law.check(e['set_posterior_law'], context=context)
@@ -393,6 +395,34 @@ def _expected(expectations):
             lineage.category_vocabulary_binding, lineage.category_vocab_size, lineage.label_vocabulary_sha256):
         raise DeclaredEvaluationError(f"{context}: the vocabularies are not set source '{e['set_source']}''s lineage's")
     return e
+
+
+RULESET_SCHEMA = 'pokezero.ruleset.v1'
+_RULESET_FIELDS = ('name', 'format', 'set_source', 'mechanics_revision', 'simulator_compiled_tree_sha256',
+                   'team_builder')
+
+
+def _ruleset(record, pin, *, context):
+    """A rule-set record's values, never its own digest or identity: read from its tuple slots after an exact-type
+    and length check; every named field must equal its slot (exact type first); the canonical JSON of the slots and
+    the schema (sort_keys, ',' ':' separators, ASCII) must hash to the caller's ``pin``."""
+    from pokezero import rulesets
+    if type(record) is not rulesets.RuleSet or tuple.__len__(record) != len(_RULESET_FIELDS):
+        raise DeclaredEvaluationError(f'{context}: the rule set is not exactly a rule-set record')
+    slots = tuple(tuple.__getitem__(record, i) for i in range(len(_RULESET_FIELDS)))
+    kinds = (str, str, (str, type(None)), (str, type(None)), str, str)
+    if not all(type(value) is kind or type(kind) is tuple and type(value) in kind for value, kind in zip(slots, kinds)):
+        raise DeclaredEvaluationError(f'{context}: the rule-set record has a value of another type')
+    for name, slot in zip(_RULESET_FIELDS, slots):
+        named = getattr(record, name)
+        if type(named) is not type(slot) or named != slot:
+            raise DeclaredEvaluationError(f'{context}: the rule-set record\'s {name} does not read as its value')
+    values = dict(zip(_RULESET_FIELDS, slots))
+    canonical = json.dumps(dict(values, schema=RULESET_SCHEMA), sort_keys=True, separators=(',', ':'),
+                           ensure_ascii=True).encode()
+    if not _hex(pin) or hashlib.sha256(canonical).hexdigest() != pin:
+        raise DeclaredEvaluationError(f'{context}: the rule set {_shown(slots[0])} is not the pinned record')
+    return values
 
 
 _PLAIN = (str, int, bool, type(None))
@@ -445,8 +475,9 @@ def _verify_world(expected, declaration, runtime, checkout):
         ('verified checkout', 'compiled_tree_sha256', checkout.compiled_tree_sha256, e['compiled_tree_sha256']),
         ('verified checkout', 'dex_sha256', checkout.dex_sha256, e['dex_sha256']),
     ])
-    # the run's own pair names the expected rule set (read once, as the record's checked identity)
-    _require_equal([('run declaration', 'rule set', rulesets.of(source, revision).identity()['name'], e['ruleset'])])
+    # the run's own pair names the expected rule set, read from its slots against the caller's pin
+    record = _ruleset(rulesets.of(source, revision), e['ruleset_sha256'], context='run declaration rule set')
+    _require_equal([('run declaration', 'rule set', record['name'], e['ruleset'])])
     binding = declared_binding.effective_binding(run, checkout, context='declared evaluation')
     identity = binding.identity()
     _require_equal([('effective binding', name, identity[name], getattr(e, attr)) for name, attr in (
@@ -593,7 +624,8 @@ def _declared_actor(request, world, cache, *, role):
     pair = archive_set_source(request.archive_path), archive_mechanics_revision(request.archive_path)
     declared_source.require_equal(pair[0], e['set_source'], context=context)
     declared_mechanics.require_equal(pair[1], e['mechanics_revision'], context=context)
-    _require_equal([(role + ' archive', 'rule set', rulesets.of(*pair).identity()['name'], e['ruleset'])])
+    record = _ruleset(rulesets.of(*pair), e['ruleset_sha256'], context=f'{context} rule set')
+    _require_equal([(role + ' archive', 'rule set', record['name'], e['ruleset'])])
     params, model_config, actor = v5_model.load(request.archive_path,
         expected_archive_sha256=request.snapshot.archive_sha256,
         expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,

@@ -30,6 +30,8 @@ RULESET = 'gen3rb-2026-12'
 REV = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'   # the December rule set's mechanics revision
 OTHER_REV = 'fedcba9876543210fedcba9876543210fedcba98'   # a stand-in revision with no rule set
 TREE = '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059'   # the December rule set's compiled tree
+# The December record's canonical digest, pinned independently of the module (as the rule-set tests pin it)
+PIN = '7bcd4519f40ff51e5f33ddc066e51526c146bdd8d9aecb791e933cd6d6c26d28'
 CALC = 'e' * 64
 BLOCK = dict(bootstrap_draws=200, bootstrap_generator='python_random.Random', bootstrap_seed=7, cap=0.0,
              cluster_score='mean_of_two_seats', interval='percentile_bootstrap_whole_cluster', interval_level=.9,
@@ -42,7 +44,7 @@ def _registered(*revisions):
 
 def _expectations(revision=REV, **overrides):
     record = set_source.LINEAGES[DEC]
-    values = dict(ruleset=RULESET, set_source=DEC, mechanics_revision=revision, compiled_tree_sha256=TREE, dex_sha256='d' * 64,
+    values = dict(ruleset=RULESET, ruleset_sha256=PIN, set_source=DEC, mechanics_revision=revision, compiled_tree_sha256=TREE, dex_sha256='d' * 64,
                   category_vocabulary_binding=record.category_vocabulary_binding,
                   category_vocab_size=record.category_vocab_size,
                   label_vocabulary_sha256=record.label_vocabulary_sha256, set_posterior_law=3,
@@ -153,6 +155,29 @@ class ExpectationTests(unittest.TestCase):
         with _registered(REV, OTHER_REV), self.assertRaisesRegex(ValueError, f"rule set '{RULESET}' is not this"):
             _expectations(revision=OTHER_REV)
 
+    def test_the_rule_set_is_read_from_its_slots_against_the_callers_pin(self):
+        from pokezero.rulesets import RuleSet
+        with _registered(REV):
+            with self.assertRaisesRegex(ValueError, 'is not the pinned record'):
+                _expectations(ruleset_sha256='0' * 64)
+            real = rulesets.get(RULESET)
+            forged = tuple.__new__(RuleSet, (RULESET, 'gen3randombattle', DEC, REV, TREE, 'gpu_engine/other.cjs'))
+            with mock.patch.object(rulesets, 'get', return_value=forged), \
+                    mock.patch.object(RuleSet, 'sha256', property(lambda self: PIN)), \
+                    mock.patch.object(RuleSet, 'identity', lambda self: real.identity()):
+                self.assertEqual(forged.sha256, PIN)          # the record's own digest claims the pin
+                with self.assertRaisesRegex(ValueError, 'is not the pinned record'):
+                    _expectations()
+            with mock.patch.object(rulesets, 'get', return_value=real), \
+                    mock.patch.object(RuleSet, 'team_builder', property(lambda self: 'gpu_engine/other.cjs')):
+                self.assertEqual(real.team_builder, 'gpu_engine/other.cjs')   # the named field disagrees with its slot
+                with self.assertRaisesRegex(ValueError, "team_builder does not read as its value"):
+                    _expectations()
+            with mock.patch.object(rulesets, 'get', return_value=tuple(real)):
+                with self.assertRaisesRegex(ValueError, 'not exactly a rule-set record'):
+                    _expectations()
+            self.assertEqual(runner._expected(_expectations())['ruleset_sha256'], PIN)
+
     def test_the_december_rule_set_is_refused_by_name_until_its_revision_is_declarable(self):
         with _registered(), self.assertRaisesRegex(ValueError, f"rule set '{RULESET}' is registered but not usable"):
             _expectations()
@@ -193,9 +218,11 @@ class ExpectationTests(unittest.TestCase):
             bindings = {k: getattr(expected, k) for k in ('category_vocabulary_binding', 'category_vocab_size',
                         'label_vocabulary_sha256', 'set_posterior_law', 'set_posterior_law_sha256', 'self_moves',
                         'v5_calc_sha256')}
-            self.assertEqual(runner.DeclaredExpectations.from_plan(world, bindings, dex_sha256='d' * 64), expected)
+            self.assertEqual(runner.DeclaredExpectations.from_plan(world, bindings, dex_sha256='d' * 64,
+                                                                   ruleset_sha256=PIN), expected)
             with self.assertRaises(ValueError):   # a plan whose revision is not yet filled in
-                runner.DeclaredExpectations.from_plan(dict(world, mechanics_revision=None), bindings, dex_sha256='d' * 64)
+                runner.DeclaredExpectations.from_plan(dict(world, mechanics_revision=None), bindings,
+                                                      dex_sha256='d' * 64, ruleset_sha256=PIN)
 
 
 class WorldVerificationTests(_Checkouts):
@@ -205,8 +232,7 @@ class WorldVerificationTests(_Checkouts):
         self.assertEqual((identity['set_source'], identity['mechanics_revision'], identity['v5_calc_sha256'],
                           identity['set_posterior_law']), (DEC, REV, CALC, 3))
         world = self.world('a')
-        self.assertEqual((world.identity['ruleset'], world.identity['ruleset_sha256']),
-                         (RULESET, rulesets.get(RULESET).sha256))
+        self.assertEqual((world.identity['ruleset'], world.identity['ruleset_sha256']), (RULESET, PIN))
         self.assertEqual(identity['checkout']['dex_sha256'], self.expectations('a').dex_sha256)
 
     def test_each_binding_is_compared_in_both_directions(self):
@@ -233,8 +259,8 @@ class WorldVerificationTests(_Checkouts):
                 self.verify('a', **overrides)
             self.assertIn(message, str(caught.exception))
         with mock.patch.object(rulesets, 'of', return_value=rulesets.get('gen3rb-2026-04')):
-            with self.assertRaisesRegex(ValueError, f"run declaration has rule set 'gen3rb-2026-04', but the "
-                                                    f"expectation is '{RULESET}'"):
+            with self.assertRaisesRegex(ValueError, "run declaration rule set: the rule set 'gen3rb-2026-04' is not "
+                                                    "the pinned record"):
                 self.verify('a')
         with mock.patch('pokezero.v5_model.V5ModelConfig.from_metadata',
                         return_value=NS(**dict(vars(_model()), category_vocab_size=916))):
