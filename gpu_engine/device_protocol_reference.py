@@ -10,25 +10,32 @@ import re
 
 
 class _RetainEncoded:
-    """Retain the SAME B2 encode result for the existing public29 appender."""
+    """Retain the SAME B2 encode result for the existing public29 appender. Under set_posterior_law the law encode
+    is retained the same way, with the host fold's law inputs it consumed (as v5_live_protocol's serving backend)."""
     def __init__(self, functions):
         self.functions=functions;self.catalog=functions.catalog;self.step=functions.step
         self.captured=None;self.calls=0
         def encode(state, own, side):
             result=functions.encode_step(state,own,side)
-            self.captured=(state,result,side);self.calls+=1
+            self.captured=(state,result,side,None);self.calls+=1
             return result
         self.encode_step=encode;self._encode=encode
+        law=getattr(functions,'law_encode_step',None)
+        def law_encode(state, own, side, post):
+            result=law(state,own,side,post)
+            self.captured=(state,result,side,post);self.calls+=1
+            return result
+        self.law_encode_step=None if law is None else law_encode;self._law_encode=self.law_encode_step
 
     def require_catalog(self,catalog):
         self.functions.require_catalog(catalog)
         if (catalog is not self.catalog or self.step is not self.functions.step
-                or self.encode_step is not self._encode):
+                or self.encode_step is not self._encode or self.law_encode_step is not self._law_encode):
             raise ValueError('original B2 compiled functions required')
 
 
 class Factory:
-    def __init__(self,catalog,public29_adapter):
+    def __init__(self,catalog,public29_adapter,*,law_prior=None):
         import jax
         from pokezero.live_protocol_runtime import CompiledEncoderFunctions
         from . import v5_observation
@@ -36,8 +43,14 @@ class Factory:
             raise ValueError('same B2 catalog and public29 adapter required')
         self.catalog=catalog;self.adapter=public29_adapter
         self.functions=CompiledEncoderFunctions(catalog)
-        self.append=jax.jit(lambda encoded,state,side:v5_observation.append_device(
-            encoded,state,public29_adapter,observer_sides=side))
+        self.law_prior=law_prior
+        if getattr(catalog.masks,'set_posterior_law',None) is None:
+            self.append=jax.jit(lambda encoded,state,side:v5_observation.append_device(
+                encoded,state,public29_adapter,observer_sides=side))
+        else:
+            # set_posterior_law: the tail from the SAME host-fold law inputs the B2 encode consumed (v5_live_protocol).
+            self.append=jax.jit(lambda encoded,state,side,post:v5_observation.append_law_device(
+                encoded,state,public29_adapter,observer_sides=side,law_inputs=post))
         self.streams=set();self.battles=set()
 
     def game(self,*,owner_side,stream_id,battle_id):
@@ -47,7 +60,7 @@ class Factory:
         if (owner_side,stream_id) in self.streams or (owner_side,battle_id) in self.battles:
             raise ValueError('duplicate owning game address')
         capture=_RetainEncoded(self.functions)
-        adapter=JaxRecordedAdapter(self.catalog,owner_side=owner_side,compiled_functions=capture)
+        adapter=JaxRecordedAdapter(self.catalog,owner_side=owner_side,compiled_functions=capture,law_prior=self.law_prior)
         adapter.reset(stream_id=stream_id,battle_id=battle_id)
         self.streams.add((owner_side,stream_id));self.battles.add((owner_side,battle_id))
         return Reference(adapter,capture,self.append,owner_side)
@@ -103,8 +116,12 @@ class Reference:
             self.adapter.encode(self.request,owner_side=self.owner_side)
             if self.capture.calls!=before+1 or self.capture.captured is None:
                 raise ValueError('one original B2 encode result required')
-            state,encoded,side=self.capture.captured
-            result=self.append(encoded,state,side)
+            state,encoded,side,post=self.capture.captured
+            if (post is None)!=(getattr(self.capture.catalog.masks,'set_posterior_law',None) is None):
+                raise ValueError('set_posterior_law encode capture differs from the catalog')
+            if post is not None and post is not self.adapter.last_law_inputs:
+                raise ValueError('law inputs changed during encode')
+            result=self.append(encoded,state,side) if post is None else self.append(encoded,state,side,post)
             arrays={name:np.asarray(getattr(result,name))[0]for name in
                 ('numeric_features','categorical_ids','token_type_ids','attention_mask','legal_action_mask','switch_targets')}
             arrays['admitted']=bool(np.asarray(result.admitted)[0])

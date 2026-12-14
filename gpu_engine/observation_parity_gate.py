@@ -81,6 +81,23 @@ def learner_mask(recipe):
 # --------------------------------------------------------------------------------------------------------------------
 # Readers: one catalog, one set of device tables, one W factory and one P configuration per run.
 
+def a2_witness_law_prior(literal_source):
+    """The witness runs' set_posterior_law prior (DISCLOSED in every receipt): uniform over each species' authored
+    variants, Fraction(1, n), in source order. The hash-pinned K1 prior covers only the real public source, whose rows
+    come from the generator weight table; a literal witness source has no generator rows. The witness tail is therefore
+    compared under this uniform literal prior (parity of the law's code paths), and the true K1 tail is carried by the
+    real-source bridge slice. Returns (prior, sha256 of its canonical form)."""
+    from fractions import Fraction
+    from pokezero.randbat import canonical_gen3_randbat_species_id
+    prior = {}
+    for key, universe in literal_source.universes.items():
+        n = len(universe.variants)
+        prior[canonical_gen3_randbat_species_id(universe.species if hasattr(universe, 'species') else key)] = \
+            tuple(Fraction(1, n) for _ in range(n))
+    canonical = {k: [f'{x.numerator}/{x.denominator}' for x in v] for k, v in sorted(prior.items())}
+    return prior, hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 class Readers(NamedTuple):
     catalog: object
     contract: object
@@ -96,6 +113,8 @@ class Readers(NamedTuple):
     python_config: object           # LocalShowdownConfig for the Python owner encoder (P)
     observe: object                 # jitted D view function (the collector's own callables)
     recipe: dict
+    law_prior: object = None        # witness runs under set_posterior_law: the uniform literal prior (D and W)
+    law_prior_sha256: object = None
 
 
 def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
@@ -138,15 +157,23 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size, category_vocabulary_sha256=category_binding(vocabulary),
                                  label_vocabulary=labels_vocab)
     engine = transition.tables_from_metadata(metadata)
+    law_prior = law_sha = None
+    if source is not real:
+        from . import device_set_posterior, engine_device_belief
+        device_set_posterior.register_source(source)
+        if recipe['set_posterior_law'] is not None:
+            law_prior, law_sha = a2_witness_law_prior(source)
+            # The SAME object for D (the belief tables' law lanes) and W (the host fold and the v5 tail).
+            engine_device_belief.register_law_prior(catalog.source.source_hash, law_prior)
     tables = encoder.compile_tables(metadata, catalog=catalog)
-    adapter = v5_observation.compile_adapter(catalog, model_config=model_config)
+    adapter = v5_observation.compile_adapter(catalog, model_config=model_config, law_prior=law_prior)
     labels = rollout.compile_labels(metadata, labels_vocab)
     source_sha = hashlib.sha256(json.dumps(dict(public_source_sha256=source.metadata.source_hash,
         metadata_sha256=hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()),
         sort_keys=True).encode()).hexdigest()
     bindings = rollout.Bindings(model_config.category_vocabulary_sha256, labels_vocab, source_sha, FORCED_ARCHIVES,
                                 learner_mask(recipe) if any(learner_mask(recipe)) else (True, False), 'a4' * 32)
-    factory = Factory(catalog, adapter)
+    factory = Factory(catalog, adapter, law_prior=law_prior)
     factory.functions.require_catalog(catalog)
     masks = dict(catalog.masks.__dict__)
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
@@ -155,7 +182,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         category_vocab=catalog.vocabulary, set_belief_source=True)
     observe = jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables))
     return Readers(catalog, contract, source, metadata, engine, tables, adapter, model_config, labels, bindings,
-                   factory, python_config, observe, recipe)
+                   factory, python_config, observe, recipe, law_prior, law_sha)
 
 
 def d_view(state, public, live, engine, tables):
@@ -387,6 +414,39 @@ def first_diffs(a, b, *, names=('d', 'w'), pair='DW', tokens=29, skip=('switch_t
     return out, total
 
 
+PARITY_FAMILIES = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask',
+                   'switch_routing')
+
+
+def parity_summary(diffs):
+    """{family: None | its first difference} over PARITY_FAMILIES (a row's gate: every value None)."""
+    out = {family: None for family in PARITY_FAMILIES}
+    for d in diffs:
+        family = d.get('family', d['field'])
+        if family in out and out[family] is None:
+            out[family] = d
+    return out
+
+
+def routed_switch_diff(d, w, request, state_host, seat, vocab):
+    """The routed identity of the five switch lanes (A2.3.1): D's lane names a stable physical position, W's an index
+    into the seat's own request party; both must name the same Pokemon on every lane either side allows, and an
+    empty lane must be empty on both sides. Returns None, or the first differing lane as a parity entry."""
+    if request is None:
+        return None
+    legal_d, legal_w = np.asarray(d['legal_action_mask']), np.asarray(w['legal_action_mask'])
+    for lane in range(5):
+        if not (legal_d[4 + lane] or legal_w[4 + lane]):
+            continue
+        td, tw = int(d['switch_targets'][lane]), int(w['switch_targets'][lane])
+        name_d = wire.toid(vocab['species'][int(state_host['species'][0, seat, td])]) if td >= 0 else None
+        name_w = wire.request_species(request, tw) if 0 <= tw < len(request['side']['pokemon']) else None
+        if name_d != name_w:
+            return {'view_pair': 'DW', 'family': 'switch_routing', 'field': 'switch_targets', 'token': lane,
+                    'column': None, 'd': name_d, 'w': name_w}
+    return None
+
+
 def d_seat(observation, routes, state_host, seat, vocab, request_categories):
     """D's Stage 1 facts for one seat from the D view actually built: legal identities ('move:<engine slot move>',
     'switch:<species>'), the request kind field token category 0 encodes, and the error bitfield."""
@@ -512,6 +572,8 @@ class PairObserver:
                                                                           for s in (0, 1)]
         self.p_refusal = [None, None]
         self.last_snapshot = None
+        self.hook_rows = []
+        self.boundary_list = []
         self.started = time.monotonic()
 
     _counter = 0
@@ -523,6 +585,7 @@ class PairObserver:
     def on_initial(self, game, snapshot, initial_events, original, vocab):
         self.gate.on_initial(game, snapshot, initial_events, original, vocab)
         self.original, self.vocab = original, vocab
+        self.physical_species = tuple(tuple(wire.toid(x) for x in side) for side in original)
         self._absorb(snapshot.bridge_snapshot['battle'].get('log', []), snapshot)
         self.last_snapshot = snapshot
 
@@ -581,7 +644,18 @@ class PairObserver:
         gate = np.asarray(actions)[0]
         policy, routing = route(routes, legal, gate, np.asarray(requested)[0])
         out = self.lane.step(policy, chance)
-        self.pending = dict(state=_host_state(carry.state), observations=[view_arrays(o) for o in observations],
+        views = [view_arrays(o) for o in observations]
+        # The D tensors are the collector's own Frames record; the view built here for routing must equal it.
+        consistent = []
+        for seat in (0, 1):
+            same = all(np.array_equal(np.asarray(out.frames[name][seat]), views[seat][name])
+                       for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask',
+                                    'legal_action_mask'))
+            consistent.append(same)
+            for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
+                views[seat][name] = np.asarray(out.frames[name][seat])
+        self.pending = dict(state=_host_state(carry.state), observations=views, view_consistent=consistent,
+            trackers=jax.device_get(carry.public),
             errors=[int(np.asarray(o.error)[0]) for o in observations], requested=np.asarray(requested)[0].tolist(),
             routes=routes, routing=routing, policy=policy, gate_actions=gate.tolist(), lane=out,
             turn=int(np.asarray(carry.state.turn)[0]))
@@ -589,9 +663,10 @@ class PairObserver:
 
     # ---- one decided boundary -----------------------------------------------------------------------------------------
     def _decide(self, index, pre_snapshot):
-        self.decide(index, pre_snapshot.bridge_snapshot.get('boundaryRequests') or {})
+        self.decide(index, pre_snapshot.bridge_snapshot.get('boundaryRequests') or {},
+                    pre_snapshot.bridge_snapshot.get('battle'))
 
-    def decide(self, index, requests):
+    def decide(self, index, requests, battle=None):
         """Build boundary `index` (the request decided there) from the stashed D advance and the simulator's requests
         at that boundary ({'p1': request|None, 'p2': request|None})."""
         from .engine_device_observation import ERROR_KINDS
@@ -626,7 +701,35 @@ class PairObserver:
                     view_requested=bool(pending['requested'][seat]))
             self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat],
                                   lines=lines[seat], w=w_views[seat], pending=pending))
+        if pending is not None:
+            self._boundary(index, request, battle, lines, pending, w_views, sim)
         self.boundaries += 1
+
+    def _boundary(self, index, request, battle, lines, pending, w_views, sim):
+        """The a2_records.Boundary of this decided boundary, handed to every hook (anchors, source-index check)."""
+        import jax
+        from . import a2_facts
+        rd = self.readers
+        law_on = rd.recipe['set_posterior_law'] is not None
+        facts_d = tuple(a2_facts.facts_D(pending['trackers'], pending['observations'][o], o, self.physical_species,
+                                         self.vocab, rd.catalog, item_held_written=law_on) for o in (0, 1))
+        facts_w = []
+        for o in (0, 1):
+            arrays, refusal = w_views[o] if w_views[o] is not None else (None, None)
+            captured = self.streams[o].capture.captured
+            state = None if (arrays is None or captured is None) else jax.device_get(captured[0])
+            facts_w.append(a2_facts.facts_W(state, arrays, o, self.physical_species, rd.catalog,
+                                            item_held_written=law_on, refusal=refusal))
+        frames = pending['lane'].frames
+        rows = [x for x in self.rows if x['index'] == index]
+        boundary = R.Boundary(self.source, self.case, int(index), battle, tuple(request),
+            tuple(tuple(x) for x in lines), self.physical_species,
+            tuple(bool(frames['requested'][s]) for s in (0, 1)),
+            tuple(R.DEV_KINDS.index(r['dev']['kind']) if r['dev']['kind'] in R.DEV_KINDS else -1 for r in rows),
+            tuple(tuple(r['dev']['legal']) for r in rows), {'D': facts_d, 'W': tuple(facts_w)}, None)
+        self.boundary_list.append(boundary)
+        for hook in self.hooks:
+            self.hook_rows.extend(hook.observe(boundary) or ())
 
 
 class _Advance(NamedTuple):
@@ -666,6 +769,8 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         routing = None if item['pending'] is None else item['pending']['routing'][seat]
         if routing is not None and 'routing' not in diffs:
             diffs.append('routing')
+        if item['pending'] is not None and not item['pending']['view_consistent'][seat]:
+            diffs.append('d_view_differs_from_collector')
         eligible = index < first_ineligible
         cls = classify(identity_ok=identity_ok, eligible=eligible, stage1_diffs=diffs, sim_requested=sim['requested'],
                        dev=dev, w=w, p_refused=False)
@@ -677,13 +782,22 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                                    dict(legal_engine=sim.get('legal_engine')),
                                dev=dev),
                    routing=routing, owner_lines_sha256=_sha(item['lines']),
-                   request_sha256=None if item['request'] is None else _sha(item['request']))
+                   request_sha256=None if item['request'] is None else _sha(item['request']),
+                   diffs=diffs, sim_requested=sim['requested'], sim_wait=sim['wait'],
+                   sim_force_switch=sim['force_switch'], sim_kind=sim['kind'], sim_legal=sim.get('legal_engine') or [],
+                   sim_legal_raw=sim['legal'], dev_row=None if dev is None else dev['requested'],
+                   dev_kind=None if dev is None else dev['kind'], dev_legal=None if dev is None else dev['legal'],
+                   parity={})
         if w is not None and w[1] is not None:
             row['w_refusal'] = w[1]
         if cls == 'COMPARED' and dev is not None and w is not None and w[0] is not None:
             d_view_ = item['pending']['observations'][seat]
             diffs_dw, n = first_diffs(d_view_, w[0])
-            row['parity'] = dict(dw=dict(n_diffs=n, first_diffs=diffs_dw))
+            routed = routed_switch_diff(d_view_, w[0], item['request'], item['pending']['state'], seat, observer.vocab)
+            if routed is not None:
+                diffs_dw.append(routed);n += 1
+            row['parity'] = parity_summary(diffs_dw)
+            row['parity_detail'] = dict(dw=dict(n_diffs=n, first_diffs=diffs_dw))
             if parity is not None:
                 parity.add(decision_id=f'{observer.case}/{index}/{seat}', turn=row['turn'] or 0,
                            line_kinds=sorted({x.split('|', 2)[1] for x in item['lines'] if x.startswith('|')}),
@@ -692,7 +806,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
     return out
 
 
-def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree):
+def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree, post_divergence=False):
     """The boundary after the last decided request (step = request_steps): Stage 1 only, as its own class."""
     import jax.numpy as j
     carry = observer.lane.carry
@@ -707,7 +821,11 @@ def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree):
         diffs = [] if bool(requested[seat]) == sim['requested'] else ['requested']
         out.append(dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=int(request_steps),
             seat=seat, turn=int(np.asarray(carry.state.turn)[0]), fault=fault, source_tree=source_tree,
-            **{'class': 'TERMINAL_BOUNDARY' if identity_ok else 'GAME_IDENTITY_REFUSED'},
+            **{'class': 'GAME_IDENTITY_REFUSED' if not identity_ok else 'POST_DIVERGENCE' if post_divergence
+               else 'TERMINAL_BOUNDARY'},
+            diffs=diffs, sim_requested=sim['requested'], sim_wait=sim['wait'], sim_force_switch=sim['force_switch'],
+            sim_kind=sim['kind'], sim_legal=sim['legal'], dev_row=bool(requested[seat]), dev_kind=None, dev_legal=None,
+            parity={},
             stage1=dict(status='diff' if diffs else 'ok', diffs=diffs,
                         sim={k: sim[k] for k in ('requested', 'wait', 'force_switch', 'kind', 'legal')},
                         dev=dict(view_requested=bool(requested[seat]), collector_status=int(np.asarray(carry.status)[0]),
@@ -830,15 +948,16 @@ class BridgeWorker:
         first_ineligible, reason = eligible_steps(bound if bound is not None else record)
         rows = decision_rows(obs, identity_ok=identity_ok, first_ineligible=first_ineligible, fault=self.fault,
                              source_tree=self.source_tree, parity=parity)
+        diverged = first_ineligible <= (record['request_steps'] or 0) and reason is not None
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
-                              fault=self.fault, source_tree=self.source_tree)
+                              fault=self.fault, source_tree=self.source_tree, post_divergence=diverged)
         counts = Counter(r['class'] for r in rows)
         pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, comparison_digest=record.get('comparison_digest'),
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
             game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
-            channel_mismatch=obs.channel_mismatch, first_divergence_step=first_ineligible
-            if first_ineligible < (record['request_steps'] or 0) else None, eligibility_reason=reason,
+            channel_mismatch=obs.channel_mismatch, first_divergence_step=first_ineligible if diverged else None,
+            eligibility_reason=reason,
             counts=dict(counts), fault=self.fault, source_tree=self.source_tree,
             seconds=round(time.monotonic() - obs.started, 3))
         if needs_reset:
@@ -922,7 +1041,9 @@ class WitnessWorker:
         obs.original = None
         obs.vocab = vocab
         obs.push_channels(started['channels'][0])
+        obs.physical_species = tuple(tuple(wire.toid(m['species']) for m in team) for team in prepared['sets'])
         requests = started['requests'][0]
+        battle = started['battles'][0]
         snapshot = started['snapshots'][0]
         initial_random = [e for e in started['audit'] if e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED')]
         state = self.lane.carry.state
@@ -952,12 +1073,13 @@ class WitnessWorker:
                 actions = [max(0, a) for a in actions]
             chance = engine.chance([tape], [aux])
             obs.advance(state, np.asarray([actions], np.int32), chance)
-            obs.decide(step, {'p1': requests[0], 'p2': requests[1]})
+            obs.decide(step, {'p1': requests[0], 'p2': requests[1]}, battle)
             reply = self.showdown.ask(cmd='step', tapes=[tape], choices=[list(script)], live=[True])['results'][0]
             steps = step + 1
             state = self.lane.carry.state
             obs.push_channels(reply['channels'])
             requests = reply['requests']
+            battle = reply['battle']
             snapshot = reply['snapshot']
             obs.last_snapshot = _Snapshot({'boundaryRequests': {'p1': requests[0], 'p2': requests[1]}})
             unresolved = [e for e in reply['audit'] if e['kind'] == 'UNRESOLVED']
@@ -1011,6 +1133,10 @@ def main(argv=None):
     p.add_argument('--fault', default=None)
     p.add_argument('--out', required=True)
     p.add_argument('--workers', type=int, default=1)
+    p.add_argument('--anchors', action='store_true', help='run the simulator-truth anchors on every boundary')
+    p.add_argument('--run-name', default=None)
+    p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
+    p.add_argument('--family', default=None, choices=('pp', 'item', 'sleep', 'seat'))
     a = p.parse_args(argv)
     fault_record = None
     if a.fault:
@@ -1036,17 +1162,55 @@ def main(argv=None):
                              comparison_mode='source_routing_coordinates')
     rows_out = (out / 'rows.jsonl').open('x')
     pairs_out = (out / 'pairs.jsonl').open('x')
+    anchors_out = (out / 'anchors.jsonl').open('x')
+    facts_out = (out / 'facts.jsonl').open('x')
+    import gzip
+    boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
+    witnesses_run = []
+    hooks = []
+    if a.anchors:
+        from . import a2_anchors                 # the simulator-truth anchors; they read the Boundary only
+        manifest = None
+        if a.manifest:
+            from . import a2_manifest
+            manifest = a2_manifest.load(a.manifest)
+        hooks.append(('anchors', a2_anchors, manifest))
+
+    def tracker_hooks(case):
+        return [mod.AnchorTracker(case, manifest, source='bridge' if case.startswith('pair:') else 'witness',
+                                  fault=a.fault, source_tree=source_tree) for _, mod, manifest in hooks]
+
+    def flush_boundaries(observer):
+        for b in observer.boundary_list:
+            facts_out.write(R.canonical_line(dict(schema='pokezero.a2.boundary_facts.v1', source=b.source, case=b.case,
+                                                  step=b.step, facts=R.to_jsonable(b.facts))))
+            boundaries_out.write(R.canonical_line(dict(R.to_jsonable(b), schema=R.SCHEMA_BOUNDARY)))
+        observer.boundary_list = []
+        facts_out.flush()
+
+    def flush_hooks(observer, trackers):
+        for tracker in trackers:
+            for row in list(observer.hook_rows) + list(tracker.finish() or ()):
+                anchors_out.write(R.canonical_line(R.to_jsonable(row)))
+        observer.hook_rows = []
+        anchors_out.flush()
     summary = Counter()
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
             readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
             with tempfile.TemporaryDirectory(prefix='a2-bridge-') as folder:
+                from . import source_provenance
+                constructor = (source_provenance.load_constructor_pool(a.pool), readers.source, readers.catalog.source)
                 worker = BridgeWorker(readers, pool, a.pool, a.showdown_root, a.node, folder=folder, fault=a.fault,
-                                      source_tree=source_tree)
+                                      source_tree=source_tree, constructor_source=constructor)
                 try:
                     for pair in _bridge_pairs(a.pairs):
+                        trackers = tracker_hooks(f'pair:{pair}')
+                        worker.observer.hooks = tuple(trackers)
                         pair_row, rows = worker.run_pair(pair, bound.get(pair), parity)
+                        flush_hooks(worker.observer, trackers)
+                        flush_boundaries(worker.observer)
                         for row in rows:
                             rows_out.write(R.canonical_line(R.to_jsonable(row)))
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
@@ -1064,10 +1228,20 @@ def main(argv=None):
             try:
                 source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                 readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                if readers.law_prior is not None:
+                    header['witness_law_prior_sha256'] = readers.law_prior_sha256
+                    header['harness_disclosures'].append('witness tail under a uniform literal prior; the true K1 '
+                                                         'tail is carried by the 40-pair real-source slice')
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree)
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
+                        trackers = tracker_hooks(f"{scenario['move']}/{case['case_id']}")
+                        worker.observer.hooks = tuple(trackers)
                         case_row, rows = worker.run_case(scenario, case, parity)
+                        flush_hooks(worker.observer, trackers)
+                        flush_boundaries(worker.observer)
+                        witnesses_run.append(case_row['case'])
+                        flush_boundaries(worker.observer)
                         for row in rows:
                             rows_out.write(R.canonical_line(R.to_jsonable(row)))
                         pairs_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
@@ -1079,10 +1253,13 @@ def main(argv=None):
             finally:
                 showdown.close()
     finally:
-        rows_out.close();pairs_out.close()
+        rows_out.close();pairs_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
+        (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
+            kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree),
+            indent=1, sort_keys=True) + '\n')
     header.update(finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
-                  files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl')})
+                  files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'anchors.jsonl', 'facts.jsonl', 'run.json')})
     (out / 'receipt.json').write_text(json.dumps(R.to_jsonable(header), indent=1, sort_keys=True, default=str) + '\n')
     return 0
 
