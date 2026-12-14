@@ -16,6 +16,7 @@ import re
 import subprocess
 import tempfile
 import time
+from types import SimpleNamespace
 
 from .v2_engine_evaluation import PANEL_PAIRS, SEATS, Terminal, schedule, score
 
@@ -273,13 +274,12 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
 # - no champion is loaded;
 # - device tables are reused only when every binding of the world AND the encoder masks are equal (_TableCache);
 # - make_batch runs only after both sides are verified to carry the same world (_declared_batch);
-# - each match keeps immutable numbered attempts under one exclusive owner file (begin_attempt).
+# - each match keeps numbered attempts, each with one create-once terminal decision (open_attempt).
 
 DECLARED_CONFIG_SCHEMA = 'pokezero.v2.engine_eval.declared_inputs.v1'
 DECLARED_CONFIG_KEYS = ('bank', 'constructor_metadata', 'runtime', 'schema')
 DECLARED_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.declared_receipt.v1'
 ATTEMPT_SCHEMA = 'pokezero.v2.engine_eval.attempt.v1'
-OWNER_FILE = 'owner.json'
 _DIGESTS = ('ruleset_sha256', 'compiled_tree_sha256', 'dex_sha256', 'category_vocabulary_binding', 'label_vocabulary_sha256',
             'set_posterior_law_sha256', 'v5_calc_sha256')
 
@@ -768,7 +768,15 @@ def _declared_batch(world, candidate, opponent, *, max_requests):
                              opponent_tables=None if opponent.tables is None else opponent.tables.device)
 
 
-# ---- attempts: one directory per match, immutable numbered attempts, one exclusive owner file
+# ---- attempts: one directory per match; numbered attempts created once; ONE create-once terminal decision each
+#
+# attempt-NNNN/ is created by an exclusive mkdir. Its start.json (owner = launcher run name, the pod UID, the match
+# identity) is written before admission; admission.json after it. receipt.json and failure.json are STAGING only. An
+# attempt ends only when its single terminal.json is committed, create-once: 'complete' or 'failed' by the finalizer,
+# 'interrupted' by the classifier (from cluster evidence bound to the start record's pod UID). Whoever commits first
+# decides; the other refuses. Only a committed eligible interruption allows the next attempt. Contradictory evidence
+# (a staged outcome in an interrupted attempt, a decision that is not its staging's) quarantines the whole match:
+# neither score is admissible, both attempts are kept, and the chain is revalidated whenever a score is consumed.
 
 @dataclass(frozen=True)
 class Attempt:
@@ -778,8 +786,20 @@ class Attempt:
     owner: str
 
 
+TERMINAL = 'terminal.json'
+QUARANTINE = 'quarantine.json'
+START_KEYS = ('attempt', 'identity', 'owner', 'pod_uid', 'schema', 'started_unix')
+DECISIONS = ('complete', 'failed', 'interrupted')
+# Kubernetes DisruptionTarget reasons (and the kubelet's eviction) that classify a stopped pod as interrupted
+INTERRUPTION_REASONS = ('DeletionByTaintManager', 'EvictionByEvictionAPI', 'PreemptionByScheduler', 'Evicted',
+                        'TerminationByKubelet')
+EVIDENCE_KEYS = ('container_exit_code', 'container_reason', 'disruption_reason', 'pod_phase', 'pod_uid', 'raw_sha256')
+_TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
+_UID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+
 def _write_once(path, document):
-    """Publish an immutable JSON file; an existing file is never replaced (FileExistsError)."""
+    """Publish an immutable JSON file, create-once: an existing file is never replaced (FileExistsError)."""
     from pokezero.v5_deferred_evaluation import sync_directory
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.pending-', delete=False) as stream:
         temporary = Path(stream.name)
@@ -796,114 +816,181 @@ def _write_once(path, document):
 
 
 def _read(path):
-    return json.loads(Path(path).read_bytes())
+    return _strict_json(Path(path).read_bytes(), context=Path(path).name)
+
+
+def _file_sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def _attempts(match_dir):
-    found = sorted((int(m.group(1)), path) for path in Path(match_dir).iterdir()
-                   if (m := re.fullmatch(r'attempt-(\d{4})', path.name)))
-    if [number for number, _ in found] != list(range(1, len(found) + 1)):
+    names = [path.name for path in Path(match_dir).iterdir() if path.name.startswith('attempt-')]
+    found = sorted((int(name[8:]), Path(match_dir) / name) for name in names if re.fullmatch(r'attempt-\d{4}', name))
+    if len(found) != len(names) or [number for number, _ in found] != list(range(1, len(found) + 1)):
         raise DeclaredEvaluationError(f'match {Path(match_dir).name}: attempts are not numbered consecutively from 1')
     return found
 
 
-def _attempt_state(path):
-    present = [name for name in ('receipt.json', 'failure.json', 'interrupted.json') if (path / name).exists()]
-    if len(present) > 1:
-        raise DeclaredEvaluationError(f'{path.name}: carries more than one outcome {present}')
-    return {'receipt.json': 'complete', 'failure.json': 'failed', 'interrupted.json': 'interrupted'}.get(
-        present[0] if present else None, 'open')
-
-
-def _holder(lease):
-    """The owner token a match's owner file names, or None when it has none."""
+def _quarantine(match_dir, reason, attempts):
+    """Quarantine the whole match (create-once; the first reason stands) and refuse: no score of it is admissible."""
     try:
-        record = _read(lease)
-    except FileNotFoundError:
+        _write_once(Path(match_dir) / QUARANTINE, dict(schema=ATTEMPT_SCHEMA, reason=reason, attempts=attempts))
+    except FileExistsError:
+        pass
+    raise DeclaredEvaluationError(f'match {Path(match_dir).name}: quarantined ({reason}); no score of it is admissible')
+
+
+def _start(path, number, identity):
+    if not (path / 'start.json').is_file():
+        raise DeclaredEvaluationError(f'{path.name}: its start record is missing')
+    start = _read(path / 'start.json')
+    if (type(start) is not dict or set(start) != set(START_KEYS) or start['schema'] != ATTEMPT_SCHEMA
+            or type(start['attempt']) is not int or start['attempt'] != number
+            or type(start['owner']) is not str or not _TOKEN.fullmatch(start['owner'])
+            or type(start['pod_uid']) is not str or not _UID.fullmatch(start['pod_uid'])):
+        raise DeclaredEvaluationError(f'{path.name}: its start record is malformed')
+    if start['identity'] != identity:
+        raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
+    return start
+
+
+def _eligible_interruption(evidence, start):
+    """Cluster evidence for an interruption, bound to the ORIGINAL pod UID of the start record: the pod is terminal
+    (Failed, or its container terminated) and Kubernetes names a disruption that stops it. NotReady, a clean exit, an
+    unclassified nonzero exit or anything missing is not eligible."""
+    if type(evidence) is not dict or set(evidence) != set(EVIDENCE_KEYS) or not _hex(evidence['raw_sha256']):
+        return False
+    code, reason = evidence['container_exit_code'], evidence['disruption_reason']
+    return (type(evidence['pod_uid']) is str and evidence['pod_uid'] == start['pod_uid']
+            and type(reason) is str and reason in INTERRUPTION_REASONS
+            and type(evidence['pod_phase']) is str and evidence['pod_phase'] == 'Failed'
+            and (code is None or type(code) is int and code != 0)
+            and (evidence['container_reason'] is None or type(evidence['container_reason']) is str))
+
+
+def _decision(path, start):
+    """The attempt's committed terminal decision, checked against its own staging; None while it has none."""
+    if not (path / TERMINAL).exists():
         return None
-    if type(record) is not dict or set(record) != {'owner'} or type(record['owner']) is not str:
-        raise DeclaredEvaluationError(f'{lease.parent.name}: the owner file is malformed')
-    return record['owner']
+    decision = _read(path / TERMINAL)
+    if (type(decision) is not dict or decision.get('schema') != ATTEMPT_SCHEMA
+            or decision.get('attempt') != start['attempt'] or type(decision.get('attempt')) is not int
+            or decision.get('decision') not in DECISIONS or type(decision.get('decision')) is not str):
+        raise DeclaredEvaluationError(f'{path.name}: its terminal decision is malformed')
+    staged = {name for name in ('receipt.json', 'failure.json') if (path / name).exists()}
+    kind = decision['decision']
+    if kind == 'interrupted':
+        if set(decision) != {'schema', 'attempt', 'decision', 'evidence'}:
+            raise DeclaredEvaluationError(f'{path.name}: its terminal decision is malformed')
+        if not _eligible_interruption(decision['evidence'], start):
+            raise DeclaredEvaluationError(f'{path.name}: its interruption is not eligible evidence')
+        if staged:
+            return 'contradicted'   # the writer was not stopped: a late outcome in an interrupted attempt
+        return kind
+    name = 'receipt.json' if kind == 'complete' else 'failure.json'
+    if (set(decision) != {'schema', 'attempt', 'decision', 'staged_sha256'} or staged != {name}
+            or decision['staged_sha256'] != _file_sha(path / name)):
+        return 'contradicted'
+    return kind
 
 
-def _release(attempt):
-    lease = attempt.match_dir / OWNER_FILE
-    if _holder(lease) == attempt.owner:
-        lease.unlink(missing_ok=True)
+def _chain(match_dir, identity):
+    """The validated attempt chain: [(number, path, start, decision)]. Every attempt before the last carries a
+    committed eligible interruption; a complete or failed attempt is the last; anything contradictory quarantines the
+    whole match. A quarantined match always refuses."""
+    match_dir = Path(match_dir)
+    if (match_dir / QUARANTINE).exists():
+        raise DeclaredEvaluationError(f'match {match_dir.name}: quarantined; no score of it is admissible')
+    chain = []
+    attempts = _attempts(match_dir)
+    for number, path in attempts:
+        start = _start(path, number, identity)
+        decision = _decision(path, start)
+        chain.append((number, path, start, decision))
+    names = [path.name for _, path, _, _ in chain]
+    for index, (number, path, _, decision) in enumerate(chain):
+        if decision == 'contradicted':
+            _quarantine(match_dir, f'{path.name} carries terminal evidence that contradicts its decision', names)
+        if index < len(chain) - 1 and decision != 'interrupted':
+            if decision in ('complete', 'failed'):
+                _quarantine(match_dir, f'{path.name} is {decision} but a later attempt exists', names)
+            raise DeclaredEvaluationError(f'{path.name}: a later attempt exists but it has no committed interruption')
+    return chain
 
 
-def _owned(attempt):
-    holder = _holder(attempt.match_dir / OWNER_FILE)
-    if holder != attempt.owner or _attempt_state(attempt.path) != 'open':
-        raise DeclaredEvaluationError(f'{attempt.path.name}: no longer owned by {attempt.owner!r} (now {holder!r}); '
-                                      f'its outcome is not published')
-
-
-def begin_attempt(match_dir, identity, *, owner, reclaim=None):
-    """Take exclusive ownership of one match and open its next numbered attempt.
-
-    Another live owner is a conflict, reported by name. ``reclaim`` names a previous owner the caller knows has ended;
-    its open attempt is then kept and marked interrupted, never merged. A complete or failed attempt ends the match:
-    it is never rerun. An attempt with another identity belongs to another evaluator or milestone and refuses."""
-    token = re.compile(r'[A-Za-z0-9._:-]{1,128}')
-    if (type(owner) is not str or not token.fullmatch(owner)
-            or reclaim is not None and (type(reclaim) is not str or not token.fullmatch(reclaim) or reclaim == owner)):
-        raise DeclaredEvaluationError('attempt: an owner (and a reclaimed owner) is a short token of letters, digits '
-                                      'and ._:-, and the two differ')
+def open_attempt(match_dir, identity, *, owner, pod_uid):
+    """Open the next attempt of a match (the caller holds the match lock). Refuses while uncleared refusal evidence
+    is recorded (v2_gate_refusal), when the match is quarantined, complete or failed, or while its last attempt has no
+    committed eligible interruption. The attempt is created by an exclusive mkdir and its start record is written
+    before anything else (admission included)."""
+    from pokezero import v2_gate_refusal
+    if type(owner) is not str or not _TOKEN.fullmatch(owner) or type(pod_uid) is not str or not _UID.fullmatch(pod_uid):
+        raise DeclaredEvaluationError('attempt: the owner is the launcher run name and the pod UID a Kubernetes UID')
     match_dir = Path(match_dir)
     match_dir.mkdir(parents=True, exist_ok=True)
-    lease = match_dir / OWNER_FILE
-    if reclaim is not None:
-        holder = _holder(lease)
-        if holder is None:
-            raise DeclaredEvaluationError(f'match {match_dir.name}: nothing to reclaim, it has no owner')
-        if holder != reclaim:
-            raise DeclaredEvaluationError(f'match {match_dir.name}: owned by {holder!r}, not by {reclaim!r}')
-        lease.unlink()
-    try:
-        _write_once(lease, dict(owner=owner))
-    except FileExistsError:
-        raise DeclaredEvaluationError(f'match {match_dir.name}: owned by {_holder(lease)!r}; an overlapping job '
-                                      f'is refused') from None
-    attempt = Attempt(match_dir, match_dir, 0, owner)
-    try:
-        attempts = _attempts(match_dir)
-        for number, path in attempts:
-            start = _read(path / 'start.json') if (path / 'start.json').exists() else None
-            if start is not None and (type(start) is not dict or start.get('identity') != identity):
-                raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
-            state = _attempt_state(path)
-            if state in ('complete', 'failed'):
-                raise DeclaredEvaluationError(f'match {match_dir.name}: attempt {number} is {state}; a match is never '
-                                              f'rerun after a complete or failed attempt')
-            if state == 'open':   # its owner is gone (we hold the lease): kept, marked, never merged
-                _write_once(path / 'interrupted.json', dict(schema=ATTEMPT_SCHEMA, attempt=number,
-                                                           marked_by=owner, next_attempt=len(attempts) + 1))
-        number = len(attempts) + 1
-        path = match_dir / f'attempt-{number:04d}'
-        path.mkdir()
-        _write_once(path / 'start.json', dict(schema=ATTEMPT_SCHEMA, attempt=number, owner=owner,
-                                              reclaimed_from=reclaim, identity=identity, started_unix=time.time()))
-    except BaseException:
-        _release(attempt)
-        raise
+    v2_gate_refusal.refuse_uncleared(match_dir)
+    chain = _chain(match_dir, identity)
+    if chain and chain[-1][3] != 'interrupted':
+        state = chain[-1][3] or 'open without a committed decision'
+        raise DeclaredEvaluationError(f'match {match_dir.name}: attempt {chain[-1][0]} is {state}; a new attempt '
+                                      f'needs its committed eligible interruption')
+    number = len(chain) + 1
+    path = match_dir / f'attempt-{number:04d}'
+    path.mkdir()   # exclusive: two apparent holders cannot both create attempt N
+    _write_once(path / 'start.json', dict(schema=ATTEMPT_SCHEMA, attempt=number, owner=owner, pod_uid=pod_uid,
+                                          identity=identity, started_unix=time.time()))
     return Attempt(match_dir, path, number, owner)
 
 
+def record_admission(attempt, admitted_sha256):
+    if not _hex(admitted_sha256):
+        raise DeclaredEvaluationError('attempt: the admission digest is a sha256 hex str')
+    _write_once(attempt.path / 'admission.json', dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number,
+                                                      admitted_sha256=admitted_sha256))
+
+
+def _commit(path, decision):
+    try:
+        _write_once(path / TERMINAL, decision)
+    except FileExistsError:
+        raise DeclaredEvaluationError(f'{path.name}: its terminal decision is already committed; this one is '
+                                      f'refused') from None
+
+
 def finish_attempt(attempt, receipt):
-    """Publish the attempt's receipt (immutable) and release the match."""
-    _owned(attempt)
+    """Stage the receipt, then commit the attempt's terminal decision 'complete' (create-once). A finalizer that
+    loses the race to an interruption commits nothing; its staged receipt then quarantines the match."""
     _write_once(attempt.path / 'receipt.json', receipt)
-    _release(attempt)
+    _commit(attempt.path, dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number, decision='complete',
+                               staged_sha256=_file_sha(attempt.path / 'receipt.json')))
     return receipt
 
 
 def fail_attempt(attempt, error):
-    """Record why the attempt failed (immutable) and release the match; a failed match is not rerun."""
-    _owned(attempt)
+    """Stage why the attempt failed, commit 'failed', and record a refusal entry: a failed match is never rerun until a
+    person clears it (v2_gate_refusal.clearing_instruction)."""
     _write_once(attempt.path / 'failure.json', dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number,
                                                     error=type(error).__name__, message=str(error)[:4000]))
-    _release(attempt)
+    _commit(attempt.path, dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number, decision='failed',
+                               staged_sha256=_file_sha(attempt.path / 'failure.json')))
+    refusals = attempt.match_dir / 'refusals'
+    refusals.mkdir(exist_ok=True)
+    _write_once(refusals / f'{attempt.path.name}-failed.json',
+                dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number, error=type(error).__name__))
+
+
+def classify_interruption(match_dir, number, evidence):
+    """The classifier's side of the race: commit attempt ``number``'s terminal decision 'interrupted' from cluster
+    evidence bound to its start record's pod UID. Refused when the evidence is not eligible, when anything is already
+    staged, or when a decision is already committed. Run only where the match lock is free (its holder is gone)."""
+    match_dir = Path(match_dir)
+    path = match_dir / f'attempt-{number:04d}'
+    start = _read(path / 'start.json')
+    if type(start) is not dict or set(start) != set(START_KEYS) or not _eligible_interruption(evidence, start):
+        raise DeclaredEvaluationError(f'{path.name}: not eligible interruption evidence for its original pod')
+    if any((path / name).exists() for name in ('receipt.json', 'failure.json')):
+        raise DeclaredEvaluationError(f'{path.name}: an outcome is staged; this attempt stops for a person')
+    _commit(path, dict(schema=ATTEMPT_SCHEMA, attempt=number, decision='interrupted', evidence=dict(evidence)))
 
 
 def _score(games, cells, first_cluster, cap, block):
@@ -936,32 +1023,28 @@ _RECEIPT_KEYS = ('attempt', 'candidate', 'clusters', 'declared_games', 'games', 
 
 
 def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, world=None, sides=None):
-    """The match's completed receipt, re-admitted as evidence against the EXPECTED match the caller reconstructed (its
-    schedule, cap and scorer), never against the receipt's own: the attempt chain is only interrupted attempts before
-    one complete last attempt (a failed attempt ends the match), the receipt carries every field with its identity,
-    cap, scorer, clusters and (when given) world and sides (candidate snapshot, opponent record) equal to the expected
-    ones, and its result re-scores from its terminals checked cell by cell. None when no attempt is complete."""
+    """The match's completed receipt, re-admitted at CONSUMPTION as evidence against the EXPECTED match the caller
+    reconstructed (schedule, cap, scorer, world, sides), never against the receipt's own: the whole attempt chain is
+    revalidated (interrupted attempts with committed eligible interruptions before one committed complete last attempt;
+    contradictory evidence quarantines the match), the committed decision names exactly the staged receipt, the
+    receipt carries every field, and its result re-scores from its terminals checked cell by cell. None while no
+    attempt is complete; a failed or quarantined match refuses."""
     match_dir = Path(match_dir)
     if not match_dir.is_dir():
         return None
-    attempts = _attempts(match_dir)
-    states = [_attempt_state(path) for _, path in attempts]
-    if 'failed' in states:
-        raise DeclaredEvaluationError(f'match {match_dir.name}: attempt {states.index("failed") + 1} failed; a failed '
-                                      f'match is never reused or rerun')
-    if 'complete' not in states:
+    chain = _chain(match_dir, identity)
+    if not chain or chain[-1][3] in (None, 'interrupted'):
         return None
-    number = states.index('complete') + 1
-    if number != len(states) or any(state != 'interrupted' for state in states[:-1]):
-        raise DeclaredEvaluationError(f'match {match_dir.name}: the attempt chain is not interrupted attempts before '
-                                      f'one complete last attempt')
-    path = attempts[-1][1]
-    receipt, start = _read(path / 'receipt.json'), _read(path / 'start.json')
+    number, path, start, decision = chain[-1]
+    if decision == 'failed':
+        raise DeclaredEvaluationError(f'match {match_dir.name}: attempt {number} failed; a failed match is never '
+                                      f'reused or rerun without a person')
+    receipt = _read(path / 'receipt.json')
     clusters = [first_cluster, first_cluster + len({cell.offset for cell in cells})]
-    if (type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS) or type(start) is not dict
+    if (type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS)
             or receipt['schema'] != DECLARED_RECEIPT_SCHEMA or receipt['identity'] != identity
-            or start.get('identity') != identity or receipt['attempt'] != dict(number=number, owner=start.get('owner'))
-            or receipt['max_requests'] != cap or type(receipt['max_requests']) is not int
+            or receipt['attempt'] != dict(number=number, owner=start['owner'])
+            or type(receipt['max_requests']) is not int or receipt['max_requests'] != cap
             or receipt['scorer'] != block or receipt['clusters'] != clusters
             or (world is not None and receipt['world'] != world)
             or (sides is not None and (receipt['candidate'], receipt['opponent']) != sides)):
@@ -1050,18 +1133,51 @@ def _refuse_law_prior_override(source_hash):
                                       'run\'s belief source; the declared route never uses one')
 
 
+def _admit(request, dispatch, opponent, config_ref, *, expected, plan_document, panel_id, bank_sha256):
+    """Admission of one roster match, before any cache lookup or gameplay: the anchor, the run declaration, the plan's
+    roster entry, cap and scorer, the config, the registered bank's panel slice, and both committed live snapshots."""
+    from pokezero import v5_deferred_evaluation as deferred
+    from .eval_scorer import ScorerSpec
+    anchor = None if opponent is None else deferred.read_owned_milestone(opponent)
+    if anchor is not None and ((anchor.run_directory, anchor.declaration_sha256)
+                               != (request.run_directory, request.declaration_sha256)
+                               or anchor.declared_games >= request.declared_games):
+        raise DeclaredEvaluationError('declared evaluation: an anchor is an earlier milestone of the same run')
+    declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
+    if _declarations(declaration, context='run declaration') == (None, None):
+        raise DeclaredEvaluationError('an undeclared run is evaluated by the original panels, never by evaluate_declared')
+    panel, cap, block, plan_bank = _plan_match(plan_document, panel_id, request.declared_games,
+                                               None if anchor is None else anchor.declared_games)
+    ScorerSpec.from_plan(block)   # refuse a malformed scorer before anything is built
+    config = config_ref.document()
+    if type(config) is not dict or set(config) != set(DECLARED_CONFIG_KEYS) or config['schema'] != DECLARED_CONFIG_SCHEMA:
+        raise DeclaredEvaluationError(f'declared evaluation: the config carries exactly {list(DECLARED_CONFIG_KEYS)}')
+    bank, first, _ = _bank_slice(Path(_artifact(config['bank']).path).read_bytes(), bank_sha256=bank_sha256,
+                                 plan_bank=plan_bank, set_source=expected['set_source'],
+                                 ruleset_tree=expected['compiled_tree_sha256'], panel_start=panel['cluster_start'],
+                                 panel_stop=panel['cluster_stop'])
+    sides = _recheck_sides(request, anchor)
+    admitted = dict(panel=panel_id, cap=cap, scorer=block, clusters=[first, first + len(bank)], sides=list(sides))
+    return SimpleNamespace(anchor=anchor, declaration=declaration, cap=cap, block=block, bank=bank, first=first,
+                           cells=schedule(bank), sides=sides, config=config,
+                           sha256=hashlib.sha256(_canon(admitted).encode()).hexdigest())
+
+
 def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_document, panel_id, bank_sha256,
-                      source_sha, batch_size, owner, opponent=None, bindings=None, reclaim=None, progress=None):
+                      source_sha, batch_size, owner, pod_uid, opponent=None, bindings=None, progress=None):
     """One declared roster match: the candidate milestone ``dispatch`` on panel ``panel_id`` of the plan, against max
     damage (``opponent`` None) or the panel's registered earlier milestone of the same run (``opponent``, its
     dispatch), on the panel's slice of the registered bank (``bank_sha256``, from the caller's registration), capped
     and scored as the plan states.
 
-    INTERIM: ``plan_document`` is the plan as a plain document until the verified plan reader's handle replaces it;
-    the attempt protocol here is not yet mutually exclusive. ``bindings`` (name -> sha256) are the caller's authority
-    digests recorded with the match identity. The match writes only under ``match_dir``, never under the training
-    run."""
-    import jax
+    A complete match is re-admitted (the same admission, then the whole chain and receipt at consumption) and returned,
+    with no attempt created; a re-admission failure is recorded under readmissions/. Otherwise the next attempt is
+    opened (its start record before admission), admitted, played and committed with one terminal decision.
+
+    INTERIM: ``plan_document`` is the plan as a plain document until the verified plan reader's handle replaces it,
+    and the match lock is not yet taken here. ``owner`` is the launcher run name and ``pod_uid`` this pod's UID.
+    ``bindings`` (name -> sha256) are the caller's authority digests recorded with the match identity. The match
+    writes only under ``match_dir``, never under the training run."""
     from pokezero import set_source as declared_source, v5_deferred_evaluation as deferred
     start = time.perf_counter()
     expected = _expected(expectations)   # read and checked once; everything below reads this dict
@@ -1075,74 +1191,71 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_doc
         raise DeclaredEvaluationError('declared evaluation: the batch size is a positive bounded int')
     if type(source_sha) is not str or not re.fullmatch(r'[0-9a-f]{40}', source_sha):
         raise DeclaredEvaluationError('declared evaluation: the engine source is a 40-hex commit str')
+    if type(panel_id) is not str or not _hex(bank_sha256):
+        raise DeclaredEvaluationError('declared evaluation: the panel is a str and the bank digest a sha256 hex str')
     request = deferred.read_owned_milestone(dispatch)
     match_dir = Path(match_dir).resolve()
     if match_dir.is_relative_to(request.run_directory):
         raise ValueError('write evaluation receipts outside the immutable training root')
-    anchor = None if opponent is None else deferred.read_owned_milestone(opponent)
-    if anchor is not None and ((anchor.run_directory, anchor.declaration_sha256)
-                               != (request.run_directory, request.declaration_sha256)
-                               or anchor.declared_games >= request.declared_games):
-        raise DeclaredEvaluationError('declared evaluation: an anchor is an earlier milestone of the same run')
-    declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
-    if _declarations(declaration, context='run declaration') == (None, None):
-        raise DeclaredEvaluationError('an undeclared run is evaluated by the original panels, never by evaluate_declared')
-    panel, cap, block, plan_bank = _plan_match(plan_document, panel_id, request.declared_games,
-                                               None if anchor is None else anchor.declared_games)
-    from .eval_scorer import ScorerSpec
-    ScorerSpec.from_plan(block)   # refuse a malformed scorer before anything is built
-    config = config_ref.document()
-    if type(config) is not dict or set(config) != set(DECLARED_CONFIG_KEYS) or config['schema'] != DECLARED_CONFIG_SCHEMA:
-        raise DeclaredEvaluationError(f'declared evaluation: the config carries exactly {list(DECLARED_CONFIG_KEYS)}')
-    bank, first, _ = _bank_slice(Path(_artifact(config['bank']).path).read_bytes(), bank_sha256=bank_sha256,
-                                 plan_bank=plan_bank, set_source=expected['set_source'],
-                                 ruleset_tree=expected['compiled_tree_sha256'], panel_start=panel['cluster_start'],
-                                 panel_stop=panel['cluster_stop'])
-    cells = schedule(bank)
     identity = dict(dispatch_sha256=dispatch.sha256, opponent_dispatch_sha256=None if opponent is None else
                     opponent.sha256, config_sha256=config_ref.sha256, bank_sha256=bank_sha256, panel=panel_id,
                     engine_source_sha=source_sha, precision='float32', batch_size=batch_size,
                     expectations=dict(expected), bindings=bindings)
-    sides = _recheck_sides(request, anchor)
-    try:
-        receipt = scored_attempt(match_dir, identity, cells=cells, first_cluster=first, cap=cap, block=block,
-                                 sides=sides)
-    except ValueError as error:
-        if match_dir.is_dir():
+    admit = partial(_admit, request, dispatch, opponent, config_ref, expected=expected, plan_document=plan_document,
+                    panel_id=panel_id, bank_sha256=bank_sha256)
+    chain = _chain(match_dir, identity) if match_dir.is_dir() else []
+    if chain and chain[-1][3] == 'complete':
+        try:
+            match = admit()
+            receipt = scored_attempt(match_dir, identity, cells=match.cells, first_cluster=match.first, cap=match.cap,
+                                     block=match.block, sides=match.sides)
+            if _recheck_sides(request, match.anchor) != match.sides:
+                raise DeclaredEvaluationError('declared evaluation: a milestone changed while its receipt was '
+                                              're-admitted')
+        except ValueError as error:
             _record_readmission_failure(match_dir, error)
-        raise
-    if receipt is not None:
-        if _recheck_sides(request, anchor) != sides:
-            raise DeclaredEvaluationError('declared evaluation: a milestone changed while its receipt was re-admitted')
+            raise
         return receipt
-    if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
-        raise ValueError('the panel runner requires one GPU')
-    world = _declared_prepare(config, expected, declaration)
-    cache = _TableCache(_compile_declared_tables)
-    candidate = _declared_actor(request, world, cache, role='candidate')
-    rival = _max_damage_side(world) if anchor is None else _declared_actor(anchor, world, cache, role='anchor')
-    execute = _declared_batch(world, candidate, rival, max_requests=cap)
-    arrays, gender_policy = _decode(bank, metadata=world.metadata, show=world.show)
-    attempt = begin_attempt(match_dir, identity, owner=owner, reclaim=reclaim)
+    attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
     try:
-        outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch_size,
-                         progress=progress)
-        games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
-                      winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
-        result = _score(games, cells, first, cap, block)
-        if _recheck_sides(request, anchor) != sides or candidate.snapshot != sides[0] or (
-                anchor is not None and rival.snapshot != sides[1]['snapshot']):
-            raise DeclaredEvaluationError('declared evaluation: a milestone changed during the match')
-        elapsed = time.perf_counter() - start
-        receipt = dict(schema=DECLARED_RECEIPT_SCHEMA, identity=identity,
-                       attempt=dict(number=attempt.number, owner=owner), declared_games=request.declared_games,
-                       candidate=sides[0], opponent=sides[1], world=world.identity, max_requests=cap,
-                       clusters=[first, first + len(bank)], scorer=block, games=games, result=result,
-                       wall_seconds=elapsed, gpu_seconds=elapsed)
+        match = admit()
+        record_admission(attempt, match.sha256)
+        receipt = _play_declared(match, request, expected, identity, attempt, batch_size, progress, start)
     except Exception as error:
         fail_attempt(attempt, error)
         raise
-    return finish_attempt(attempt, receipt)
+    finish_attempt(attempt, receipt)
+    return scored_attempt(match_dir, identity, cells=match.cells, first_cluster=match.first, cap=match.cap,
+                          block=match.block, world=receipt['world'], sides=match.sides)
+
+
+def _play_declared(match, request, expected, identity, attempt, batch_size, progress, start):
+    """Build the declared world and both sides, play the admitted schedule and return the receipt, after both sides
+    are rechecked live and committed right before it is published."""
+    import jax
+    if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
+        raise ValueError('the panel runner requires one GPU')
+    anchor, cells, first = match.anchor, match.cells, match.first
+    world = _declared_prepare(match.config, expected, match.declaration)
+    cache = _TableCache(_compile_declared_tables)
+    candidate = _declared_actor(request, world, cache, role='candidate')
+    rival = _max_damage_side(world) if anchor is None else _declared_actor(anchor, world, cache, role='anchor')
+    execute = _declared_batch(world, candidate, rival, max_requests=match.cap)
+    arrays, gender_policy = _decode(match.bank, metadata=world.metadata, show=world.show)
+    outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch_size,
+                     progress=progress)
+    games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
+                  winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
+    result = _score(games, cells, first, match.cap, match.block)
+    if _recheck_sides(request, anchor) != match.sides or candidate.snapshot != match.sides[0] or (
+            anchor is not None and rival.snapshot != match.sides[1]['snapshot']):
+        raise DeclaredEvaluationError('declared evaluation: a milestone changed during the match')
+    elapsed = time.perf_counter() - start
+    return dict(schema=DECLARED_RECEIPT_SCHEMA, identity=identity,
+                attempt=dict(number=attempt.number, owner=attempt.owner), declared_games=request.declared_games,
+                candidate=match.sides[0], opponent=match.sides[1], world=world.identity, max_requests=match.cap,
+                clusters=[first, first + len(match.bank)], scorer=match.block, games=games, result=result,
+                wall_seconds=elapsed, gpu_seconds=elapsed)
 
 
 def main(argv=None):

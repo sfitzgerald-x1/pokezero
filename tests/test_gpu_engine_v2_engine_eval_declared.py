@@ -55,7 +55,8 @@ def _plan(**engine_overrides):
     return dict(in_engine=engine, bank_e=dict(bank_sha256='b' * 64))
 
 
-PLAN_ARGS = dict(plan_document=_plan(), panel_id='P-MAX', bank_sha256='b' * 64)
+UID = '12345678-90ab-cdef-1234-567890abcdef'
+PLAN_ARGS = dict(plan_document=_plan(), panel_id='P-MAX', bank_sha256='b' * 64, pod_uid=UID)
 
 
 def _registered(*revisions):
@@ -377,7 +378,8 @@ class RoutingTests(unittest.TestCase):
     def test_the_declared_path_reads_no_champion(self):
         tree = ast.parse(inspect.getsource(runner))
         declared = {'evaluate_declared', '_declared_prepare', '_declared_actor', '_declared_batch', '_max_damage_side',
-                    '_compile_declared_tables', '_v5_opponent', '_verify_world', '_world_identity'}
+                    '_compile_declared_tables', '_v5_opponent', '_verify_world', '_world_identity', '_admit',
+                    '_play_declared', '_bank_slice', '_plan_match', '_recheck_sides', '_committed_snapshot'}
         found = {}
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name in declared:
@@ -776,7 +778,17 @@ class FinalRecheckTests(unittest.TestCase):
                                          owner='unit')
 
 
+def _evidence(uid=UID, **overrides):
+    evidence = dict(pod_uid=uid, pod_phase='Failed', disruption_reason='PreemptionByScheduler',
+                    container_exit_code=137, container_reason='Error', raw_sha256='e' * 64)
+    evidence.update(overrides)
+    return evidence
+
+
 class AttemptTests(unittest.TestCase):
+    """Numbered attempts created once, each ended by ONE create-once terminal decision contested by the finalizer and
+    the interruption classifier; the chain revalidated at consumption; contradictions quarantine the match."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -784,6 +796,9 @@ class AttemptTests(unittest.TestCase):
         self.identity = dict(dispatch_sha256='a' * 64, config='unit')
         self.cells = runner.schedule(_rows())
         self.world = dict(ruleset_sha256='1' * 64)
+
+    def open(self, owner='job-1', uid=UID):
+        return runner.open_attempt(self.match, self.identity, owner=owner, pod_uid=uid)
 
     def receipt(self, attempt, games=None, **overrides):
         games = _games(self.cells) if games is None else games
@@ -801,75 +816,142 @@ class AttemptTests(unittest.TestCase):
         return runner.scored_attempt(self.match, self.identity if identity is None else identity, **values)
 
     def test_a_complete_attempt_is_immutable_scored_and_never_rerun(self):
-        attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
+        attempt = self.open()
         self.assertEqual((attempt.number, attempt.path.name), (1, 'attempt-0001'))
-        self.assertTrue((self.match / runner.OWNER_FILE).exists())
+        start = json.loads((attempt.path / 'start.json').read_bytes())
+        self.assertEqual((start['owner'], start['pod_uid']), ('job-1', UID))
         self.assertIsNone(self.scored())
+        runner.record_admission(attempt, 'f' * 64)
         runner.finish_attempt(attempt, self.receipt(attempt))
-        self.assertFalse((self.match / runner.OWNER_FILE).exists())
-        self.assertEqual(stat.S_IMODE(os.stat(attempt.path / 'receipt.json').st_mode), 0o444)
+        decision = json.loads((attempt.path / runner.TERMINAL).read_bytes())
+        self.assertEqual(decision['decision'], 'complete')
+        for name in ('receipt.json', runner.TERMINAL, 'start.json', 'admission.json'):
+            self.assertEqual(stat.S_IMODE(os.stat(attempt.path / name).st_mode), 0o444)
         self.assertEqual(self.scored()['attempt'], dict(number=1, owner='job-1'))
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'never rerun after a complete'):
-            runner.begin_attempt(self.match, self.identity, owner='job-2')
-        self.assertFalse((self.match / runner.OWNER_FILE).exists())
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 is complete'):
+            self.open('job-2')
 
-    def test_an_overlapping_owner_is_refused(self):
-        runner.begin_attempt(self.match, self.identity, owner='job-1')
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, "owned by 'job-1'; an overlapping job"):
-            runner.begin_attempt(self.match, self.identity, owner='job-2')
-        self.assertEqual(sorted(p.name for p in self.match.iterdir()), ['attempt-0001', runner.OWNER_FILE])
-
-    def test_an_interrupted_attempt_is_kept_marked_and_never_merged(self):
-        first = runner.begin_attempt(self.match, self.identity, owner='job-1')   # the job dies here
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, "owned by 'job-1', not by 'job-9'"):
-            runner.begin_attempt(self.match, self.identity, owner='job-2', reclaim='job-9')
-        second = runner.begin_attempt(self.match, self.identity, owner='job-2', reclaim='job-1')
+    def test_an_open_attempt_blocks_the_next_until_its_interruption_is_committed(self):
+        self.open()
+        for owner in ('job-1', 'job-2'):
+            with self.subTest(owner=owner), self.assertRaisesRegex(runner.DeclaredEvaluationError,
+                                                                   'needs its committed eligible interruption'):
+                self.open(owner)
+        runner.classify_interruption(self.match, 1, _evidence())
+        second = self.open('job-2')
         self.assertEqual(second.number, 2)
-        self.assertTrue((first.path / 'start.json').exists())
-        marker = json.loads((first.path / 'interrupted.json').read_bytes())
-        self.assertEqual((marker['attempt'], marker['next_attempt']), (1, 2))
-        self.assertEqual(json.loads((second.path / 'start.json').read_bytes())['reclaimed_from'], 'job-1')
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no longer owned'):
-            runner.finish_attempt(first, self.receipt(first, _games(self.cells, winner=1)))   # the old job, late
+        self.assertTrue((self.match / 'attempt-0001' / 'start.json').exists())   # kept, never merged
+
+    def test_two_apparent_holders_cannot_both_create_an_attempt(self):
+        with mock.patch.object(runner, '_chain', return_value=[]):
+            self.open('job-1')
+            with self.assertRaises(FileExistsError):
+                self.open('job-2')
+        self.assertEqual(sorted(p.name for p in self.match.iterdir()), ['attempt-0001'])
+
+    def test_interruption_first_then_the_finalizer_commits_nothing_and_the_match_is_quarantined(self):
+        attempt = self.open()
+        runner.classify_interruption(self.match, 1, _evidence())
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'already committed'):
+            runner.finish_attempt(attempt, self.receipt(attempt))
+        self.assertEqual(json.loads((attempt.path / runner.TERMINAL).read_bytes())['decision'], 'interrupted')
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
+            self.scored()
+        self.assertTrue((self.match / runner.QUARANTINE).exists())
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
+            self.open('job-2')
+
+    def test_finalizer_first_then_the_classifier_commits_nothing(self):
+        attempt = self.open()
+        runner.finish_attempt(attempt, self.receipt(attempt))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'outcome is staged'):
+            runner.classify_interruption(self.match, 1, _evidence())
+        self.assertEqual(self.scored()['attempt']['number'], 1)
+
+    def test_a_late_publication_after_the_successor_completed_quarantines_both(self):
+        first = self.open()
+        runner.classify_interruption(self.match, 1, _evidence())
+        second = self.open('job-2')
         runner.finish_attempt(second, self.receipt(second))
-        scored = self.scored()
-        self.assertEqual((scored['attempt']['number'], scored['games']), (2, _games(self.cells)))
-        self.assertFalse((first.path / 'receipt.json').exists())
+        self.assertEqual(self.scored()['attempt']['number'], 2)   # released
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'already committed'):
+            runner.finish_attempt(first, self.receipt(first, _games(self.cells, winner=1)))   # the stale writer
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
+            self.scored()   # revalidated at consumption: neither score is admissible
+        record = json.loads((self.match / runner.QUARANTINE).read_bytes())
+        self.assertEqual(record['attempts'], ['attempt-0001', 'attempt-0002'])
+        self.assertTrue((first.path / 'receipt.json').exists() and (second.path / 'receipt.json').exists())
 
-    def test_reclaiming_needs_an_owner(self):
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'nothing to reclaim'):
-            runner.begin_attempt(self.match, self.identity, owner='job-2', reclaim='job-1')
-        with self.assertRaises(runner.DeclaredEvaluationError):
-            runner.begin_attempt(self.match, self.identity, owner='job-1', reclaim='job-1')
-        for owner in ('', 'a b', 'x' * 129, None):
-            with self.subTest(owner=owner), self.assertRaises(runner.DeclaredEvaluationError):
-                runner.begin_attempt(self.match, self.identity, owner=owner)
+    def test_only_eligible_evidence_for_the_original_pod_classifies_an_interruption(self):
+        self.open()
+        for label, evidence in {'another pod': _evidence(uid='00000000-0000-0000-0000-000000000000'),
+                                'NotReady only': _evidence(pod_phase='Running', disruption_reason='NodeNotReady'),
+                                'a clean exit': _evidence(container_exit_code=0),
+                                'an unclassified reason': _evidence(disruption_reason='OOMKilled'),
+                                'a bool exit code': _evidence(container_exit_code=True),
+                                'a missing field': {k: v for k, v in _evidence().items() if k != 'raw_sha256'},
+                                'no evidence': None}.items():
+            with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible'):
+                runner.classify_interruption(self.match, 1, evidence)
+        self.assertFalse((self.match / 'attempt-0001' / runner.TERMINAL).exists())
+        runner.classify_interruption(self.match, 1, _evidence(container_exit_code=None))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'already committed'):
+            runner.classify_interruption(self.match, 1, _evidence())
 
-    def test_a_failed_attempt_ends_the_match_and_no_later_receipt_is_admitted(self):
-        attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
+    def test_a_failed_attempt_stops_the_match_for_a_person(self):
+        from pokezero import v2_gate_refusal
+        attempt = self.open()
         runner.fail_attempt(attempt, ValueError('engine refused seed 5'))
         failure = json.loads((attempt.path / 'failure.json').read_bytes())
         self.assertEqual((failure['error'], failure['message']), ('ValueError', 'engine refused seed 5'))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 failed'):
             self.scored()
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 is failed'):
-            runner.begin_attempt(self.match, self.identity, owner='job-2')
-        # a later complete attempt written beside the failure is still refused
+        with self.assertRaises(v2_gate_refusal.UnclearedRefusal):
+            self.open('job-2')
+        self.assertEqual(v2_gate_refusal.uncleared_entries(self.match), ['attempt-0001-failed.json'])
+
+    def test_partial_and_contradictory_publications(self):
+        # an unclassified predecessor
+        first = self.open()
         later = self.match / 'attempt-0002'
         later.mkdir()
-        runner._write_once(later / 'start.json', dict(identity=self.identity, owner='job-2'))
-        runner._write_once(later / 'receipt.json', self.receipt(runner.Attempt(self.match, later, 2, 'job-2')))
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 failed'):
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'start record'):
+            self.scored()
+        runner._write_once(later / 'start.json', json.loads((first.path / 'start.json').read_bytes()) | dict(attempt=2))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no committed interruption'):
             self.scored()
 
+    def test_a_complete_attempt_followed_by_another_quarantines(self):
+        first = self.open()
+        runner.finish_attempt(first, self.receipt(first))
+        later = self.match / 'attempt-0002'
+        later.mkdir()
+        runner._write_once(later / 'start.json', json.loads((first.path / 'start.json').read_bytes()) | dict(attempt=2))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
+            self.scored()
+
+    def test_a_decision_that_is_not_its_staging_quarantines(self):
+        attempt = self.open()
+        receipt = self.receipt(attempt)
+        runner.finish_attempt(attempt, receipt)
+        self.rewrite(attempt, dict(receipt, wall_seconds=2.0))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
+            self.scored()
+
+    def test_a_start_record_is_exact(self):
+        for owner, uid in (('', UID), ('job 1', UID), ('job-1', 'not-a-uid'), ('job-1', None), (None, UID)):
+            with self.subTest(owner=owner, uid=uid), self.assertRaises(runner.DeclaredEvaluationError):
+                self.open(owner, uid)
+        self.assertFalse(self.match.exists() and any(self.match.iterdir()))
+
     def test_an_attempt_of_another_identity_is_refused(self):
-        attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
+        attempt = self.open()
         runner.finish_attempt(attempt, self.receipt(attempt))
         other = dict(self.identity, config='other')
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not a receipt of this expected match'):
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'different evaluator or milestone'):
             self.scored(other)
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'different evaluator or milestone'):
-            runner.begin_attempt(self.match, other, owner='job-2')
+            runner.open_attempt(self.match, other, owner='job-2', pod_uid=UID)
 
     def rewrite(self, attempt, receipt):
         path = attempt.path / 'receipt.json'
@@ -877,47 +959,55 @@ class AttemptTests(unittest.TestCase):
         path.write_text(json.dumps(receipt))
 
     def test_a_receipt_must_rescore_from_its_terminals(self):
-        attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
-        receipt = self.receipt(attempt)
+        attempt = self.open()
+        receipt = self.receipt(attempt, result=dict(self.receipt(attempt)['result'], total=0))
         runner.finish_attempt(attempt, receipt)
-        self.rewrite(attempt, dict(receipt, games=[dict(g, winner=g['seat']) for g in receipt['games']]))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'does not re-score'):
             self.scored()
 
     def test_a_receipt_is_readmitted_only_against_the_expected_match(self):
-        attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
-        receipt = self.receipt(attempt)
-        runner.finish_attempt(attempt, receipt)
         two_games = _games(self.cells)[:2]
-        for label, changed, expected in (
-                ('a two-game receipt for a two-cluster match', dict(receipt, games=two_games, clusters=[10, 11]), {}),
-                ('its own smaller cluster range', dict(receipt, clusters=[10, 11]), {}),
-                ('another cap', dict(receipt, max_requests=CAP + 1), {}),
-                ('a bool cap', receipt, dict(cap=True)),
-                ('another scorer', dict(receipt, scorer=dict(BLOCK, bootstrap_seed=8)), {}),
-                ('another world', dict(receipt, world=dict(ruleset_sha256='2' * 64)), {}),
-                ('no world', {k: v for k, v in receipt.items() if k != 'world'}, {}),
-                ('no candidate snapshot', {k: v for k, v in receipt.items() if k != 'candidate'}, {}),
-                ('no opponent', {k: v for k, v in receipt.items() if k != 'opponent'}, {}),
-                ('another attempt owner', dict(receipt, attempt=dict(number=1, owner='job-9')), {}),
-                ('an extra field', dict(receipt, note=1), {}),
-                ('a longer expected schedule', receipt, dict(cells=runner.schedule(_rows(3)))),
-                ('another seed schedule', receipt, dict(cells=runner.schedule(_rows(seed=200)))),
-                ('another candidate snapshot', receipt, dict(sides=(dict(path='other'), dict(kind='max_damage')))),
-                ('another opponent', receipt, dict(sides=(dict(path='unit'), dict(kind='run_milestone'))))):
-            self.rewrite(attempt, changed)
-            with self.subTest(label=label), self.assertRaises(ValueError):
-                self.scored(**expected)
-        self.rewrite(attempt, receipt)
-        self.assertEqual(self.scored()['result'], receipt['result'])
-        self.assertEqual(self.scored(sides=(dict(path='unit'), dict(kind='max_damage')))['result'], receipt['result'])
+        for label, change, expected in (
+                ('a two-game receipt for a two-cluster match', dict(games=two_games, clusters=[10, 11]), {}),
+                ('its own smaller cluster range', dict(clusters=[10, 11]), {}),
+                ('another cap', dict(max_requests=CAP + 1), {}),
+                ('a bool cap', {}, dict(cap=True)),
+                ('another scorer', dict(scorer=dict(BLOCK, bootstrap_seed=8)), {}),
+                ('another world', dict(world=dict(ruleset_sha256='2' * 64)), {}),
+                ('no world', dict(world=None, _drop='world'), {}),
+                ('no candidate snapshot', dict(_drop='candidate'), {}),
+                ('another attempt owner', dict(attempt=dict(number=1, owner='job-9')), {}),
+                ('an extra field', dict(note=1), {}),
+                ('a longer expected schedule', {}, dict(cells=runner.schedule(_rows(3)))),
+                ('another seed schedule', {}, dict(cells=runner.schedule(_rows(seed=200)))),
+                ('another candidate snapshot', {}, dict(sides=(dict(path='other'), dict(kind='max_damage')))),
+                ('another opponent', {}, dict(sides=(dict(path='unit'), dict(kind='run_milestone'))))):
+            with self.subTest(label=label):
+                match = self.match.parent / f'm-{abs(hash(label))}'
+                attempt = runner.open_attempt(match, self.identity, owner='job-1', pod_uid=UID)
+                change = dict(change)
+                drop = change.pop('_drop', None)
+                receipt = self.receipt(attempt, **change)
+                if drop:
+                    receipt.pop(drop)
+                runner.finish_attempt(attempt, receipt)
+                values = dict(cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK, world=self.world)
+                values.update(expected)
+                with self.assertRaises(ValueError):
+                    runner.scored_attempt(match, self.identity, **values)
+        attempt = self.open()
+        runner.finish_attempt(attempt, self.receipt(attempt))
+        self.assertEqual(self.scored(sides=(dict(path='unit'), dict(kind='max_damage')))['attempt']['number'], 1)
 
     def test_attempts_are_numbered_consecutively(self):
         self.match.mkdir()
         (self.match / 'attempt-0002').mkdir()
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'numbered consecutively'):
-            runner.begin_attempt(self.match, self.identity, owner='job-1')
-        self.assertFalse((self.match / runner.OWNER_FILE).exists())
+            self.open()
+        (self.match / 'attempt-0002').rmdir()
+        (self.match / 'attempt-x').mkdir()
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'numbered consecutively'):
+            self.open()
 
 
 if __name__ == '__main__':
