@@ -46,6 +46,9 @@ class TeacherCollectionTests(unittest.TestCase):
                 catalog.vocabulary,checkpoint_sha256=catalog.checkpoint_sha256,feature_masks=catalog.masks.__dict__)
             runtime['catalog']=catalog
             stack.enter_context(patch.object(self.f.fixture.f,'catalog',catalog))
+            rebound_census=c.source_variant_census(rebound_src)
+            config=replace(config,label_vocabulary=replace(config.label_vocabulary,
+                source_binding_sha256=rebound_census['source_rows_sha256']))
         masks=dict(catalog.masks.__dict__)
         learner_meta={'weights_archive_sha256':'a'*64}
         set_source.write_declaration(learner_meta,'sets-24c80eef')
