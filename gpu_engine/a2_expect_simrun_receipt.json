@@ -1,46 +1,209 @@
 {
  "schema": "pokezero.a2.expect_simrun_receipt.v1",
- "commit": "cba4c8961aa70659559fe21ea2d48857d394659a",
- "archive_sha256": "8a3de63e5052412d0543fdca8f5a6cfca1824b6f2dd631afcc025da0095209d4",
+ "commit": "d765c7d4141312967171e327071aec7d2af5b04e",
+ "archive_sha256": "db4668868d59eee7c6ddbd1bd772eb4f3e81843de1e359c49c06a98c66f7248a",
  "simulator_heads": {
-  "december": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+  "december": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "root": "verified December root"
  },
- "command": "python -m gpu_engine.a2_belief_simcheck --out OUT/belief; python -m gpu_engine.a2_expect_simrun --out OUT/all",
+ "command": "python -m gpu_engine.a2_belief_simcheck --out OUT/belief --dump; python -m gpu_engine.a2_expect_simrun --out OUT/all",
  "exit_status": 0,
  "summary": {
   "expect_simrun": {
    "schema": "pokezero.a2.expect_simrun.v1",
    "simulator": "24c80eef",
-   "cases": 64,
+   "cases": 66,
    "counts": {
-    "MATCH": 1376,
+    "MATCH": 1392,
     "DIFF": 0,
-    "UNCHECKED": 150,
+    "UNCHECKED": 182,
     "NO_BOUNDARY": 0
    },
    "failing_cases": []
   },
   "belief_simcheck": {
    "counts": {
-    "MATCH": 150,
+    "MATCH": 182,
     "DIFF": 0
    }
   },
   "expectation_files_in_scenario_dirs": 0,
-  "duplicate_species_in_a2_witnesses": 0
+  "law3_conflict_strikes": {
+   "a2_belief_law3_conflict": {
+    "verdicts": [
+     "off-model-drop"
+    ],
+    "law_posterior": {
+     "token": 23,
+     "support": [
+      0,
+      1
+     ],
+     "weights": {
+      "0": 0.5,
+      "1": 0.5
+     },
+     "prior": {
+      "64": 0.5,
+      "65": 0.5
+     },
+     "prior_valid_count": 2,
+     "support_count": 2,
+     "reason": 0,
+     "conflict": 1
+    },
+    "observed": 258,
+    "recorded": [
+     172,
+     172
+    ],
+    "counts": [
+     0,
+     0
+    ],
+    "by_roll": [
+     [
+      172,
+      174,
+      176,
+      178,
+      180,
+      182,
+      184,
+      186,
+      188,
+      190,
+      192,
+      194,
+      196,
+      198,
+      200,
+      203
+     ],
+     [
+      172,
+      174,
+      176,
+      178,
+      180,
+      182,
+      184,
+      186,
+      188,
+      190,
+      192,
+      194,
+      196,
+      198,
+      200,
+      203
+     ]
+    ]
+   },
+   "a2_belief_law3_control": {
+    "verdicts": [
+     "admitted"
+    ],
+    "law_posterior": {
+     "token": 23,
+     "support": [
+      2
+     ],
+     "weights": {
+      "2": 1.0
+     },
+     "prior": {
+      "64": 0.3333333432674408,
+      "65": 0.3333333432674408,
+      "66": 0.3333333432674408
+     },
+     "prior_valid_count": 3,
+     "support_count": 1,
+     "reason": 0,
+     "conflict": 0
+    },
+    "observed": 258,
+    "recorded": [
+     172,
+     172,
+     258
+    ],
+    "counts": [
+     0,
+     0,
+     1
+    ],
+    "by_roll": [
+     [
+      172,
+      174,
+      176,
+      178,
+      180,
+      182,
+      184,
+      186,
+      188,
+      190,
+      192,
+      194,
+      196,
+      198,
+      200,
+      203
+     ],
+     [
+      172,
+      174,
+      176,
+      178,
+      180,
+      182,
+      184,
+      186,
+      188,
+      190,
+      192,
+      194,
+      196,
+      198,
+      200,
+      203
+     ],
+     [
+      258,
+      261,
+      264,
+      267,
+      270,
+      273,
+      276,
+      279,
+      282,
+      285,
+      288,
+      291,
+      294,
+      297,
+      300,
+      304
+     ]
+    ]
+   }
+  }
  },
  "outputs": {
   "out/all/a2_expect_simrun.json": {
-   "sha256": "caf6de7bc9df1b7cd724d947d14293112775b7c88e7f15c00ff1d2da85200f60",
-   "bytes": 362887
+   "sha256": "32680abe76144a336732f818fa4d70c11bafa3f5ebcb48c18bb54e36b212bab7",
+   "bytes": 375867
   },
   "out/all/a2_expect_transcripts.json": {
-   "sha256": "a2353dd4a938221f5b87284b3de647239ba9643853583f975ddcf47d9cb49757",
-   "bytes": 368158
+   "sha256": "caf4091ca32627d26e0666578398f3646720374568c08c43d3950d38ab0d55fb",
+   "bytes": 373587
   },
   "out/belief/a2_belief_simcheck.json": {
-   "sha256": "84a3b2ef5e864ceb6e62e582b5b721b598d7282623f9fd086f216c3cb087c842",
-   "bytes": 51542
+   "sha256": "aced8650da002ff090d6c530f0b807953436855f51ab30a488404d40fb124dc2",
+   "bytes": 106644
   }
  }
 }
