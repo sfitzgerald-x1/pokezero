@@ -610,9 +610,14 @@ class EvaluatorTests(unittest.TestCase):
     def test_refuses_a_case_key_without_its_directory(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].update(case='a2_slp_x/base'), 'dir')
 
-    def test_only_debug_lines_may_be_removed(self):
-        self.assert_fails('removed_lines', lambda fx: fx.runs['clean']['pairs'][4].update(removed_line_kinds={'tier': 1}))
+    def test_frozen_removal_list_per_run_kind(self):
+        self.assert_fails('removed_lines', lambda fx: fx.runs['clean']['pairs'][4].update(removed_line_kinds={'-nothing': 1}))
         self.assert_fails('removed_lines', lambda fx: fx.runs['overlay']['meta'].update(removed_line_kinds={'debug': 2, 'win': 1}))
+        rc, v, err = self.run_eval(lambda fx: fx.runs['overlay']['meta'].update(
+            removed_line_kinds={'debug': 2, '-nothing': 3, 'bigerror_ev_limit': 1}))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        self.assert_fails('removed_lines', lambda fx: fx.runs['clean']['meta'].update(removed_line_kinds={'bigerror_ev_limit': 1}))
+        self.assert_fails('removed_lines', lambda fx: fx.runs['overlay']['meta'].update(real_wire=True))
 
     def test_refuses_without_removed_line_counts(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['pairs'][0].pop('removed_line_kinds'), 'removed_line_kinds')

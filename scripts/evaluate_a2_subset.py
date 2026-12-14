@@ -153,13 +153,16 @@ AUTHORED_LAW_ULPS = 4
 BELIEF_READERS = ('D', 'W')
 # The archived frozen plan copies (registration/ACCEPTANCE-PLAN.<sha8>.md) that register the tolerance.
 REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3',
-                          '3a69a71f4ceb9ec7bca4ce98bb649e5bb1a07f12e1b1a6a82dd86fbda6e6945c')
-# The one line kind a Custom Game run may remove (extension 5, note on |debug| lines); counted per pair and per run.
-REMOVABLE_LINE_KINDS = ('debug',)
+                          '3a69a71f4ceb9ec7bca4ce98bb649e5bb1a07f12e1b1a6a82dd86fbda6e6945c',
+                          '070d3483ab4bf44f8d75e4a3ecbcf2f90834c03078b30342e0043af775e5ba14')
+# The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
+# whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
+# bridge pairs only |debug|; the real-wire leg nothing at all.
+REMOVABLE = {'witness': ('debug', '-nothing', 'bigerror_ev_limit'), 'slice': ('debug',), 'real_wire': ()}
 # Every registered section this evaluator relies on, by header prefix; --plan refuses unless its copy has all of them.
 REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addendum A2, extension 2 (', 'A2 extension 3 (',
                           'A2 extension 4 (', 'A2 extension 5 (', 'A2 extension 5, preregistration note (',
-                          'A2 extension 5, note on |debug| lines (')
+                          'A2 extension 5, note on |debug| lines (', 'A2 extension 5(c), note on the frozen removal list (')
 # A1 source facts. 'attract' (bool) against each reader's PublicFacts.active[side].volatiles containing 'attract' (the
 # holder must be that side's active) and the A1 rows' sim bit; 'attract_source' (stable physical index, -1 none)
 # against the A1 hook's rows (a1_source.jsonl: engine_source and sim_source), joined on (case, step, side, physical).
@@ -671,17 +674,22 @@ def check_admitted_positives(runs, expected, v):
 
 
 def check_removed_lines(run, v):
-    """Only |debug| lines may be removed: per run (run.json) and per pair (pairs.jsonl), on every run kind."""
-    def check(where, kinds):
+    """The frozen removal list per run kind: per pair (slice and bridge: |debug| only), and per run (a real-wire run
+    removes nothing; a witness-only run the witness list; a run with slice pairs |debug| only)."""
+    def check(where, kinds, allowed):
         if not isinstance(kinds, dict) or not all(isinstance(n, int) and n >= 0 for n in kinds.values()):
             raise Refuse(f'{run.name}: {where}: removed_line_kinds must be {{kind: count}}')
         for k, n in sorted(kinds.items()):
-            if n and k not in REMOVABLE_LINE_KINDS:v.fail(run.name, 'removed_lines', f'{where}: {n} removed {k!r} line(s)')
+            if n and k not in allowed:v.fail(run.name, 'removed_lines', f'{where}: {n} removed {k!r} line(s)')
     if 'removed_line_kinds' not in run.meta:raise Refuse(f'{run.name}: run.json lacks removed_line_kinds')
-    check('run', run.meta['removed_line_kinds'])
+    real_wire = run.meta.get('real_wire', False)
+    if type(real_wire) is not bool:raise Refuse(f'{run.name}: run.json real_wire must be a bool')
+    bridge = any(k[0] == 'bridge' for k in run.by_key)
+    leg = 'real_wire' if real_wire else 'slice' if bridge else 'witness'
+    check(f'run ({leg})', run.meta['removed_line_kinds'], REMOVABLE[leg])
     for p in run.pairs:
         if 'removed_line_kinds' not in p:raise Refuse(f'{run.name}: pair {p["pair"]} lacks removed_line_kinds')
-        check(f'pair {p["pair"]}', p['removed_line_kinds'])
+        check(f'pair {p["pair"]}', p['removed_line_kinds'], REMOVABLE['real_wire' if real_wire else 'slice'])
         v.count('removed_lines.debug', p['removed_line_kinds'].get('debug', 0))
 
 
