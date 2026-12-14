@@ -246,6 +246,58 @@ def guard_edit_diffs(view, snapshot, vocab, mask, edits, *, destiny_bond=None, t
     return diffs
 
 
+def _new_log_lines(previous, tail):
+    """The lines of `tail` after its longest overlap with the end of `previous` (a snapshot's log_tail is its last
+    40 lines)."""
+    if not previous:return list(tail)
+    for k in range(min(len(previous), len(tail)), 0, -1):
+        if previous[-k:] == tail[:k]:return list(tail[k:])
+    return list(tail)
+
+
+def guard_branch_check(scenario, record):
+    """The registered guard_d_only judgement, from the SIMULATOR's own record only:
+    - firing: the scenario's required protocol lines (its recording's, in order) appear in the simulator log, and the
+      last of them lands in the turn that ends at a2_guard.firing_step;
+    - consequence: at firing_step, the affected member's (side, physical) PP for every real slot, its change since the
+      previous boundary (a payment, or an expected non-deduction of 0), the slot's validity in the simulator's request
+      mask while that member is active, and the engine's PP for the same slot, which must equal the simulator's."""
+    guard = scenario['a2_guard']
+    required = (scenario.get('guard_source') or {}).get('require') or scenario.get('a2_guard_require') or []
+    problems, observed = [], None
+    log = [(b, l) for b, l in record.get('sim_log', []) if not l.startswith('|split')]
+    position = -1
+    for pattern in required:
+        if r'\|request\|' in pattern:continue      # requests are not battle-log lines
+        regex = re.compile(pattern)
+        hit = next((i for i in range(position + 1, len(log)) if regex.search(log[i][1])), None)
+        if hit is None:
+            problems.append(dict(kind='NOT_FIRED', pattern=pattern));break
+        position, observed = hit, log[hit][0]
+    step = guard['firing_step']
+    if required and observed is not None and not problems and observed != step:
+        problems.append(dict(kind='FIRED_ELSEWHERE', observed=observed, expected=step))
+    consequence = None
+    snaps, engine = record.get('snapshots', {}), record.get('engine_pp', {})
+    if guard.get('side') is not None and guard.get('physical') is not None and step in snaps:
+        side, physical = guard['side'], guard['physical']
+        mon = snaps[step]['sides'][side]['mons'][physical]
+        before = snaps[step - 1]['sides'][side]['mons'][physical] if step - 1 in snaps else None
+        active = snaps[step]['sides'][side]['active'] == physical
+        slots = []
+        for k, (move, pp) in enumerate(zip(mon['moves'], mon['pp'])):
+            prev = before['pp'][k] if before else None
+            got = engine[step][side][physical][k] if step in engine else None
+            slots.append(dict(slot=k, move=move, pp=pp, delta=None if prev is None else pp - prev,
+                              valid=bool(snaps[step]['sides'][side]['mask'][k]) if active else None, engine_pp=got))
+            if got != pp:problems.append(dict(kind='CONSEQUENCE_MISMATCH', slot=k, move=move, simulator=pp, engine=got))
+        consequence = dict(side=side, physical=physical, active=active, fainted=mon['fainted'], slots=slots)
+    elif guard.get('side') is not None:
+        problems.append(dict(kind='NO_CONSEQUENCE_BOUNDARY', step=step))
+    return dict(required=len(required), observed_step=observed, expected_step=step, consequence=consequence,
+                problems=problems)
+
+
 def enumerate_cases(scenario):
     """Cartesian product of the axes, in axis order; one case when there are none."""
     axes = scenario.get('axes', [])
@@ -695,7 +747,8 @@ def run_scenario(scenario, engine, showdown, metadata, device=None, *, guard_app
             destiny_bond=engine.destiny_bond, transform=transform)
         records.append(dict(case_id=case['case_id'], assignment=case['assignment'], status=None, initial_diffs=diffs,
             initial_audit=started['audit'], initial_detector=(started.get('detectors') or [None] * len(cases))[i], steps=[], last_tape=None,
-            last_aux=None, live=True))
+            last_aux=None, live=True, last_snapshot=started['snapshots'][i],
+            sim_log=[(0, line) for line in started['snapshots'][i]['log_tail']], snapshots={0: started['snapshots'][i]}))
         if initial_random:records[-1].update(status='UNRESOLVED_INITIAL_CHANCE', live=False)
         elif diffs:records[-1].update(status='INITIAL_MISMATCH', live=False)
         if device is not None:
@@ -709,6 +762,14 @@ def run_scenario(scenario, engine, showdown, metadata, device=None, *, guard_app
         edits = scenario.get('before', {}).get(str(step))
         if edits:
             guard_used = True
+            # the state must be exact BEFORE the edit as well as after it (registered guard_d_only rule)
+            for i, record in enumerate(records):
+                if not record['live']:continue
+                pre = compare_lane(lane_view(arrays, i), record['last_snapshot'], vocab, mask=mask[i],
+                                   destiny_bond=engine.destiny_bond, transform=transform)
+                record.setdefault('guard_pre_edit', []).append(dict(step=step, diffs=pre))
+                if pre:record.update(status='GUARD_PRE_EDIT_MISMATCH', live=False)
+            if not any(r['live'] for r in records):break
             every_lane = list(range(engine.lanes))
             if 'engine' in guard_apply:
                 state = engine_edit(state, edits, every_lane, vocab)
@@ -726,6 +787,7 @@ def run_scenario(scenario, engine, showdown, metadata, device=None, *, guard_app
                     record.update(status='GUARD_EDIT_REFUSED', live=False);continue
                 entry['diffs'] = guard_edit_diffs(lane_view(arrays, i), sd['snapshot'], vocab, mask[i], edits,
                                                   destiny_bond=engine.destiny_bond, transform=transform)
+                record['last_snapshot'] = sd['snapshot']
                 if entry['diffs']:record.update(status='GUARD_EDIT_MISMATCH', live=False);continue
                 if device is not None:
                     record['device']['state_equal'] &= edit_equal
@@ -783,6 +845,13 @@ def run_scenario(scenario, engine, showdown, metadata, device=None, *, guard_app
                 record.update(status='ENGINE_INVALID_ACTION', live=False);continue
             entry['diffs'] = compare_lane(lane_view(arrays, i), sd['snapshot'], vocab, mask=mask[i],
                 destiny_bond=engine.destiny_bond, transform=transform)
+            if scenario.get('a2_guard') is not None:
+                tail = sd['snapshot']['log_tail']
+                record['sim_log'] += [(step + 1, line) for line in _new_log_lines([l for _, l in record['sim_log']], tail)]
+                record['snapshots'][step + 1] = sd['snapshot']
+                record.setdefault('engine_pp', {})[step + 1] = [[[int(x) for x in arrays['pp'][i][s_, p_]] for p_ in range(6)]
+                                                                for s_ in range(2)]
+            record['last_snapshot'] = sd['snapshot']
             compared.append(i)
             if entry['diffs']:entry['showdown_log_tail'] = sd['snapshot']['log_tail']
             expected_lines = scenario.get('showdown_lines', {}).get(str(step))
@@ -796,7 +865,13 @@ def run_scenario(scenario, engine, showdown, metadata, device=None, *, guard_app
                 record['device']['state_equal'] &= step_equal
                 if i in compared and record['device']['status'] is None:
                     device.compare(scenario, record, step, host_trackers, host_b2, i, vocab, reply['results'][i]['channels'])
+    if scenario.get('a2_guard') is not None:
+        for record in records:
+            record['guard_check'] = guard_branch_check(scenario, record)
+            if record['status'] is None and record['guard_check']['problems']:
+                record['status'] = 'GUARD_BRANCH_' + record['guard_check']['problems'][0]['kind']
     for record in records:
+        for key in ('last_snapshot', 'sim_log', 'snapshots', 'engine_pp'):record.pop(key, None)
         if record['status'] is None:
             record['status'] = 'MISMATCH' if any(s['diffs'] for s in record['steps']) else 'EXACT'
         mismatched = [s['step'] for s in record['steps'] if s['diffs']]
