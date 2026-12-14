@@ -6,10 +6,15 @@ stays DECLARED_ONLY, and no encoder, collector, model or actor imports this modu
 with filled divisors). Both return ``({block key: float32 (B, 29, width)} for each projectable block, bad [B] bool)``.
 Everything else (columns, tokens, divisors, open flags) is derived INSIDE the call from the declaration, after the
 contract revalidates it, cached privately by the declaration's identity digest, and never returned. ``projectable`` and
-``open_facts`` report block keys and fact names; ``quotient_table`` returns a fresh read-only copy of the table.
+``open_facts`` report block keys and fact names; ``not_projectable_yet`` reports every declared block that no component
+writes (the input of the admission gate, ``ADMISSION_CONDITION``); ``quotient_table`` returns a fresh read-only copy of
+the table.
 
 **Derivation.** The contract owns each STATE block's columns, order, tokens, divisors and shape; this module adds the NAME
-of the engine fact each column reads (``FACTS``). Each scope writes a fixed token list (``SCOPE_TOKENS``); the union of a
+of the engine fact each column reads (``FACTS``). Each scope (``SCOPES``) has three separate parts: its token placement
+(the tokens it writes), its input shape per row (one value for one token, or one per token) and its mask rule (the slice
+of the active mask that gates its writes, or none); every part is an exact int, checked by identity, and the registry
+must hold exactly its five scopes, each with its own token set and mask. The union of a
 block's scope tokens must EQUAL the descriptor's declared tokens, and writes go to each column's tokens. Divisors must be
 whole numbers 1..64. A block with an open field (today the divisors of three blocks) is not projectable, and a fact of it
 is refused. Derived indices and divisors are exact ``int``.
@@ -29,7 +34,13 @@ with no division at run time.
 
 **Boundary.** Revalidation happens when a projector is called from Python (or traced under ``jax.jit``), not on each
 call of a compiled executable. Surgery on this module's private state (``object.__setattr__``, or rebinding module
-attributes such as ``FACTS``, ``SCOPE_TOKENS`` or the private cache) is outside the guarantee.
+attributes such as ``FACTS``, ``SCOPES``, ``WRITTEN_ELSEWHERE``, ``PENDING_FACTS`` or the private cache) is outside the
+guarantee.
+
+**Not projectable yet**: every catalogue block that is not a STATE block. No other component writes any v6 block today
+(``WRITTEN_ELSEWHERE`` is empty), so ``not_projectable_yet()`` is the eight others, among them ``bag.overflow.v1`` and
+``bag.disabled_move.v1``. A fact named in ``PENDING_FACTS`` (today ``opponent_disabled_move``) is refused while its block
+is not projectable; other unknown keys are ignored.
 
 **Projectable**: all six catalogue STATE blocks. The divisors of ``state.delayed.v1``, ``state.restrict.v1`` and
 ``state.locked.v1`` were read at Showdown 24c80eef (see their rules). A declaration with an open STATE block still
@@ -47,10 +58,110 @@ import numpy as np
 
 from . import v6_contract as v6
 
-FIELD, TENDENCY, MON, MOVE = 'field', 'tendency', 'mon', 'move'
-SCOPE_TOKENS = MappingProxyType({FIELD: (v6.FIELD_TOKEN,), TENDENCY: (v6.TENDENCY_TOKEN,),
-                                 MON: v6.OWN_POKEMON_TOKENS + v6.OPPONENT_POKEMON_TOKENS, MOVE: v6.MOVE_TOKENS})
-ROW_SCOPES = (FIELD, TENDENCY)   # one value per row, written to the scope's single token
+FIELD, TENDENCY, MON, MOVE, OPPONENT_MON = 'field', 'tendency', 'mon', 'move', 'opponent_mon'
+ACTIVE_WIDTH = 12   # the active mask is [B, 12] bool: own Pokemon, then opponent Pokemon, in token order
+
+
+class _ScopeFields(NamedTuple):
+    tokens: tuple        # token placement: the observation tokens its values are written to, in order
+    input_shape: tuple   # input shape per batch row: () is one value written to the single token; (n,) one per token
+    mask: tuple | None   # masking: the (start, stop) slice of the active mask [B, 12] that gates the writes, or None
+
+
+class Scope(_ScopeFields):
+    """Where a fact of a scope is written and how it is read, as three separate parts. A private record of this module,
+    never handed to older generic code, so a tuple is safe here; equality and hashing still check their operands first,
+    so (False,) can never stand for (0,). The receiver is checked before anything else: one that is not an intact,
+    exact Scope (an unbound call with another value, a subclass instance) is refused, never answered; an intact Scope
+    is unequal to any other type of operand, and an operand that is a Scope is checked before it is compared. Its
+    representation checks the record before formatting it, in the same way."""
+    __slots__ = ()
+
+    def __eq__(self, other):
+        _checked_scope_record(self, 'compared')
+        if type(other) is not Scope:
+            return False
+        _checked_scope_record(other, 'compared')
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not Scope.__eq__(self, other)
+
+    def __hash__(self):
+        _checked_scope_record(self, 'hashed')
+        return tuple.__hash__(self)
+
+    def __repr__(self):
+        _checked_scope_record(self, 'represented')
+        return _ScopeFields.__repr__(self)
+
+
+SCOPES = MappingProxyType({
+    FIELD: Scope((v6.FIELD_TOKEN,), (), None),
+    TENDENCY: Scope((v6.TENDENCY_TOKEN,), (), None),
+    MON: Scope(v6.OWN_POKEMON_TOKENS + v6.OPPONENT_POKEMON_TOKENS, (ACTIVE_WIDTH,), (0, ACTIVE_WIDTH)),
+    MOVE: Scope(v6.MOVE_TOKENS, (len(v6.MOVE_TOKENS),), None),
+    OPPONENT_MON: Scope(v6.OPPONENT_POKEMON_TOKENS, (len(v6.OPPONENT_POKEMON_TOKENS),), (6, ACTIVE_WIDTH)),
+})
+# What each scope means, independently of SCOPES: the set of tokens it writes (in any order) and the active-mask slice
+# that gates it. The registry must hold exactly these scopes, each with exactly this meaning.
+_SCOPE_MEANING = {FIELD: (frozenset((v6.FIELD_TOKEN,)), None), TENDENCY: (frozenset((v6.TENDENCY_TOKEN,)), None),
+                  MON: (frozenset(v6.OWN_POKEMON_TOKENS + v6.OPPONENT_POKEMON_TOKENS), (0, ACTIVE_WIDTH)),
+                  MOVE: (frozenset(v6.MOVE_TOKENS), None),
+                  OPPONENT_MON: (frozenset(v6.OPPONENT_POKEMON_TOKENS), (6, ACTIVE_WIDTH))}
+
+
+EXACT_INT_REFUSAL = 'derived tokens and divisors are exact ints'
+
+
+def _checked_scope_record(scope, name):
+    """A scope record's own consistency, checked in order: an exact ``Scope`` of three fields; exact tuple parts; every
+    token, input-shape entry and mask bound an exact ``int`` (by identity: a bool or an int subclass that compares equal
+    is refused); unique token positions in 0..28; a scalar input () only for a single token, otherwise (n,) for n
+    tokens; a mask that is None or an active-mask slice exactly as wide as the input."""
+    if type(scope) is not Scope or tuple.__len__(scope) != 3:
+        raise ValueError('a scope is an exact Scope of three fields: ' + name)
+    tokens, shape, mask = tuple.__getitem__(scope, 0), tuple.__getitem__(scope, 1), tuple.__getitem__(scope, 2)
+    if type(tokens) is not tuple or type(shape) is not tuple or not (mask is None or type(mask) is tuple):
+        raise ValueError('scope parts are exact tuples: ' + name)
+    if any(type(n) is not int for n in tokens + shape + (() if mask is None else mask)):
+        raise ValueError(f'{EXACT_INT_REFUSAL}: the scope {name}')
+    if not tokens or len(set(tokens)) != len(tokens) or not all(0 <= t < v6.V6_TOKENS for t in tokens):
+        raise ValueError('scope tokens are unique positions in 0..28: ' + name)
+    if not (shape == () and len(tokens) == 1 or shape == (len(tokens),)):
+        raise ValueError('a scope reads one value per row for exactly one token, or one per token: ' + name)
+    if mask is not None and (len(mask) != 2 or not 0 <= mask[0] < mask[1] <= ACTIVE_WIDTH
+                             or shape != (mask[1] - mask[0],)):
+        raise ValueError('a scope mask is a slice of the active mask as wide as its input: ' + name)
+    return scope
+
+
+def _checked_scope(name, scope):
+    """A registry entry: a consistent record (``_checked_scope_record``) whose token set and mask are exactly the
+    scope's meaning (``_SCOPE_MEANING``), so one scope can never stand in for another."""
+    tokens, _, mask = _checked_scope_record(scope, name)
+    if (frozenset(tokens), mask) != _SCOPE_MEANING[name]:
+        raise ValueError('a scope writes exactly its own tokens with its own mask: ' + name)
+    return scope
+
+
+def _checked_scopes():
+    """The scope registry, checked whole before any derivation: an exact mapping proxy holding exactly the scopes
+    this module defines (none missing, none extra, every name an exact str), each a checked scope with its own
+    meaning, so a mistake in a scope that no declared block uses yet is caught too."""
+    if type(SCOPES) is not MappingProxyType:
+        raise ValueError('SCOPES is an exact mapping proxy')
+    names = list(SCOPES)
+    if any(type(name) is not str for name in names) or set(names) != set(_SCOPE_MEANING):
+        missing = sorted(set(_SCOPE_MEANING) - set(n for n in names if type(n) is str))
+        extra = sorted(repr(n) for n in names if n not in _SCOPE_MEANING)
+        raise ValueError(f'the scope registry must hold exactly {sorted(_SCOPE_MEANING)}: missing {missing}, '
+                         f'extra {extra}')
+    for name in names:
+        _checked_scope(name, SCOPES[name])
+    return SCOPES
+
+
 # Block key -> ((contract column, fact name, scope), ...) in the contract's column order. A new block appends an entry.
 FACTS = MappingProxyType({
     'state.hail.v1': (('hail_set_this_game_by_opponent', 'opp_set_hail', TENDENCY),),
@@ -70,6 +181,16 @@ FACTS = MappingProxyType({
     'state.stockpile.v1': (('stockpile_count', 'stockpile_count', MON),),
 })
 STATE_BLOCKS = tuple(FACTS)
+# Declared blocks written by a component other than these projectors -> that component. Explicit, never inferred.
+# Today no other component writes any v6 block (into an observation, a store or a label column), so it is empty.
+WRITTEN_ELSEWHERE = MappingProxyType({})
+# Fact names a future writer of a declared block will read. While that block is not projectable, a fact named here is
+# refused, so it is never dropped silently; the writer arrives with its fact source and its no-leak test.
+PENDING_FACTS = MappingProxyType({'bag.disabled_move.v1': ('opponent_disabled_move',)})
+PENDING_REFUSAL = 'declared but not projectable yet'
+# Activation condition D (docs/v6_contract.md): the admission gate's input is not_projectable_yet(declaration).
+ADMISSION_CONDITION = ('no v6 declaration may be admitted for training or serving while '
+                       'v6_state_projector.not_projectable_yet(declaration) is non-empty')
 MAX_DIVISOR = 64
 OPEN_REFUSAL = 'a fact of a block whose divisors are still open cannot be projected'
 INTEGER_REFUSAL = 'a state fact is an int32 count'
@@ -116,6 +237,8 @@ class _Column(NamedTuple):
     fact: str
     scope: str
     tokens: tuple
+    input_shape: tuple
+    mask: tuple | None
     divisor: int | None
 
 
@@ -135,7 +258,11 @@ def _derive_block(descriptor):
         raise ValueError('the fact names do not match the declared columns of ' + name)
     if descriptor.v6_shape != (v6.V6_TOKENS, len(facts)):
         raise ValueError('a STATE block is (29, columns): ' + name)
-    union = sorted({token for _, _, scope in facts for token in SCOPE_TOKENS[scope]})
+    unknown = sorted({scope for _, _, scope in facts} - set(SCOPES))
+    if unknown:
+        raise ValueError(f'{name} reads facts of scopes the registry does not hold: {unknown}')
+    scopes = {scope: SCOPES[scope] for _, _, scope in facts}   # the registry was checked whole by _plan just before
+    union = sorted({token for scope in scopes.values() for token in scope.tokens})
     if tuple(union) != descriptor.v6_tokens:
         raise ValueError(f'the fact scopes write tokens {union} but {name} declares {list(descriptor.v6_tokens)}')
     is_open = descriptor.v6_is_open
@@ -147,10 +274,10 @@ def _derive_block(descriptor):
         divisors = tuple(int(d) for d in descriptor.v6_divisors)
     columns = []
     for index, ((_, fact, scope), divisor) in enumerate(zip(facts, divisors)):
-        tokens = tuple(SCOPE_TOKENS[scope])
-        if not all(type(t) is int for t in tokens) or not (divisor is None or type(divisor) is int):
-            raise ValueError('derived tokens and divisors are exact ints: ' + name)
-        columns.append(_Column(index, fact, scope, tokens, divisor))
+        tokens, input_shape, mask = scopes[scope]
+        if not (divisor is None or type(divisor) is int):
+            raise ValueError(f'{EXACT_INT_REFUSAL}: ' + name)
+        columns.append(_Column(index, fact, scope, tokens, input_shape, mask, divisor))
     return _Block(name, len(facts), bool(is_open), tuple(columns))
 
 
@@ -166,6 +293,7 @@ def _plan(declaration):
     digest = declaration.v6_digest
     plan = _PLANS.get(digest)
     if plan is None:
+        _checked_scopes()
         plan = tuple(_derive_block(block) for block in declaration.v6_blocks if block.v6_kind == 'STATE')
         _PLANS[digest] = plan
     return plan
@@ -180,6 +308,42 @@ def open_facts(declaration=None):
     """The fact names of the declaration's open STATE blocks (the catalogue's by default)."""
     return frozenset(c.fact for b in _plan(_CATALOGUE if declaration is None else declaration) if b.open
                      for c in b.columns)
+
+
+def _checked_table(table, what, *, names):
+    """A registry table: an exact mapping proxy from exact non-empty block keys to an exact non-empty str (``names``
+    false: the component that writes the block) or to a non-empty exact tuple of exact non-empty str (``names`` true:
+    fact names; a bare string is refused, so it is never read character by character)."""
+    if type(table) is not MappingProxyType:
+        raise ValueError(what + ' is an exact mapping proxy')
+    for key, value in table.items():
+        if type(key) is not str or not key:
+            raise ValueError(what + ' maps exact non-empty block keys')
+        if names:
+            if type(value) is not tuple or not value or any(type(v) is not str or not v for v in value):
+                raise ValueError(what + ' maps block keys to a non-empty tuple of exact non-empty strings')
+        elif type(value) is not str or not value:
+            raise ValueError(what + ' maps block keys to an exact non-empty string')
+    return table
+
+
+def not_projectable_yet(declaration=None):
+    """Every block of the declaration (the catalogue's by default) that no component writes, in declaration order:
+    its blocks, minus ``projectable(declaration)``, minus the blocks ``WRITTEN_ELSEWHERE`` names. Computed, never listed
+    by hand; the input of the admission gate (``ADMISSION_CONDITION``)."""
+    declaration = _CATALOGUE if declaration is None else declaration
+    projected = set(projectable(declaration))   # revalidates the declaration
+    elsewhere = _checked_table(WRITTEN_ELSEWHERE, 'WRITTEN_ELSEWHERE', names=False)
+    return tuple(b.v6_key for b in declaration.v6_blocks if b.v6_key not in projected and b.v6_key not in elsewhere)
+
+
+def refuse_pending(declaration, facts):
+    """Refuse any fact of a declared block that no component writes yet."""
+    pending = _checked_table(PENDING_FACTS, 'PENDING_FACTS', names=True)
+    names = {fact for key in not_projectable_yet(declaration) for fact in pending.get(key, ())}
+    given = sorted(names & set(facts))
+    if given:
+        raise ValueError(PENDING_REFUSAL + ': ' + ', '.join(given))
 
 
 def check_batch(batch):
@@ -201,7 +365,18 @@ def require_int32(value, fact):
 
 
 def fact_shape(column, batch):
-    return (batch,) if column.scope in ROW_SCOPES else (batch, len(column.tokens))
+    return (batch,) + column.input_shape
+
+
+def active_slice(active, column, batch, xp):
+    """The part of the active mask [B, 12] bool that gates a column's writes (``xp`` is NumPy or jax.numpy)."""
+    if active is None:
+        raise ValueError('an active mask [B, 12] is required with a mon fact')
+    mask = xp.asarray(active)
+    if mask.shape != (batch, ACTIVE_WIDTH) or mask.dtype != xp.bool_:
+        raise ValueError('active mask [B, 12] bool required')
+    start, stop = column.mask
+    return mask[:, start:stop]
 
 
 def project(facts, active=None, *, batch):
@@ -215,6 +390,7 @@ def project_declaration(declaration, facts, active=None, *, batch):
     check_batch(batch)
     facts = {} if facts is None else facts
     refuse_open(plan, facts)
+    refuse_pending(declaration, facts)
     table = table_view()
     bad = np.zeros(batch, bool)
     blocks = {}
@@ -232,15 +408,11 @@ def project_declaration(declaration, facts, active=None, *, batch):
                 raise ValueError('state fact shape: ' + column.fact)
             row_bad = (value < 0) | (value > column.divisor)
             clean = table[column.divisor, np.clip(value, 0, column.divisor)]
-            if column.scope == MON:
-                if active is None:
-                    raise ValueError('an active mask [B, 12] is required with a mon fact')
-                mask = np.asarray(active)
-                if mask.shape != (batch, len(column.tokens)) or mask.dtype != np.bool_:
-                    raise ValueError('active mask [B, 12] bool required')
+            if column.mask is not None:
+                mask = active_slice(active, column, batch, np)
                 row_bad = row_bad & mask
                 clean = np.where(mask, clean, np.float32(0))
-            if column.scope in ROW_SCOPES:
+            if column.input_shape == ():
                 clean = clean[:, None]
             else:
                 row_bad = np.any(row_bad, axis=-1)
