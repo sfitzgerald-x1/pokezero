@@ -1,0 +1,381 @@
+"""A knocked-off Pokemon's received item at its next switch-in or drag-in, in the three readers outside the Python ledger.
+
+Showdown 24c80eef (sim/battle-actions.ts switchIn, gens 3-4): a Pokemon whose item Knock Off removed can receive an item
+again (Trick, Thief, Covet); each switch-in, drag-in included, then clears it, printing only a -hint. At f76228a1 Trick,
+Thief and Covet fail on a knocked-off Pokemon, so the state never arises. The rule is pokezero.belief's
+_SimulatorRules.knocked_off_item_lost_on_switch_in, read by each reader through one lookup:
+- the compiled wire fold (v4_encoder over public_wire / public_inputs / public_context / public_items) by the WORLD's
+  revision, its move catalog's PP ledger rule: public_items.knocked_item_lost_on_switch_in;
+- the device public hooks by the ENGINE's revision: engine_device_public_hooks.knocked_item_lost_on_switch_in;
+- the constructor's completion by the revision its tables were admitted under: constructor_worlds.knocked_holder_admitted.
+
+Four facts stay separate: current possession, item removed, the knocked-off mark and the revealed name. A consumed item is
+removed without the mark, and a marked Pokemon can hold an item again (the marked-but-holding interval).
+"""
+import importlib.util
+from dataclasses import replace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+
+APRIL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+DECEMBER = ENGINE_MECHANICS_REVISION
+HAS_JAX = bool(importlib.util.find_spec('jax'))
+
+
+class RuleLookupTests(unittest.TestCase):
+    """Each reader's lookup is the Python ledger's rule row for the revision it is given, never a value of its own."""
+
+    def test_the_rule_rows_say_december_strips_and_april_does_not(self):
+        from pokezero.belief import _simulator_rules
+        self.assertIs(_simulator_rules(APRIL, needed_for='t').knocked_off_item_lost_on_switch_in, False)
+        self.assertIs(_simulator_rules(DECEMBER, needed_for='t').knocked_off_item_lost_on_switch_in, True)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_the_wire_lookup_reads_the_worlds_ledger_rule(self):
+        from gpu_engine import public_items, public_moves
+        self.assertIs(public_items.knocked_item_lost_on_switch_in(public_moves.pressure_ledger_rule(APRIL)), False)
+        self.assertIs(public_items.knocked_item_lost_on_switch_in(public_moves.pressure_ledger_rule(DECEMBER)), True)
+        for bad in (None, DECEMBER, (DECEMBER,), public_moves.PressureLedgerRule('0' * 40)):
+            with self.subTest(bad=bad), self.assertRaises(public_moves.UnregisteredSimulatorRevision):
+                public_items.knocked_item_lost_on_switch_in(bad)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_the_device_lookup_reads_the_engines_revision(self):
+        from gpu_engine import engine_device_public_hooks as hooks
+        self.assertIs(hooks.knocked_item_lost_on_switch_in(), True)
+        with patch.object(hooks, 'ENGINE_MECHANICS_REVISION', APRIL):
+            self.assertIs(hooks.knocked_item_lost_on_switch_in(), False)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_the_constructor_lookup_reads_the_admitted_revision(self):
+        from pokezero.belief import SimulatorRevisionError
+        from gpu_engine import constructor_worlds as cw
+        rows = np.zeros((2, 2), np.int32)
+        self.assertIs(cw.knocked_holder_admitted(cw._table(rows)), False)   # no admission: no revision-bound relaxation
+        self.assertIs(cw.knocked_holder_admitted(cw._table(rows, simulator_revision=APRIL)), False)
+        self.assertIs(cw.knocked_holder_admitted(cw._table(rows, simulator_revision=DECEMBER)), True)
+        for bad in ('0' * 40, DECEMBER.upper(), 1):
+            with self.subTest(bad=bad), self.assertRaises(SimulatorRevisionError):cw._table(rows, simulator_revision=bad)
+
+
+# The compiled wire fold ---------------------------------------------------------------------------------------------------
+PREFIX = ['|switch|p1a: Snorlax|Snorlax, L80|100/100', '|switch|p2a: Absol|Absol, L80|100/100', '|turn|1']
+KNOCK_P1 = ['|-damage|p1a: Snorlax|90/100', '|-enditem|p1a: Snorlax|Leftovers|[from] move: Knock Off|[of] p2a: Absol']
+# Snorlax receives Absol's Choice Band: as the Trick target (Absol tricks it) or as the Trick user (Snorlax tricks Absol).
+TARGET_P1 = ['|-activate|p2a: Absol|move: Trick|[of] p1a: Snorlax', '|-item|p1a: Snorlax|Choice Band|[from] move: Trick',
+             '|-enditem|p2a: Absol|Choice Band|[silent]|[from] move: Trick']
+USER_P1 = ['|-activate|p1a: Snorlax|move: Trick|[of] p2a: Absol', '|-enditem|p2a: Absol|Choice Band|[silent]|[from] move: Trick',
+           '|-item|p1a: Snorlax|Choice Band|[from] move: Trick']
+OUT_P1 = ['|turn|2', '|switch|p1a: Gardevoir|Gardevoir, L80|100/100']
+SWITCH_P1 = ['|turn|3', '|switch|p1a: Snorlax|Snorlax, L80|90/100']
+DRAG_P1 = ['|turn|3', '|drag|p1a: Snorlax|Snorlax, L80|90/100']
+# The mirror side: Absol knocked off by Snorlax, then given Snorlax's Leftovers... as a Trick target.
+KNOCK_P2 = ['|-damage|p2a: Absol|90/100', '|-enditem|p2a: Absol|Choice Band|[from] move: Knock Off|[of] p1a: Snorlax']
+TARGET_P2 = ['|-activate|p1a: Snorlax|move: Trick|[of] p2a: Absol', '|-item|p2a: Absol|Leftovers|[from] move: Trick',
+             '|-enditem|p1a: Snorlax|Leftovers|[silent]|[from] move: Trick']
+OUT_P2 = ['|turn|2', '|switch|p2a: Gardevoir|Gardevoir, L80|100/100']
+SWITCH_P2 = ['|turn|3', '|switch|p2a: Absol|Absol, L80|90/100']
+DRAG_P2 = ['|turn|3', '|drag|p2a: Absol|Absol, L80|90/100']
+# Never knocked off: the Leftovers is CONSUMED (removed, no mark), then a Choice Band arrives by Trick.
+CONSUMED_P1 = ['|-enditem|p1a: Snorlax|Leftovers']
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class CompiledWireStripTests(unittest.TestCase):
+    """v4_encoder.compile_encoder's fold (the production wire path) under each revision's catalog, read at every checkpoint
+    of each transcript, against the Python ledger replaying the same lines under the same revision."""
+
+    @classmethod
+    def setUpClass(cls):
+        import jax
+        import test_gpu_engine_v4_encoder as fixtures
+        fixtures.V4EncoderTests.setUpClass.__func__(cls)
+        from gpu_engine import v4_encoder
+        cls.catalogs = {DECEMBER: cls.catalog, APRIL: v4_encoder.compile_encoder(cls.source, cls.inputdex, cls.vocab,
+            checkpoint_sha256='a' * 64, feature_masks=cls.masks, simulator_revision=APRIL)}
+        cls.folds = {rev: jax.jit(lambda s, c, catalog=catalog: v4_encoder.fold_chunk(s, c, catalog))
+                     for rev, catalog in cls.catalogs.items()}
+
+    def fold(self, lines, revision):
+        """The wire fold's item ledger after `lines`: {side: {species: (removed, current, revealed, knocked, mutated)}}."""
+        from gpu_engine import public_inputs, public_wire, v4_encoder
+        catalog = self.catalogs[revision]
+        projections = public_wire.project_lines(public_wire.WireState(), lines, **v4_encoder.wire_kwargs(catalog))[1]
+        p = projections[0]
+        bindings = {name: np.asarray(getattr(p, name), np.uint32) for name in (
+            'species_binding', 'ability_binding', 'move_binding', 'item_binding', 'context_binding', 'field_binding',
+            'active_binding', 'damage_binding', 'type_binding', 'sleep_binding', 'toxic_binding', 'tendency_binding')}
+        state = v4_encoder.initialize(catalog, stream_ids=self.j.array([1], self.j.int32))
+        for chunk in public_inputs.pack_chunks(np.array([1], np.int32), [[e for x in projections for e in x.events]],
+                                               source_binding=catalog.source.device.binding, **bindings):
+            state, error = self.folds[revision](state, chunk);self.assertEqual(error.tolist(), [0])
+        items, names = state.context.items, catalog.items.names
+        species = np.asarray(state.mons.species)[0]
+        out = {}
+        for side in (0, 1):
+            row = {}
+            for k in range(6):
+                if int(np.asarray(state.mons.encounter)[0, side, k]) <= 0:continue
+                name = catalog.species.names[int(species[side, k])].lower()
+                row[name] = (bool(items.removed[0, side, k]), names[int(items.current[0, side, k])],
+                             names[int(items.revealed[0, side, k])], bool(items.knocked[0, side, k]), bool(items.mutated[0, side, k]))
+            out[side] = row
+        return out
+
+    def reference(self, lines, revision):
+        """The Python ledger's (removed, current, revealed) per side and species for the same lines and revision."""
+        from pokezero import showdown
+        from pokezero.belief import PublicBattleBeliefEngine
+        from pokezero.dex import normalize_id
+        engine = PublicBattleBeliefEngine.from_events([showdown._public_event_from_line(x) for x in lines],
+            format_id='gen3randombattle', set_source=self.public.source, simulator_revision=revision)
+        snap = engine.snapshot()
+        return {side: {b.species.lower(): (b.item_removed, normalize_id(b.current_public_item or ''), normalize_id(b.revealed_item or ''))
+                       for b in snap.side(f'p{side + 1}')} for side in (0, 1)}
+
+    def check(self, lines, revision, side, species, expected):
+        """The fold's facts of one mon equal `expected` (removed, current, revealed, knocked, mutated) and the Python ledger's."""
+        got = self.fold(lines, revision)[side][species]
+        self.assertEqual(got, expected, (revision, lines[-1]))
+        self.assertEqual(got[:3], self.reference(lines, revision)[side][species], ('python ledger', revision, lines[-1]))
+
+    def test_knocked_target_strips_at_switch_in_and_drag_in_by_revision(self):
+        held = (False, 'choiceband', 'choiceband', True, True)       # the marked-but-holding interval
+        stripped = (True, '', 'choiceband', True, True)
+        for give in (TARGET_P1, USER_P1):                            # both transfer directions
+            base = PREFIX + KNOCK_P1
+            for revision in (DECEMBER, APRIL):
+                with self.subTest(direction='target' if give is TARGET_P1 else 'user', revision=revision[:8]):
+                    self.check(base, revision, 0, 'snorlax', (True, '', 'leftovers', True, True))
+                    self.check(base + give, revision, 0, 'snorlax', held)
+                    self.check(base + give + OUT_P1, revision, 0, 'snorlax', held)      # on the bench it still holds it
+                    for back in (SWITCH_P1, DRAG_P1):
+                        self.check(base + give + OUT_P1 + back, revision, 0, 'snorlax', stripped if revision == DECEMBER else held)
+
+    def test_the_mirror_side_strips_the_same_way(self):
+        base = PREFIX + KNOCK_P2 + TARGET_P2
+        for revision in (DECEMBER, APRIL):
+            with self.subTest(revision=revision[:8]):
+                self.check(base + OUT_P2, revision, 1, 'absol', (False, 'leftovers', 'leftovers', True, True))
+                for back in (SWITCH_P2, DRAG_P2):
+                    want = (True, '', 'leftovers', True, True) if revision == DECEMBER else (False, 'leftovers', 'leftovers', True, True)
+                    self.check(base + OUT_P2 + back, revision, 1, 'absol', want)
+
+    def test_a_consumed_item_is_removed_without_the_mark_and_a_later_receipt_survives_re_entry(self):
+        base = PREFIX + CONSUMED_P1
+        for revision in (DECEMBER, APRIL):
+            with self.subTest(revision=revision[:8]):
+                self.check(base, revision, 0, 'snorlax', (True, '', 'leftovers', False, False))
+                for back in (SWITCH_P1, DRAG_P1):
+                    self.check(base + TARGET_P1 + OUT_P1 + back, revision, 0, 'snorlax', (False, 'choiceband', 'choiceband', False, True))
+
+    def test_the_knock_off_operation_is_its_own_lexical_fact(self):
+        from gpu_engine import public_items
+        items = self.catalogs[DECEMBER].items
+        knock = public_items.project_line(KNOCK_P1[1], items=items).facts
+        trick = public_items.project_line(TARGET_P1[2], items=items).facts
+        eaten = public_items.project_line(CONSUMED_P1[0], items=items).facts
+        self.assertEqual([op for _, op, _ in knock], [public_items.KNOCK_OFF])
+        self.assertEqual([op for _, op, _ in trick], [public_items.REMOVE])
+        self.assertEqual([op for _, op, _ in eaten], [public_items.CONSUME])
+
+
+# The device public hooks driven by the engine ----------------------------------------------------------------------------
+TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug',
+         'rock', 'ghost', 'dragon', 'dark', 'steel']
+NORMAL, PSYCHIC, DARK = 1, 11, 16
+MOVES = ['_none', 'struggle', 'splash', 'knockoff', 'trick', 'roar']
+STRUGGLE, SPLASH, KNOCKOFF, TRICK, ROAR = range(1, 6)
+ITEMS = ['_none', 'leftovers', 'choiceband']
+LEFTOVERS, BAND = 1, 2
+SWITCH = 4   # the engine action switching between public members 0 and 1, either way (effect_probe.engine_action)
+
+
+def engine_metadata():
+    def row(name, power, typ, category, accuracy=100, flags=None, priority=0):
+        return dict(id=name, base_power=power, type=typ, source_type=TYPES[typ].title(), category=category, pp=10,
+                    accuracy=accuracy, priority=priority, flags={'protect': 1} if flags is None else flags)
+    rows = [None, row('struggle', 50, NORMAL, 'Physical', True, {'contact': 1}), row('splash', 0, NORMAL, 'Status', True, {}),
+            row('knockoff', 20, DARK, 'Physical', 100, {'contact': 1, 'protect': 1}),
+            row('trick', 0, PSYCHIC, 'Status', 100, {'protect': 1, 'mirror': 1}),
+            row('roar', 0, NORMAL, 'Status', 100, {'sound': 1, 'bypasssub': 1}, priority=-6)]
+    chart = np.ones((17, 17))
+    return {'vocabulary': dict(moves=MOVES, abilities=['_none', 'keeneye'], items=ITEMS, species=['_none', 'a', 'b', 'c', 'd', 'e', 'f'],
+                               types=TYPES), 'moves': rows, 'type_chart': chart.tolist()}
+
+
+# Per lane: (name, the knocked-off side (None: never knocked), items {(side, slot): item}, four (side 0, side 1) actions).
+# Side 0 (faster) slot 0: Knock Off, Trick, Roar, Splash. Side 1 slot 0: Splash, Trick, Knock Off, Roar. Every other
+# member: Splash. Members 2-5 of both sides have fainted, so a Roar drags in the one benched member.
+LANES = (
+    ('target_switch', 1, {(0, 0): LEFTOVERS, (1, 0): BAND}, ((0, 0), (1, 0), (3, SWITCH), (3, SWITCH))),
+    ('target_drag', 1, {(0, 0): LEFTOVERS, (1, 0): BAND}, ((0, 0), (1, 0), (3, SWITCH), (2, 0))),
+    ('user_switch', 1, {(0, 0): LEFTOVERS, (1, 0): LEFTOVERS}, ((0, 0), (3, 1), (3, SWITCH), (3, SWITCH))),
+    ('user_drag', 1, {(0, 0): LEFTOVERS, (1, 0): LEFTOVERS}, ((0, 0), (3, 1), (3, SWITCH), (2, 0))),
+    ('never_knocked', None, {(0, 0): LEFTOVERS}, ((3, 0), (1, 0), (3, SWITCH), (3, SWITCH))),
+    ('mirror_switch', 0, {(0, 0): BAND, (1, 0): LEFTOVERS}, ((3, 2), (3, 1), (SWITCH, 0), (SWITCH, 0))),
+    ('mirror_drag', 0, {(0, 0): BAND, (1, 0): LEFTOVERS}, ((3, 2), (3, 1), (SWITCH, 0), (0, 3))),
+)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class DevicePossessionStripTests(unittest.TestCase):
+    """transition.step_with_public on authored lanes: the engine strips the item physically, and the device carry's
+    possession (item_removed, read by ITEM_HELD and the known-item column) follows at the same re-entry, switch or drag."""
+
+    @classmethod
+    def setUpClass(cls):
+        import jax
+        import jax.numpy as j
+        from gpu_engine import transition
+        from gpu_engine.state import empty_state
+        cls.jax, cls.j, cls.t = jax, j, transition
+        cls.table = transition.tables_from_metadata(engine_metadata())
+        n = len(LANES);s = empty_state(n, seed=77)
+        moves = np.full((n, 2, 6, 4), SPLASH, np.int32);moves[:, 0, 0] = (KNOCKOFF, TRICK, ROAR, SPLASH);moves[:, 1, 0] = (SPLASH, TRICK, KNOCKOFF, ROAR)
+        item = np.zeros((n, 2, 6), np.int32)
+        for lane, (_, _, items, _) in enumerate(LANES):
+            for (side, slot), value in items.items():item[lane, side, slot] = value
+        hp = np.full((n, 2, 6), 300, np.int32);hp[:, :, 2:] = 0
+        stats = np.full((n, 2, 6, 6), 200, np.int32);stats[..., 0] = 300;stats[:, 0, :, 5] = 301
+        types = np.zeros((n, 2, 6, 2), np.int32);types[..., 0] = NORMAL
+        cls.initial = s._replace(hp=j.asarray(hp), max_hp=j.full_like(s.max_hp, 300), stats=j.asarray(stats), level=j.full_like(s.level, 100),
+            types=j.asarray(types), base_types=j.asarray(types), species=j.broadcast_to(j.arange(1, 7, dtype=j.int32), (n, 2, 6)),
+            moves=j.asarray(moves), pp=j.full_like(s.pp, 10), item=j.asarray(item), done=j.zeros(n, bool))
+
+    def chance(self):
+        j = self.j;n = len(LANES);d = np.zeros((n, 2, 12), np.int32);d[:, :, 1:3] = 99;d[:, :, 4] = 15;d[:, :, 5] = 15
+        z = j.zeros((n, 2), j.int32)
+        return self.t.ChanceInputs(draws=j.asarray(d), phazing=z, secondary=j.full((n, 2), 99, j.int32), sleep_talk=z, entry_ties=z,
+                                   initial_tie=j.zeros(n, j.int32), effect=j.zeros((n, 2, 4), j.int32))
+
+    def play(self):
+        """[(state, trackers)] on the host after each of the four steps (a fresh compile, so a patched rule is traced)."""
+        j = self.j;table = self.table
+        step = self.jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, table, tk, chance_inputs=c))
+        init = self.t.initialize_with_public(self.initial, table);state, trackers = init.state, init.trackers
+        out = []
+        for k in range(4):
+            actions = j.asarray([[a[k][0], a[k][1]] for _, _, _, a in LANES], j.int32)
+            result = step(state, actions, trackers, self.chance())
+            self.assertFalse(bool(np.asarray(result.step.invalid_actions).any()), f'step {k}')
+            state, trackers = result.step.state, result.trackers;out.append(self.jax.device_get((state, trackers)))
+        return out
+
+    @staticmethod
+    def facts(state, trackers, lane, side):
+        """(physical item, item_knocked, carry item_removed, carry shown_item) of `side`'s physical member 0 in `lane`."""
+        slot = int(np.asarray(trackers.physical_to_public)[lane, side, 0])
+        return (int(np.asarray(state.item)[lane, side, 0]), bool(np.asarray(state.item_knocked)[lane, side, 0]),
+                bool(np.asarray(trackers.item_removed)[lane, side, slot]), int(np.asarray(trackers.shown_item)[lane, side, slot]))
+
+    def expected(self, name, victim, stripping):
+        """The four steps' facts of the receiving member (the knocked-off one; side 1's in the control). Every lane hands
+        it a Leftovers: Knock Off took a Choice Band (target, mirror) or a Leftovers (user) before."""
+        side = 1 if victim is None else victim
+        if victim is None:
+            return side, [(0, False, False, 0)] + [(LEFTOVERS, False, False, LEFTOVERS)] * 3
+        knocked_item = BAND if name.startswith(('target', 'mirror')) else LEFTOVERS
+        return side, [(0, True, True, knocked_item), (LEFTOVERS, True, False, LEFTOVERS), (LEFTOVERS, True, False, LEFTOVERS),
+                      (0, True, stripping, LEFTOVERS)]
+
+    def test_the_carry_drops_possession_at_switch_in_and_drag_in(self):
+        played = self.play()
+        for lane, (name, victim, _, _) in enumerate(LANES):
+            side, steps = self.expected(name, victim, stripping=True)
+            for k, want in enumerate(steps):
+                with self.subTest(lane=name, step=k):self.assertEqual(self.facts(*played[k], lane, side), want)
+
+    def test_under_an_april_engine_revision_the_carry_keeps_the_item(self):
+        """The control: the hooks read the ENGINE's revision. Under April's rule row they would keep the received item,
+        exactly as before the fix (the engine's own physical strip is unconditional, so physics still clears it)."""
+        from gpu_engine import engine_device_public_hooks as hooks
+        with patch.object(hooks, 'ENGINE_MECHANICS_REVISION', APRIL):played = self.play()
+        for lane, (name, victim, _, _) in enumerate(LANES):
+            side, steps = self.expected(name, victim, stripping=False)
+            for k, want in enumerate(steps):
+                with self.subTest(lane=name, step=k):self.assertEqual(self.facts(*played[k], lane, side), want)
+
+
+# The constructor's completion ---------------------------------------------------------------------------------------------
+KNOCK_LINES = ['|switch|p1a: Sableye|Sableye, L91, M|239/239', '|switch|p2a: Lax|Snorlax, L74, M|100/100', '|turn|1',
+    '|move|p1a: Sableye|Knock Off|p2a: Lax', '|-damage|p2a: Lax|94/100',
+    '|-enditem|p2a: Lax|Leftovers|[from] move: Knock Off|[of] p1a: Sableye', '|upkeep', '|turn|2',
+    '|move|p1a: Sableye|Trick|p2a: Lax', '|-activate|p1a: Sableye|move: Trick|[of] p2a: Lax',
+    '|-item|p2a: Lax|Choice Band|[from] move: Trick', '|-enditem|p1a: Sableye|Choice Band|[silent]|[from] move: Trick', '|upkeep', '|turn|3']
+OUT_LINES = ['|switch|p2a: Muk|Muk, L84, M|100/100', '|upkeep', '|turn|4']
+BACK_LINES = {'switch': ['|switch|p2a: Lax|Snorlax, L74, M|94/100', '|upkeep', '|turn|5'],
+              'drag': ['|drag|p2a: Lax|Snorlax, L74, M|94/100', '|upkeep', '|turn|5']}
+KNOCK_SPECIES = ['', 'sableye', 'snorlax', 'muk']
+KNOCK_ITEMS = ['_none', 'leftovers', 'choiceband']
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class ConstructorKnockedHolderTests(unittest.TestCase):
+    """fix_knocked_items (complete_carry's first fill) admits a knocked-off member's world item only where the admitted
+    revision lets it hold one again AND the lines show it holding exactly that item."""
+
+    def tables(self, revision):
+        from gpu_engine import constructor_worlds as cw
+        return cw._table(np.zeros((len(KNOCK_SPECIES), 2), np.int32), species_names=KNOCK_SPECIES, item_names=KNOCK_ITEMS,
+                         simulator_revision=revision)
+
+    def state(self, snorlax_item):
+        import jax.numpy as j
+        from gpu_engine.state import empty_state
+        s = empty_state(1)
+        species = np.asarray([[1, 0, 0, 0, 0, 0], [2, 3, 0, 0, 0, 0]], np.int32);item = np.zeros((2, 6), np.int32);item[1, 0] = snorlax_item
+        return s._replace(species=j.asarray(species[None]), item=j.asarray(item[None]))
+
+    def test_line_facts_hold_the_received_item_until_an_end_or_a_re_entry(self):
+        from gpu_engine import constructor_worlds as cw
+        holding = ((), (('snorlax', 'choiceband'),))
+        self.assertEqual(cw.line_facts(KNOCK_LINES[:8], 0).knocked_holding, ((), ()))     # knocked, nothing received yet
+        for owner in (0, 1):
+            self.assertEqual(cw.line_facts(KNOCK_LINES, owner).knocked_holding, holding)
+            self.assertEqual(cw.line_facts(KNOCK_LINES + OUT_LINES, owner).knocked_holding, holding)   # still held on the bench
+            for kind, back in BACK_LINES.items():
+                with self.subTest(owner=owner, back=kind):
+                    self.assertEqual(cw.line_facts(KNOCK_LINES + OUT_LINES + back, owner).knocked_holding, ((), ()))
+        eaten = KNOCK_LINES + ['|-enditem|p2a: Lax|Choice Band']
+        self.assertEqual(cw.line_facts(eaten, 0).knocked_holding, ((), ()))
+        never = [x for x in KNOCK_LINES if 'Knock Off' not in x]
+        self.assertEqual(cw.line_facts(never, 0).knocked_holding, ((), ()))                   # never knocked: no such fact
+        self.assertEqual(cw.line_facts(never, 0).knocked, ((), ()))
+
+    def test_december_admits_the_evidenced_holder_and_marks_it_knocked(self):
+        from gpu_engine import constructor_worlds as cw
+        facts = cw.line_facts(KNOCK_LINES + OUT_LINES, 0)
+        fixed = cw.fix_knocked_items(self.state(2), 0, facts, self.tables(DECEMBER))
+        self.assertTrue(bool(np.asarray(fixed.item_knocked)[0, 1, 0]))
+        self.assertEqual(int(np.asarray(fixed.item)[0, 1, 0]), 2)                             # possession kept
+        self.assertEqual(int(np.asarray(cw.fix_knocked_items(self.state(0), 0, facts, self.tables(DECEMBER)).item)[0, 1, 0]), 0)
+
+    def test_every_unevidenced_or_april_holder_still_refuses(self):
+        from gpu_engine import constructor_worlds as cw
+        facts = cw.line_facts(KNOCK_LINES + OUT_LINES, 0)
+        cases = {'another item': (self.state(1), facts, DECEMBER),
+                 'after the switch-in strip': (self.state(2), cw.line_facts(KNOCK_LINES + OUT_LINES + BACK_LINES['switch'], 0), DECEMBER),
+                 'after the drag-in strip': (self.state(2), cw.line_facts(KNOCK_LINES + OUT_LINES + BACK_LINES['drag'], 0), DECEMBER),
+                 'no receipt on the lines': (self.state(2), cw.line_facts(KNOCK_LINES[:8], 0), DECEMBER),
+                 'April tables': (self.state(2), facts, APRIL),
+                 'tables never admitted': (self.state(2), facts, None)}
+        for name, (state, f, revision) in cases.items():
+            with self.subTest(name), self.assertRaises(cw.KnockedItemUnavailable):
+                cw.fix_knocked_items(state, 0, f, self.tables(revision))
+
+    def test_the_april_catalog_route_is_refused_before_any_completion(self):
+        """Classification: carry_tables (the only builder of admitted tables) refuses an April catalog by name, before it
+        reads anything else, so no completion route admits an April world's knocked holder."""
+        from types import SimpleNamespace as NS
+        from gpu_engine import constructor_worlds as cw, public_moves
+        catalog = NS(moves=NS(device=NS(pressure_rule=public_moves.pressure_ledger_rule(APRIL))))
+        with self.assertRaises(public_moves.SimulatorRevisionMismatch):cw.carry_tables({'vocabulary': {}}, catalog)
+
+
+if __name__ == '__main__':
+    unittest.main()
