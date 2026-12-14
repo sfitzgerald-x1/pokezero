@@ -145,8 +145,11 @@ a set source without a mechanics revision is refused by name at the fused traine
 (`mechanics_revision.require_launch`, in `gpu_engine.v2_fused.prepare`, for both the config and the declaration launch).
 
 The refusal fires in the plan, the runtime (before any source is loaded), the contract and the trainer.
-`gpu_engine.v2_engine_eval_runner` is not adapted: it plays two contracts in one game. A declared archive reaching it is
-refused by name at `v5_model.load`. Head-to-head between contracts of different set sources or mechanics is unsupported.
+`gpu_engine.v2_engine_eval_runner` has a declared mode, `evaluate_declared`, for one run's milestones: both sides of a
+match carry the same declared world (the run's rule set, its set source and mechanics revision), and a mixed pair is
+refused before any batch. Its bank must be drawn by the declared set source's generator (`check_bank_generator`). The
+original panels (`evaluate`) refuse a declared run or archive by name before anything is loaded. Head-to-head between
+contracts of different set sources or mechanics is unsupported.
 
 `load_source` runs the declared runtime's Node binary to verify the pin's executed generator build. The runtime binds
 that binary by path and digest, and the run manifest records it.

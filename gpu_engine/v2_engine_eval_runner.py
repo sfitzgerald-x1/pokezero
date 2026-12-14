@@ -646,6 +646,18 @@ def _declared_actor(request, world, cache, *, role):
     return _Side(_canon(world.identity), choose, params, model_config, contract, tables, asdict(request.snapshot))
 
 
+def _declared_bank(document, expected):
+    """The ordered starts of a declared match's bank, once its header shows it was drawn by the declared set source's
+    own generator (set_source.check_bank_generator: the registered ``set_generator`` object and its digest). A bare
+    list of starts, the original panels' format, carries no generator and is refused."""
+    from pokezero import set_source as declared_source
+    if type(document) is not dict or type(document.get('starts')) is not list:
+        raise DeclaredEvaluationError('declared bank: a document with a set_generator header and a starts list is '
+                                      'required')
+    declared_source.check_bank_generator(document, expected['set_source'], context='declared bank')
+    return document['starts']
+
+
 def _max_damage_side(world):
     """The max-damage opponent on the declared world's engine vocabulary and verified dex."""
     from . import v2_engine_eval_max_damage as max_damage
@@ -889,7 +901,7 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_s
     candidate = _declared_actor(request, world, cache, role='candidate')
     rival = _max_damage_side(world) if anchor is None else _declared_actor(anchor, world, cache, role='anchor')
     execute = _declared_batch(world, candidate, rival, max_requests=cap)
-    bank = _artifact(config['bank']).document()
+    bank = _declared_bank(_artifact(config['bank']).document(), expected)
     cells = schedule(bank)
     clusters = (first, first + len(bank))
     arrays, gender_policy = _decode(bank, metadata=world.metadata, show=world.show)

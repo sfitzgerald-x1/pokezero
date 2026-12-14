@@ -375,6 +375,31 @@ class RoutingTests(unittest.TestCase):
                 self.assertFalse({'_prepare', '_candidate', 'PANEL_PAIRS'} & names)
 
 
+class BankTests(unittest.TestCase):
+    """A declared match's bank is bound to its build: its header names the declared set source's own generator."""
+
+    def test_only_a_bank_drawn_by_the_declared_generator_is_played(self):
+        starts = [dict(offset=0, seed=7, teams={'p1': 'a', 'p2': 'b'})]
+        generator = set_source.set_generator(DEC)
+        good = dict(set_generator=generator, set_generator_sha256=set_source.set_generator_sha256(generator),
+                    starts=starts)
+        with _registered(REV):
+            expected = runner._expected(_expectations())
+            self.assertIs(runner._declared_bank(good, expected), starts)
+            other = dict(generator, executed_sha256='0' * 64)
+            refused = {
+                'a bare list of starts': starts,
+                'no generator header': dict(starts=starts),
+                'another generator': dict(good, set_generator=other,
+                                          set_generator_sha256=set_source.set_generator_sha256(other)),
+                'a digest that is not its object\'s': dict(good, set_generator_sha256='0' * 64),
+                'no starts list': {k: v for k, v in good.items() if k != 'starts'},
+            }
+            for label, document in refused.items():
+                with self.subTest(label=label), self.assertRaises(ValueError):
+                    runner._declared_bank(document, expected)
+
+
 class TableReuseTests(_Checkouts):
     """T1: tables compiled in one world are never reused in another, even with equal encoder masks."""
 
