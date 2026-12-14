@@ -55,6 +55,17 @@ def main():
             items=len({normalize_id(v.item) for v in variants if v.item}),
             moves_typed=len({normalize_id(m) for v in variants for m in v.moves}),
             moves_hp_collapsed=len({hp(m) for v in variants for m in v.moves}))
+    # The bucket position a revealed move m can take: its lexical rank in the move union of the species' variants that
+    # contain m (more reveals or a narrower support only shrink that union, so this rank is the largest position m can
+    # ever take). Per position: the examples (species, move, variants containing it), single-variant ones first.
+    reach = {}
+    for name, universe in source.universes.items():
+        for m in sorted({normalize_id(x) for v in universe.variants for x in v.moves}):
+            holders = [v for v in universe.variants if m in {normalize_id(x) for x in v.moves}]
+            union = sorted({normalize_id(x) for v in holders for x in v.moves})
+            reach.setdefault(union.index(m), []).append((len(holders), normalize_id(name), m))
+    pp_reach = dict(max_position=max(reach), examples={str(k): [dict(species=s, move=m, variants_containing=n)
+                    for n, s, m in sorted(v)[:4]] for k, v in sorted(reach.items())})
     maxima = {k: max(p[k] for p in per.values()) for k in ('abilities', 'items', 'moves_typed', 'moves_hp_collapsed')}
     at_max = {k: sorted(s for s, p in per.items() if p[k] == maxima[k]) for k in maxima}
     witnesses = []
@@ -77,10 +88,10 @@ def main():
                              items=sorted({normalize_id(v.item) for v in alive if v.item})))
         witnesses.append(dict(case=case, observer=observer, species=species, **per[species], steps=rows))
     result = dict(lineage=args.lineage, source_hash=source.metadata.source_hash, species=len(per), maxima=maxima,
-                  species_at_maximum=at_max, swalot=per.get('swalot'), witnesses=witnesses)
+                  species_at_maximum=at_max, swalot=per.get("swalot"), pp_reach=pp_reach, witnesses=witnesses)
     with open(args.out, 'w') as handle:
         json.dump(result, handle, indent=1)
-    print(json.dumps(dict(maxima=maxima, species_at_maximum=at_max, swalot=per.get('swalot'))))
+    print(json.dumps(dict(maxima=maxima, species_at_maximum=at_max, pp_reach=pp_reach)))
     return 0
 
 

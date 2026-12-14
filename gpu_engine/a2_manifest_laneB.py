@@ -795,6 +795,35 @@ def main():
     pending = [dict(recipe=r['recipe'], role=r['role'], kind=r['kind'], column=r['column'], names=r['names'],
                     reader=r['reader'], family=r['family'], reason=r['evidence']['outstanding'])
                for r in expanded if evidence_kind(r['evidence']) == 'outstanding']
+    short = BASELINE[:8]
+
+    def cite(w):
+        return f'{w["family"]} (delegated)' if isinstance(w, dict) else f'{w}@{short}'
+
+    inventory, structure_rows = [], []
+    for r in collapsed:
+        cols = r['columns'] if 'columns' in r else [r['column'], r['column']]
+        row = dict(recipe=r['recipe'], role=r['role'], kind=r['kind'], columns=list(cols), reader=r['reader'],
+                   writers=[cite(w) for w in r['writers']], set_source_reads=list(r['set_source_read']),
+                   evidence=r['evidence'], family=r['family'], names=r['names'])
+        if r.get('note'):
+            row['note'] = r['note']
+        if r['kind'] in ('numeric', 'categorical'):
+            inventory.append(row)
+        else:
+            row.pop('columns')
+            structure_rows.append(row)
+    # Per recipe: may each reader write a non-zero value in this half's cells (delegated cells are the sibling's).
+    registered = {}
+    for r in expanded:
+        if r['kind'] not in ('numeric', 'categorical'):
+            continue
+        k = evidence_kind(r['evidence'])
+        if k == 'delegated':
+            continue
+        cell = registered.setdefault(r['recipe'], {'registered_writers': {}})['registered_writers'].setdefault(
+            f"{r['role']}|{r['kind']}|{r['column']}", {})
+        cell[r['reader']] = None if (r['role'] == 'tail' and r['reader'] == 'P') else k in ('witness', 'outstanding')
     document = dict(
         schema=SCHEMA, part='registered_writers: opponent tokens 7-12 and posterior tail 23-28', baseline_sha=BASELINE,
         generated_by='gpu_engine/a2_manifest_laneB.py',
@@ -807,16 +836,16 @@ def main():
                 'HostFold': 'load_factory (src/pokezero/recorded_encoder_runner.py:195)',
                 'P': 'LocalShowdownEnv + DeclaredSourceConfig (split PR on #2110)',
                 'recite': 'writer citations are at the baseline; at the integrated head only the reader-construction files changed by the split and #2110 are re-cited'},
-            row='one row per (recipe, role, kind, column, reader); zero/unreachable runs collapse to columns:[start, end] inclusive',
+            row='inventory: one row per (recipe, role, kind, columns:[start, end] inclusive, reader) in the merged manifest\'s row shape; writers are path:line@sha; set_source_reads cite the reads of the bound set source (empty: none); only zero/unreachable runs are collapsed. structure_rows: token type and attention of the role. recipes: registered_writers per recipe for this half (delegated F5/F6 cells left to the sibling inventory)',
             evidence='exactly one of witness (scenario/case_id/step list, with the default compared against), unreachable, zero, '
                      'delegated (opponent F5/F6 rows owned by the sibling inventory) or outstanding',
             change='a cell is exercised when it moves off its writer default (numeric != default, categorical id != 0), including the step-0 first view',
             witness_source='D/W: every directed witness runs with a literal source built from its own sets; P set-source cells need real-source runs',
-            set_source_read='structural reads of the bound set source by this reader in this cell (path:line); [] = none'),
+            set_source_reads='structural reads of the bound set source by this reader in this cell (path:line); [] = none'),
         source_width=dict(SOURCE_WIDTH) or None,
         witness_refs={ref: dict(where=v[0], observer=v[1], fact=v[2]) for ref, v in REFS.items()},
         cell_count=cell_count, row_counts=counts, evidence_counts_by_reader=by_kind,
-        registered_writers=collapsed, outstanding=pending)
+        recipes=registered, inventory=inventory, structure_rows=structure_rows, outstanding=pending)
     text = json.dumps(document, indent=1, sort_keys=False) + '\n'
     with open(args.out, 'w') as handle:
         handle.write(text)
