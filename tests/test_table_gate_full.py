@@ -167,9 +167,10 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
         import jax
         from pokezero import v5_calc_model as cm
         from gpu_engine import benchmark_device_selfplay as sampling, engine_device_observation as encoder
-        from gpu_engine import engine_device_trackers as trackers, transition, v5_model
+        from gpu_engine import engine_device_trackers as trackers, table_gate_fixture as fixture, transition, v5_model
         j = self.j
-        tables, table = self.prepared.observation_tables, self.engine_tables
+        self.assertIs(type(self.prepared), fixture.RegressionPrepared)
+        table, tables = fixture.unwrap_regression_tables(self.prepared)
         encoded = self.encoded('a', self.full_bundle_a(), full=True)     # the gate's programs compile first
 
         def observe(state, public, t):

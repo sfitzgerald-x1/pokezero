@@ -190,6 +190,7 @@ def _emit(name, report):
 
 class World:
     """Class-level fixture; a test class mixes it in and calls build() in setUpClass."""
+    PROFILE_NAME = 'tables-24'
     GAMES, TEAM_SEED, CANDIDATE_TEAMS, CONSTRUCTOR_SEED, POLICY_SEED = GAMES, TEAM_SEED, CANDIDATE_TEAMS, CONSTRUCTOR_SEED, POLICY_SEED
     FIXTURE_STEPS = (0, 2, 5, 9, 14, 20, 28, 38)      # the stored fixture's steps (those the recording reaches)
     design = None                                     # CorpusWorld: what the team choice was designed to cover
@@ -201,54 +202,31 @@ class World:
         from gpu_engine.mechanics_guard import refuse_regression_fixture_world
         refuse_regression_fixture_world(cls, context='table_gate_world.World.build')
         import jax.numpy as j
-        from pokezero.category_vocab import CategoryVocabulary  # noqa: F401
-        from pokezero.dex import load_showdown_dex_cached
-        from pokezero.live_protocol_actor import ActorContract
-        from pokezero.randbat import load_gen3_randbat_source_cached
-        from pokezero.randbat_vocab import gen3_category_vocabulary
-        from gpu_engine import gender, public_belief, source_provenance, team_pool, transition, v4_encoder
-        from gpu_engine import v5_device_backend, table_gate
-        cls.j, cls.gate = j, table_gate
         from pokezero.local_showdown import default_showdown_root
+        from gpu_engine import table_gate, table_gate_fixture
+        cls.j, cls.gate = j, table_gate
         cls.root = root = str(default_showdown_root())
         cls.temporary = tempfile.TemporaryDirectory()
         _progress('setup: start')
-        folder = Path(cls.temporary.name)
-        from pokezero.generator_weights import SHOWDOWN_PIN
-        team_pool.generate(folder / 'teams.npz', teams=cls.CANDIDATE_TEAMS, seed_start=cls.TEAM_SEED, node='node',
-                           showdown_root=root, source_commit_label=SHOWDOWN_PIN)
-        _progress('setup: team bank generated')
-        cls.pool = pool = source_provenance.load_constructor_pool(folder / 'teams.npz')
-        cls.metadata = metadata = pool.metadata()
-        cls.source = source = load_gen3_randbat_source_cached(root)
-        cls.dex = dex = load_showdown_dex_cached(root)
-        cls.vocabulary = vocabulary = gen3_category_vocabulary(root, include_feature_pack_v4=True)
-        contract = replace(ActorContract.champion(), self_moves=True, set_posterior_law=3)
-        cls.contract = contract
-        cls.catalog = catalog = cls.compile_catalog()
-        _progress('setup: catalog compiled')
-        # Bundle A: the unchanged production preparation of the device runtime.
-        cls.prepared = prepared = v5_device_backend.prepare(catalog, source, pool, source_commit='0' * 40)
-        cls.engine_tables = prepared.engine_tables
-        _progress('setup: production tables prepared')
-        # The constructed games: 2 * GAMES generated teams whose species all have a resolved gender law (the first ones;
-        # CorpusWorld chooses them for coverage), paired in order.
-        species_names = metadata['vocabulary']['species']
-        script = ("const {buildPolicy}=require(process.argv[1]);"
-                  "const {Dex}=require(require('path').join(process.argv[2],'dist/sim/dex.js'));"
-                  "process.stdout.write(JSON.stringify(buildPolicy(Dex.mod('gen3'),JSON.parse(process.argv[3]))));")
-        policy = json.loads(subprocess.check_output(['node', '-e', script, str(Path(gender.__file__).with_name('gender_policy.cjs')),
-                                                     root, json.dumps(species_names)], text=True))
-        codes = np.asarray(policy['codes'])
-        resolved = [t for t in range(cls.CANDIDATE_TEAMS) if (codes[np.asarray(pool.arrays['species'][t], np.int64)] >= 0).all()]
-        if len(resolved) < 2 * cls.GAMES:
-            raise AssertionError('too few generated teams with a resolved gender law')
-        chosen = cls.choose_teams(resolved, np.asarray(prepared.observation_tables.belief.source_species))
-        cls.indices = np.asarray(chosen, np.int32).reshape(cls.GAMES, 2)
-        raw = transition.state_from_pool(pool.arrays, cls.indices, seed=cls.CONSTRUCTOR_SEED)
-        cls.initial = gender.initialize_genders(raw, policy, species_names, seed=GENDER_SEED, domain=GENDER_DOMAIN,
-                                                root_ids=np.arange(cls.GAMES, dtype=np.uint32) + GENDER_ROOT)
-        cls.bundle_a = table_gate.Bundle(prepared.observation_tables)
+        cls.fixture_world = fixture_world = table_gate_fixture.build_regression_fixture_world(
+            cls.PROFILE_NAME, simulator_root=root)
+        _progress('setup: registered April regression world verified')
+        parts = table_gate_fixture.regression_world_parts(fixture_world)
+        cls.pool = parts['pool']
+        cls.metadata = parts['metadata']
+        cls.source = parts['source']
+        cls.dex = parts['dex']
+        cls.vocabulary = parts['vocabulary']
+        cls.contract = parts['contract']
+        cls.catalog = parts['catalog']
+        cls.indices = parts['indices']
+        cls.initial = parts['initial']
+        cls.design = parts['design']
+        # Bundle A: gate-only regression preparation (RegressionPrepared; never v5_device_backend.Prepared).
+        cls.prepared = prepared = table_gate_fixture.prepare_regression_fixture(fixture_world)
+        cls.engine_tables, observation_tables = table_gate_fixture.unwrap_regression_tables(prepared)
+        _progress('setup: regression fixture tables prepared')
+        cls.bundle_a = table_gate.Bundle(observation_tables)
 
     @classmethod
     def choose_teams(cls, resolved, source_species):
@@ -257,62 +235,47 @@ class World:
 
     @classmethod
     def cleanup(cls):
+        if getattr(cls, 'fixture_world', None) is not None:
+            cls.fixture_world.close()
         cls.temporary.cleanup()
 
     @classmethod
     def k1(cls):
         if 'k1' not in cls._cache:
-            from pokezero import set_posterior_tables as T
-            from pokezero.generator_weights import load_generator_weights
-            table = load_generator_weights(cls.source)
-            prior = T.k1_prior(cls.source, table=table)
-            payload = T.build(cls.source, cls.dex, prior, table=table)
+            from gpu_engine import table_gate_fixture
+            payload = table_gate_fixture.build_regression_k1(cls.fixture_world)
             _progress('K1 payload built')
-            if payload['sha256'] != T.K1_TABLES_SHA256:
-                raise AssertionError('the K1 payload does not reproduce its frozen hash')
             cls._cache['k1'] = payload
         return cls._cache['k1']
 
     @classmethod
     def config(cls):
         if 'config' not in cls._cache:
-            from pokezero.live_protocol_actor import _vocab_sha
-            from pokezero.v5_contract import LabelVocabulary
-            from pokezero.v5_model import V5ModelConfig
-            labels = LabelVocabulary('a' * 64, ('tackle',), (('snorlax', 1),))
-            cls._cache['config'] = V5ModelConfig(cls.vocabulary.size, _vocab_sha(cls.vocabulary), labels, arm='B',
-                                                 width=WIDTH, layers=1, attention_heads=4, expert_width=WIDTH,
-                                                 value_hidden=(WIDTH, WIDTH))
+            from gpu_engine import table_gate_fixture
+            cls._cache['config'] = table_gate_fixture.build_regression_calc_config(cls.fixture_world)
         return cls._cache['config']
 
     @classmethod
     def calc_tables(cls):
         """A fresh build of the v5 calculator tables (v5_calc_model.build), each call independent."""
-        from pokezero import v5_calc_model as cm
-        from pokezero.generator_weights import SHOWDOWN_PIN
-        path = Path(cls.temporary.name) / 'vocabulary.json'
-        if not path.exists():
-            path.write_text(json.dumps(dict(tokens=list(cls.vocabulary.tokens))))
-        document = dict(category_vocabulary=dict(path=str(path.resolve()), sha256=hashlib.sha256(path.read_bytes()).hexdigest()),
-                        showdown=dict(root=cls.root, commit=SHOWDOWN_PIN))
-        tables, _, _ = cm.build(document, cls.config(), cls.k1(), set_posterior_law=3)
-        return tables
+        from gpu_engine import table_gate_fixture
+        return table_gate_fixture.build_regression_calc_tables(
+            cls.fixture_world, k1=cls.k1(), config=cls.config())
 
     @classmethod
     def compile_catalog(cls):
         """A fresh compile of the encoder catalog (v4_encoder.compile_encoder over public_belief.compile_source) with the
         champion contract's masks, self_moves and set-posterior law 3."""
-        from gpu_engine import public_belief, v4_encoder
-        contract = cls.contract
-        return v4_encoder.compile_encoder(public_belief.compile_source(cls.source), cls.dex, cls.vocabulary,
-                                          checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+        from gpu_engine import table_gate_fixture
+        return table_gate_fixture.compile_regression_catalog(cls.fixture_world)
 
     @classmethod
     def independent_bundle(cls):
         """Bundle B of the in-tree determinism control: a second catalog compile, the encoder and belief tables compiled
         from it (engine_device_observation.compile_tables) and the calculator tables built again (v5_calc_model.build).
         Its arrays are separate from bundle A's (tests/test_table_gate.py checks that they share none)."""
-        from gpu_engine import engine_device_observation as encoder
+        from gpu_engine import engine_device_observation as encoder, table_gate_fixture
+        table_gate_fixture.validate_regression_world(cls.fixture_world)
         return cls.gate.Bundle(encoder.compile_tables(cls.metadata, catalog=cls.compile_catalog()), cls.calc_tables())
 
     @classmethod
@@ -532,6 +495,7 @@ class CorpusWorld(World):
     uncovered source species until every source species in the bank is on a team, then the most branch families.
     ``design`` states what the choice covers on the teams; what the games reach is measured by ``coverage``."""
     _cache = {}
+    PROFILE_NAME = 'corpus-600'
     GAMES = 32
     TEAM_SEED = 2_143_539_376
     CANDIDATE_TEAMS = 600
@@ -705,15 +669,27 @@ def main(argv=None):
         print(json.dumps(dict(corpus=CANONICAL, **admit_canonical(FIXTURE)), sort_keys=True))
         return 0
     if args.command == 'compare':
+        from gpu_engine import table_gate_fixture
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         a, b = table_gate.load_encoded(args.base), table_gate.load_encoded(args.head)
         report = table_gate.compare(a, b, profile='complete')
         labels = {side: e.header.get('corpus') or ('a recording, not a stored fixture' if e.header.get('kind') == 'replay'
                                                    else NON_CANONICAL) for side, e in (('base', a), ('head', b))}
+        measurement = 'fresh-replay' if a.header.get('kind') == 'replay' else 'stored-state'
+        profile = (a.header.get('regression_profile') or b.header.get('regression_profile')
+                   or (table_gate_fixture.PROFILE_CORPUS if labels['base'] == CANONICAL else table_gate_fixture.PROFILE_TABLES))
+        base_rev = a.header.get('engine_mechanics_revision') or table_gate_fixture.APRIL_SHOWDOWN_COMMIT
+        head_rev = b.header.get('engine_mechanics_revision') or ENGINE_MECHANICS_REVISION
+        payload = json.loads(json.dumps(dict(report.summary(), corpus=labels, qualifying=False), default=str))
+        envelope = table_gate_fixture.wrap_regression_report(
+            payload, profile=profile, measurement=measurement,
+            base_mechanics_revision=base_rev, head_mechanics_revision=head_rev,
+            payload_schema=table_gate.SCHEMA)
+        print(table_gate_fixture.human_summary_header(envelope))
         print(report.text())
         print('corpus: ' + json.dumps(labels, sort_keys=True))
         if args.json:
-            Path(args.json).write_text(json.dumps(dict(report.summary(), corpus=labels), indent=1, sort_keys=True,
-                                                  default=str) + '\n')
+            Path(args.json).write_text(envelope.to_json(indent=1))
         return 0 if report.identical else 1
     corpus = getattr(args, 'corpus', False) or args.command == 'corpus-plan'
     if args.command in ('encode', 'coverage'):
@@ -763,6 +739,10 @@ def main(argv=None):
             recording, _ = table_gate.load_recording(args.recording, world.engine_tables, world.initial)
             encoded = table_gate.encode(recording, world.full_bundle_a(), params=world.params(), config=world.config(),
                                         progress=_progress)
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        encoded.header['engine_mechanics_revision'] = ENGINE_MECHANICS_REVISION
+        encoded.header['regression_fixture'] = world.fixture_world.fixture
+        encoded.header['regression_profile'] = world.PROFILE_NAME
         table_gate.validate(encoded, 'complete', 'this encoding')
         table_gate.save_encoded(args.out, encoded)
         print(json.dumps(dict(states=encoded.states, census=encoded.census, discrete_sha256=table_gate.discrete_digest(encoded),
