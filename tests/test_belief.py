@@ -1898,8 +1898,25 @@ class SimulatorRevisionGoldenTest(unittest.TestCase):
         finally:
             sys.path.remove(str(folder))
         golden = json.loads((folder / golden_name).read_text(encoding="utf-8"))
+        self.assertIs(type(golden), dict)
+        self.assertEqual(set(golden), {"produced_at", "ledger"})
+        self.assertIs(type(golden["produced_at"]), str)
         self.assertEqual(golden["produced_at"], produced_at)
-        self.assertEqual(json.loads(json.dumps(generate_golden.replay(revision), sort_keys=True)), golden["ledger"])
+        replayed = json.loads(json.dumps(generate_golden.replay(revision), sort_keys=True))
+        self._assert_same_types(replayed, golden["ledger"], "ledger")
+        self.assertEqual(replayed, golden["ledger"])
+
+    def _assert_same_types(self, replayed, stored, where: str) -> None:
+        """Exact keys and exact primitive types before equality (1 is not 1.0, True is not 1)."""
+        self.assertIs(type(replayed), type(stored), where)
+        if type(stored) is dict:
+            self.assertEqual(set(replayed), set(stored), where)
+            for key in stored:
+                self._assert_same_types(replayed[key], stored[key], f"{where}.{key}")
+        elif type(stored) is list:
+            self.assertEqual(len(replayed), len(stored), where)
+            for index, (left, right) in enumerate(zip(replayed, stored)):
+                self._assert_same_types(left, right, f"{where}[{index}]")
 
     def test_april_revision_matches_main_before_the_pin_moved(self) -> None:
         self._assert_matches("golden_april.json", APRIL_REVISION, "0c8cc9fa3ed20a89fe7d5f9c2fd101b880b5bbf6")
