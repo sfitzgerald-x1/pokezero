@@ -3835,6 +3835,21 @@ class CheckoutSimulatorRevisionReaderTest(unittest.TestCase):
                 self._write(root / ".git", f"gitdir: {gitdir}\n")
                 self.assertEqual(self.read(root), self.SHA)
 
+    def test_a_ref_climbing_out_of_refs_is_refused_even_when_its_target_exists(self) -> None:
+        # Each target is a readable file holding a valid object name, so only the `..` refusal
+        # stops the reader from following the ref outside the refs tree.
+        for head, target in (
+            ("ref: refs/../outside\n", ("outside",)),
+            ("ref: refs/heads/../../outside\n", ("outside",)),
+            ("ref: refs/heads/../main\n", ("refs", "main")),
+        ):
+            with self.subTest(head=head.strip()):
+                root = self._repo(head, name="climb-" + str(len(target)) + "-" + str(head.count("..")))
+                # The directories the ref climbs through exist, so the path would resolve.
+                (root / ".git" / "refs" / "heads").mkdir(parents=True, exist_ok=True)
+                self._write(root / ".git" / Path(*target), self.SHA + "\n")
+                self.assertIsNone(self.read(root))
+
     def test_missing_git_directory(self) -> None:
         root = self.tmp / "plain"
         root.mkdir()
