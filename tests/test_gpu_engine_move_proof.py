@@ -1130,6 +1130,92 @@ class FailClosedTests(unittest.TestCase):
                 refused = False
             self.assertTrue(refused, bad_cli)
 
+    def test_apply_patches_allowlist_refuses_proof_authority_and_pins(self):
+        """Round-5 fix: apply_patches is restricted to the explicit immutable engine-table PATCH_ALLOWLIST.
+        Proof-authority and policy modules (move_proof, move_proof_contract) are excluded outright: diagnostic
+        patching cannot replace RECORD_MANIFEST_SHA256 or POLICY_SHA256, and an edited Shock Wave fixture +
+        re-hashed manifest stays refused afterwards in the same process."""
+        import hashlib, shutil
+        # 1. PATCH_ALLOWLIST is immutable MappingProxyType containing only engine-table targets
+        self.assertIsInstance(mp.PATCH_ALLOWLIST, MappingProxyType)
+        self.assertEqual(set(mp.PATCH_ALLOWLIST.keys()), {
+            ('secondary', 'EXTRA_CHANCES'),
+            ('secondary', 'CONFUSION_MOVES'),
+            ('effects', 'DROP_BLOCK'),
+        })
+        self.assertFalse(any(m in ('move_proof', 'move_proof_contract') for m, _ in mp.PATCH_ALLOWLIST))
+        with self.assertRaises(TypeError):
+            mp.PATCH_ALLOWLIST[('move_proof', 'RECORD_MANIFEST_SHA256')] = 'attr'
+        # 2. Reviewer's exact same-process Shock Wave pin-replacement reproduction
+        saved_dir, saved_mpath = mp.RECORDS_DIR, mp.RECORD_MANIFEST_PATH
+        orig_msha, orig_psha = mp.RECORD_MANIFEST_SHA256, mp.POLICY_SHA256
+        manifest_bytes = saved_mpath.read_bytes()
+        orig_sw_bytes = (saved_dir / 'shockwave.json').read_bytes()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            tmp_recs = tmp / 'move_proofs'
+            tmp_recs.mkdir()
+            # Edit Shock Wave record to remove its surviving blocking .always_hit[278] mutation and promote to PROVEN
+            edited = json.loads(orig_sw_bytes.decode('utf-8'))
+            edited['self_test'] = [x for x in edited['self_test'] if x['entry'] != 'row .always_hit']
+            edited['requirements'] = [r for r in edited['requirements']
+                                      if r['name'] != 'self-test row .always_hit .always_hit[278]']
+            edited['verdict']['state'] = 'PROVEN'
+            edited['reasons']['state'] = []
+            edited_bytes = (json.dumps(edited, indent=1) + '\n').encode('utf-8')
+            (tmp_recs / 'shockwave.json').write_bytes(edited_bytes)
+            # Update temporary manifest to match edited Shock Wave bytes
+            m_doc = json.loads(manifest_bytes.decode('utf-8'))
+            m_doc['records']['shockwave'] = hashlib.sha256(edited_bytes).hexdigest()
+            forged_manifest_bytes = (json.dumps(m_doc, indent=1) + '\n').encode('utf-8')
+            tmp_manifest = tmp / 'move_proof_manifest.json'
+            tmp_manifest.write_bytes(forged_manifest_bytes)
+            forged_manifest_sha = hashlib.sha256(forged_manifest_bytes).hexdigest()
+            try:
+                mp.RECORDS_DIR = tmp_recs
+                mp.RECORD_MANIFEST_PATH = tmp_manifest
+                # Step A: loader refuses edited manifest against pinned RECORD_MANIFEST_SHA256
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                # Step B: attempting to replace RECORD_MANIFEST_SHA256 via apply_patches refuses
+                with self.assertRaises(ValueError):
+                    mp.apply_patches([f'move_proof.RECORD_MANIFEST_SHA256="{forged_manifest_sha}"'])
+                # Step C: pin is untouched and the edited manifest stays refused afterwards in the same process
+                self.assertEqual(mp.RECORD_MANIFEST_SHA256, orig_msha)
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                # Also refuse POLICY_SHA256 replacement and verify POLICY_SHA256 is untouched
+                with self.assertRaises(ValueError):
+                    mp.apply_patches([f'move_proof.POLICY_SHA256="{"0" * 64}"'])
+                self.assertEqual(mp.POLICY_SHA256, orig_psha)
+                # Also refuse other proof/policy attributes and non-allowlisted engine attributes
+                for bad_patch in (
+                    f'move_proof.RECORDS_DIR="{tmp_recs}"',
+                    f'move_proof.RECORD_MANIFEST_PATH="{tmp_manifest}"',
+                    'move_proof.PATCH_ALLOWLIST={}',
+                    'move_proof_contract.MINIMUMS={}',
+                    'move_proof_contract.MINIMUMS.entry=[1,"x"]',
+                    'secondary.EFFECTS.blizzard=[10,0,false,false]',
+                    'effects.TARGET_BOOSTS.leer=[0,0,0,0,0,0,0]',
+                    'secondary.EXTRA_CHANCES={}',
+                    'secondary.CONFUSION_MOVES.psybeam=1',
+                    'effects.DROP_BLOCK={}',
+                    'secondary.EXTRA_CHANCES.psybeam=true',
+                    'secondary.EXTRA_CHANCES.psybeam=20.0',
+                    'secondary.CONFUSION_MOVES=[1]',
+                    'effects.DROP_BLOCK.keeneye=[0,0,0,0,0,0,0]',
+                    UserString('secondary.EXTRA_CHANCES.psybeam=20'),
+                ):
+                    with self.subTest(bad_patch=repr(bad_patch)), self.assertRaises(ValueError):
+                        mp.apply_patches([bad_patch])
+            finally:
+                mp.RECORDS_DIR, mp.RECORD_MANIFEST_PATH = saved_dir, saved_mpath
+                mp.RECORD_MANIFEST_SHA256, mp.POLICY_SHA256 = orig_msha, orig_psha
+        self.assertEqual(mp.RECORD_MANIFEST_SHA256, orig_msha)
+        self.assertEqual(mp.POLICY_SHA256, orig_psha)
+        self.assertEqual(mp.load_registered_record('shockwave')['verdict']['state'], 'THIN')
+        self.assertEqual(mp.load_policy().schema, mp.POLICY_SCHEMA)
+
     def test_record_policy_digest_binds_effective_policy_without_changing_contract_digest(self):
         f = facts();leer = f['moves']['leer'];tackle = f['moves']['tackle']
         pol = mp.load_policy()
@@ -1665,7 +1751,7 @@ class FailClosedTests(unittest.TestCase):
             'load_policy': ('not_taker', {}),
             'registered_moves': ('not_taker', {}),
             'diagnostic_load_policy': ('not_taker', {'path': NT('filesystem Path; strict duplicate-key JSON decoder -> _build_policy'), 'root': NT('repo root Path')}),
-            'apply_patches': ('not_taker', {'patches': NT('CLI negative-control patch strings')}),
+            'apply_patches': ('taker', {'patches': TK('patch_targets', 'exact list/tuple of exact str targeting engine-table PATCH_ALLOWLIST only; proof/policy modules excluded by identity; Rule 2b primitive validation before conversion')}),
             'attributed': ('not_taker', {p: NT('pure first-divergence attribution check') for p in ('target', 'contract', 'move', 'fd')}),
             'boundary_requirements': ('not_taker', {p: NT('pure modified-threshold coverage check') for p in ('move', 'contract', 'scenarios', 'cov')}),
             'boundary_scenarios': ('not_taker', {p: NT('pure modified-threshold scenario builder') for p in ('move', 'scenarios', 'cov', 'lanes', 'steps')}),
@@ -2078,6 +2164,42 @@ class FailClosedTests(unittest.TestCase):
                             with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
                                 with self.assertRaises(ValueError):
                                     fn(bad_mn)
+                    elif kind == 'patch_targets':
+                        bad_patch_targets = [
+                            ('none', None),
+                            ('bare_str', 'secondary.EXTRA_CHANCES.psybeam=20'),
+                            ('dict', {'secondary.EXTRA_CHANCES.psybeam': 20}),
+                            ('spoof_list', _SpoofList(['secondary.EXTRA_CHANCES.psybeam=20'])),
+                            ('userstring_elem', [UserString('secondary.EXTRA_CHANCES.psybeam=20')]),
+                            ('int_elem', [123]),
+                            ('missing_eq', ['secondary.EXTRA_CHANCES.psybeam']),
+                            ('bad_json', ['secondary.EXTRA_CHANCES.psybeam={bad']),
+                            ('manifest_pin_target', [f'move_proof.RECORD_MANIFEST_SHA256="{"0" * 64}"']),
+                            ('policy_pin_target', [f'move_proof.POLICY_SHA256="{"0" * 64}"']),
+                            ('records_dir_target', ['move_proof.RECORDS_DIR="/tmp"']),
+                            ('manifest_path_target', ['move_proof.RECORD_MANIFEST_PATH="/tmp/m.json"']),
+                            ('allowlist_target', ['move_proof.PATCH_ALLOWLIST={}']),
+                            ('contract_module_target', ['move_proof_contract.MINIMUMS={}']),
+                            ('contract_item_target', ['move_proof_contract.MINIMUMS.entry=[1,"x"]']),
+                            ('unlisted_module', ['transition.X=1']),
+                            ('unlisted_secondary_attr', ['secondary.EFFECTS.blizzard=[10,0,false,false]']),
+                            ('unlisted_effects_attr', ['effects.TARGET_BOOSTS.leer=[0,0,0,0,0,0,0]']),
+                            ('wrong_form_item_as_attr', ['secondary.EXTRA_CHANCES={}']),
+                            ('wrong_form_attr_as_item', ['secondary.CONFUSION_MOVES.psybeam=1']),
+                            ('too_many_dots', ['secondary.EXTRA_CHANCES.psybeam.extra=20']),
+                            ('rule2b_bool_for_int', ['secondary.EXTRA_CHANCES.psybeam=true']),
+                            ('rule2b_float_for_int', ['secondary.EXTRA_CHANCES.psybeam=20.0']),
+                            ('out_of_range_chance', ['secondary.EXTRA_CHANCES.psybeam=101']),
+                            ('rule2b_non_list_confusion', ['secondary.CONFUSION_MOVES="signalbeam"']),
+                            ('rule2b_int_in_confusion', ['secondary.CONFUSION_MOVES=[1]']),
+                            ('rule2b_int_for_bool_drop_block', ['effects.DROP_BLOCK.keeneye=[0,0,0,0,0,0,0]']),
+                            ('wrong_len_drop_block', ['effects.DROP_BLOCK.keeneye=[false,false]']),
+                            ('uppercase_key', ['secondary.EXTRA_CHANCES.Psybeam=20']),
+                        ]
+                        for case_label, bad_p in bad_patch_targets:
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    fn(bad_p)
                     else:
                         for case_label, bad_map in bad_mappings_for(kind):
                             with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
@@ -2321,14 +2443,28 @@ class PatchTests(unittest.TestCase):
             import jax  # noqa: F401  (gpu_engine.secondary imports jax)
         except ImportError:
             self.skipTest('requires JAX')
-        from gpu_engine import secondary
-        saved = dict(secondary.EXTRA_CHANCES), secondary.CONFUSION_MOVES
+        from gpu_engine import effects, secondary
+        saved_sec = dict(secondary.EXTRA_CHANCES), secondary.CONFUSION_MOVES
+        saved_eff = {k: list(v) for k, v in effects.DROP_BLOCK.items()}
         try:
-            mp.apply_patches(['secondary.EXTRA_CHANCES.psybeam=20', 'secondary.CONFUSION_MOVES=["signalbeam"]'])
+            mp.apply_patches([
+                'secondary.EXTRA_CHANCES.psybeam=20',
+                'secondary.CONFUSION_MOVES=["signalbeam"]',
+                'effects.DROP_BLOCK.keeneye=[false,false,false,false,false,false,false]',
+            ])
             self.assertEqual(secondary.EXTRA_CHANCES['psybeam'], 20)
             self.assertEqual(secondary.CONFUSION_MOVES, ('signalbeam',))
+            self.assertEqual(effects.DROP_BLOCK['keeneye'], [False] * 7)
+            # Atomic validation: a valid patch paired with a forbidden pin patch applies neither
+            with self.assertRaises(ValueError):
+                mp.apply_patches([
+                    'secondary.EXTRA_CHANCES.psybeam=99',
+                    f'move_proof.RECORD_MANIFEST_SHA256="{"0" * 64}"',
+                ])
+            self.assertEqual(secondary.EXTRA_CHANCES['psybeam'], 20)
         finally:
-            secondary.EXTRA_CHANCES.clear();secondary.EXTRA_CHANCES.update(saved[0]);secondary.CONFUSION_MOVES = saved[1]
+            secondary.EXTRA_CHANCES.clear();secondary.EXTRA_CHANCES.update(saved_sec[0]);secondary.CONFUSION_MOVES = saved_sec[1]
+            effects.DROP_BLOCK.clear();effects.DROP_BLOCK.update(saved_eff)
 
 
 class RecordTests(unittest.TestCase):

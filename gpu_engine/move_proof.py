@@ -60,7 +60,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 
 import numpy as np
 
@@ -3198,19 +3198,102 @@ def _verify_record(rec):
 
 # ---------------------------------------------------------------------------------------------------- engine and bridge
 
+# Explicit immutable allow-list of diagnostic engine-table patch targets (enumerated from actual negative-control
+# callers: tests/test_gpu_engine_move_proof.py and the negative-control runs). Proof-authority and policy modules
+# (move_proof, move_proof_contract, etc.) are excluded outright.
+_PATCH_ALLOWLIST_MODULES = MappingProxyType({
+    'secondary': 'gpu_engine.secondary',
+    'effects': 'gpu_engine.effects',
+})
+_PATCH_ALLOWLIST_SPEC = MappingProxyType({
+    ('secondary', 'EXTRA_CHANCES'): 'item',
+    ('secondary', 'CONFUSION_MOVES'): 'attr',
+    ('effects', 'DROP_BLOCK'): 'item',
+})
+PATCH_ALLOWLIST = _PATCH_ALLOWLIST_SPEC
+
+
+def _check_patch_allowlist(allowlist):
+    if type(allowlist) is not MappingProxyType:
+        raise ValueError(f'PATCH_ALLOWLIST: expected MappingProxyType, got {type(allowlist).__name__}')
+    if len(allowlist) != len(_PATCH_ALLOWLIST_SPEC) or set(allowlist.keys()) != set(_PATCH_ALLOWLIST_SPEC.keys()):
+        raise ValueError('PATCH_ALLOWLIST: unexpected or modified allow-list keys')
+    for k, want_mode in _PATCH_ALLOWLIST_SPEC.items():
+        if type(k) is not tuple or len(k) != 2 or type(k[0]) is not str or type(k[1]) is not str:
+            raise ValueError(f'PATCH_ALLOWLIST: malformed key {k!r}')
+        if k[0] in ('move_proof', 'move_proof_contract') or k[0] not in _PATCH_ALLOWLIST_MODULES:
+            raise ValueError(f'PATCH_ALLOWLIST: forbidden module {k[0]!r}')
+        got_mode = allowlist[k]
+        if type(got_mode) is not str or got_mode != want_mode:
+            raise ValueError(f'PATCH_ALLOWLIST[{k!r}]: expected {want_mode!r}, got {got_mode!r}')
+    return allowlist
+
+
 def apply_patches(patches):
-    applied = []
-    for text in patches:
-        target, value = text.split('=', 1)
-        value = json.loads(value)
+    """DIAGNOSTIC: patch an allow-listed engine-table source before tables are built (negative controls only).
+    Refuses any target outside PATCH_ALLOWLIST by exact module identity and exact attribute name, validating exact
+    primitive types before any conversion (Rule 2b). Proof-authority and policy modules are excluded outright."""
+    allowlist = _check_patch_allowlist(PATCH_ALLOWLIST)
+    if not mc._is_exact_type(patches, list, tuple):
+        raise ValueError(f'patches must be exact list or tuple, got {type(patches).__name__}')
+    parsed = []
+    for i, text in enumerate(patches):
+        if type(text) is not str or '=' not in text:
+            raise ValueError(f'patches[{i}] must be exact str containing "="')
+        target, raw_value = text.split('=', 1)
         parts = target.split('.')
-        module = importlib.import_module(f'gpu_engine.{parts[0]}')
-        if len(parts) == 2:
-            old = getattr(module, parts[1])
-            setattr(module, parts[1], tuple(value) if isinstance(old, tuple) else value)
-        elif len(parts) == 3:
-            getattr(module, parts[1])[parts[2]] = tuple(value) if isinstance(getattr(module, parts[1]).get(parts[2]), tuple) else value
-        else:raise ValueError(f'bad patch {text}')
+        if len(parts) not in (2, 3) or any(type(p) is not str or not p or not p.isascii() for p in parts):
+            raise ValueError(f'bad patch target {target!r}')
+        mod_short, attr = parts[0], parts[1]
+        if mod_short not in _PATCH_ALLOWLIST_MODULES:
+            raise ValueError(f'patch module {mod_short!r} is not in the engine-table PATCH_ALLOWLIST')
+        spec_key = (mod_short, attr)
+        if spec_key not in allowlist:
+            raise ValueError(f'patch target {mod_short}.{attr} is not in the engine-table PATCH_ALLOWLIST')
+        mode = allowlist[spec_key]
+        if mode == 'attr' and len(parts) != 2:
+            raise ValueError(f'patch target {mod_short}.{attr} requires module.ATTR=JSON form')
+        if mode == 'item' and len(parts) != 3:
+            raise ValueError(f'patch target {mod_short}.{attr} requires module.ATTR.key=JSON form')
+        key = _check_move_name(parts[2], f'patches[{i}] key') if mode == 'item' else None
+        try:
+            value = json.loads(raw_value, object_pairs_hook=_no_duplicate_keys)
+        except ValueError as exc:
+            raise ValueError(f'bad patch JSON in {text!r}: {exc}') from exc
+        if spec_key == ('secondary', 'EXTRA_CHANCES'):
+            if type(value) is not int or not (0 <= value <= 100):
+                raise ValueError(f'secondary.EXTRA_CHANCES.{key} requires exact int in 0..100')
+        elif spec_key == ('secondary', 'CONFUSION_MOVES'):
+            if type(value) is not list or any(
+                type(x) is not str or not x or not x.isascii() or not x.isalnum() or x != x.lower()
+                for x in value
+            ):
+                raise ValueError('secondary.CONFUSION_MOVES requires exact list of lowercase alphanumeric exact str')
+        elif spec_key == ('effects', 'DROP_BLOCK'):
+            if type(value) is not list or len(value) != 7 or any(type(x) is not bool for x in value):
+                raise ValueError(f'effects.DROP_BLOCK.{key} requires exact 7-element list of exact bool')
+        parsed.append((text, _PATCH_ALLOWLIST_MODULES[mod_short], attr, mode, key, value))
+    applied = []
+    self_mod = sys.modules.get(__name__)
+    for text, full_mod, attr, mode, key, value in parsed:
+        module = importlib.import_module(full_mod)
+        if (type(module) is not ModuleType
+                or module is not sys.modules.get(full_mod)
+                or getattr(module, '__name__', None) != full_mod
+                or module is self_mod
+                or module is mc):
+            raise ValueError(f'refused unexpected module identity for {full_mod!r}')
+        if attr not in module.__dict__:
+            raise ValueError(f'module {full_mod!r} has no attribute {attr!r}')
+        if mode == 'attr':
+            if type(module.__dict__[attr]) is not tuple:
+                raise ValueError(f'{full_mod}.{attr} is not an exact tuple')
+            setattr(module, attr, tuple(value))
+        else:
+            table_dict = module.__dict__[attr]
+            if type(table_dict) is not dict:
+                raise ValueError(f'{full_mod}.{attr} is not an exact dict')
+            table_dict[key] = value
         applied.append(text)
     return applied
 
