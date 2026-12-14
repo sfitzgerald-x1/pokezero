@@ -55,7 +55,7 @@ class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
                  rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
                  team_producer='shared-battle',joint_generator=False,allow_oracle=False,world_prior='archived',
-                 experimental_public_level_worlds=False,encoder_source=None):
+                 experimental_public_level_worlds=False,encoder_source=None,set_source=None):
         if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
         if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
@@ -70,6 +70,21 @@ class ProtocolConstructor:
         # pin's world source (a verified bound source) is admitted once here (search_world_source.admit): a separate default
         # encoder source and catalog, law 3, a supported world prior, and no joint, oracle or public-level mode.
         self.encoder_source=source if encoder_source is None else encoder_source
+        # The home set source (pokezero.set_source; search_world_source module docstring): the set source the root encoder is
+        # built on, declared by the served archive (None: the default, everything as before). The encoder source must carry
+        # exactly it (a declared home's bound source, bind_home), a home source serves as its own world source only, and the
+        # modes not verified for a declared home refuse by name.
+        from pokezero import set_source as declared_source
+        self.set_source=declared_source.check(set_source,context='protocol constructor')
+        declared_source.require_equal(search_world_source.home_name(self.encoder_source),self.set_source,
+            context='protocol constructor encoder source')
+        if self.set_source is not None:
+            if self.encoder_source is not source and search_world_source.home_name(source) is not None:
+                raise ValueError(f"set source '{self.set_source}': a home source serves as its own world source only")
+            unserved=[label for label,value in (('joint generation',joint_generator or world_prior=='joint'),
+                ('oracle requests',allow_oracle),('public-level worlds',bool(experimental_public_level_worlds))) if value]
+            if unserved:
+                raise ValueError(f"set source '{self.set_source}': a declared home does not serve "+', '.join(unserved))
         self.search_pin=protocol.admit_search_tables(source,catalog=catalog,world_prior=world_prior,encoder_source=self.encoder_source,
             joint_generator=joint_generator,allow_oracle=allow_oracle,experimental_public_level_worlds=experimental_public_level_worlds)
         if self.search_pin is None and self.encoder_source is not source:
@@ -93,14 +108,14 @@ class ProtocolConstructor:
         # The world prior (phase_d_protocol_world.WORLD_PRIORS) changes the worlds only; 'joint' is the joint generator.
         self.world_prior=protocol.check_world_prior(world_prior,catalog)
         if self.world_prior in protocol.LAW3_PRIORS or (self.world_prior=='model' and not protocol.draws_as_archived('model',catalog)):
-            protocol._generator_weights(source if self.search_pin is not None else source.original)   # the backline's K1 prior, checked once
+            protocol._generator_weights(protocol.table_source(source))   # the backline's K1 prior, checked once (a pin's or home's own)
             if self.world_prior!='law3-uncapped':
                 protocol._team_rules(source)               # and its team rules (sha256-checked; the pin's for pinned world tables)
         if world_prior=='joint':joint_generator=True
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
         from pokezero.live_protocol_actor import _mask_values
-        self.actor_contract=ActorContract.champion()
+        self.actor_contract=ActorContract.champion() if self.set_source is None else ActorContract.for_set_source(self.set_source)
         if getattr(getattr(catalog,'masks',None),'set_posterior_narrowing',False):
             self.actor_contract=replace(self.actor_contract,feature_masks=_mask_values(catalog.masks))
 
@@ -116,9 +131,13 @@ class ProtocolConstructor:
         required={'schema','request_id','battle_id','owner','stream_id','decision_index','generation','prefix_sha256','lines','own_request_line'}
         optional={'oracle'} if getattr(self,'allow_oracle',False) else set()
         optional.add(search_world_source.REQUEST_KEY)
+        home=getattr(self,'set_source',None)
+        if home is not None:optional.add(search_world_source.HOME_KEY)   # a declared home's requests name it (home_problem)
         if set(request)-optional!=required or request['schema']!=SCHEMA or request['owner']not in ('p1','p2'):
             raise worlds.Refusal('MALFORMED_SEARCH_REQUEST')
         problem=search_world_source.request_problem(request,self.source)   # the request names exactly the tables served
+        if problem is not None:raise worlds.Refusal(*problem.split(': ',1))
+        problem=search_world_source.home_problem(request,home)   # a declared home's requests name exactly it (None: never asked)
         if problem is not None:raise worlds.Refusal(*problem.split(': ',1))
         if 'oracle' in request:
             phase_d_oracle.validate(request['oracle'],request['owner'])
@@ -288,6 +307,7 @@ class ProtocolConstructor:
         diagnostics, never server responses; a non-default search-table pin's receipts name it (search_tables)."""
         started=time.monotonic();made=None
         pin={}if getattr(self,'search_pin',None)is None else{search_world_source.REQUEST_KEY:self.search_pin.identity()}
+        pin.update(search_world_source.home_field(getattr(self,'set_source',None)))   # a declared home's receipts name it
         try:
             detached,made,legal=self.prepare(request,index)
             if not made.fully_constructed:
@@ -329,12 +349,34 @@ def vocabulary_from_document(document,contract):
     return vocab
 
 
+def vocabulary_from_lineage_document(document,tables):
+    """A declared home's category vocabulary: the --vocabulary document must declare the home and be exactly the lineage's
+    runtime document (set_source.vocabulary_document of the verified tables, built independently of the file); the
+    vocabulary served is the verified tables' own."""
+    from pokezero import set_source as declared_source
+    from pokezero.live_protocol_actor import _vocab_sha
+    if type(document) is not dict:raise ValueError('a category vocabulary document object required')
+    declared_source.require_equal(declared_source.read_declaration(document,context='category vocabulary document')[0],tables.name,
+        context='category vocabulary document')
+    if document!=declared_source.vocabulary_document(tables):
+        raise ValueError(f"category vocabulary document: not set source '{tables.name}''s lineage vocabulary")
+    vocab=tables.category_vocabulary;record=declared_source.lineage(tables.name)
+    if _vocab_sha(vocab)!=record.category_vocabulary_sha256 or vocab.size!=record.category_vocab_size:
+        raise ValueError(f"category vocabulary: not set source '{tables.name}''s lineage vocabulary")
+    return vocab
+
+
 def load_inputs(args):
     """Same pinned static catalog/source/config for host coverage and GPU search."""
     # Search-side set-table pins: load_inputs serves the default only; load_inputs_separated serves another pin's worlds.
     name=getattr(args,'search_tables',None)
     if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
         raise ValueError('load_inputs serves the default search-table pin only; use load_inputs_separated for another pin')
+    # A declared home set source (args.set_source, the served archive's): its own inputs (load_home_inputs). Absent: below,
+    # exactly as before.
+    home=getattr(args,'set_source',None)
+    if home is not None:return load_home_inputs(args,home)
+    if getattr(args,'set_source_root',None) is not None:raise ValueError('a set-source checkout needs a declared set source')
     import subprocess
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.dex import load_showdown_dex_cached
@@ -366,18 +408,67 @@ def load_inputs(args):
     return catalog,bound,metadata,config
 
 
+def load_home_inputs(args,home):
+    """load_inputs for a declared home set source `home`: every table from set_source.load(home) on the set-source checkout
+    (args.set_source_root), never the shared cached loader; dex, engine metadata and battle mechanics from the mechanics
+    checkout (args.showdown_root, still the champion's clean revision). The two checkouts are separate arguments and
+    neither is inferred from the other. The category vocabulary is the lineage's (vocabulary_from_lineage_document), the
+    bound source is the home's (search_world_source.bind_home) and the owning config's belief source is the verified
+    source itself (local_showdown.DeclaredSourceConfig)."""
+    import subprocess
+    from pokezero import set_source as declared_source
+    from pokezero.live_protocol_actor import ActorContract
+    from pokezero.dex import load_showdown_dex_cached
+    from pokezero.local_showdown import DeclaredSourceConfig
+    from pokezero.observation import ObservationFeatureMasks
+    from pokezero import v5_contract
+    from gpu_engine import public_belief,v4_encoder,device_set_posterior
+    home=declared_source.check(home,context='protocol constructor')
+    root=getattr(args,'set_source_root',None)
+    if home is None:raise ValueError('load_home_inputs needs a declared set source')
+    if root is None:raise ValueError(f"set source '{home}' needs its own checkout (set_source_root)")
+    contract=ActorContract.for_set_source(home);revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
+    dirty=subprocess.check_output(['git','-C',args.showdown_root,'status','--porcelain','--untracked-files=no'],text=True)
+    if revision!=contract.showdown_revision or dirty:raise ValueError('original clean pinned Showdown required')
+    tables=declared_source.load(home,set_source_root=root,mechanics_root=args.showdown_root)
+    vocab=vocabulary_from_lineage_document(read_bound(args.vocabulary,args.expected_vocabulary_sha256),tables)
+    metadata=read_bound(args.metadata,args.expected_metadata_sha256)
+    source=device_set_posterior.register_source(tables.source)   # the law fold's bound source (never the shared cache)
+    encoder_masks=contract.encoder_masks();law=getattr(args,'set_posterior_law',None)
+    if law is not None:
+        from pokezero import posterior_law_flag
+        encoder_masks['set_posterior_law']=posterior_law_flag.check(law,context='protocol constructor')
+    if getattr(args,'self_moves',False)is True:encoder_masks['self_moves']=True
+    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
+        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
+    bound=search_world_source.bind_home(tables,metadata)
+    masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')
+    config=DeclaredSourceConfig(showdown_root=args.showdown_root,node_binary=args.node_binary,observation_spec=v5_contract.V4_SPEC,
+        category_vocab=vocab,feature_masks=ObservationFeatureMasks(**masks),set_belief_source=True,
+        declared_set_source=home,declared_belief_source=source)
+    return catalog,bound,metadata,config
+
+
 def load_inputs_separated(args):
-    """(catalog, world source, encoder source, metadata, config). Every encoder input is load_inputs' (the default pin). The
-    world source is the default bound source for the default pin (load_inputs itself, unchanged); else the verified bound
-    source of args.search_tables from args.search_tables_root (search_world_source.bind, the only way to obtain one)."""
+    """(catalog, world source, encoder source, metadata, config). Every encoder input is load_inputs' (the server's home: the
+    default pin, or a declared home set source, args.set_source). The world source is the home's own bound source for the
+    default search tables (load_inputs itself, unchanged); else the verified bound source of args.search_tables from
+    args.search_tables_root (search_world_source.bind, the only way to obtain one). Under a declared home, naming the home
+    itself as the search tables is refused."""
     from types import SimpleNamespace
     name=getattr(args,'search_tables',None);root=getattr(args,'search_tables_root',None)
+    home=getattr(args,'set_source',None)
+    # A declared home set source: the worlds default to the home's own source (search_tables absent or pinned, the model's
+    # own tables); naming the home itself is refused (its worlds are already the home's); another pin follows the separated
+    # rules below with the home's encoder inputs.
+    if home is not None and name==home:
+        raise ValueError(f"search tables '{name}' are the home set source's own: omit --search-tables (the worlds are the home's)")
     if name in (None,'pinned'):
         if root is not None:raise ValueError('a search-table checkout needs a non-default search-table pin')
         catalog,source,metadata,config=load_inputs(args)
         return catalog,source,source,metadata,config
     if root is None:raise ValueError('a non-default search-table pin needs its own Showdown checkout (search_tables_root)')
     default=SimpleNamespace(**{k:v for k,v in vars(args).items() if k not in ('search_tables','search_tables_root')})
-    catalog,encoder,metadata,config=load_inputs(default)
+    catalog,encoder,metadata,config=load_inputs(default)   # the home's encoder inputs (the default's when none is declared)
     world=search_world_source.bind(name,root,metadata)
     return catalog,world,encoder,metadata,config

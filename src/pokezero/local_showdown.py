@@ -346,6 +346,31 @@ class LocalShowdownConfig:
 
 
 @dataclass(frozen=True)
+class DeclaredSourceConfig(LocalShowdownConfig):
+    """A LocalShowdownConfig whose belief set source is a declared set source's (pokezero.set_source): the verified source
+    object itself (set_source.load's), never loaded from showdown_root, which stays the mechanics checkout. Only this
+    subclass carries it, so every other config's fields, identity and loading are those of LocalShowdownConfig."""
+    declared_set_source: str | None = None
+    declared_belief_source: Any = field(default=None, repr=False, hash=False)
+
+    def __post_init__(self) -> None:
+        from .set_source import lineage
+        record = lineage(self.declared_set_source)
+        if (self.set_belief_source is not True or self.declared_belief_source is None
+                or getattr(getattr(self.declared_belief_source, "metadata", None), "source_hash", None) != record.source_hash):
+            raise ValueError(f"declared set source '{record.pin}': the config needs its own verified belief source")
+
+
+def _belief_source_of(config: LocalShowdownConfig):
+    """The belief set source an env of `config` reads: a DeclaredSourceConfig's own (re-checked against its lineage here,
+    at its use), else the cached default source of the config's Showdown checkout, as before."""
+    if type(config) is DeclaredSourceConfig:
+        DeclaredSourceConfig.__post_init__(config)
+        return config.declared_belief_source
+    return load_gen3_randbat_source_cached(config.resolved_showdown_root())
+
+
+@dataclass(frozen=True)
 class SnapshotAnnotationCache:
     """Incremental annotation state paired with a restorable local snapshot.
 
@@ -489,7 +514,7 @@ class LocalShowdownEnv:
         # Shared, immutable candidate-set source (built once per process, cached). None when the
         # belief set source is disabled, in which case only protocol-revealed facts populate.
         self._belief_set_source = (
-            load_gen3_randbat_source_cached(self.config.resolved_showdown_root())
+            _belief_source_of(self.config)
             if self.config.belief_set_source_enabled()
             else None
         )
