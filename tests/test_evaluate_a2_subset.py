@@ -1073,10 +1073,17 @@ class EvaluatorTests(unittest.TestCase):
                 if b['case'] == WIT:b.update(requests=[req, None], physical_species=[['snorlax', '', '', '', '', ''], [''] * 6])
         rc, err, v = self.run_guard(requested_active)
         self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP', err)
+        def at_firing_step(fx, g, t, sc):                                         # inclusive at firing_step
+            requested_active(fx, g, t, sc);sc['__legal__'][0]['firing_step'] = 1
+        rc, err, v = self.run_guard(at_firing_step)
+        self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP', err)
         rc, err, v = self.run_guard(lambda fx, g, t, sc: requested_active(fx, g, t, sc, wait=True))
         self.assertEqual(rc, 0, err);self.assertEqual(v['counts'].get('guard.tags.shaped'), 1)   # a wait request: shaped
         def both(fx, g, t, sc):
+            # Active-requested at step 0 only: a tag firing at 0 is non-shaped, one firing at 1 (inclusive) is shaped.
             requested_active(fx, g, t, sc);sc['__legal__'].append(dict(sc['__legal__'][0], firing_step=1))
+            for b in fx.runs['clean']['boundaries']:
+                if b['case'] == WIT and b['step'] >= 1:b['requests'] = [{'wait': True}, None]
         rc, err, v = self.run_guard(both)
         self.assertEqual(rc, 0, err)                                              # one shaped tag covers; the other is reported
         self.assertEqual(v['counts'].get('guard.tags.non_shaped'), 1);self.assertIn('requested active member', json.dumps(v['counts']['guard.non_shaped']))

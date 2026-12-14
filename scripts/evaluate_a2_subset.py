@@ -1031,13 +1031,14 @@ def case_requests(run, case):
 
 
 def recording_shaped(run, anchor, firing_step):
-    """The ruling's shape test: between firing_step (exclusive) and the anchor's boundary (inclusive), the paying
+    """The ruling's shape test: from firing_step (the first boundary where the PP consequence is visible, inclusive)
+    to the anchor's boundary (inclusive), the paying
     member (the anchor's side and physical) is never the requested ACTIVE member of its own side at an ordinary own
     request (not wait, not forceSwitch), so the readers' PP there is their estimate, never a request's. Returns
     (shaped, reason); a species repeated on the side makes the mapping ambiguous and counts as not shaped."""
     side, physical = anchor['side'], anchor['physical']
     reqs = case_requests(run, anchor['case'])
-    for step in range(firing_step + 1, anchor['step'] + 1):
+    for step in range(firing_step, anchor['step'] + 1):
         if step not in reqs:return False, f'no persisted boundary at step {step}'
         requests, species = reqs[step]
         req = (requests or [None, None])[side]
