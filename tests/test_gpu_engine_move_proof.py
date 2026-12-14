@@ -678,7 +678,7 @@ class FailClosedTests(unittest.TestCase):
         sc_cc = [dict(name='matchups', lanes=4, steps=1, requests_compared=4, uses=10, status_counts={'EXACT': 4},
                       cases=[], unmapped_volatiles={}, coverage=dict(uses=10), not_exact=[])]
         def eval_reqs(move_, cov_, muts=survived):
-            reqs, _, _ = mp.derive_verdict(move_, c, sc_cc, cov_, muts, [])
+            reqs, _, _ = mp.diagnostic_derive_verdict(move_, c, sc_cc, cov_, muts, [], policy=mp.load_policy())
             return {n: ok for n, ok, _ in reqs}
         # pure history: ALL 20 of 20 exact-lane encounters were surviving same-type damaging hits -> exempt
         cov = self.coverage()
@@ -965,6 +965,171 @@ class FailClosedTests(unittest.TestCase):
             with self.subTest(builder=name, kind='extra'), self.assertRaises(ValueError):
                 fn(dict(base, extra_key=base[k0]))
 
+    @staticmethod
+    def _unfreeze(v):
+        if isinstance(v, MappingProxyType):
+            return {k: FailClosedTests._unfreeze(val) for k, val in v.items()}
+        if isinstance(v, tuple):
+            return [FailClosedTests._unfreeze(x) for x in v]
+        return copy.deepcopy(v)
+
+    @staticmethod
+    def _as_stored_record(diag_rec):
+        """Internal test helper: strip diagnostic/promotable markers to exercise private defence-in-depth _verify_record."""
+        out = copy.deepcopy(diag_rec)
+        out.pop('diagnostic', None)
+        out.pop('promotable', None)
+        out['schema'] = mp.RECORD_SCHEMA
+        return out
+
+    def test_pinned_record_manifest_and_name_only_admission(self):
+        """Round-4 smallest-version authority cut:
+        1. All 63 committed record files are pinned by exact raw-byte SHA-256 in a sorted manifest pinned by
+           literal RECORD_MANIFEST_SHA256;
+        2. Every alternative registered admission route (verify_record, load_record, write_record, record,
+           derive_verdict, CLI --records / --require) is cut;
+        3. Name-only load_registered_record(move_name) checks manifest pin, exact move-name membership, hashes and
+           decodes the SAME byte buffer, checks embedded move identity, runs _verify_record behind the pin, and
+           returns a deeply immutable view;
+        4. Edited bytes, substituted move names, diagnostic/candidate inputs, and direct admission bypasses refuse."""
+        import contextlib, hashlib, io, shutil
+        # 1. Cut public admission routes do not exist on move_proof
+        for cut_name in ('verify_record', 'load_record', 'write_record', 'record', 'derive_verdict'):
+            self.assertFalse(hasattr(mp, cut_name), f'{cut_name} must not be public')
+        # 2. Literal manifest pin matches committed manifest bytes and exact 63-file directory
+        manifest_bytes = mp.RECORD_MANIFEST_PATH.read_bytes()
+        self.assertEqual(hashlib.sha256(manifest_bytes).hexdigest(), mp.RECORD_MANIFEST_SHA256)
+        moves = mp.registered_moves()
+        self.assertIsInstance(moves, tuple)
+        self.assertEqual(len(moves), 63)
+        self.assertEqual(list(moves), sorted(moves))
+        disk_moves = tuple(sorted(p.stem for p in mp.RECORDS_DIR.glob('*.json')))
+        self.assertEqual(moves, disk_moves)
+        # 3. Loaded record and effective_policy are deeply immutable (cannot be mutated in place)
+        sw = mp.load_registered_record('shockwave')
+        self.assertIsInstance(sw, MappingProxyType)
+        self.assertIsInstance(sw['verdict'], MappingProxyType)
+        self.assertIsInstance(sw['requirements'], tuple)
+        self.assertIsInstance(sw['self_test'], tuple)
+        self.assertEqual(sw['verdict']['state'], 'THIN')
+        self.assertEqual(sw['verdict']['public'], 'NOT_RUN')
+        self.assertIs(sw['registry_eligible'], False)
+        with self.assertRaises(TypeError): sw['move'] = 'watergun'
+        with self.assertRaises(TypeError): sw['verdict']['state'] = 'PROVEN'
+        with self.assertRaises(TypeError): sw['requirements'][0]['met'] = True
+        with self.assertRaises(TypeError): sw['self_test'][0]['blocking'] = False
+        with self.assertRaises(TypeError): sw['minimums']['entry']['value'] = True
+        eff_sw = mp.effective_policy('shockwave')
+        self.assertIsInstance(eff_sw, MappingProxyType)
+        with self.assertRaises(TypeError): eff_sw['schema'] = 'forged'
+        with self.assertRaises(TypeError): eff_sw['minimums']['entry']['value'] = True
+        # 4. Substituted / malformed / non-member move names refuse across every registered consumer
+        for bad_name in ('', ' ', 'ShockWave', 'shockwave.json', '../shockwave', '/etc/passwd',
+                         str(mp.RECORDS_DIR / 'shockwave.json'), mp.RECORDS_DIR / 'shockwave.json',
+                         'nonexistentmove', UserString('shockwave'), None, 123, dict(move='shockwave'), sw):
+            for fn in (mp.load_registered_record, mp.effective_row_exclusions, mp.effective_policy, mp.policy_digest):
+                with self.subTest(fn=fn.__name__, bad_name=repr(bad_name)), self.assertRaises(ValueError):
+                    fn(bad_name)
+        # 5. Edited bytes, edited manifest, swapped move file, and pinned diagnostic/duplicate-key file all refuse
+        saved_dir, saved_mpath, saved_msha = mp.RECORDS_DIR, mp.RECORD_MANIFEST_PATH, mp.RECORD_MANIFEST_SHA256
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            tmp_recs = tmp / 'move_proofs'
+            tmp_recs.mkdir()
+            shutil.copy2(saved_dir / 'shockwave.json', tmp_recs / 'shockwave.json')
+            shutil.copy2(saved_dir / 'watergun.json', tmp_recs / 'watergun.json')
+            tmp_manifest = tmp / 'move_proof_manifest.json'
+            tmp_manifest.write_bytes(manifest_bytes)
+            try:
+                mp.RECORDS_DIR = tmp_recs
+                mp.RECORD_MANIFEST_PATH = tmp_manifest
+                mp.RECORD_MANIFEST_SHA256 = saved_msha
+                # Baseline works in temp mirror
+                self.assertEqual(mp.load_registered_record('shockwave')['verdict']['state'], 'THIN')
+                # (a) 1-byte whitespace edit to shockwave.json refuses on byte pin BEFORE decoding
+                orig_sw_bytes = (tmp_recs / 'shockwave.json').read_bytes()
+                (tmp_recs / 'shockwave.json').write_bytes(orig_sw_bytes + b' ')
+                for fn in (mp.load_registered_record, mp.effective_row_exclusions, mp.effective_policy, mp.policy_digest):
+                    with self.subTest(edit='whitespace', fn=fn.__name__), self.assertRaises(ValueError):
+                        fn('shockwave')
+                # (b) Round-4 edited-evidence mutation (deleting .always_hit[278] and promoting to PROVEN) refuses on byte pin
+                edited = json.loads(orig_sw_bytes.decode('utf-8'))
+                edited['self_test'] = [x for x in edited['self_test'] if x['entry'] != 'row .always_hit']
+                edited['requirements'] = [r for r in edited['requirements'] if r['name'] != 'self-test row .always_hit .always_hit[278]']
+                edited['verdict']['state'] = 'PROVEN';edited['reasons']['state'] = []
+                (tmp_recs / 'shockwave.json').write_text(json.dumps(edited, indent=1) + '\n')
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                # (c) Swapped file contents (watergun.json placed at shockwave.json): refuses on byte pin
+                wg_bytes = (tmp_recs / 'watergun.json').read_bytes()
+                (tmp_recs / 'shockwave.json').write_bytes(wg_bytes)
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                # (d) Even if a forged manifest pins watergun's SHA under key 'shockwave', embedded move identity refuses!
+                m_doc = json.loads(manifest_bytes.decode('utf-8'))
+                m_doc['records']['shockwave'] = hashlib.sha256(wg_bytes).hexdigest()
+                swap_m_bytes = (json.dumps(m_doc, indent=1) + '\n').encode('utf-8')
+                tmp_manifest.write_bytes(swap_m_bytes)
+                # Without updating literal pin: manifest pin refuses first
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                with self.assertRaises(ValueError):
+                    mp.registered_moves()
+                # Even with matching literal pin: embedded rec['move'] == 'watergun' != 'shockwave' refuses!
+                mp.RECORD_MANIFEST_SHA256 = hashlib.sha256(swap_m_bytes).hexdigest()
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                # (e) Diagnostic/candidate file even if pinned in manifest is refused by _verify_record behind the pin
+                diag_doc = json.loads(orig_sw_bytes.decode('utf-8'))
+                diag_doc['schema'] = mp.DIAGNOSTIC_RECORD_SCHEMA
+                diag_doc['diagnostic'] = True
+                diag_doc['promotable'] = False
+                diag_bytes = (json.dumps(diag_doc, indent=1) + '\n').encode('utf-8')
+                (tmp_recs / 'shockwave.json').write_bytes(diag_bytes)
+                m_doc['records']['shockwave'] = hashlib.sha256(diag_bytes).hexdigest()
+                diag_m_bytes = (json.dumps(m_doc, indent=1) + '\n').encode('utf-8')
+                tmp_manifest.write_bytes(diag_m_bytes)
+                mp.RECORD_MANIFEST_SHA256 = hashlib.sha256(diag_m_bytes).hexdigest()
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                # (f) Duplicate JSON key inside a pinned record refuses (same-byte-buffer strict decode)
+                dup_text = orig_sw_bytes.decode('utf-8').replace('"move": "shockwave",', '"move": "shockwave", "move": "shockwave",', 1)
+                dup_bytes = dup_text.encode('utf-8')
+                (tmp_recs / 'shockwave.json').write_bytes(dup_bytes)
+                m_doc['records']['shockwave'] = hashlib.sha256(dup_bytes).hexdigest()
+                dup_m_bytes = (json.dumps(m_doc, indent=1) + '\n').encode('utf-8')
+                tmp_manifest.write_bytes(dup_m_bytes)
+                mp.RECORD_MANIFEST_SHA256 = hashlib.sha256(dup_m_bytes).hexdigest()
+                with self.assertRaises(ValueError):
+                    mp.load_registered_record('shockwave')
+                # (g) Unsorted manifest refuses even if pinned (valid lowercase alnum key out of order)
+                unsorted_text = manifest_bytes.decode('utf-8').replace(
+                    '"aeroblast":', '"zzunsorted": "' + '0' * 64 + '",\n  "aeroblast":', 1)
+                unsorted_bytes = unsorted_text.encode('utf-8')
+                tmp_manifest.write_bytes(unsorted_bytes)
+                mp.RECORD_MANIFEST_SHA256 = hashlib.sha256(unsorted_bytes).hexdigest()
+                with self.assertRaises(ValueError):
+                    mp.registered_moves()
+            finally:
+                mp.RECORDS_DIR, mp.RECORD_MANIFEST_PATH, mp.RECORD_MANIFEST_SHA256 = saved_dir, saved_mpath, saved_msha
+        # 6. CLI direct admission bypasses (--records, --require) refuse cleanly
+        for bad_cli in (
+            ['leer', '--team-pool', 'p', '--showdown-root', 'r', '--out', '/nonexistent/x', '--records', '/tmp/recs'],
+            ['leer', '--team-pool', 'p', '--showdown-root', 'r', '--out', '/nonexistent/x', '--require', 'state'],
+            ['leer', '--team-pool', 'p', '--showdown-root', 'r', '--out', '/nonexistent/x', '--require', 'public'],
+            ['leer', '--team-pool', 'p', '--showdown-root', 'r', '--out', '/nonexistent/x', '--require', 'state,public'],
+            ['leer', '--team-pool', 'p', '--showdown-root', 'r', '--out', '/nonexistent/x', '--require', 'stat'],
+        ):
+            refused = False
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    mp.main(bad_cli)
+            except SystemExit as exc:
+                refused = exc.code != 0
+            except Exception:
+                refused = False
+            self.assertTrue(refused, bad_cli)
+
     def test_record_policy_digest_binds_effective_policy_without_changing_contract_digest(self):
         f = facts();leer = f['moves']['leer'];tackle = f['moves']['tackle']
         pol = mp.load_policy()
@@ -975,13 +1140,17 @@ class FailClosedTests(unittest.TestCase):
         prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
         sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
                    cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
-        rec = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [])
+        diag_base = mp.diagnostic_record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [], policy=pol)
+        self.assertIs(diag_base.get('diagnostic'), True)
+        self.assertIs(diag_base.get('promotable'), False)
+        self.assertEqual(diag_base['schema'], mp.DIAGNOSTIC_RECORD_SCHEMA)
+        rec = self._as_stored_record(diag_base)
         self.assertEqual(len(rec['policy_digest']), 64)
         self.assertEqual(rec['policy_digest'], mp.diagnostic_policy_digest(tackle, c_tackle, pol))
         self.assertEqual(rec['contract_digest'], mp.digest(c_tackle))
         self.assertEqual(rec['verdict']['state'], 'THIN')
         self.assertNotIn('policy', rec)
-        self.assertEqual(mp.verify_record(rec), rec)
+        self.assertEqual(mp._verify_record(rec), rec)
         contract_before = mp.digest(c_tackle)
         # Alternative policy goes through the diagnostic entry point only and cannot be used as a registered record
         raw = json.loads(mp.POLICY_PATH.read_text())
@@ -989,11 +1158,12 @@ class FailClosedTests(unittest.TestCase):
         pol_alt = mp.diagnostic_build_policy(raw)
         rec_alt = mp.diagnostic_record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [], policy=pol_alt)
         self.assertIs(rec_alt['diagnostic'], True)
+        self.assertIs(rec_alt['promotable'], False)
         self.assertEqual(rec_alt['schema'], mp.DIAGNOSTIC_RECORD_SCHEMA)
         self.assertNotEqual(rec_alt['policy_digest'], rec['policy_digest'])
         self.assertEqual(rec_alt['contract_digest'], contract_before)
         with self.assertRaises(ValueError):
-            mp.verify_record(rec_alt)
+            mp._verify_record(rec_alt)
         # Changing an exemption for tackle does NOT change leer's policy_digest
         self.assertEqual(mp.diagnostic_policy_digest(leer, [], pol), mp.diagnostic_policy_digest(leer, [], pol_alt))
         # Changing the .hits row exclusion reason changes leer's diagnostic_policy_digest
@@ -1061,18 +1231,18 @@ class FailClosedTests(unittest.TestCase):
                      detected=False, attributed=False, blocking=False,
                      exempt=f'{sel_med[".accuracy"].when}: {sel_med[".accuracy"].reason}', detail='still exact')]
         cov_med = self.coverage(applied=Counter({'selfboost:atk+1': 20}))
-        rec = mp.record('meditate', f, [], sc, cov_med, muts, prov, [])
+        rec = self._as_stored_record(mp.diagnostic_record('meditate', f, [], sc, cov_med, muts, prov, [], policy=pol))
         self.assertEqual(rec['verdict']['state'], 'PROVEN')
-        self.assertEqual(mp.verify_record(rec), rec)
+        self.assertEqual(mp._verify_record(rec), rec)
         bad_sel = copy.deepcopy(rec)
         bad_sel['self_test'][0]['exempt'] = bad_sel['self_test'][0]['exempt'] + ' (edited)'
         with self.assertRaises(ValueError):
-            mp.verify_record(bad_sel)
+            mp._verify_record(bad_sel)
         bad_wrong_rule = copy.deepcopy(rec)
         always_rule = next(x for x in pol.row_exclusions if x.row == '.accuracy' and x.when == 'always_hits')
         bad_wrong_rule['self_test'][0]['exempt'] = f'{always_rule.when}: {always_rule.reason}'
         with self.assertRaises(ValueError):
-            mp.verify_record(bad_wrong_rule)
+            mp._verify_record(bad_wrong_rule)
 
     def test_record_reading_boundary_authenticates_policy_digest_and_content(self):
         f = facts()
@@ -1092,9 +1262,9 @@ class FailClosedTests(unittest.TestCase):
                  detected=True, attributed=True, blocking=True, exempt=None, detail='caught'),
         ]
         cov_med = self.coverage(applied=Counter({'selfboost:atk+1': 20}))
-        rec = mp.record('meditate', f, [], sc, cov_med, muts, prov, [])
+        rec = self._as_stored_record(mp.diagnostic_record('meditate', f, [], sc, cov_med, muts, prov, [], policy=pol))
         self.assertEqual(rec['verdict']['state'], 'PROVEN')
-        self.assertEqual(mp.verify_record(rec), rec)
+        self.assertEqual(mp._verify_record(rec), rec)
         # Record with non-empty contract: adding/removing/altering ANY contract row under retained contract_digest refuses
         c_tackle = [
             dict(id='ability:overgrow:attacker', kind='ability', name='Overgrow', ref='overgrow', side='attacker',
@@ -1102,62 +1272,54 @@ class FailClosedTests(unittest.TestCase):
             dict(id='ability:pressure:defender', kind='ability', name='Pressure', ref='pressure', side='defender',
                  why=['onDeductPP'], placeable=True),
         ]
-        rec_c = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [])
-        self.assertEqual(mp.verify_record(rec_c), rec_c)
+        rec_c = self._as_stored_record(mp.diagnostic_record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [], policy=pol))
+        self.assertEqual(mp._verify_record(rec_c), rec_c)
         # Remove a non-policy ability row (policy_digest unchanged, contract_digest retained) -> refused!
         removed_row = copy.deepcopy(rec_c);removed_row['contract'].pop(0)
-        with self.assertRaises(ValueError): mp.verify_record(removed_row)
+        with self.assertRaises(ValueError): mp._verify_record(removed_row)
         # Add an extra contract row under retained contract_digest -> refused!
         added_row = copy.deepcopy(rec_c)
         added_row['contract'].append(dict(id='ability:blaze:attacker', kind='ability', name='Blaze', ref='blaze',
                                           side='attacker', why=['onModifySpA'], placeable=True, encountered=0, outcomes={}))
-        with self.assertRaises(ValueError): mp.verify_record(added_row)
+        with self.assertRaises(ValueError): mp._verify_record(added_row)
         # Alter a contract row's why under retained contract_digest -> refused!
         edited_why = copy.deepcopy(rec_c);edited_why['contract'][0]['why'] = ['onHit']
-        with self.assertRaises(ValueError): mp.verify_record(edited_why)
+        with self.assertRaises(ValueError): mp._verify_record(edited_why)
         # contract_digest omitted, malformed, or stale -> refused!
         omit_cd = copy.deepcopy(rec_c);del omit_cd['contract_digest']
-        with self.assertRaises(ValueError): mp.verify_record(omit_cd)
+        with self.assertRaises(ValueError): mp._verify_record(omit_cd)
         bad_cd = copy.deepcopy(rec_c);bad_cd['contract_digest'] = rec_c['contract_digest'].upper()
-        with self.assertRaises(ValueError): mp.verify_record(bad_cd)
+        with self.assertRaises(ValueError): mp._verify_record(bad_cd)
         stale_cd = copy.deepcopy(rec_c);stale_cd['contract_digest'] = '0' * 64
-        with self.assertRaises(ValueError): mp.verify_record(stale_cd)
-        # Round-trip through write_record / load_record
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / 'meditate.json'
-            mp.write_record(p, rec)
-            self.assertEqual(mp.load_record(p), rec)
-            # Diagnostic record cannot be written as or read back as a registered record
-            diag = mp.diagnostic_record('meditate', f, [], sc, cov_med, muts, prov, [], policy=pol)
-            diag_path = Path(d) / 'diag.json'
-            with self.assertRaises(ValueError):
-                mp.write_record(diag_path, diag)
-            self.assertFalse(diag_path.exists())
-            diag_path.write_text(json.dumps(diag))
-            with self.assertRaises(ValueError):
-                mp.load_record(diag_path)
-            # Even with RECORD_SCHEMA spoofed, a record carrying diagnostic=True is refused
-            with self.assertRaises(ValueError):
-                mp.verify_record(dict(rec, diagnostic=True))
+        with self.assertRaises(ValueError): mp._verify_record(stale_cd)
+        # Diagnostic / candidate record is refused by defence-in-depth _verify_record
+        diag = mp.diagnostic_record('meditate', f, [], sc, cov_med, muts, prov, [], policy=pol)
+        with self.assertRaises(ValueError):
+            mp._verify_record(diag)
+        # Even with RECORD_SCHEMA spoofed, a record carrying diagnostic=True or promotable=False is refused
+        with self.assertRaises(ValueError):
+            mp._verify_record(dict(rec, diagnostic=True))
+        with self.assertRaises(ValueError):
+            mp._verify_record(dict(rec, promotable=False))
         # Historical embedded SHA fields also require exact 64 lowercase hex (Rule 9)
         bad_hist = copy.deepcopy(rec)
         bad_hist['provenance'] = dict(prov, simulator=dict(compiled_tree='A' * 64))
         with self.assertRaises(ValueError):
-            mp.verify_record(bad_hist)
+            mp._verify_record(bad_hist)
         # 1. policy_digest omitted
         omitted = copy.deepcopy(rec);del omitted['policy_digest']
-        with self.assertRaises(ValueError): mp.verify_record(omitted)
+        with self.assertRaises(ValueError): mp._verify_record(omitted)
         # 2. policy_digest malformed (must be exact 64 lowercase hex str)
         for bad_pd in (rec['policy_digest'].upper(), rec['policy_digest'][:-1], rec['policy_digest'] + '0',
                        'g' + '0' * 63, '', None, 123, UserString(rec['policy_digest'])):
             bad = copy.deepcopy(rec);bad['policy_digest'] = bad_pd
             with self.subTest(malformed_digest=repr(bad_pd)), self.assertRaises(ValueError):
-                mp.verify_record(bad)
+                mp._verify_record(bad)
         # 3. policy_digest stale (valid 64 lowercase hex, wrong value)
         for stale_pd in ('0' * 64, mp.diagnostic_policy_digest(f['moves']['tackle'], [], pol)):
             bad = copy.deepcopy(rec);bad['policy_digest'] = stale_pd
             with self.subTest(stale_digest=stale_pd), self.assertRaises(ValueError):
-                mp.verify_record(bad)
+                mp._verify_record(bad)
         # 4. Retained digest with changed content (Rule 8b)
         tamper_cases = [
             ('move_data.target changed', lambda r: r['move_data'].update(target='normal')),
@@ -1177,25 +1339,25 @@ class FailClosedTests(unittest.TestCase):
             bad = copy.deepcopy(rec)
             mutate_fn(bad)
             with self.subTest(rule8b=label), self.assertRaises(ValueError):
-                mp.verify_record(bad)
+                mp._verify_record(bad)
         # On a foe-targeting accuracy=True move (Swift), always_hits is selected, so changing accuracy under retained digest refuses
         swift = dict(f['moves']['tackle'], id='swift', name='Swift', accuracy=True, target='allAdjacentFoes')
         f['moves']['swift'] = swift
-        rec_sw = mp.record('swift', f, [], sc, self.coverage(), [], prov, [])
+        rec_sw = self._as_stored_record(mp.diagnostic_record('swift', f, [], sc, self.coverage(), [], prov, [], policy=pol))
         self.assertEqual(rec_sw['verdict']['state'], 'PROVEN')
-        self.assertEqual(mp.verify_record(rec_sw), rec_sw)
+        self.assertEqual(mp._verify_record(rec_sw), rec_sw)
         bad_sw = copy.deepcopy(rec_sw);bad_sw['move_data']['accuracy'] = 100
         with self.assertRaises(ValueError):
-            mp.verify_record(bad_sw)
+            mp._verify_record(bad_sw)
 
     def test_rule8d_shockwave_counterexample_refused_on_construction_and_read(self):
-        """Rule 8d: the exact committed Shock Wave evidence (THIN; sole unmet obligation .always_hit[278] SURVIVED
-        and blocking; both original digests retained) cannot be turned into an accepted PROVEN record via EITHER
-        (a) the registered public constructor record(), OR (b) relabelling a diagnostic_record / omitting its unmet
-        obligation at verify_record() / load_record(). Legitimate conditional exemptions (Color Change same_current_type)
-        still earn PROVEN and round-trip cleanly while tampering with their evidence refuses."""
-        sw_path = ROOT / 'gpu_engine/move_proofs/shockwave.json'
-        sw = mp.load_record(sw_path)
+        """Rule 8d defence-in-depth behind the pin: the exact committed Shock Wave evidence (THIN; sole unmet obligation
+        .always_hit[278] SURVIVED and blocking; both original digests retained) cannot be turned into an accepted PROVEN
+        record via EITHER (a) public registered construction (removed) / derivation under registered policy, OR
+        (b) relabelling a diagnostic_record / omitting its unmet obligation at _verify_record(). Legitimate conditional
+        exemptions (Color Change same_current_type) still derive PROVEN and pass _verify_record while tampering refuses."""
+        pol = mp.load_policy()
+        sw = self._unfreeze(mp.load_registered_record('shockwave'))
         self.assertEqual(sw['verdict']['state'], 'THIN')
         unmet = [r for r in sw['requirements'] if not r['met']]
         self.assertEqual([r['name'] for r in unmet], ['self-test row .always_hit .always_hit[278]'])
@@ -1246,45 +1408,39 @@ class FailClosedTests(unittest.TestCase):
                         attributed=x['attributed'], blocking=x['blocking'], exempt=x['exempt'], detail=x['detail'])
                    for x in sw['self_test']]
         sw_prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
-        # Diagnostic path under diag_pol with .always_hit excluded derives PROVEN (and marks diagnostic=True)
+        # Diagnostic path under diag_pol with .always_hit excluded derives PROVEN (marked diagnostic=True, promotable=False)
         diag_muts = [dict(x, blocking=False, exempt='always_hits: diagnostic counterexample exclusion')
                      if x['entry'] == 'row .always_hit' else x for x in sw_muts]
         diag_rec = mp.diagnostic_record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_prov,
                                         sw_cases, policy=diag_pol, controls=sw_controls, boundaries=sw_boundaries)
         self.assertIs(diag_rec['diagnostic'], True)
+        self.assertIs(diag_rec['promotable'], False)
         self.assertEqual(diag_rec['schema'], mp.DIAGNOSTIC_RECORD_SCHEMA)
         self.assertEqual(diag_rec['verdict']['state'], 'PROVEN')
         self.assertNotIn('self-test row .always_hit .always_hit[278]', [r['name'] for r in diag_rec['requirements']])
-        # ROUTE (a) — Registered constructor record():
-        # 1. Cannot even accept caller-supplied reqs, state, state_reasons, or policy
-        rec_params = set(inspect.signature(mp.record).parameters)
-        self.assertFalse({'reqs', 'state', 'state_reasons', 'public', 'policy'} & rec_params)
-        with self.assertRaises(TypeError):
-            mp.record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, [], 'PROVEN', [], mp.PUBLIC_VERDICT,
-                      sw_muts, sw_prov, sw_cases)
-        # 2. Registered record() on Shock Wave's exact committed evidence derives THIN (never PROVEN), retaining both digests
-        reg_rec = mp.record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, sw_muts, sw_prov, sw_cases,
-                            controls=sw_controls, boundaries=sw_boundaries)
-        self.assertEqual(reg_rec['verdict']['state'], 'THIN')
-        self.assertEqual(reg_rec['policy_digest'], sw['policy_digest'])
-        self.assertEqual(reg_rec['contract_digest'], sw['contract_digest'])
-        self.assertEqual([r['name'] for r in reg_rec['requirements'] if not r['met']],
+        # ROUTE (a) — Public registered constructor record() and derive_verdict() are removed;
+        # under the registered policy, diagnostic_derive_verdict/diagnostic_record derive THIN and refuse diag_muts
+        self.assertFalse(hasattr(mp, 'record'))
+        self.assertFalse(hasattr(mp, 'derive_verdict'))
+        reg_diag = mp.diagnostic_record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, sw_muts, sw_prov,
+                                        sw_cases, policy=pol, controls=sw_controls, boundaries=sw_boundaries)
+        self.assertEqual(reg_diag['verdict']['state'], 'THIN')
+        self.assertEqual(reg_diag['policy_digest'], sw['policy_digest'])
+        self.assertEqual(reg_diag['contract_digest'], sw['contract_digest'])
+        self.assertEqual([r['name'] for r in reg_diag['requirements'] if not r['met']],
                          ['self-test row .always_hit .always_hit[278]'])
-        # 3. Registered record() and derive_verdict() refuse diagnostic-excluded mutations (blocking=False on .always_hit)
         with self.assertRaises(ValueError):
-            mp.derive_verdict(sw_move_full, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_cases,
-                              controls=sw_controls, boundaries=sw_boundaries)
+            mp.diagnostic_derive_verdict(sw_move_full, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_cases,
+                                         policy=pol, controls=sw_controls, boundaries=sw_boundaries)
         with self.assertRaises(ValueError):
-            mp.record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_prov, sw_cases,
-                      controls=sw_controls, boundaries=sw_boundaries)
-        # ROUTE (b) — Reader verify_record() / load_record():
-        # 1. Relabelled diagnostic_record (marker stripped, schema relabelled, registered policy_digest restored)
-        relabelled_1 = copy.deepcopy(diag_rec)
-        del relabelled_1['diagnostic']
-        relabelled_1['schema'] = mp.RECORD_SCHEMA
+            mp.diagnostic_record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_prov, sw_cases,
+                                 policy=pol, controls=sw_controls, boundaries=sw_boundaries)
+        # ROUTE (b) — Reader defence-in-depth _verify_record():
+        # 1. Relabelled diagnostic_record (markers stripped, schema relabelled, registered policy_digest restored)
+        relabelled_1 = self._as_stored_record(diag_rec)
         relabelled_1['policy_digest'] = sw['policy_digest']
         with self.assertRaises(ValueError):
-            mp.verify_record(relabelled_1)
+            mp._verify_record(relabelled_1)
         # 2. Relabelled diagnostic_record with original blocking SURVIVED .always_hit self_test ALSO restored,
         #    leaving both digests intact, blocking mutation SURVIVED, requirement omitted, verdict PROVEN
         relabelled_2 = copy.deepcopy(relabelled_1)
@@ -1292,41 +1448,36 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual(relabelled_2['policy_digest'], sw['policy_digest'])
         self.assertEqual(relabelled_2['contract_digest'], sw['contract_digest'])
         with self.assertRaises(ValueError):
-            mp.verify_record(relabelled_2)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p_bad = Path(tmpdir) / 'shockwave_forged.json'
-            p_bad.write_text(json.dumps(relabelled_2))
-            with self.assertRaises(ValueError):
-                mp.load_record(p_bad)
+            mp._verify_record(relabelled_2)
         # 3. Committed shockwave.json with unmet .always_hit requirement omitted and verdict promoted to PROVEN
         omit_req = copy.deepcopy(sw)
         omit_req['requirements'] = [r for r in omit_req['requirements'] if r['name'] != 'self-test row .always_hit .always_hit[278]']
         omit_req['verdict']['state'] = 'PROVEN';omit_req['reasons']['state'] = []
         with self.assertRaises(ValueError):
-            mp.verify_record(omit_req)
+            mp._verify_record(omit_req)
         # 4. Committed shockwave.json with unmet .always_hit requirement flipped to met=True and verdict PROVEN
         flip_req = copy.deepcopy(sw)
         for r in flip_req['requirements']:
             if r['name'] == 'self-test row .always_hit .always_hit[278]': r['met'] = True
         flip_req['verdict']['state'] = 'PROVEN';flip_req['reasons']['state'] = []
         with self.assertRaises(ValueError):
-            mp.verify_record(flip_req)
+            mp._verify_record(flip_req)
         # 5. Committed shockwave.json with unmet requirement kept False but verdict promoted to PROVEN (with/without reasons)
         promote_only = copy.deepcopy(sw)
         promote_only['verdict']['state'] = 'PROVEN';promote_only['reasons']['state'] = []
         with self.assertRaises(ValueError):
-            mp.verify_record(promote_only)
+            mp._verify_record(promote_only)
         promote_keep_reasons = copy.deepcopy(sw)
         promote_keep_reasons['verdict']['state'] = 'PROVEN'
         with self.assertRaises(ValueError):
-            mp.verify_record(promote_keep_reasons)
+            mp._verify_record(promote_keep_reasons)
         # 5b. Committed shockwave.json with contract obligations omitted (leaving self_test & verdict untouched) refuses
         omit_contract = copy.deepcopy(sw)
         omit_contract['requirements'] = [r for r in omit_contract['requirements'] if not r['name'].startswith('contract ')]
         with self.assertRaises(ValueError):
-            mp.verify_record(omit_contract)
-        # 6. Legitimate conditional exemption (Color Change same_current_type): derives PROVEN and passes verify_record,
-        #    and tampering with its evidence under retained digests is refused by verify_record
+            mp._verify_record(omit_contract)
+        # 6. Legitimate conditional exemption (Color Change same_current_type): derives PROVEN and passes _verify_record,
+        #    and tampering with its evidence under retained digests is refused by _verify_record
         f = facts()
         eid = 'ability:colorchange:defender'
         c_cc = [dict(id=eid, kind='ability', name='Color Change', ref='colorchange', side='defender',
@@ -1338,9 +1489,9 @@ class FailClosedTests(unittest.TestCase):
         cov_cc['unmet_precondition'][eid] = 20
         muts_cc = [dict(entry=eid, leaf='.cc[1]', leaves_named=['.cc[1]'], detected=False, attributed=False,
                         blocking=True, exempt=None, detail='every scenario still exact')]
-        rec_cc = mp.record('tackle', f, c_cc, sc_cc, cov_cc, muts_cc, sw_prov, [])
+        rec_cc = self._as_stored_record(mp.diagnostic_record('tackle', f, c_cc, sc_cc, cov_cc, muts_cc, sw_prov, [], policy=pol))
         self.assertEqual(rec_cc['verdict']['state'], 'PROVEN')
-        self.assertEqual(mp.verify_record(rec_cc), rec_cc)
+        self.assertEqual(mp._verify_record(rec_cc), rec_cc)
         for label, mutate_fn in (
             ('same_type below minimum', lambda r: [e.update(encountered=19) for e in r['contract'] if e['id'] == eid + mc.SAME_TYPE]),
             ('mixed history unmet > same', lambda r: r['coverage']['unmet_precondition'].update({eid: 21})),
@@ -1351,22 +1502,23 @@ class FailClosedTests(unittest.TestCase):
             bad_cc = copy.deepcopy(rec_cc)
             mutate_fn(bad_cc)
             with self.subTest(conditional_tamper=label), self.assertRaises(ValueError):
-                mp.verify_record(bad_cc)
+                mp._verify_record(bad_cc)
 
     def test_rule2b_nested_json_exact_types_refuse_bool_and_float_for_int(self):
-        """Rule 2b: at the JSON record boundary, validate exact nested keys and exact primitive types (bool is not int;
-        1.0 is not 1; UserString is not str) BEFORE any equality, on minimums and every other derived policy/evidence
-        structure checked at that boundary."""
-        med = mp.load_record(ROOT / 'gpu_engine/move_proofs/meditate.json')
-        blizz = mp.load_record(ROOT / 'gpu_engine/move_proofs/blizzard.json')
-        aero = mp.load_record(ROOT / 'gpu_engine/move_proofs/aeroblast.json')
+        """Rule 2b: at the JSON record boundary (defence-in-depth _verify_record behind the pin), validate exact nested
+        keys and exact primitive types (bool is not int; 1.0 is not 1; UserString is not str) BEFORE any equality, on
+        minimums and every other derived policy/evidence structure checked at that boundary."""
+        med = self._unfreeze(mp.load_registered_record('meditate'))
+        blizz = self._unfreeze(mp.load_registered_record('blizzard'))
+        aero = self._unfreeze(mp.load_registered_record('aeroblast'))
         # Synthetic record with a genuine non-empty handler_gaps entry for exact-str checking
         f_gap = facts()
         f_gap['moves']['tackle'] = dict(f_gap['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
         sc_gap = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
                        cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
         prov_gap = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
-        rec_gap = mp.record('tackle', f_gap, [], sc_gap, self.coverage(), [], prov_gap, [])
+        rec_gap = self._as_stored_record(mp.diagnostic_record('tackle', f_gap, [], sc_gap, self.coverage(), [], prov_gap, [],
+                                                              policy=mp.load_policy()))
         self.assertTrue(rec_gap['handler_gaps'])
         cases = [
             ('minimums.entry.value bool True for 1', med, lambda r: r['minimums']['entry'].update(value=True)),
@@ -1397,16 +1549,14 @@ class FailClosedTests(unittest.TestCase):
             bad = copy.deepcopy(base)
             mutate_fn(bad)
             with self.subTest(rule2b=label), self.assertRaises(ValueError):
-                mp.verify_record(bad)
-        # Round-trip exact JSON-decoded boundary checks via load_record (True and 1.0 in JSON text)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            for tag, val in (('bool_true', True), ('float_1_0', 1.0)):
-                bad = copy.deepcopy(med)
-                bad['minimums']['entry']['value'] = val
-                p = Path(tmpdir) / f'med_{tag}.json'
-                p.write_text(json.dumps(bad))
-                with self.subTest(load_record=tag), self.assertRaises(ValueError):
-                    mp.load_record(p)
+                mp._verify_record(bad)
+        # Round-trip exact JSON-decoded boundary checks (True and 1.0 in JSON text)
+        for tag, val in (('bool_true', True), ('float_1_0', 1.0)):
+            bad = copy.deepcopy(med)
+            bad['minimums']['entry']['value'] = val
+            decoded = json.loads(json.dumps(bad), object_pairs_hook=mp._no_duplicate_keys)
+            with self.subTest(json_roundtrip=tag), self.assertRaises(ValueError):
+                mp._verify_record(decoded)
 
     def test_introspective_adversary_every_public_callable_method_and_property(self):
         """WORKER-RULES rules 7-9: explicitly classify EVERY public callable, EVERY parameter of every public callable,
@@ -1483,17 +1633,6 @@ class FailClosedTests(unittest.TestCase):
                 'contract': TK('contract_entries', '_check_contract_entries(contract)'),
                 'policy': TK('MoveProofPolicy', 'check_policy(policy)'),
             }),
-            'derive_verdict': ('taker', {
-                'move': TK('move_dict', '_check_move(move)'),
-                'contract': TK('contract_entries', '_check_contract_entries(contract)'),
-                'scenarios': TK('scenario_results', '_check_scenario_results(scenarios)'),
-                'cov': NT('coverage dict'),
-                'mutations': TK('mutations_list', '_check_self_test_policy(load_policy(), ...)'),
-                'cases': NT('threshold cases validated by _check_threshold_cases'),
-                'controls': NT('negative-control id sequence validated in _derive_outcome'),
-                'boundaries': NT('boundary requirement 3-tuples validated in _derive_outcome'),
-                'no_self_test': NT('exact bool flag'),
-            }),
             'diagnostic_derive_verdict': ('taker', {
                 'move': TK('move_dict', '_check_move(move)'),
                 'contract': TK('contract_entries', '_check_contract_entries(contract)'),
@@ -1514,29 +1653,17 @@ class FailClosedTests(unittest.TestCase):
                 'cov': NT('coverage dict'),
                 'mutations': TK('mutations_list', '_check_self_test_policy(policy, ...)'),
                 'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
-                'policy': TK('MoveProofPolicy', 'check_policy(policy); output marked diagnostic=True & DIAGNOSTIC_RECORD_SCHEMA'),
+                'policy': TK('MoveProofPolicy', 'check_policy(policy); output marked diagnostic=True, promotable=False & DIAGNOSTIC_RECORD_SCHEMA'),
                 'controls': NT('negative-control id sequence'), 'boundaries': NT('boundary requirement 3-tuples'),
                 'no_self_test': NT('exact bool flag'),
             }),
-            'record': ('taker', {
-                'move': NT('move id str checked against facts.moves[move]'),
-                'facts': NT('facts dict whose move entry is checked by _check_move'),
-                'contract': TK('contract_entries', '_check_contract_entries(contract) + bound into contract_digest + verify_record(out)'),
-                'scenarios': TK('scenario_results', '_check_scenario_results(scenarios)'),
-                'cov': NT('coverage dict'),
-                'mutations': TK('mutations_list', '_check_self_test_policy(load_policy(), ...)'),
-                'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
-                'controls': NT('negative-control id sequence'), 'boundaries': NT('boundary requirement 3-tuples'),
-                'no_self_test': NT('exact bool flag'),
-            }),
-            'verify_record': ('taker', {'rec': TK('stored_record', 'exact dict, non-diagnostic, no partial policy, mandatory 64-hex contract_digest & policy_digest recomputed from content and pinned registered policy, Rule 2b exact nested primitive types, Rule 8b/8d obligations & verdict')}),
-            'write_record': ('taker', {'path': NT('destination Path'), 'rec': TK('stored_record', 'authenticated via verify_record(rec) before writing')}),
-            'effective_row_exclusions': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
-            'effective_policy': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
-            'policy_digest': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
+            'load_registered_record': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; manifest-pinned byte buffer -> _verify_record -> deeply immutable view')}),
+            'effective_row_exclusions': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; manifest-pinned _load_committed_record + pinned load_policy')}),
+            'effective_policy': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; manifest-pinned _load_committed_record + pinned load_policy -> deeply immutable view')}),
+            'policy_digest': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; manifest-pinned _load_committed_record + pinned load_policy')}),
             'load_facts': ('not_taker', {'node': NT('node executable path'), 'showdown_root': NT('Showdown checkout Path'), 'moves': NT('move id sequence')}),
             'load_policy': ('not_taker', {}),
-            'load_record': ('not_taker', {'path': NT('filesystem Path; strict duplicate-key JSON decoder -> verify_record')}),
+            'registered_moves': ('not_taker', {}),
             'diagnostic_load_policy': ('not_taker', {'path': NT('filesystem Path; strict duplicate-key JSON decoder -> _build_policy'), 'root': NT('repo root Path')}),
             'apply_patches': ('not_taker', {'patches': NT('CLI negative-control patch strings')}),
             'attributed': ('not_taker', {p: NT('pure first-divergence attribution check') for p in ('target', 'contract', 'move', 'fd')}),
@@ -1843,7 +1970,7 @@ class FailClosedTests(unittest.TestCase):
             ('policy_mismatch_nonblocking', [dict(entry='row .always_hit', leaf='.always_hit[1]', detected=False, attributed=False, blocking=False, exempt='always_hits: fake')]),
             ('mismatched_class', [dict(entry='row .accuracy', leaf='.accuracy[1]', detected=False, attributed=False, blocking=True, exempt=None, result='DETECTED')]),
         ]
-        good_rec = mp.record('leer', f, good_contract, sc, self.coverage(), [], prov, [])
+        good_rec = self._as_stored_record(mp.diagnostic_record('leer', f, good_contract, sc, self.coverage(), [], prov, [], policy=pol))
         bad_min_bool = copy.deepcopy(good_rec);bad_min_bool['minimums']['entry']['value'] = True
         bad_min_float = copy.deepcopy(good_rec);bad_min_float['minimums']['entry']['value'] = 1.0
         bad_promote = copy.deepcopy(good_rec);bad_promote['verdict']['state'] = 'PROVEN';bad_promote['reasons']['state'] = []
@@ -1866,118 +1993,96 @@ class FailClosedTests(unittest.TestCase):
             ('rule8d_promoted_verdict', bad_promote),
             ('rule8d_omitted_contract_req', bad_omit_req),
         ]
+        # Defence-in-depth private _verify_record refuses every malformed stored record
+        for case_label, bad_rec in bad_stored_records:
+            with self.subTest(fn='move_proof._verify_record', case=case_label):
+                with self.assertRaises(ValueError):
+                    mp._verify_record(bad_rec)
 
         # 5. Attack EVERY taker parameter of EVERY public taker function in BOTH modules
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_path = Path(tmpdir) / 'should_never_exist.json'
-            for mod_name, mod, fn_table in (('move_proof_contract', mc, MC_FUNCTIONS), ('move_proof', mp, MP_FUNCTIONS)):
-                for fn_name, (role, param_table) in fn_table.items():
-                    if role != 'taker':
+        for mod_name, mod, fn_table in (('move_proof_contract', mc, MC_FUNCTIONS), ('move_proof', mp, MP_FUNCTIONS)):
+            for fn_name, (role, param_table) in fn_table.items():
+                if role != 'taker':
+                    continue
+                fn = getattr(mod, fn_name)
+                for pname, pspec in param_table.items():
+                    if pspec[0] != 'taker':
                         continue
-                    fn = getattr(mod, fn_name)
-                    for pname, pspec in param_table.items():
-                        if pspec[0] != 'taker':
-                            continue
-                        kind = pspec[1]
-                        if kind in valid_records:
-                            for case_label, bad, pre_hook in malformed_records_for(kind):
-                                if pre_hook is not None:
-                                    pre_hook()
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        if fn_name == 'check_policy':
-                                            fn(bad)
-                                        elif fn_name == 'diagnostic_effective_row_exclusions':
-                                            fn(bad, leer, good_contract)
-                                        elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
-                                            fn(leer, good_contract, bad)
-                                        elif fn_name == 'diagnostic_derive_verdict':
-                                            fn(leer, good_contract, sc, self.coverage(), [], [], policy=bad)
-                                        elif fn_name == 'diagnostic_record':
-                                            fn('leer', f, good_contract, sc, self.coverage(), [], prov, [], policy=bad)
-                                        else:
-                                            self.fail(f'unhandled record taker {mod_name}.{fn_name}.{pname}')
-                        elif kind == 'move_dict':
-                            for case_label, bad_m in bad_moves:
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        if fn_name == 'diagnostic_effective_row_exclusions':
-                                            fn(pol, bad_m, good_contract)
-                                        elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
-                                            fn(bad_m, good_contract, pol)
-                                        elif fn_name == 'derive_verdict':
-                                            fn(bad_m, good_contract, sc, self.coverage(), [], [])
-                                        elif fn_name == 'diagnostic_derive_verdict':
-                                            fn(bad_m, good_contract, sc, self.coverage(), [], [], policy=pol)
-                                        else:
-                                            self.fail(f'unhandled move taker {mod_name}.{fn_name}.{pname}')
-                        elif kind == 'contract_entries':
-                            for case_label, bad_c in bad_contracts:
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        if fn_name == 'diagnostic_effective_row_exclusions':
-                                            fn(pol, leer, bad_c)
-                                        elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
-                                            fn(leer, bad_c, pol)
-                                        elif fn_name == 'derive_verdict':
-                                            fn(leer, bad_c, sc, self.coverage(), [], [])
-                                        elif fn_name == 'diagnostic_derive_verdict':
-                                            fn(leer, bad_c, sc, self.coverage(), [], [], policy=pol)
-                                        elif fn_name == 'record':
-                                            fn('leer', f, bad_c, sc, self.coverage(), [], prov, [])
-                                        elif fn_name == 'diagnostic_record':
-                                            fn('leer', f, bad_c, sc, self.coverage(), [], prov, [], policy=pol)
-                                        else:
-                                            self.fail(f'unhandled contract taker {mod_name}.{fn_name}.{pname}')
-                        elif kind == 'scenario_results':
-                            for case_label, bad_s in bad_scenarios:
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        if fn_name == 'derive_verdict':
-                                            fn(leer, good_contract, bad_s, self.coverage(), [], [])
-                                        elif fn_name == 'diagnostic_derive_verdict':
-                                            fn(leer, good_contract, bad_s, self.coverage(), [], [], policy=pol)
-                                        elif fn_name == 'record':
-                                            fn('leer', f, good_contract, bad_s, self.coverage(), [], prov, [])
-                                        elif fn_name == 'diagnostic_record':
-                                            fn('leer', f, good_contract, bad_s, self.coverage(), [], prov, [], policy=pol)
-                                        else:
-                                            self.fail(f'unhandled scenario taker {mod_name}.{fn_name}.{pname}')
-                        elif kind == 'mutations_list':
-                            for case_label, bad_mut in bad_mutations:
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        if fn_name == 'derive_verdict':
-                                            fn(leer, good_contract, sc, self.coverage(), bad_mut, [])
-                                        elif fn_name == 'diagnostic_derive_verdict':
-                                            fn(leer, good_contract, sc, self.coverage(), bad_mut, [], policy=pol)
-                                        elif fn_name == 'record':
-                                            fn('leer', f, good_contract, sc, self.coverage(), bad_mut, prov, [])
-                                        elif fn_name == 'diagnostic_record':
-                                            fn('leer', f, good_contract, sc, self.coverage(), bad_mut, prov, [], policy=pol)
-                                        else:
-                                            self.fail(f'unhandled mutations taker {mod_name}.{fn_name}.{pname}')
-                        elif kind == 'move_name':
-                            for case_label, bad_mn in bad_move_names:
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        fn(bad_mn)
-                        elif kind == 'stored_record':
-                            for case_label, bad_rec in bad_stored_records:
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        if fn_name == 'verify_record':
-                                            fn(bad_rec)
-                                        elif fn_name == 'write_record':
-                                            fn(tmp_path, bad_rec)
-                                        else:
-                                            self.fail(f'unhandled record-dict taker {mod_name}.{fn_name}.{pname}')
-                                    self.assertFalse(tmp_path.exists())
-                        else:
-                            for case_label, bad_map in bad_mappings_for(kind):
-                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
-                                    with self.assertRaises(ValueError):
-                                        fn(bad_map)
+                    kind = pspec[1]
+                    if kind in valid_records:
+                        for case_label, bad, pre_hook in malformed_records_for(kind):
+                            if pre_hook is not None:
+                                pre_hook()
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    if fn_name == 'check_policy':
+                                        fn(bad)
+                                    elif fn_name == 'diagnostic_effective_row_exclusions':
+                                        fn(bad, leer, good_contract)
+                                    elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
+                                        fn(leer, good_contract, bad)
+                                    elif fn_name == 'diagnostic_derive_verdict':
+                                        fn(leer, good_contract, sc, self.coverage(), [], [], policy=bad)
+                                    elif fn_name == 'diagnostic_record':
+                                        fn('leer', f, good_contract, sc, self.coverage(), [], prov, [], policy=bad)
+                                    else:
+                                        self.fail(f'unhandled record taker {mod_name}.{fn_name}.{pname}')
+                    elif kind == 'move_dict':
+                        for case_label, bad_m in bad_moves:
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    if fn_name == 'diagnostic_effective_row_exclusions':
+                                        fn(pol, bad_m, good_contract)
+                                    elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
+                                        fn(bad_m, good_contract, pol)
+                                    elif fn_name == 'diagnostic_derive_verdict':
+                                        fn(bad_m, good_contract, sc, self.coverage(), [], [], policy=pol)
+                                    else:
+                                        self.fail(f'unhandled move taker {mod_name}.{fn_name}.{pname}')
+                    elif kind == 'contract_entries':
+                        for case_label, bad_c in bad_contracts:
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    if fn_name == 'diagnostic_effective_row_exclusions':
+                                        fn(pol, leer, bad_c)
+                                    elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
+                                        fn(leer, bad_c, pol)
+                                    elif fn_name == 'diagnostic_derive_verdict':
+                                        fn(leer, bad_c, sc, self.coverage(), [], [], policy=pol)
+                                    elif fn_name == 'diagnostic_record':
+                                        fn('leer', f, bad_c, sc, self.coverage(), [], prov, [], policy=pol)
+                                    else:
+                                        self.fail(f'unhandled contract taker {mod_name}.{fn_name}.{pname}')
+                    elif kind == 'scenario_results':
+                        for case_label, bad_s in bad_scenarios:
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    if fn_name == 'diagnostic_derive_verdict':
+                                        fn(leer, good_contract, bad_s, self.coverage(), [], [], policy=pol)
+                                    elif fn_name == 'diagnostic_record':
+                                        fn('leer', f, good_contract, bad_s, self.coverage(), [], prov, [], policy=pol)
+                                    else:
+                                        self.fail(f'unhandled scenario taker {mod_name}.{fn_name}.{pname}')
+                    elif kind == 'mutations_list':
+                        for case_label, bad_mut in bad_mutations:
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    if fn_name == 'diagnostic_derive_verdict':
+                                        fn(leer, good_contract, sc, self.coverage(), bad_mut, [], policy=pol)
+                                    elif fn_name == 'diagnostic_record':
+                                        fn('leer', f, good_contract, sc, self.coverage(), bad_mut, prov, [], policy=pol)
+                                    else:
+                                        self.fail(f'unhandled mutations taker {mod_name}.{fn_name}.{pname}')
+                    elif kind == 'move_name':
+                        for case_label, bad_mn in bad_move_names:
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    fn(bad_mn)
+                    else:
+                        for case_label, bad_map in bad_mappings_for(kind):
+                            with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                with self.assertRaises(ValueError):
+                                    fn(bad_map)
 
     def test_mismatch_and_unresolved_reasons_name_first_divergence_details(self):
         f = facts()
@@ -1994,8 +2099,8 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual(len(reasons), 1)
         self.assertIn('1:0:status', reasons[0])
         self.assertIn('1:0:sleep_turns', reasons[0])
-        # record() derives FAILED and enriches the reason with the first divergence fields automatically
-        rec = mp.record('leer', f, [], sc_mis, self.coverage(), [], prov, [])
+        # diagnostic_record() derives FAILED and enriches the reason with the first divergence fields automatically
+        rec = mp.diagnostic_record('leer', f, [], sc_mis, self.coverage(), [], prov, [], policy=mp.load_policy())
         self.assertEqual(rec['verdict']['state'], 'FAILED')
         self.assertIn('1:0:status', rec['reasons']['state'][0])
         # UNRESOLVED lanes also carry their first unresolved detail
@@ -2035,8 +2140,8 @@ class FailClosedTests(unittest.TestCase):
                 # 1. Explicit caller rule: status_no_damage refuses all five caller moves
                 self.assertFalse(mp.ROW_CONDITIONS['status_no_damage'](m, []))
                 self.assertNotIn('.damage_moves.hits', mp.diagnostic_effective_row_exclusions(pol, m, []))
-                # 2. While their handlers are unhandled, derive_verdict forces HARNESS_GAP (never PROVEN)
-                _, st, reasons = mp.derive_verdict(m, [], sc, self.coverage(), [], [])
+                # 2. While their handlers are unhandled, diagnostic_derive_verdict forces HARNESS_GAP (never PROVEN)
+                _, st, reasons = mp.diagnostic_derive_verdict(m, [], sc, self.coverage(), [], [], policy=pol)
                 self.assertEqual(st, 'HARNESS_GAP')
                 self.assertTrue(any('unhandled simulator handler' in r for r in reasons))
                 # 3. Authorising a caller handler while a .hits row exclusion still matches it is refused by diagnostic_build_policy
@@ -2056,7 +2161,7 @@ class FailClosedTests(unittest.TestCase):
         m = dict(facts()['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
         sc = [dict(name='matchups', lanes=64, steps=1, requests_compared=64, uses=10, status_counts={'EXACT': 64},
                    cases=[], unmapped_volatiles={}, coverage=dict(uses=10), not_exact=[])]
-        _, st, reasons = mp.derive_verdict(m, [], sc, self.coverage(), [], [])
+        _, st, reasons = mp.diagnostic_derive_verdict(m, [], sc, self.coverage(), [], [], policy=mp.load_policy())
         self.assertEqual(st, 'HARNESS_GAP')
         self.assertTrue(any('move.basePowerCallback' in r for r in reasons))
         raw = json.loads(mp.POLICY_PATH.read_text())
@@ -2107,15 +2212,13 @@ class FailClosedTests(unittest.TestCase):
                    coverage=dict(uses=4), not_exact=[])]
         cov_leer = self.coverage(applied=Counter({'boost:def-1': 20}))
         diag_pub = mp.diagnostic_record('leer', f, [], sc, cov_leer, [], prov, [], policy=mp.load_policy())
+        self.assertIs(diag_pub['diagnostic'], True)
+        self.assertIs(diag_pub['promotable'], False)
         self.assertEqual(diag_pub['verdict']['state'], 'PROVEN')
         self.assertEqual(diag_pub['verdict']['public'], 'NOT_RUN')
         self.assertIs(diag_pub['registry_eligible'], False)
-        rec = mp.record('leer', f, [], sc, cov_leer, [], prov, [])
-        self.assertEqual(rec['verdict']['state'], 'PROVEN')
-        self.assertEqual(rec['verdict']['public'], 'NOT_RUN')
-        self.assertIs(rec['registry_eligible'], False)
         import contextlib, io
-        for token in ('public', 'state,public'):
+        for token in ('public', 'state,public', 'state'):
             refused = False
             try:
                 with contextlib.redirect_stderr(io.StringIO()):
@@ -2230,53 +2333,57 @@ class PatchTests(unittest.TestCase):
 
 class RecordTests(unittest.TestCase):
     def test_committed_records_earn_their_verdicts(self):
-        paths = sorted((ROOT / 'gpu_engine/move_proofs').glob('*.json'))
-        self.assertTrue(paths)
+        disk_moves = tuple(sorted(p.stem for p in (ROOT / 'gpu_engine/move_proofs').glob('*.json')))
+        moves = mp.registered_moves()
+        self.assertEqual(moves, disk_moves)
+        self.assertEqual(len(moves), 63)
         overlap_moves = {'amnesia', 'barrier', 'detect', 'doubleteam', 'hail', 'howl', 'irondefense', 'meditate', 'sandstorm'}
-        for path in paths:
-            # Authenticates mandatory 64-lowercase-hex contract_digest & policy_digest against independently loaded
-            # registered policy, refuses diagnostic/partial policy summaries, and verifies minimums/handler_gaps/self_test.
-            rec = mp.load_record(path)
-            self.assertEqual(rec['schema'], mp.RECORD_SCHEMA, path.name)
-            self.assertNotIn('policy', rec, path.name)
-            self.assertIn('contract_digest', rec, path.name)
-            self.assertEqual(rec['move'], path.stem)
+        for move_name in moves:
+            # Single name-only registered admission path: authenticates literal manifest pin, exact move-name membership,
+            # same-byte-buffer SHA-256 & strict JSON decode, embedded move identity, defence-in-depth _verify_record,
+            # and returns a deeply immutable view.
+            rec = mp.load_registered_record(move_name)
+            self.assertIsInstance(rec, MappingProxyType, move_name)
+            self.assertEqual(rec['schema'], mp.RECORD_SCHEMA, move_name)
+            self.assertNotIn('policy', rec, move_name)
+            self.assertIn('contract_digest', rec, move_name)
+            self.assertEqual(rec['move'], move_name)
             # Name-only registered query functions agree with the authenticated record
-            self.assertEqual(mp.policy_digest(rec['move']), rec['policy_digest'], path.name)
-            eff = mp.effective_policy(rec['move'])
-            sel = mp.effective_row_exclusions(rec['move'])
-            self.assertEqual(eff['row_exclusion_order'], 'first_match_wins', path.name)
-            self.assertEqual(set(eff['row_exclusions']), set(sel), path.name)
-            if rec['move'] in overlap_moves:
-                self.assertEqual(sel['.accuracy'].when, 'not_foe_targeting', path.name)
-                self.assertEqual(eff['row_exclusions']['.accuracy']['when'], 'not_foe_targeting', path.name)
+            self.assertEqual(mp.policy_digest(move_name), rec['policy_digest'], move_name)
+            eff = mp.effective_policy(move_name)
+            sel = mp.effective_row_exclusions(move_name)
+            self.assertEqual(eff['row_exclusion_order'], 'first_match_wins', move_name)
+            self.assertEqual(set(eff['row_exclusions']), set(sel), move_name)
+            if move_name in overlap_moves:
+                self.assertEqual(sel['.accuracy'].when, 'not_foe_targeting', move_name)
+                self.assertEqual(eff['row_exclusions']['.accuracy']['when'], 'not_foe_targeting', move_name)
                 acc_row = next(x for x in rec['self_test'] if x['entry'] == 'row .accuracy')
-                self.assertTrue(acc_row['exempt'].startswith('not_foe_targeting: '), path.name)
-            self.assertTrue(rec['provenance']['simulator']['certified'], path.name)
-            self.assertEqual(rec['provenance']['patched'], [], path.name)
+                self.assertTrue(acc_row['exempt'].startswith('not_foe_targeting: '), move_name)
+            self.assertTrue(rec['provenance']['simulator']['certified'], move_name)
+            self.assertEqual(rec['provenance']['patched'], (), move_name)
             state, public = rec['verdict']['state'], rec['verdict']['public']
-            self.assertIn(state, ('PROVEN', 'THIN', 'HARNESS_GAP', 'FAILED'), path.name)
-            self.assertEqual(public, 'NOT_RUN', path.name)                  # public certification is not done here
-            self.assertIs(rec['registry_eligible'], False, path.name)
+            self.assertIn(state, ('PROVEN', 'THIN', 'HARNESS_GAP', 'FAILED'), move_name)
+            self.assertEqual(public, 'NOT_RUN', move_name)                  # public certification is not done here
+            self.assertIs(rec['registry_eligible'], False, move_name)
             unmet = [r for r in rec['requirements'] if not r['met']]
             lanes = Counter()
             for sc in rec['compared']['scenarios']:lanes.update(sc['status_counts'])
             earned = (not unmet and not rec['unmapped_volatiles'] and not rec['handler_gaps']
                       and all(d['compared'] for d in rec['comparison']['defining_state'])
                       and all(k == 'EXACT' or k.startswith('DEFERRED:') for k in lanes))
-            self.assertEqual(state == 'PROVEN', earned, path.name)
-            if state != 'PROVEN':self.assertTrue(rec['reasons']['state'], path.name)
+            self.assertEqual(state == 'PROVEN', earned, move_name)
+            if state != 'PROVEN':self.assertTrue(rec['reasons']['state'], move_name)
             for x in rec['self_test']:
-                self.assertIn(x['result'], mc.MUTATION_CLASSES, path.name)
-                self.assertEqual(x['result'], mc.mutation_class(x), path.name)
-                self.assertTrue(x['leaf'] is None or len(x['leaves']) == 1, path.name)      # one leaf per mutation
-            self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], path.name)   # none errored anywhere
+                self.assertIn(x['result'], mc.MUTATION_CLASSES, move_name)
+                self.assertEqual(x['result'], mc.mutation_class(x), move_name)
+                self.assertTrue(x['leaf'] is None or len(x['leaves']) == 1, move_name)      # one leaf per mutation
+            self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], move_name)   # none errored anywhere
             if state == 'PROVEN':
                 # literal True only: every blocking mutation DETECTED (attributed); none errored anywhere
-                self.assertTrue(all(x['result'] == 'DETECTED' for x in rec['self_test'] if x['blocking']), path.name)
-                self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], path.name)
-                self.assertTrue(any(x['result'] == 'DETECTED' for x in rec['self_test']) or not rec['contract'], path.name)
-            self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], path.name)
+                self.assertTrue(all(x['result'] == 'DETECTED' for x in rec['self_test'] if x['blocking']), move_name)
+                self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], move_name)
+                self.assertTrue(any(x['result'] == 'DETECTED' for x in rec['self_test']) or not rec['contract'], move_name)
+            self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], move_name)
 
 
 if __name__ == '__main__':

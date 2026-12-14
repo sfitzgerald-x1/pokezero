@@ -21,8 +21,16 @@ table-driven contract entry in the engine and requires the proof to fail. Its ou
   against the public fold of the simulator's protocol) is diagnostic only: its comparisons are kept in the run's own
   output, never promoted into a record. Public certification is a separate step at the target simulator.
 
-No record written by this harness is eligible for the proven-mechanics registry (``registry_eligible`` is always false):
-eligibility needs a public certification that this harness does not perform.
+Registration authenticates the exact reviewed historical record bytes, not the execution or completeness of their
+underlying evidence; all 63 records have public verdict NOT_RUN and none is eligible for the proven-mechanics registry.
+Registered consumers obtain a record strictly by move name via ``load_registered_record(move_name)``, which checks
+``RECORD_MANIFEST_SHA256``, exact move-name membership in ``gpu_engine/move_proof_manifest.json``, hashes and decodes
+the same byte buffer, checks the embedded move identity, runs the defence-in-depth consistency checks behind the pin,
+and returns a deeply immutable view.
+
+The CLI collector is diagnostic-only until the collection-correctness PR: it writes diagnostic outputs under ``--out``,
+issues no promotable verdict, has no promotion workflow, and never writes to ``gpu_engine/move_proofs/`` or updates
+``gpu_engine/move_proof_manifest.json``.
 
 How a battle is played (the effect probe's machinery, ``gpu_engine/effect_probe.py``): authored sets filled by
 ``effect_probe.cjs`` (``team_rows.cjs``'s row builder), so Showdown and the engine start from the same rows; Showdown
@@ -32,11 +40,9 @@ forced coordinates where a scenario needs a roll on one side of a threshold; cho
 the request mask (scripted where an interaction needs Protect or a Substitute first).
 
     python -m gpu_engine.move_proof MOVE [MOVE ...] --team-pool POOL.npz --showdown-root ROOT --node NODE \
-        --out OUT_DIR [--records gpu_engine/move_proofs] [--lanes 64] [--steps 12] [--device] [--require state,public]
+        --out OUT_DIR [--lanes 64] [--steps 12] [--device]
 
-The run refuses to write records unless the simulator is the pinned revision, its compiled tree is the one the team
-pool was built from, and nothing was patched. ``--patch module.NAME[.key]=JSON`` changes an engine table source
-before the tables are built (a negative control); a patched run never writes records.
+``--patch module.NAME[.key]=JSON`` changes an engine table source before the tables are built (a negative control).
 """
 from __future__ import annotations
 
@@ -2111,6 +2117,10 @@ def _void_unbacked_leaf_exclusions(targets, policy):
 
 
 RECORDS_DIR = Path(__file__).with_name('move_proofs')
+RECORD_MANIFEST_PATH = Path(__file__).with_name('move_proof_manifest.json')
+RECORD_MANIFEST_SCHEMA = 'pokezero.move_proof.record_manifest.v1'
+RECORD_MANIFEST_SHA256 = 'c8a551f2d48cf12fd4ac13921e11c6a044315f82a3242959dd03641989fcce2c'
+_RECORD_MANIFEST_KEYS = frozenset({'schema', 'note', 'records'})
 _CONTRACT_REQUIRED_KEYS = frozenset({'id', 'kind', 'name', 'ref', 'side', 'why', 'placeable'})
 _CONTRACT_OPTIONAL_KEYS = frozenset({'move_type', 'unplaced'})
 _CONTRACT_KINDS = frozenset({'ability', 'item', 'type', 'volatile', 'state'})
@@ -2256,17 +2266,89 @@ def _move_and_contract_from_record(rec):
     return move_from_rec, contract_entries
 
 
-def _load_committed_record(move_name):
+def _check_move_name(move_name, label='move_name'):
     if (type(move_name) is not str or not move_name or not move_name.isascii()
             or not move_name.isalnum() or move_name != move_name.lower()):
-        raise ValueError(f'move_name must be a lowercase alphanumeric exact str, got {move_name!r}')
+        raise ValueError(f'{label} must be a lowercase alphanumeric exact str, got {move_name!r}')
+    return move_name
+
+
+def _freeze_json(v):
+    """Deeply freeze a JSON-decoded structure into immutable containers (MappingProxyType / tuple)."""
+    if v is None or mc._is_exact_type(v, bool, int, float, str):
+        return v
+    if type(v) is dict:
+        return MappingProxyType({k: _freeze_json(val) for k, val in v.items()})
+    if type(v) is list:
+        return tuple(_freeze_json(x) for x in v)
+    raise ValueError(f'cannot freeze unsupported type {type(v).__name__}')
+
+
+def _load_record_manifest():
+    """Load and authenticate the pinned historical record manifest from RECORD_MANIFEST_PATH.
+    Checks the raw bytes against the literal RECORD_MANIFEST_SHA256 before decoding the same byte buffer."""
+    raw_bytes = RECORD_MANIFEST_PATH.read_bytes()
+    actual = hashlib.sha256(raw_bytes).hexdigest()
+    if actual != RECORD_MANIFEST_SHA256:
+        raise ValueError(
+            f'record manifest sha256 mismatch at {RECORD_MANIFEST_PATH}: '
+            f'expected {RECORD_MANIFEST_SHA256}, got {actual}'
+        )
+    raw = json.loads(raw_bytes.decode('utf-8'), object_pairs_hook=_no_duplicate_keys)
+    _check_exact_keys(raw, _RECORD_MANIFEST_KEYS, 'record_manifest')
+    if type(raw['schema']) is not str or raw['schema'] != RECORD_MANIFEST_SCHEMA:
+        raise ValueError(f'record_manifest.schema: expected {RECORD_MANIFEST_SCHEMA!r}, got {raw["schema"]!r}')
+    if type(raw['note']) is not str or not raw['note'].strip():
+        raise ValueError('record_manifest.note must be a non-empty exact str')
+    recs = raw['records']
+    if type(recs) is not dict or not recs:
+        raise ValueError('record_manifest.records must be a non-empty exact dict')
+    keys = list(recs.keys())
+    for k, sha in recs.items():
+        _check_move_name(k, f'record_manifest.records key {k!r}')
+        _check_sha256_hex(sha, f'record_manifest.records[{k!r}]')
+    if keys != sorted(keys):
+        raise ValueError('record_manifest.records keys must be sorted')
+    return MappingProxyType(recs)
+
+
+def registered_moves():
+    """Immutable sorted tuple of move names pinned in the committed historical record manifest."""
+    return tuple(_load_record_manifest().keys())
+
+
+def _load_committed_record(move_name):
+    """Single internal admission gate for registered historical move-proof records:
+    1. Validates exact lowercase alphanumeric move_name;
+    2. Authenticates RECORD_MANIFEST_PATH against literal RECORD_MANIFEST_SHA256 and checks exact membership;
+    3. Reads ONE byte buffer from RECORDS_DIR / f'{move_name}.json', verifies its SHA-256 against the manifest,
+       and decodes THE SAME byte buffer with strict duplicate-key refusal;
+    4. Runs defence-in-depth consistency checks (_verify_record) behind the pin and checks embedded move identity."""
+    _check_move_name(move_name)
+    manifest = _load_record_manifest()
+    if move_name not in manifest:
+        raise ValueError(f'no pinned move-proof record for {move_name!r}')
     path = RECORDS_DIR / f'{move_name}.json'
     if not path.is_file():
-        raise ValueError(f'no committed move-proof record for {move_name!r}')
-    rec = load_record(path)
+        raise ValueError(f'pinned move-proof record file missing for {move_name!r}')
+    raw_bytes = path.read_bytes()
+    expected_sha = manifest[move_name]
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    if actual_sha != expected_sha:
+        raise ValueError(
+            f'move-proof record sha256 mismatch for {move_name!r}: expected {expected_sha}, got {actual_sha}'
+        )
+    rec = json.loads(raw_bytes.decode('utf-8'), object_pairs_hook=_no_duplicate_keys)
+    _verify_record(rec)
     if rec['move'] != move_name:
         raise ValueError(f'record move {rec["move"]!r} does not match requested {move_name!r}')
     return rec
+
+
+def load_registered_record(move_name):
+    """Load an authenticated historical move-proof record by move name only.
+    Returns a deeply immutable view (MappingProxyType / tuple); never accepts a path, dict, or record object."""
+    return _freeze_json(_load_committed_record(move_name))
 
 
 def effective_row_exclusions(move_name):
@@ -2311,15 +2393,17 @@ def _effective_policy(policy, move, contract):
 
 
 def effective_policy(move_name):
-    """The effective registered acceptance policy for a committed move (names in, records out)."""
+    """The effective registered acceptance policy for a committed move (names in, deeply immutable view out)."""
     rec = _load_committed_record(move_name)
     move_from_rec, contract_entries = _move_and_contract_from_record(rec)
-    return _effective_policy(load_policy(), move_from_rec, contract_entries)
+    return _freeze_json(_effective_policy(load_policy(), move_from_rec, contract_entries))
 
 
 def policy_digest(move_name):
-    """SHA-256 of the effective registered acceptance policy for a committed move (names in, records out)."""
-    return digest(effective_policy(move_name))
+    """SHA-256 of the effective registered acceptance policy for a committed move (names in, hex digest out)."""
+    rec = _load_committed_record(move_name)
+    move_from_rec, contract_entries = _move_and_contract_from_record(rec)
+    return digest(_effective_policy(load_policy(), move_from_rec, contract_entries))
 
 
 def diagnostic_effective_policy(move, contract, policy):
@@ -2666,19 +2750,10 @@ def _derive_outcome(move, contract, scenarios, cov, mutations, cases, *, policy,
     return eff, gaps, reqs, state, state_reasons
 
 
-def derive_verdict(move, contract, scenarios, cov, mutations, cases, *, controls=(), boundaries=(), no_self_test=False):
-    """Derive (requirements, state, state_reasons) under the committed registered policy exclusively (Rule 8d: zero
-    caller-supplied policy, exemptions, conditional exemptions, requires, or conclusions)."""
-    _, _, reqs, state, state_reasons = _derive_outcome(
-        move, contract, scenarios, cov, mutations, cases, policy=load_policy(),
-        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
-    )
-    return reqs, state, state_reasons
-
-
 def diagnostic_derive_verdict(move, contract, scenarios, cov, mutations, cases, *, policy, controls=(), boundaries=(),
                               no_self_test=False):
-    """DIAGNOSTIC: derive (requirements, state, state_reasons) under an explicit validated alternative policy."""
+    """DIAGNOSTIC: derive (requirements, state, state_reasons) under an explicit validated policy.
+    Diagnostic-only; never produces a registered or promotable verdict."""
     _, _, reqs, state, state_reasons = _derive_outcome(
         move, contract, scenarios, cov, mutations, cases, policy=policy,
         controls=controls, boundaries=boundaries, no_self_test=no_self_test,
@@ -2686,8 +2761,9 @@ def diagnostic_derive_verdict(move, contract, scenarios, cov, mutations, cases, 
     return reqs, state, state_reasons
 
 
-def _build_record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, controls=(), boundaries=(),
-                  no_self_test=False, pol, diagnostic):
+def _build_diagnostic_record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, controls=(),
+                             boundaries=(), no_self_test=False, pol):
+    """Internal builder for diagnostic-only records (never produces RECORD_SCHEMA or a promotable record)."""
     check_policy(pol)
     if type(move) is not str or not move.strip():
         raise ValueError(f'move must be a non-empty exact str, got {move!r}')
@@ -2713,7 +2789,8 @@ def _build_record(move, facts, contract, scenarios, cov, mutations, provenance, 
             entries.append(dict(id=eid, kind='negative-control', encountered=int(got['encountered']),
                                 outcomes={k: int(v) for k, v in sorted(got.items()) if k != 'encountered'}))
     fns_clean = {k: list(v) for k, v in sorted((m.get('fns') or {}).items())}
-    out = dict(schema=DIAGNOSTIC_RECORD_SCHEMA if diagnostic else RECORD_SCHEMA,
+    return dict(schema=DIAGNOSTIC_RECORD_SCHEMA,
+        diagnostic=True, promotable=False,
         harness_version=HARNESS_VERSION, move=move, name=m['name'],
         verdict=dict(state=state, public=PUBLIC_VERDICT),
         registry_eligible=False,
@@ -2760,30 +2837,15 @@ def _build_record(move, facts, contract, scenarios, cov, mutations, provenance, 
         deferred_classes={k[len('DEFERRED:'):]: dict(lanes=v, description=DEFERRED_CLASSES.get(k[len('DEFERRED:'):]))
                           for k, v in sum((Counter(s['status_counts']) for s in scenarios), Counter()).items()
                           if k.startswith('DEFERRED:')})
-    if diagnostic:
-        out['diagnostic'] = True
-    return out
-
-
-def record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, controls=(), boundaries=(),
-           no_self_test=False):
-    """Build and authenticate a registered move-proof record using the committed registered policy exclusively.
-    Rule 8d: derives policy-dependent requirements, handler gaps, state verdict, and state reasons internally;
-    never accepts caller-supplied conclusions."""
-    out = _build_record(move, facts, contract, scenarios, cov, mutations, provenance, cases,
-                        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
-                        pol=load_policy(), diagnostic=False)
-    return verify_record(out)
 
 
 def diagnostic_record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, policy, controls=(),
                       boundaries=(), no_self_test=False):
-    """DIAGNOSTIC: build a diagnostic record under an alternative policy. Marked diagnostic=True with
-    DIAGNOSTIC_RECORD_SCHEMA and refused by write_record, verify_record, and load_record."""
+    """DIAGNOSTIC: build a diagnostic-only record under a validated policy. Marked diagnostic=True, promotable=False,
+    DIAGNOSTIC_RECORD_SCHEMA; never accepted on the registered path and never promoted."""
     check_policy(policy)
-    return _build_record(move, facts, contract, scenarios, cov, mutations, provenance, cases,
-                         controls=controls, boundaries=boundaries, no_self_test=no_self_test,
-                         pol=policy, diagnostic=True)
+    return _build_diagnostic_record(move, facts, contract, scenarios, cov, mutations, provenance, cases,
+                                    controls=controls, boundaries=boundaries, no_self_test=no_self_test, pol=policy)
 
 
 def _verify_derived_obligations_and_verdict(rec, pol, move_from_rec, expected_policy, expected_gaps):
@@ -3043,22 +3105,13 @@ def _verify_derived_obligations_and_verdict(rec, pol, move_from_rec, expected_po
             raise ValueError(f'record.reasons.state entry {gr!r} does not match derived {wr!r} for {mid}')
 
 
-def verify_record(rec):
-    """Authenticate a registered move-proof record at the reading/writing boundary:
-    - refuses diagnostic records and unauthenticated partial policy summaries;
-    - requires exact 64 lowercase hex policy_digest and contract_digest;
-    - validates move_data and every contract row in full (exact type, keys, primitive types by identity) and
-      recomputes contract_digest from content (so adding/removing/altering any contract row refuses);
-    - independently loads the registered committed policy (verifying POLICY_SHA256) and recomputes the effective policy
-      and policy_digest from the record's own move_data and contract rows;
-    - authenticates derived policy content with Rule 2b exact nested key & primitive-type checks before equality
-      (minimums, handler_gaps, self_test blocking/exempt, deferred_classes);
-    - enforces Rule 8d: re-derives the complete policy-dependent obligation inventory (including static and conditional
-      exemptions, blocking/errored self-test rows, and handler obligations) and the state verdict it implies."""
+def _verify_record(rec):
+    """Private defence-in-depth consistency check run strictly behind the manifest byte-pin inside
+    _load_committed_record(move_name). Never a public admission route."""
     if type(rec) is not dict or any(type(k) is not str for k in rec):
         raise ValueError(f'record: expected exact dict with exact str keys, got {type(rec).__name__}')
-    if 'diagnostic' in rec:
-        raise ValueError('record: diagnostic record cannot be used as a registered record')
+    if 'diagnostic' in rec or 'promotable' in rec:
+        raise ValueError('record: diagnostic or candidate record cannot be used as a registered record')
     if 'policy' in rec:
         raise ValueError('record: partial policy summary is not allowed in a registered record')
     schema = rec.get('schema')
@@ -3141,21 +3194,6 @@ def verify_record(rec):
     _check_self_test_policy(pol, move_from_rec, contract_specs, rec.get('self_test'), label='record.self_test', stored=True)
     _verify_derived_obligations_and_verdict(rec, pol, move_from_rec, expected_policy, expected_gaps)
     return rec
-
-
-def load_record(path):
-    """Read and authenticate a registered move-proof record JSON file."""
-    rec = json.loads(Path(path).read_text(), object_pairs_hook=_no_duplicate_keys)
-    return verify_record(rec)
-
-
-def write_record(path, rec):
-    """Authenticate and write a registered move-proof record JSON file (never writes diagnostic records)."""
-    verify_record(rec)
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(rec, indent=1, default=str) + '\n')
-    return p
 
 
 # ---------------------------------------------------------------------------------------------------- engine and bridge
@@ -3501,16 +3539,17 @@ def _prove(move_id, facts, metadata, ep, engine, showdown, args, device, provena
             mutations.append(m)
     t_self = time.time() - t0 - t_proof
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
-    rec = record(move_id, facts, contract, results, cov, mutations, provenance, cases,
-                 controls=controls, boundaries=boundary_requirements(move, contract, scenarios, cov),
-                 no_self_test=args.no_self_test)
+    rec = diagnostic_record(move_id, facts, contract, results, cov, mutations, provenance, cases,
+                            policy=policy, controls=controls,
+                            boundaries=boundary_requirements(move, contract, scenarios, cov),
+                            no_self_test=args.no_self_test)
     rec['seconds'] = dict(proof=round(t_proof, 1), self_test=round(t_self, 1))
     rec['comparison']['out_of_format'] = mc.out_of_format(move, facts,
         abilities=set(vocab['abilities']) & set(facts['formatAbilities']), items=set(vocab['items']) & set(facts['formatItems']))
-    rec['contract_digest'] = digest(contract)
     rec['scenario_inventory'] = _scenario_inventory(scenarios)
     for r in results:r['coverage'] = dict(r['coverage'], cases={k: dict(v) for k, v in r['coverage']['cases'].items()})
-    (out / f'{move_id}.json').write_text(json.dumps(dict(record=rec, scenarios=results, run=run or {}), indent=1,
+    (out / f'{move_id}.json').write_text(json.dumps(dict(diagnostic=True, promotable=False, record=rec,
+                                                          scenarios=results, run=run or {}), indent=1,
                                                      default=str) + '\n')
     return rec, showdown
 
@@ -3522,25 +3561,19 @@ def main(argv=None):
     parser.add_argument('--showdown-root')
     parser.add_argument('--node', default='node')
     parser.add_argument('--out')
-    parser.add_argument('--records', default=None, help='write the per-move records here (never with --patch)')
     parser.add_argument('--lanes', type=int, default=DEFAULT_LANES)
     parser.add_argument('--steps', type=int, default=DEFAULT_STEPS)
     parser.add_argument('--patch', action='append', default=[])
-    parser.add_argument('--no-self-test', action='store_true', help='skip the self-mutation leg (state cannot be PROVEN)')
-    parser.add_argument('--require', default=None, help='verdict parts that must hold for exit 0: state only (public '
-                        'certification is not performed by this harness)')
+    parser.add_argument('--no-self-test', action='store_true', help='skip the self-mutation leg')
     parser.add_argument('--source-commit', default=None, help='the engine source commit (default: git rev-parse HEAD)')
     parser.add_argument('--device', action='store_true', help='DIAGNOSTIC: also run the device public step (step_with_public) '
-                        'on every lane and keep its comparisons in --out; never written into a record\'s verdict')
+                        'on every lane and keep its comparisons in --out; never written into a registered record')
     parser.add_argument('--device-low-optimization', action='store_true', help='compile step_with_public with LOW_OPTIMIZATION')
     parser.add_argument('--device-eager', action='store_true', help='run step_with_public op by op (no compile): a CPU check '
                         'of a device job before it is allocated')
     parser.add_argument('--scenarios', default=None, help='comma-separated scenario names to run (a check run)')
     args = parser.parse_args(argv)
     if not (args.team_pool and args.showdown_root and args.out):parser.error('--team-pool, --showdown-root and --out are required')
-    if args.patch and args.records:parser.error('a patched run never writes records')
-    require = set((args.require or 'state').split(','))
-    if require != {'state'}:parser.error(f'--require takes state only (public certification is not performed here), not {args.require!r}')
     out = Path(args.out);out.mkdir(parents=True, exist_ok=False)
     patched = apply_patches(args.patch)
     from gpu_engine import effect_probe as ep
@@ -3569,17 +3602,18 @@ def main(argv=None):
                                   + (' (low-optimisation compile)' if args.device_low_optimization else '')
                                   if args.device else 'not run'),
                       lanes=args.lanes, patched=patched)
-    certified = identity['certified'] and not patched and not args.scenarios and not args.device_eager
-    summary = dict(provenance=provenance, certified=certified, moves={})
-    run = dict(certified=certified, patched=patched, scenarios_filter=args.scenarios, eager=args.device_eager,
+    simulator_certified = identity['certified'] and not patched and not args.scenarios and not args.device_eager
+    summary = dict(diagnostic=True, promotable=False, provenance=provenance,
+                   simulator_certified=simulator_certified, moves={})
+    run = dict(diagnostic=True, promotable=False, simulator_certified=simulator_certified, patched=patched,
+               scenarios_filter=args.scenarios, eager=args.device_eager,
                device=args.device, backend=jax.default_backend(), lanes=args.lanes)
     try:
         for move in args.moves:
             if move not in facts['moves']:raise KeyError(f'not a Gen 3 move: {move}')
             rec, showdown = _prove(move, facts, metadata, ep, engine, showdown, args, device, provenance, out, run=run)
-            if args.records and certified:
-                write_record(Path(args.records) / f'{move}.json', rec)
-            summary['moves'][move] = dict(state=rec['verdict']['state'], public=rec['verdict']['public'],
+            summary['moves'][move] = dict(diagnostic=True, promotable=False,
+                state=rec['verdict']['state'], public=rec['verdict']['public'],
                 reasons=rec['reasons']['state'][:6], seconds=rec['seconds'], battles=rec['compared']['battles'],
                 requests=rec['compared']['requests_compared'], uses=rec['coverage']['uses'],
                 self_test=dict(Counter(x['result'] for x in rec['self_test'])))
@@ -3588,11 +3622,15 @@ def main(argv=None):
             (out / 'summary.json').write_text(json.dumps(summary, indent=1, default=str) + '\n')
     finally:
         showdown.close()
-    if not certified:
-        print(json.dumps(dict(error='not certified: no records written', identity=identity, patched=patched)), flush=True)
+    if not simulator_certified:
+        print(json.dumps(dict(diagnostic=True, promotable=False,
+                              note='diagnostic run only (not simulator-certified); no registered records written',
+                              identity=identity, patched=patched)), flush=True)
         return 2
-    ok = all(v['state'] == 'PROVEN' for v in summary['moves'].values())
-    return 0 if ok else 1
+    print(json.dumps(dict(diagnostic=True, promotable=False,
+                          note='diagnostic-only collector: no registered records or manifest updated',
+                          moves=len(summary['moves']))), flush=True)
+    return 0
 
 
 if __name__ == '__main__':

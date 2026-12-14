@@ -1004,7 +1004,8 @@ def _requirements(move, contract, cov, scenario_uses, *, cases, mutations, contr
 
 def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), boundaries=()):
     """Policy-free baseline [(requirement, met, detail)] evaluator (pure; Rule 8d: accepts no exemptions, conditional
-    exemptions, or handler requires from callers; policy-dependent derivation lives in move_proof.derive_verdict)."""
+    exemptions, or handler requires from callers; policy-dependent diagnostic derivation lives in
+    move_proof.diagnostic_derive_verdict)."""
     return _requirements(move, contract, cov, scenario_uses, cases=cases, mutations=mutations,
                          controls=controls, boundaries=boundaries)
 
