@@ -102,6 +102,50 @@ def emit_fixture(directory, arm, replicate):
     checkpoint.unlink(); (directory / 'bad.pt').unlink()
 
 
+
+DECLARED_SET_SOURCE = 'sets-24c80eef'
+
+
+def emit_declared_fixture(directory, arm, replicate):
+    """A tiny untrained actor whose model carries the registered sets-24c80eef lineage's real vocabularies (its category
+    binding and size, and the label vocabulary built from that pin's own source), exported from a checkpoint declaring
+    that set source and the engine's mechanics revision."""
+    import torch
+    from _showdown_root import engine_showdown_root
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
+    from pokezero.checkpoint_self_moves import _writer_receipt, off_from_receipt
+    from pokezero.v5_model import build_v5_model
+    torch.set_num_threads(1); torch.manual_seed(904 + replicate)
+    record = set_source.lineage(DECLARED_SET_SOURCE)
+    labels = set_source.label_vocabulary(set_source.load_source(DECLARED_SET_SOURCE, engine_showdown_root()),
+                                         expected_source_hash=record.source_hash)
+    if labels.sha256 != record.label_vocabulary_sha256:
+        raise AssertionError('the pin source\'s label vocabulary is not its registered lineage\'s')
+    config = V5ModelConfig(record.category_vocab_size, record.category_vocabulary_binding, labels, arm=arm,
+        replicate=replicate, width=8, layers=2, attention_heads=2, expert_width=12, value_hidden=(10, 12), dropout=.4)
+    model = build_v5_model(config, enable_v5=True).eval()
+    metadata = dict(schema=actor.CHECKPOINT_SCHEMA, training_schema=contract.TRAINING_CONTRACT_SCHEMA,
+        observation_schema=contract.OBSERVATION_SCHEMA_VERSION_V5, model=config.metadata(),
+        source_contract=contract.contract_descriptor(), source_contract_sha256=actor._sha(contract.contract_descriptor()),
+        category_vocabulary_sha256=config.category_vocabulary_sha256,
+        label_vocabulary_sha256=config.label_vocabulary.sha256)
+    set_source.write_declaration(metadata, DECLARED_SET_SOURCE)
+    mechanics_revision.write_declaration(metadata, ENGINE_MECHANICS_REVISION)
+    payload = dict(metadata=metadata, metadata_sha256=actor._sha(metadata), state_dict=model.state_dict())
+    directory = Path(directory); checkpoint = directory / 'declared.pt'
+    torch.save(payload, checkpoint); digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    proof = off_from_receipt(_writer_receipt(checkpoint, checkpoint_sha256=digest,
+        metadata_sha256=payload['metadata_sha256'], self_moves=False))
+    # An export that checks declarations takes the expected ones; an export that only copies them takes none.
+    import inspect
+    expected = (dict(expected_set_source=DECLARED_SET_SOURCE, expected_mechanics_revision=ENGINE_MECHANICS_REVISION)
+                if 'expected_set_source' in inspect.signature(actor.export).parameters else {})
+    receipt = actor.export(checkpoint, directory / 'actor.npz', expected_checkpoint_sha256=digest, enable_v5=True,
+        off_provenance=proof, **expected)
+    (directory / 'export-receipt.json').write_text(json.dumps(receipt))
+    checkpoint.unlink()
+
 @unittest.skipUnless(importlib.util.find_spec('jax') and TORCH_PYTHON, 'requires optional JAX and Torch runtimes')
 class V5JaxActorTests(unittest.TestCase):
     @classmethod
@@ -254,8 +298,11 @@ class V5JaxActorTests(unittest.TestCase):
                 expected_label_vocabulary_sha256=config.label_vocabulary.sha256)
 
 
-    def _archive_variant(self, producer, mutate=None, *, name='compat-variant.npz'):
-        directory, _, config, _, _, receipt = self.fixtures[2]
+    def _archive_variant(self, producer, mutate=None, *, name='compat-variant.npz', source=None):
+        if source is None:
+            directory, _, config, _, _, receipt = self.fixtures[2]
+        else:
+            directory, config, receipt = source
         with np.load(directory / 'actor.npz', allow_pickle=False) as source:
             arrays = {key: source[key].copy() for key in source.files if key != 'metadata_json'}
             metadata = json.loads(source['metadata_json'].tobytes())
@@ -344,22 +391,34 @@ class V5JaxActorTests(unittest.TestCase):
     def test_real_production_and_historical_wrappers_keep_all_bindings(self):
         from gpu_engine import v2_fused, v5_device_backend
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        from pokezero import mechanics_revision, set_source
-        _, _, config, _, _, _ = self.fixtures[2]
+        # A declared archive's model carries its set source's real vocabularies: this actor is built with the registered
+        # sets-24c80eef lineage's category binding and size and the label vocabulary of that pin's source.
+        temporary = tempfile.TemporaryDirectory(prefix='pokezero-v5-declared-')
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        result = subprocess.run([TORCH_PYTHON, str(Path(__file__).resolve()), '--declared-fixture', str(directory), 'D', '0'],
+            text=True, capture_output=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONPATH='src:tests:.'))
+        if result.returncode: raise AssertionError(result.stdout + result.stderr)
+        receipt = json.loads((directory / 'export-receipt.json').read_text())
+        with np.load(directory / 'actor.npz', allow_pickle=False) as archive:
+            metadata = json.loads(archive['metadata_json'].tobytes())
+        _, config, _ = actor.load(directory / 'actor.npz', enable_v5=True,
+            expected_archive_sha256=receipt['weights_archive_sha256'], expected_checkpoint_sha256=receipt['checkpoint_sha256'],
+            expected_category_vocabulary_sha256=metadata['model']['category_vocabulary_sha256'],
+            expected_label_vocabulary_sha256=metadata['model']['label_vocabulary_sha256'],
+            expected_set_source=DECLARED_SET_SOURCE, expected_mechanics_revision=ENGINE_MECHANICS_REVISION)
         plan = SimpleNamespace(model=config, self_moves=False,
-            set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+            set_source=DECLARED_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
         backend = object.__new__(v5_device_backend.RuntimeBackend)
         backend.actors = {}; backend.model_sha256 = actor._sha(config.metadata())
         def resolve(name, digest):
-            path = self.fixtures[2][0] / name
+            path = directory / name
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
             return path
-        def declare_december(metadata, _arrays):
-            set_source.write_declaration(metadata, 'sets-24c80eef')
-            mechanics_revision.write_declaration(metadata, ENGINE_MECHANICS_REVISION)
         store = SimpleNamespace(plan=plan, resolve=resolve)
+        source = (directory, config, receipt)
         for index, producer in enumerate((actor.TORCH_SOURCE_SHA256, actor.LEGACY_ARCHIVE_TORCH_SOURCE_SHA256)):
-            path, kwargs = self._archive_variant(producer, declare_december, name=f'wrapper-{index}.npz')
+            path, kwargs = self._archive_variant(producer, name=f'wrapper-{index}.npz', source=source)
             snapshot = dict(iteration=0, archive=path.name, archive_sha256=kwargs['expected_archive_sha256'],
                 checkpoint_sha256=kwargs['expected_checkpoint_sha256'], model_sha256=backend.model_sha256)
             fused = v2_fused.load_actor(plan, SimpleNamespace(**snapshot), path.parent)
@@ -369,7 +428,7 @@ class V5JaxActorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'cached actor checkpoint provenance'):
                 backend._actor(dict(snapshot, checkpoint_sha256='e'*64), store)
             changed_plan = SimpleNamespace(model=replace(config, dropout=.3), self_moves=False,
-                set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
+                set_source=DECLARED_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
             with self.assertRaisesRegex(ValueError, 'configuration differs'):
                 v2_fused.load_actor(changed_plan, SimpleNamespace(**snapshot), path.parent)
             other = object.__new__(v5_device_backend.RuntimeBackend)
@@ -404,4 +463,6 @@ print('LOAD_ONLY_WITHOUT_TORCH_PASS')
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == '--fixture': emit_fixture(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+    elif len(sys.argv) > 1 and sys.argv[1] == '--declared-fixture':
+        emit_declared_fixture(sys.argv[2], sys.argv[3], int(sys.argv[4]))
     else: unittest.main()
