@@ -171,7 +171,7 @@ class SleepTalkWiringTests(unittest.TestCase):
     def test_each_reader_passes_the_worlds_revision(self):
         self.assertEqual([ast.unparse(n) for n in self.calls('gpu_engine/phase_d_transform.py', 'tracker_leaves', 'copied_charges')],
                          ['copied_charges(fact, catalog_simulator_revision(catalog) if fact.pressured_calls else None)'])
-        (table,) = self.calls('gpu_engine/constructor_worlds.py', 'carry_tables', 'replace')
+        (table,) = self.calls('gpu_engine/constructor_worlds.py', 'carry_tables', '_table')
         self.assertEqual({k.arg: ast.unparse(k.value) for k in table.keywords}, {'simulator_revision': 'catalog_simulator_revision(catalog)'})
         for path, function in (('gpu_engine/phase_d_protocol_world.py', 'materialize_protocol'), ('gpu_engine/v5_public_world.py', 'materialize')):
             with self.subTest(path=path):
