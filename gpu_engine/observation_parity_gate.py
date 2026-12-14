@@ -276,6 +276,57 @@ def game_record(key, unit_row, observer, identity):
                              for x in getattr(observer, 'w_lifecycle', [])])
 
 
+NODE_CHILDREN = dict(checked=False, record=None)
+
+
+def verify_node_children(node_identity, roots):
+    """Verify every live Node child of this process (the simulator, bridge and probe processes) is the registered
+    binary and runs from the run's checkout: the child's actual executable (/proc/<pid>/exe) re-hashed against the
+    registered Node sha256, and the root it was handed (argv) and its environment's root variables naming the run's
+    roots. Refuses REFUSE_NODE_CHILD on any difference; returns the record for run.json."""
+    me = os.getpid()
+    allowed = {str(Path(r).resolve()) for r in roots if r}
+    children = []
+    for entry in Path('/proc').iterdir() if Path('/proc').exists() else ():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / 'stat').read_text()
+            ppid = int(stat.rsplit(')', 1)[1].split()[1])
+            if ppid != me:
+                continue
+            exe = os.readlink(entry / 'exe')
+        except (OSError, ValueError, IndexError):
+            continue
+        if Path(exe).name != 'node':
+            continue
+        argv = (entry / 'cmdline').read_bytes().split(b'\0')
+        argv = [x.decode(errors='replace') for x in argv if x]
+        try:
+            environ = dict(x.decode(errors='replace').split('=', 1) for x in (entry / 'environ').read_bytes().split(b'\0')
+                           if b'=' in x)
+        except OSError:
+            environ = {}
+        env_roots = {k: environ[k] for k in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT') if k in environ}
+        sha = hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+        arg_roots = [a for a in argv[1:] if Path(a).is_dir()]
+        problems = []
+        if node_identity and sha != node_identity.get('sha256'):
+            problems.append('node binary sha256 differs from the run\'s Node')
+        if node_identity and str(Path(exe).resolve()) != str(Path(node_identity.get('path', exe)).resolve()):
+            problems.append('node executable path differs from the run\'s Node')
+        for value in [*arg_roots, *env_roots.values()]:
+            if str(Path(value).resolve()) not in allowed:
+                problems.append(f'root {value} is not the run\'s checkout')
+        children.append(dict(pid=int(entry.name), exe=exe, sha256=sha, argv=argv, roots=arg_roots, env_roots=env_roots,
+                             problems=problems))
+    NODE_CHILDREN.update(checked=True, record=dict(children=children, allowed_roots=sorted(allowed)))
+    bad = [c for c in children if c['problems']]
+    if bad:
+        raise SystemExit(f'REFUSE_NODE_CHILD: {bad[0]["problems"]} (pid {bad[0]["pid"]}, {bad[0]["exe"]})')
+    return NODE_CHILDREN['record']
+
+
 def note_unit(units, key, unit_row, rows):
     """Count one replayed unit and check its row accounting: 2 rows per decided request step + 2 terminal rows."""
     units['done'] += 1
@@ -2593,6 +2644,8 @@ def main(argv=None):
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         note_unit(units, f'pair:{pair}', pair_row, rows)
+                        if not NODE_CHILDREN['checked']:
+                            verify_node_children(node_identity, (a.showdown_root, recipe.get('set_source_root')))
                         games_out.write(json.dumps(game_record(f'pair:{pair}', pair_row, worker.observer, dict(
                             pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
                             band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
@@ -2682,6 +2735,8 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         note_unit(units, case_row['case'], case_row, rows)
+                        if not NODE_CHILDREN['checked']:
+                            verify_node_children(node_identity, (a.showdown_root, recipe.get('set_source_root')))
                         games_out.write(json.dumps(game_record(case_row['case'], case_row, worker.observer, dict(
                             scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
                             teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
@@ -2715,7 +2770,7 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
-            w_p_source='online', process_identity=_PROCESS['identity'], precision=production_precision(), witness_source=a.witness_source,
+            w_p_source='online', process_identity=_PROCESS['identity'], node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
                                                                or {}).items() if v)),
