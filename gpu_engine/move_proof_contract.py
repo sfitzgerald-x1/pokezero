@@ -22,9 +22,156 @@ Three contracts decide what a move's proof must contain before its state verdict
 from __future__ import annotations
 
 import re
+import sys
 from collections import Counter
 from types import MappingProxyType
-from typing import Callable, NamedTuple
+
+
+def _is_exact_type(x, *kinds):
+    t = type(x)
+    return any(t is k for k in kinds)
+
+
+def _bind_checked_methods(cls, validator):
+    """Rule 9b: bind every dunder and public method directly to the defining class `cls` and `validator` by closure.
+    No method or property ever dispatches through an unvalidated receiver (`self.__eq__`, `self._exact_cls`, etc.)."""
+    fields = cls._fields
+    cls_name = cls.__name__
+
+    def __new__(subcls, *args, **kw):
+        if subcls is not cls:
+            raise ValueError(f'{cls_name}: subclassing a registered record is refused')
+        if len(args) > len(fields):
+            raise ValueError(f'{cls_name}: expected {len(fields)} fields, got {len(args)}')
+        vals = list(args)
+        for name in fields[len(args):]:
+            if name not in kw:
+                raise ValueError(f'{cls_name}: missing field {name!r}')
+            vals.append(kw.pop(name))
+        if kw:
+            raise ValueError(f'{cls_name}: unexpected or duplicate field(s) {sorted(kw)}')
+        obj = tuple.__new__(cls, vals)
+        return validator(obj)
+
+    def __len__(self):
+        validator(self)
+        return tuple.__len__(self)
+
+    def __bool__(self):
+        validator(self)
+        return bool(tuple.__len__(self))
+
+    def __getitem__(self, idx):
+        validator(self)
+        return tuple.__getitem__(self, idx)
+
+    def __iter__(self):
+        validator(self)
+        return tuple.__iter__(self)
+
+    def __contains__(self, item):
+        validator(self)
+        return tuple.__contains__(self, item)
+
+    def __add__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support concatenation')
+
+    def __mul__(self, n):
+        validator(self)
+        raise ValueError(f'{cls_name} does not support repetition')
+
+    def __rmul__(self, n):
+        validator(self)
+        raise ValueError(f'{cls_name} does not support repetition')
+
+    def __eq__(self, other):
+        validator(self)
+        validator(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        validator(self)
+        validator(other)
+        return not tuple.__eq__(self, other)
+
+    def __hash__(self):
+        validator(self)
+        return tuple.__hash__(self)
+
+    def __lt__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def __le__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def __gt__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def __ge__(self, other):
+        validator(self)
+        validator(other)
+        raise ValueError(f'{cls_name} does not support ordering')
+
+    def count(self, value):
+        validator(self)
+        return tuple.count(self, value)
+
+    def index(self, value, start=0, stop=sys.maxsize):
+        validator(self)
+        return tuple.index(self, value, start, stop)
+
+    def _replace(self, **kw):
+        validator(self)
+        for k in kw:
+            if type(k) is not str or k not in fields:
+                raise ValueError(f'{cls_name}._replace: unknown field {k!r}')
+        vals = [kw[f] if f in kw else tuple.__getitem__(self, i) for i, f in enumerate(fields)]
+        return cls(*vals)
+
+    def _asdict(self):
+        validator(self)
+        return {f: tuple.__getitem__(self, i) for i, f in enumerate(fields)}
+
+    def __copy__(self):
+        validator(self)
+        return self
+
+    def __deepcopy__(self, memo):
+        validator(self)
+        return self
+
+    def __repr__(self):
+        validator(self)
+        parts = ', '.join(f'{f}={tuple.__getitem__(self, i)!r}' for i, f in enumerate(fields))
+        return f'{cls_name}({parts})'
+
+    cls._exact_cls = cls
+    cls._validate = staticmethod(validator)
+    for mname, fn in (
+        ('__new__', __new__), ('__len__', __len__), ('__bool__', __bool__), ('__getitem__', __getitem__),
+        ('__iter__', __iter__), ('__contains__', __contains__), ('__add__', __add__), ('__mul__', __mul__),
+        ('__rmul__', __rmul__), ('__eq__', __eq__), ('__ne__', __ne__), ('__hash__', __hash__),
+        ('__lt__', __lt__), ('__le__', __le__), ('__gt__', __gt__), ('__ge__', __ge__),
+        ('count', count), ('index', index), ('_replace', _replace), ('_asdict', _asdict),
+        ('__copy__', __copy__), ('__deepcopy__', __deepcopy__), ('__repr__', __repr__),
+    ):
+        setattr(cls, mname, fn)
+    return cls
+
+
+class _CheckedTuple(tuple):
+    """Base for immutable checked tuple records; concrete classes call _bind_checked_methods(cls, validator)."""
+    __slots__ = ()
+    _fields = ()
+    _exact_cls = None
 
 GEN3_TYPES = ('Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison', 'Ground', 'Flying',
               'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel')
@@ -412,15 +559,30 @@ def merge_coverage(covs):
 
 
 # Numeric minimums (one table; immutable value registry built by a validating constructor with exact keys).
-class MinimumRule(NamedTuple):
-    value: int
-    basis: str
+class MinimumRule(_CheckedTuple):
+    __slots__ = ()
+    _fields = ('value', 'basis')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_minimum_rule(v)
+
+    @property
+    def value(self):
+        _check_minimum_rule(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def basis(self):
+        _check_minimum_rule(self)
+        return tuple.__getitem__(self, 1)
 
 
+MinimumRule._exact_cls = MinimumRule
 MINIMUM_KEYS = frozenset({'uses', 'hits', 'applied', 'eligible_not_applied', 'threshold_side', 'entry'})
 
 
-def check_minimum_rule(v, label='MinimumRule'):
+def _check_minimum_rule(v, label='MinimumRule'):
     """Validator checklist (exact type, exact length before field access, exact primitive types, then values)."""
     if type(v) is not MinimumRule:
         raise ValueError(f'{label}: expected exact MinimumRule, got {type(v).__name__}')
@@ -434,27 +596,30 @@ def check_minimum_rule(v, label='MinimumRule'):
     return v
 
 
+_bind_checked_methods(MinimumRule, _check_minimum_rule)
+
+
 def check_minimums(entries):
     if type(entries) is not MappingProxyType:
         raise ValueError(f'MINIMUMS: expected MappingProxyType, got {type(entries).__name__}')
     if len(entries) != len(MINIMUM_KEYS) or any(type(k) is not str for k in entries) or set(entries.keys()) != MINIMUM_KEYS:
         raise ValueError(f'MINIMUMS requires exact str keys {sorted(MINIMUM_KEYS)}')
     for k in sorted(MINIMUM_KEYS):
-        check_minimum_rule(entries[k], f'MINIMUMS[{k!r}]')
+        _check_minimum_rule(entries[k], f'MINIMUMS[{k!r}]')
     return entries
 
 
 def build_minimums(entries):
-    if (type(entries) not in (dict, MappingProxyType) or len(entries) != len(MINIMUM_KEYS)
+    if (not _is_exact_type(entries, dict, MappingProxyType) or len(entries) != len(MINIMUM_KEYS)
             or any(type(k) is not str for k in entries) or set(entries.keys()) != MINIMUM_KEYS):
         raise ValueError(f'MINIMUMS requires exact str keys {sorted(MINIMUM_KEYS)}')
     out = {}
     for k in sorted(MINIMUM_KEYS):
         raw = entries[k]
-        if type(raw) not in (tuple, MinimumRule) or tuple.__len__(raw) != 2:
+        if not _is_exact_type(raw, tuple, MinimumRule) or tuple.__len__(raw) != 2:
             raise ValueError(f'MINIMUMS[{k!r}] must be a 2-tuple (value, basis)')
         v, b = tuple.__getitem__(raw, 0), tuple.__getitem__(raw, 1)
-        out[k] = check_minimum_rule(MinimumRule(v, b), f'MINIMUMS[{k!r}]')
+        out[k] = _check_minimum_rule(MinimumRule(v, b), f'MINIMUMS[{k!r}]')
     return check_minimums(MappingProxyType(out))
 
 
@@ -495,26 +660,77 @@ def threshold_cases(move, crit):
 # (the simulator's audited critical draw for the user was below its threshold), secondary_would_apply (the move has a
 # secondary and the use's forced secondary draw is below its chance: Shield Dust removes the secondaries before the
 # simulator draws, so the draw is the tape's).
-class PreconditionRule(NamedTuple):
-    description: str
-    predicate: Callable
+def _prec_marvelscale(c):
+    return bool((c['holder'] or {}).get('status'))
 
 
+def _prec_armor(c):
+    return bool(c['crit_rolled'])
+
+
+def _prec_shielddust(c):
+    return bool(c['secondary_would_apply'])
+
+
+def _prec_colorchange(c):
+    return c['hit'] and c['damaged'] and c['move_type'] not in c['holder_types'] and not c['fainted']
+
+
+def _prec_rockhead(c):
+    return c['hit'] and c['damaged']
+
+
+_PRECONDITION_PREDICATES = MappingProxyType({
+    'marvelscale': _prec_marvelscale,
+    'battlearmor': _prec_armor,
+    'shellarmor': _prec_armor,
+    'shielddust': _prec_shielddust,
+    'colorchange': _prec_colorchange,
+    'rockhead': _prec_rockhead,
+})
+_ALLOWED_PRECONDITION_PREDICATES = (_prec_marvelscale, _prec_armor, _prec_shielddust, _prec_colorchange, _prec_rockhead)
+
+
+class PreconditionRule(_CheckedTuple):
+    __slots__ = ()
+    _fields = ('description', 'predicate')
+
+    @classmethod
+    def _validate(cls, v):
+        return _check_precondition_rule(v)
+
+    @property
+    def description(self):
+        _check_precondition_rule(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def predicate(self):
+        _check_precondition_rule(self)
+        return tuple.__getitem__(self, 1)
+
+
+PreconditionRule._exact_cls = PreconditionRule
 PRECONDITION_KEYS = frozenset({'marvelscale', 'battlearmor', 'shellarmor', 'shielddust', 'colorchange', 'rockhead'})
 
 
-def check_precondition_rule(v, label='PreconditionRule'):
-    """Validator checklist (exact type, exact length before field access, exact primitive types, then values)."""
+def _check_precondition_rule(v, label='PreconditionRule'):
+    """Validator checklist (exact type, exact length before field access, exact primitive types, closed predicate identity)."""
     if type(v) is not PreconditionRule:
         raise ValueError(f'{label}: expected exact PreconditionRule, got {type(v).__name__}')
     if tuple.__len__(v) != len(PreconditionRule._fields):
         raise ValueError(f'{label}: expected {len(PreconditionRule._fields)} fields, got {tuple.__len__(v)}')
     desc, pred = tuple.__getitem__(v, 0), tuple.__getitem__(v, 1)
-    if type(desc) is not str or not callable(pred):
-        raise ValueError(f'{label}: requires exact str description and callable predicate')
+    if type(desc) is not str:
+        raise ValueError(f'{label}: requires exact str description')
+    if not any(pred is allowed for allowed in _ALLOWED_PRECONDITION_PREDICATES):
+        raise ValueError(f'{label}: predicate must be one of the closed registered predicates by identity')
     if not desc.strip():
         raise ValueError(f'{label}: description must be non-empty')
     return v
+
+
+_bind_checked_methods(PreconditionRule, _check_precondition_rule)
 
 
 def check_preconditions(entries):
@@ -524,38 +740,40 @@ def check_preconditions(entries):
             or set(entries.keys()) != PRECONDITION_KEYS):
         raise ValueError(f'PRECONDITIONS requires exact str keys {sorted(PRECONDITION_KEYS)}')
     for k in sorted(PRECONDITION_KEYS):
-        check_precondition_rule(entries[k], f'PRECONDITIONS[{k!r}]')
+        rule = _check_precondition_rule(entries[k], f'PRECONDITIONS[{k!r}]')
+        if tuple.__getitem__(rule, 1) is not _PRECONDITION_PREDICATES[k]:
+            raise ValueError(f'PRECONDITIONS[{k!r}]: predicate does not match registered predicate for {k!r}')
     return entries
 
 
 def build_preconditions(entries):
-    if (type(entries) not in (dict, MappingProxyType) or len(entries) != len(PRECONDITION_KEYS)
+    if (not _is_exact_type(entries, dict, MappingProxyType) or len(entries) != len(PRECONDITION_KEYS)
             or any(type(k) is not str for k in entries) or set(entries.keys()) != PRECONDITION_KEYS):
         raise ValueError(f'PRECONDITIONS requires exact str keys {sorted(PRECONDITION_KEYS)}')
     out = {}
     for k in sorted(PRECONDITION_KEYS):
         raw = entries[k]
-        if type(raw) not in (tuple, PreconditionRule) or tuple.__len__(raw) != 2:
+        if not _is_exact_type(raw, tuple, PreconditionRule) or tuple.__len__(raw) != 2:
             raise ValueError(f'PRECONDITIONS[{k!r}] must be a 2-tuple (description, predicate)')
         desc, pred = tuple.__getitem__(raw, 0), tuple.__getitem__(raw, 1)
-        out[k] = check_precondition_rule(PreconditionRule(desc, pred), f'PRECONDITIONS[{k!r}]')
+        out[k] = _check_precondition_rule(PreconditionRule(desc, pred), f'PRECONDITIONS[{k!r}]')
     return check_preconditions(MappingProxyType(out))
 
 
 PRECONDITIONS = build_preconditions({
     'marvelscale': ('the holder has a major status (data/abilities.ts marvelscale.onModifyDef: if (pokemon.status))',
-                    lambda c: bool((c['holder'] or {}).get('status'))),
+                    _prec_marvelscale),
     'battlearmor': ('the simulator rolled a critical hit for the user (audited draw below its threshold)',
-                    lambda c: bool(c['crit_rolled'])),
+                    _prec_armor),
     'shellarmor': ('the simulator rolled a critical hit for the user (audited draw below its threshold)',
-                   lambda c: bool(c['crit_rolled'])),
+                   _prec_armor),
     'shielddust': ('the move has a secondary and its draw would have applied it',
-                   lambda c: bool(c['secondary_would_apply'])),
+                   _prec_shielddust),
     'colorchange': ('a damaging hit of a type the holder does not have, the holder surviving '
                     '(Gen 3 inherits data/mods/gen4/abilities.ts colorchange.onDamagingHit)',
-                    lambda c: c['hit'] and c['damaged'] and c['move_type'] not in c['holder_types'] and not c['fainted']),
+                    _prec_colorchange),
     'rockhead': ('the holder used a recoil move that hit (data/abilities.ts rockhead.onDamage, effect recoil)',
-                 lambda c: c['hit'] and c['damaged']),
+                 _prec_rockhead),
 })
 
 
@@ -623,7 +841,7 @@ def check_witnesses(entries):
 
 
 def build_witnesses(entries):
-    if (type(entries) not in (dict, MappingProxyType) or len(entries) != len(WITNESS_KEYS)
+    if (not _is_exact_type(entries, dict, MappingProxyType) or len(entries) != len(WITNESS_KEYS)
             or any(type(k) is not str for k in entries) or set(entries.keys()) != WITNESS_KEYS):
         raise ValueError(f'WITNESSES requires exact str keys {sorted(WITNESS_KEYS)}')
     out = {}

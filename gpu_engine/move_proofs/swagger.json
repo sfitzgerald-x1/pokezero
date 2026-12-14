@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "23950accc66f0d6cc0b5d7e81790a9332de7317c6d0d4189d98a69cb6212875c",
+ "policy_digest": "c0e917537535d57f3a27b7691b2a8177251d2051ff6dbd7e6b4cf7fcc7686676",
+ "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
  "reasons": {
   "state": [
    "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 149 with its precondition holding",
@@ -31,6 +32,13 @@
   "volatile": "confusion",
   "boosts": {
    "atk": 2
+  },
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
   }
  },
  "contract": [
@@ -38,10 +46,12 @@
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 149,
    "outcomes": {
     "applied:boost:atk+2": 9,
@@ -55,10 +65,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 86,
    "outcomes": {
     "applied:boost:atk+2": 57,
@@ -72,10 +84,12 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 158,
    "outcomes": {
     "applied:boost:atk+2": 69,
@@ -88,10 +102,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 163,
    "outcomes": {
     "applied:boost:atk+2": 48,
@@ -105,12 +121,14 @@
    "id": "ability:owntempo:defender",
    "kind": "ability",
    "name": "Own Tempo",
+   "ref": "owntempo",
    "side": "defender",
    "why": [
     "onHit",
     "onUpdate",
     "onTryAddVolatile(confusion)"
    ],
+   "placeable": true,
    "encountered": 181,
    "outcomes": {
     "applied:boost:atk+2": 76,
@@ -126,10 +144,12 @@
    "id": "item:lumberry:defender",
    "kind": "item",
    "name": "Lum Berry",
+   "ref": "lumberry",
    "side": "defender",
    "why": [
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 31,
    "outcomes": {
     "applied:boost:atk+2": 29,
@@ -143,10 +163,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 149,
    "outcomes": {
     "failed": 139,
@@ -157,10 +179,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 67,
    "outcomes": {
     "protected": 67,
@@ -171,10 +195,12 @@
    "id": "state:has-volatile:confusion",
    "kind": "state",
    "name": "target already has confusion",
+   "ref": "confusion",
    "side": "defender",
    "why": [
     "addVolatile fails on an existing confusion"
    ],
+   "placeable": true,
    "encountered": 980,
    "outcomes": {
     "applied:boost:atk+2": 420,
@@ -190,10 +216,12 @@
    "id": "state:stage-limit:atk",
    "kind": "state",
    "name": "target atk at +6",
+   "ref": "atk",
    "side": "defender",
    "why": [
     "a stage at its limit does not move"
    ],
+   "placeable": true,
    "encountered": 694,
    "outcomes": {
     "applied:volatile:confusion": 186,
@@ -505,6 +533,7 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<90",
@@ -843,7 +872,7 @@
    "attributed": false,
    "result": "SURVIVED",
    "blocking": false,
-   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,50) uses the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status', because a zero-damage direct hit breaks focus in Gen 3), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -1107,7 +1136,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1132,10 +1161,9 @@
   }
  },
  "seconds": {
-  "proof": 17.3,
-  "self_test": 35.2
+  "proof": 24.2,
+  "self_test": 57.6
  },
- "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
  "scenario_inventory": [
   "ability:compoundeyes:attacker@acc71",
   "ability:compoundeyes:attacker@acc72",
@@ -1179,10 +1207,5 @@
   "state:stage-limit:atk",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

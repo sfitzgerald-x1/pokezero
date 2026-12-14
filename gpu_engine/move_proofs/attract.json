@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "eb3fa2240e19d105d087b56d50265a0dc0f67dccb7a1991936d46b9f5afaffb4",
+ "policy_digest": "daedb49ab4efd316325b20b9001becb8da86bd68c827620f560e6254829e9e44",
+ "contract_digest": "091acc967f62d480e4934579df03a7f501722ec454cee4dcdbcb1ce65b418137",
  "reasons": {
   "state": [
    "unhandled simulator handler condition.onEnd (not on the committed handled list)",
@@ -29,17 +30,33 @@
   "secondaries": [],
   "status": null,
   "volatile": "attract",
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [
+    "onBeforeMove",
+    "onEnd",
+    "onStart",
+    "onUpdate"
+   ],
+   "move": [
+    "onTryImmunity"
+   ],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 151,
    "outcomes": {
     "applied:volatile:attract": 8,
@@ -52,10 +69,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 134,
    "outcomes": {
     "applied:volatile:attract": 39,
@@ -68,10 +87,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 170,
    "outcomes": {
     "applied:volatile:attract": 29,
@@ -85,10 +106,12 @@
    "id": "ability:oblivious:defender",
    "kind": "ability",
    "name": "Oblivious",
+   "ref": "oblivious",
    "side": "defender",
    "why": [
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 94,
    "outcomes": {
     "failed": 64,
@@ -100,10 +123,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 298,
    "outcomes": {
     "applied:volatile:attract": 3,
@@ -117,10 +142,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 65,
    "outcomes": {
     "protected": 65,
@@ -131,10 +158,12 @@
    "id": "state:has-volatile:attract",
    "kind": "state",
    "name": "target already has attract",
+   "ref": "attract",
    "side": "defender",
    "why": [
     "addVolatile fails on an existing attract"
    ],
+   "placeable": true,
    "encountered": 674,
    "outcomes": {
     "failed": 650,
@@ -145,10 +174,12 @@
    "id": "state:same-gender",
    "kind": "state",
    "name": "target of the same gender",
+   "ref": "same",
    "side": "defender",
    "why": [
     "data/moves.ts attract.onTryImmunity: fails unless the genders are opposite"
    ],
+   "placeable": true,
    "encountered": 460,
    "outcomes": {
     "failed": 2,
@@ -160,10 +191,12 @@
    "id": "state:genderless",
    "kind": "state",
    "name": "a genderless user or target",
+   "ref": "genderless",
    "side": "defender",
    "why": [
     "data/moves.ts attract.onTryImmunity: a genderless Pokemon is never infatuated"
    ],
+   "placeable": true,
    "encountered": 163,
    "outcomes": {
     "immune": 163,
@@ -414,6 +447,10 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [
+  "unhandled simulator handler condition.onEnd (not on the committed handled list)",
+  "unhandled simulator handler condition.onUpdate (not on the committed handled list)"
+ ],
  "thresholds": [
   {
    "label": "volatile:attract at 100%",
@@ -653,7 +690,7 @@
    "attributed": false,
    "result": "SURVIVED",
    "blocking": false,
-   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,50) uses the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status', because a zero-damage direct hit breaks focus in Gen 3), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -894,7 +931,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -914,10 +951,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 12.1,
-  "self_test": 23.0
+  "proof": 17.2,
+  "self_test": 38.9
  },
- "contract_digest": "091acc967f62d480e4934579df03a7f501722ec454cee4dcdbcb1ce65b418137",
  "scenario_inventory": [
   "ability:hustle:attacker@acc79",
   "ability:hustle:attacker@acc80",
@@ -948,18 +984,5 @@
   "state:same-gender",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [
-   "unhandled simulator handler condition.onEnd (not on the committed handled list)",
-   "unhandled simulator handler condition.onUpdate (not on the committed handled list)"
-  ],
-  "handled": [
-   "condition.onBeforeMove (role:infatuation)",
-   "condition.onStart (applied:volatile:attract)",
-   "move.onTryImmunity (contract:state:same-gender)",
-   "move.onTryImmunity (contract:state:genderless)"
-  ]
- }
+ ]
 }

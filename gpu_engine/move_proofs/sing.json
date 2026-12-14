@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "cf4310b81ae826b7d4c95edae00c7fe79ebe589b94aef5068ea6c72596448183",
+ "policy_digest": "d03df6d3d22966f2079d5843385063ae4fd76c798922164a4221ca6e9d3273da",
+ "contract_digest": "e8b19a3593418913e0b1995e6af7a8ccbfc12e4b06189d8b79da384deddbaf35",
  "reasons": {
   "state": [
    "MISMATCH: 14 lanes (first divergence in contract_2 (ability:soundproof:defender) step 0: fields 1:0:base_pp, 0:0:hp, 1:0:status, 1:0:pp)"
@@ -28,17 +29,26 @@
   "secondaries": [],
   "status": "slp",
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 224,
    "outcomes": {
     "applied:status:slp": 21,
@@ -51,10 +61,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 110,
    "outcomes": {
     "applied:status:slp": 42,
@@ -67,10 +79,12 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 224,
    "outcomes": {
     "applied:status:slp": 69,
@@ -83,11 +97,13 @@
    "id": "ability:insomnia:defender",
    "kind": "ability",
    "name": "Insomnia",
+   "ref": "insomnia",
    "side": "defender",
    "why": [
     "onSetStatus(slp)",
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 157,
    "outcomes": {
     "failed": 26,
@@ -102,10 +118,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 208,
    "outcomes": {
     "applied:status:slp": 33,
@@ -118,11 +136,13 @@
    "id": "ability:vitalspirit:defender",
    "kind": "ability",
    "name": "Vital Spirit",
+   "ref": "vitalspirit",
    "side": "defender",
    "why": [
     "onSetStatus(slp)",
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 143,
    "outcomes": {
     "failed": 28,
@@ -137,10 +157,12 @@
    "id": "ability:soundproof:defender",
    "kind": "ability",
    "name": "Soundproof",
+   "ref": "soundproof",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 38,
    "outcomes": {
     "immune": 4,
@@ -153,11 +175,13 @@
    "id": "item:lumberry:defender",
    "kind": "item",
    "name": "Lum Berry",
+   "ref": "lumberry",
    "side": "defender",
    "why": [
     "onAfterSetStatus(slp)",
     "onUpdate"
    ],
+   "placeable": true,
    "encountered": 67,
    "outcomes": {
     "applied:status:slp": 21,
@@ -172,10 +196,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 169,
    "outcomes": {
     "failed": 107,
@@ -186,10 +212,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 57,
    "outcomes": {
     "protected": 57,
@@ -200,10 +228,12 @@
    "id": "state:has-status:slp",
    "kind": "state",
    "name": "target already has a status",
+   "ref": "slp",
    "side": "defender",
    "why": [
     "a statused target cannot take another"
    ],
+   "placeable": true,
    "encountered": 1060,
    "outcomes": {
     "applied:status:slp": 66,
@@ -508,6 +538,7 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<55",
@@ -748,7 +779,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -768,10 +799,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 20.5,
+  "proof": 29.7,
   "self_test": 0.0
  },
- "contract_digest": "e8b19a3593418913e0b1995e6af7a8ccbfc12e4b06189d8b79da384deddbaf35",
  "scenario_inventory": [
   "ability:compoundeyes:attacker@acc43",
   "ability:compoundeyes:attacker@acc44",
@@ -821,10 +851,5 @@
   "state:has-status:slp",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

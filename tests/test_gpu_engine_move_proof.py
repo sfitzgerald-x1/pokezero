@@ -6,8 +6,11 @@ protocol, the self-mutation leg) are measured on the cluster and quoted in the r
 the last test reads those records and checks that every verdict is the one its own requirements earn.
 """
 from collections import Counter, UserString
+import copy
+import inspect
 import json
 from pathlib import Path
+import tempfile
 from types import MappingProxyType
 import unittest
 
@@ -433,10 +436,12 @@ class FailClosedTests(unittest.TestCase):
         table = dict(a=np.array([0, 0, 1]), b=np.array([0, 0, 2]), c=np.array([0, 1, 0]),
                      power=np.array([0, 35, 95, 0]), chart=np.ones((5, 5), np.int32))
         table['chart'][1, 2] = 0
-        c = [dict(id='ability:y:defender', kind='ability', ref='y', side='defender'),
-             dict(id='type:ghost:immune', kind='type', ref='Ghost', side='defender', move_type='Normal')]
+        c = [dict(id='ability:y:defender', kind='ability', name='Y', ref='y', side='defender', why=['onHit'], placeable=True),
+             dict(id='type:ghost:immune', kind='type', name='Ghost', ref='Ghost', side='defender',
+                  why=['type chart'], placeable=True, move_type='Normal')]
         tackle = facts()['moves']['tackle']
-        out = mp.mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, mp.load_policy(), tackle)
+        pol = mp.load_policy()
+        out = mp._mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, pol, tackle)
         ys = [t for t in out if t['entry'] == 'ability:y:defender']
         self.assertEqual(sorted(t['leaf'] for t in ys), ["['a'][2]", "['b'][2]"])
         self.assertTrue(all(len(t['leaves']) == 1 for t in out))
@@ -444,24 +449,32 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual([t['leaves'][0][1] for t in ghost], [(1, 2)])     # the one chart cell, Normal attacking Ghost
         power = [t for t in out if t['entry'] == "row ['power']"]
         self.assertTrue(power and power[0]['blocking'])
-        # Rule 5: mutation_targets refuses a caller-supplied tampered policy
-        pol = mp.load_policy()
+        # _mutation_targets validates policy, contract, move, and metadata in full
         with self.assertRaises(ValueError):
-            mp.mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, mp.plain_policy(pol), tackle)
+            mp._mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, json.loads(mp.POLICY_PATH.read_text()), tackle)
         with self.assertRaises(ValueError):
-            mp.mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, tuple.__new__(mp.MoveProofPolicy, (*pol, 'extra')), tackle)
+            mp._mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, tuple.__new__(mp.MoveProofPolicy, (*pol, 'extra')), tackle)
+        with self.assertRaises(ValueError):
+            mp._mutation_targets(table, dict(vocabulary=vocab), 'tackle', [dict(id='ability:y:defender')], pol, tackle)
 
     def test_move_rows_block_unless_a_committed_rule_excludes_them(self):
         f = facts();policy = mp.load_policy()
         tackle, protect = f['moves']['tackle'], f['moves']['protect']
-        ex = mp.row_exclusions(policy, tackle, [])
+        wg = [dict(id='ability:wonderguard:defender', kind='ability', name='Wonder Guard', ref='wonderguard',
+                   side='defender', why=['onTryHit'], placeable=True)]
+        ex = mp.diagnostic_effective_row_exclusions(policy, tackle, [])
         self.assertIn('.sleep_talk.callable', ex)
         for row in ('.type', '.accuracy', '.power', '.physical', '.secondary.chance'):self.assertNotIn(row, ex)
-        self.assertIn('.type', mp.row_exclusions(policy, protect, []))           # a self move: its type is never read
+        self.assertIn('.type', mp.diagnostic_effective_row_exclusions(policy, protect, []))           # a self move: its type is never read
         self.assertIn('.combat.status_move', ex)
-        self.assertNotIn('.combat.status_move', mp.row_exclusions(policy, tackle, [dict(id='ability:wonderguard:defender')]))
+        self.assertNotIn('.combat.status_move', mp.diagnostic_effective_row_exclusions(policy, tackle, wg))
         for x in policy.row_exclusions:
             self.assertIn(x.when, mp.ROW_CONDITIONS);self.assertGreater(len(x.reason), 60)
+        # Cut surface: legacy policy-taking / internal helpers are removed from the public surface
+        for removed in ('row_exclusions', 'plain_policy', 'build_policy', 'mutation_targets',
+                        'diagnostic_mutation_targets', 'leaf_exclusion_of', 'leaf_excluded',
+                        'void_unbacked_leaf_exclusions'):
+            self.assertFalse(hasattr(mp, removed), removed)
 
     def test_modified_thresholds_need_the_simulator_boundary_pair(self):
         flash = facts()['moves']['flash']
@@ -535,37 +548,37 @@ class FailClosedTests(unittest.TestCase):
         self.assertFalse(cond(dict(leer, basePower=60), []))
         self.assertFalse(cond(dict(leer, fns=dict(move=['damageCallback'])), []))
         self.assertFalse(cond(dict(leer, fns=dict(move=['basePowerCallback'])), []))
-        rows = mp.row_exclusions(mp.load_policy(), leer, [])
+        pol = mp.load_policy()
+        rows = mp.diagnostic_effective_row_exclusions(pol, leer, [])
         self.assertIn('.damage_moves.hits', rows)
-        self.assertNotIn('.damage_moves.hits', mp.row_exclusions(mp.load_policy(), f['moves']['tackle'], []))
+        self.assertNotIn('.damage_moves.hits', mp.diagnostic_effective_row_exclusions(pol, f['moves']['tackle'], []))
 
     def test_pressures_entry_leaf_exclusion_needs_the_pp_table_blocking(self):
         pol = mp.load_policy()
-        x = mp.leaf_exclusion_of(pol, 'ability:pressure:defender', '.entry.pressure')
+        x = mp._leaf_exclusion_of(pol, 'ability:pressure:defender', '.entry.pressure')
         self.assertIsNotNone(x)
         self.assertEqual(x.covered_by,
                          'tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.'
                          'test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity')
         self.assertIn('gpu_engine/engine_trace_callbacks.py:32-38', x.reason)
-        self.assertIsNone(mp.leaf_exclusion_of(pol, 'ability:pressure:defender', '.pressure.pressure'))
-        self.assertIsNone(mp.leaf_exclusion_of(pol, 'ability:clearbody:defender', '.entry.pressure'))
-        why = mp.leaf_excluded(pol, 'ability:pressure:defender', '.entry.pressure')
+        self.assertIsNone(mp._leaf_exclusion_of(pol, 'ability:pressure:defender', '.pressure.pressure'))
+        self.assertIsNone(mp._leaf_exclusion_of(pol, 'ability:clearbody:defender', '.entry.pressure'))
+        why = mp._leaf_excluded(pol, 'ability:pressure:defender', '.entry.pressure')
         t = lambda leaf, blocking, exempt=None: dict(entry='ability:pressure:defender', leaf=leaf, blocking=blocking, exempt=exempt)
-        ok = mp.void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why), t('.pressure.pressure[47]', True)], pol)
+        ok = mp._void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why), t('.pressure.pressure[47]', True)], pol)
         self.assertFalse(ok[0]['blocking'])
-        void = mp.void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why)], pol)
+        void = mp._void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why)], pol)
         self.assertTrue(void[0]['blocking'])                    # no blocking PP-table mutation: the exclusion is void
-        void = mp.void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why), t('.pressure.pressure[47]', False, 'x')], pol)
+        void = mp._void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why), t('.pressure.pressure[47]', False, 'x')], pol)
         self.assertTrue(void[0]['blocking'])
 
     def test_pressures_entry_leaf_exclusion_needs_named_test_in_running_tier(self):
-        import tempfile
-        pol_plain = mp.plain_policy(mp.load_policy())
+        pol_plain = json.loads(mp.POLICY_PATH.read_text())
         def with_cov(sel, *, root=ROOT):
             bad = dict(pol_plain, leaf_exclusions=[dict(pol_plain['leaf_exclusions'][0], covered_by=sel)])
             with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:
                 json.dump(bad, fh);path = Path(fh.name)
-            try:return mp.load_policy(path, root=root)
+            try:return mp.diagnostic_load_policy(path, root=root)
             finally:path.unlink(missing_ok=True)
         # filenames and :: selectors are refused
         for bad_sel in (
@@ -643,7 +656,7 @@ class FailClosedTests(unittest.TestCase):
             self.assertIn('ability:colorchange:defender' + mc.UNKNOWN_ENCOUNTER, m_, label)
             self.assertNotIn('ability:colorchange:defender' + mc.SAME_TYPE, m_, label)
             self.assertIn('ability:colorchange:defender', u_, label)
-        cond = [mp.plain_policy(x) for x in mp.load_policy().conditional_exemptions]
+        cond = [x._asdict() for x in mp.load_policy().conditional_exemptions]
         eid = 'ability:colorchange:defender'
         survived = [dict(entry=eid, leaf='.x[1]', detected=False, attributed=False, blocking=True)]
         def eval_reqs(move_, cov_, muts=survived):
@@ -731,16 +744,110 @@ class FailClosedTests(unittest.TestCase):
             try:reg.__init__({'tampered': 1})
             except TypeError:pass
             self.assertEqual(dict(reg), snap)
+        # Registered load_policy takes no arguments and authenticates POLICY_SHA256 literal against POLICY_PATH
+        self.assertEqual(len(inspect.signature(mp.load_policy).parameters), 0)
         pol = mp.load_policy()
+        import hashlib as _hashlib
+        saved_sha, saved_path = mp.POLICY_SHA256, mp.POLICY_PATH
+        with tempfile.TemporaryDirectory() as td:
+            # 1. File altered under retained POLICY_SHA256 literal -> load_policy() refuses
+            altered_p = Path(td) / 'altered.json'
+            raw_text = saved_path.read_text()
+            altered_p.write_text(raw_text + '\n')
+            try:
+                mp.POLICY_PATH = altered_p
+                with self.assertRaises(ValueError):
+                    mp.load_policy()
+            finally:
+                mp.POLICY_PATH = saved_path
+            # 2. Section removed -> refused both under retained literal AND even if literal matches
+            raw_obj = json.loads(raw_text)
+            removed_obj = {k: v for k, v in raw_obj.items() if k != 'leaf_exclusions'}
+            removed_bytes = json.dumps(removed_obj).encode('utf-8')
+            removed_p = Path(td) / 'removed.json'
+            removed_p.write_bytes(removed_bytes)
+            try:
+                mp.POLICY_PATH = removed_p
+                with self.assertRaises(ValueError):
+                    mp.load_policy()
+                mp.POLICY_SHA256 = _hashlib.sha256(removed_bytes).hexdigest()
+                with self.assertRaises(ValueError):
+                    mp.load_policy()
+            finally:
+                mp.POLICY_PATH, mp.POLICY_SHA256 = saved_path, saved_sha
+            # 3. Repeated JSON key (strict object_pairs_hook decoder) on a complete valid policy JSON
+            dup_text = raw_text.replace('"schema":', '"schema": "pokezero.move_proof.policy.v1", "schema":', 1)
+            self.assertNotEqual(dup_text, raw_text)
+            dup_bytes = dup_text.encode('utf-8')
+            dup_p = Path(td) / 'dup.json'
+            dup_p.write_bytes(dup_bytes)
+            try:
+                mp.POLICY_PATH = dup_p
+                with self.assertRaises(ValueError):
+                    mp.load_policy()
+                mp.POLICY_SHA256 = _hashlib.sha256(dup_bytes).hexdigest()
+                with self.assertRaises(ValueError):
+                    mp.load_policy()
+            finally:
+                mp.POLICY_PATH, mp.POLICY_SHA256 = saved_path, saved_sha
+            # 4. Wrong literal directly -> refused
+            try:
+                mp.POLICY_SHA256 = '0' * 64
+                with self.assertRaises(ValueError):
+                    mp.load_policy()
+            finally:
+                mp.POLICY_SHA256 = saved_sha
+        # Reproduced failure 1: MINIMUMS['entry']._replace(value=True) refused; forged True record cannot compare or hash equal
+        with self.assertRaises(ValueError):
+            mc.MINIMUMS['entry']._replace(value=True)
+        forged_min = tuple.__new__(mc.MinimumRule, (True, mc.MINIMUMS['entry'].basis))
+        with self.assertRaises(ValueError): _ = forged_min == mc.MINIMUMS['entry']
+        with self.assertRaises(ValueError): _ = mc.MINIMUMS['entry'] == forged_min
+        with self.assertRaises(ValueError): _ = forged_min != mc.MINIMUMS['entry']
+        with self.assertRaises(ValueError): hash(forged_min)
+        with self.assertRaises(ValueError): _ = forged_min.value
+        with self.assertRaises(ValueError): _ = forged_min.basis
+        with self.assertRaises(ValueError): _ = forged_min[0]
+        with self.assertRaises(ValueError): forged_min.count(1)
+        with self.assertRaises(ValueError): forged_min.index(1)
+        # Reproduced failure 2: dict/list subclasses with equality-spoofing metaclass refused by identity checks
+        class _SpoofMeta(type):
+            def __eq__(cls, other): return True
+            def __hash__(cls): return hash(dict)
+        class _SpoofDict(dict, metaclass=_SpoofMeta): pass
+        class _SpoofList(list, metaclass=_SpoofMeta): pass
+        with self.assertRaises(ValueError): mc.build_minimums(_SpoofDict(mc.MINIMUMS))
+        with self.assertRaises(ValueError): mc.build_preconditions(_SpoofDict(mc.PRECONDITIONS))
+        with self.assertRaises(ValueError): mc.build_witnesses(_SpoofDict(mc.WITNESSES))
+        with self.assertRaises(ValueError): mp._build_row_conditions(_SpoofDict(mp.ROW_CONDITIONS))
+        raw_pol = json.loads(mp.POLICY_PATH.read_text())
+        with self.assertRaises(ValueError): mp.diagnostic_build_policy(_SpoofDict(raw_pol))
+        with self.assertRaises(ValueError):
+            mp.diagnostic_build_policy(dict(raw_pol, exemptions=_SpoofList(raw_pol['exemptions'])))
+        # Reproduced failure 3: plain_policy removed from public surface; private _plain_policy validates first
+        self.assertFalse(hasattr(mp, 'plain_policy'))
+        bad_row = tuple.__new__(mp.RowExclusionEntry, ('.accuracy', 'no_such_condition', 'reason'))
+        with self.assertRaises(ValueError): mp._plain_policy(bad_row)
+        # Predicates drawn from closed registered sets by identity, never callable()
+        with self.assertRaises(ValueError):
+            mc.PreconditionRule('desc', lambda c: True)
+        with self.assertRaises(ValueError):
+            mc.build_preconditions(dict(mc.PRECONDITIONS, colorchange=('desc', mc.PRECONDITIONS['marvelscale'].predicate)))
+        with self.assertRaises(ValueError):
+            mp._build_row_conditions(dict(mp.ROW_CONDITIONS, status_no_damage=lambda m, c: True))
+        with self.assertRaises(ValueError):
+            mp._check_row_conditions(MappingProxyType(dict(mp.ROW_CONDITIONS, status_no_damage=lambda m, c: True)))
+        with self.assertRaises(ValueError):
+            mp._build_row_conditions(dict(mp.ROW_CONDITIONS, status_no_damage=mp.ROW_CONDITIONS['always']))
         records = [
             ('MoveProofPolicy', pol, 'schema', mp.check_policy),
-            ('ExemptionEntry', pol.exemptions[0], 'move', mp.check_exemption),
-            ('RowExclusionEntry', pol.row_exclusions[0], 'row', mp.check_row_exclusion),
-            ('HandledEntry', pol.handled[0], 'move', mp.check_handled),
-            ('LeafExclusionEntry', pol.leaf_exclusions[0], 'leaf', mp.check_leaf_exclusion),
-            ('ConditionalExemptionEntry', pol.conditional_exemptions[0], 'rule', mp.check_conditional_exemption),
-            ('MinimumRule', mc.MINIMUMS['uses'], 'value', mc.check_minimum_rule),
-            ('PreconditionRule', mc.PRECONDITIONS['colorchange'], 'description', mc.check_precondition_rule),
+            ('ExemptionEntry', pol.exemptions[0], 'move', mp._check_exemption),
+            ('RowExclusionEntry', pol.row_exclusions[0], 'row', mp._check_row_exclusion),
+            ('HandledEntry', pol.handled[0], 'move', mp._check_handled),
+            ('LeafExclusionEntry', pol.leaf_exclusions[0], 'leaf', mp._check_leaf_exclusion),
+            ('ConditionalExemptionEntry', pol.conditional_exemptions[0], 'rule', mp._check_conditional_exemption),
+            ('MinimumRule', mc.MINIMUMS['uses'], 'value', mc._check_minimum_rule),
+            ('PreconditionRule', mc.PRECONDITIONS['colorchange'], 'description', mc._check_precondition_rule),
         ]
         for label, rec, attr, validator in records:
             with self.subTest(record=label):
@@ -756,7 +863,8 @@ class FailClosedTests(unittest.TestCase):
                 self.assertEqual(tuple(rec), snap)
                 # Full validator checklist: subclass, plain tuple, over-long, shortened, UserString, _replace invalid
                 class Sub(cls):pass
-                with self.assertRaises(ValueError):validator(Sub(*snap))
+                with self.assertRaises(ValueError):Sub(*snap)
+                with self.assertRaises(ValueError):validator(tuple.__new__(Sub, snap))
                 with self.assertRaises(ValueError):validator(tuple(snap))
                 with self.assertRaises(ValueError):validator(tuple.__new__(cls, (*snap, 'extra')))
                 try:
@@ -764,13 +872,12 @@ class FailClosedTests(unittest.TestCase):
                 except IndexError as err:
                     self.fail(f'shortened {label} raised IndexError instead of ValueError: {err}')
                 if type(getattr(rec, attr)) is str:
-                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: UserString(getattr(rec, attr))}))
-                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: ''}))
+                    with self.assertRaises(ValueError):rec._replace(**{attr: UserString(getattr(rec, attr))})
+                    with self.assertRaises(ValueError):rec._replace(**{attr: ''})
                 else:
-                    # MinimumRule.value: bool is not an int, 0 is not positive
-                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: True}))
-                    with self.assertRaises(ValueError):validator(rec._replace(**{attr: 0}))
-                    with self.assertRaises(ValueError):validator(rec._replace(basis=UserString(rec.basis)))
+                    with self.assertRaises(ValueError):rec._replace(**{attr: True})
+                    with self.assertRaises(ValueError):rec._replace(**{attr: 0})
+                    with self.assertRaises(ValueError):rec._replace(basis=UserString(rec.basis))
         # Tuple sections inside loaded policy are also immutable tuples
         for field in ('exemptions', 'row_exclusions', 'handled', 'leaf_exclusions', 'conditional_exemptions'):
             seq = getattr(pol, field)
@@ -782,90 +889,57 @@ class FailClosedTests(unittest.TestCase):
         with self.assertRaises(ValueError):mc.check_minimums(dict(mc.MINIMUMS))
         with self.assertRaises(ValueError):mc.check_preconditions(dict(mc.PRECONDITIONS))
         with self.assertRaises(ValueError):mc.check_witnesses(dict(mc.WITNESSES))
-        with self.assertRaises(ValueError):mp.check_row_conditions(dict(mp.ROW_CONDITIONS))
+        with self.assertRaises(ValueError):mp._check_row_conditions(dict(mp.ROW_CONDITIONS))
         with self.assertRaises(ValueError):
             mc.build_witnesses({UserString(k) if k == 'ability' else k: v for k, v in mc.WITNESSES.items()})
         with self.assertRaises(ValueError):
             mc.build_witnesses({k: UserString(v) if k == 'ability' else v for k, v in mc.WITNESSES.items()})
-        # Mutating raw dict passed to build_policy after construction has zero effect
-        raw = mp.plain_policy(pol)
-        built = mp.build_policy(raw)
+        # Mutating raw dict passed to diagnostic_build_policy after construction has zero effect
+        raw = json.loads(mp.POLICY_PATH.read_text())
+        built = mp.diagnostic_build_policy(raw)
         raw['exemptions'].clear();raw['row_exclusions'][0]['row'] = 'tampered'
         self.assertEqual(built, pol)
-        # Rule 5: every public entry point taking a caller-supplied policy re-validates it before use/emission
-        f = facts();leer = f['moves']['leer']
-        prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
-        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
-                   cases=[], unmapped_volatiles={}, not_exact=[])]
-        tampered_policies = [
-            ('plain dict', mp.plain_policy(pol)),
-            ('plain tuple', tuple(pol)),
-            ('over-long', tuple.__new__(mp.MoveProofPolicy, (*pol, 'extra'))),
-            ('shortened', tuple.__new__(mp.MoveProofPolicy, pol[:-1])),
-            ('UserString schema', pol._replace(schema=UserString(pol.schema))),
-            ('bad leaf covered_by via _replace', pol._replace(leaf_exclusions=(
-                pol.leaf_exclusions[0]._replace(covered_by='tests/test_gpu_engine_pressure_entry_owning.py'),))),
-            ('bad row when via _replace', pol._replace(row_exclusions=(
-                pol.row_exclusions[0]._replace(when='no_such_condition'),))),
-        ]
-        for label, bad_pol in tampered_policies:
-            with self.subTest(entry_point_tamper=label):
-                for call in (
-                    lambda p=bad_pol: mp.leaf_exclusion_of(p, 'ability:pressure:defender', '.entry.pressure'),
-                    lambda p=bad_pol: mp.leaf_excluded(p, 'ability:pressure:defender', '.entry.pressure'),
-                    lambda p=bad_pol: mp.void_unbacked_leaf_exclusions([], p),
-                    lambda p=bad_pol: mp.row_exclusions(p, leer, []),
-                    lambda p=bad_pol: mp.effective_policy(leer, [], p),
-                    lambda p=bad_pol: mp.policy_digest(leer, [], p),
-                    lambda p=bad_pol: mp.record('leer', f, [], sc, self.coverage(), [], 'PROVEN', [],
-                                                mp.PUBLIC_VERDICT, [], prov, [], policy=p),
-                ):
-                    try:
-                        with self.assertRaises(ValueError):call()
-                    except IndexError as err:
-                        self.fail(f'{label}: raised IndexError instead of ValueError: {err}')
 
     def test_policy_requires_exact_keys_and_refuses_omissions(self):
-        import tempfile
-        pol_plain = mp.plain_policy(mp.load_policy())
+        pol_plain = json.loads(mp.POLICY_PATH.read_text())
         # Omitting leaf_exclusions, conditional_exemptions, or any top-level key must refuse
         for key in ('schema', 'note', 'exemptions', 'row_exclusions', 'handled', 'leaf_exclusions', 'conditional_exemptions'):
             omitted = {k: v for k, v in pol_plain.items() if k != key}
             with self.subTest(omitted_top_level=key), self.assertRaises(ValueError):
-                mp.build_policy(omitted)
-        # File missing leaf_exclusions or conditional_exemptions refuses through load_policy
+                mp.diagnostic_build_policy(omitted)
+        # File missing leaf_exclusions or conditional_exemptions refuses through diagnostic_load_policy
         for key in ('leaf_exclusions', 'conditional_exemptions'):
             omitted = {k: v for k, v in pol_plain.items() if k != key}
             with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:
                 json.dump(omitted, fh);path = Path(fh.name)
             try:
                 with self.subTest(file_omitted=key), self.assertRaises(ValueError):
-                    mp.load_policy(path)
+                    mp.diagnostic_load_policy(path)
             finally:path.unlink(missing_ok=True)
         # Extra top-level key refused
         with self.assertRaises(ValueError):
-            mp.build_policy(dict(pol_plain, unexpected=[]))
+            mp.diagnostic_build_policy(dict(pol_plain, unexpected=[]))
         # Omitted or extra entry keys refused for every section
         for section in ('exemptions', 'row_exclusions', 'handled', 'leaf_exclusions', 'conditional_exemptions'):
             entry = dict(pol_plain[section][0])
             first_key = next(iter(entry))
             bad_omit = dict(pol_plain, **{section: [{k: v for k, v in entry.items() if k != first_key}]})
             bad_extra = dict(pol_plain, **{section: [dict(entry, extra='x')]})
-            with self.subTest(section=section, kind='omit'), self.assertRaises(ValueError):mp.build_policy(bad_omit)
-            with self.subTest(section=section, kind='extra'), self.assertRaises(ValueError):mp.build_policy(bad_extra)
+            with self.subTest(section=section, kind='omit'), self.assertRaises(ValueError):mp.diagnostic_build_policy(bad_omit)
+            with self.subTest(section=section, kind='extra'), self.assertRaises(ValueError):mp.diagnostic_build_policy(bad_extra)
         # Duplicate JSON key refused
         with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:
             fh.write('{"schema": "pokezero.move_proof.policy.v1", "schema": "pokezero.move_proof.policy.v1"}')
             path = Path(fh.name)
         try:
-            with self.assertRaises(ValueError):mp.load_policy(path)
+            with self.assertRaises(ValueError):mp.diagnostic_load_policy(path)
         finally:path.unlink(missing_ok=True)
         # Validating constructors for MINIMUMS, PRECONDITIONS, WITNESSES, ROW_CONDITIONS refuse omitted/extra keys
         for name, fn, base in (
             ('MINIMUMS', mc.build_minimums, dict(mc.MINIMUMS)),
             ('PRECONDITIONS', mc.build_preconditions, dict(mc.PRECONDITIONS)),
             ('WITNESSES', mc.build_witnesses, dict(mc.WITNESSES)),
-            ('ROW_CONDITIONS', mp.build_row_conditions, dict(mp.ROW_CONDITIONS)),
+            ('ROW_CONDITIONS', mp._build_row_conditions, dict(mp.ROW_CONDITIONS)),
         ):
             k0 = next(iter(base))
             with self.subTest(builder=name, kind='omit'), self.assertRaises(ValueError):
@@ -883,25 +957,697 @@ class FailClosedTests(unittest.TestCase):
         prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
         sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
                    cases=[], unmapped_volatiles={}, not_exact=[])]
-        rec = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [], policy=pol)
+        rec = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
         self.assertEqual(len(rec['policy_digest']), 64)
-        self.assertEqual(rec['policy_digest'], mp.policy_digest(tackle, c_tackle, pol))
+        self.assertEqual(rec['policy_digest'], mp.diagnostic_policy_digest(tackle, c_tackle, pol))
+        self.assertEqual(rec['contract_digest'], mp.digest(c_tackle))
+        self.assertNotIn('policy', rec)
+        self.assertEqual(mp.verify_record(rec), rec)
         contract_before = mp.digest(c_tackle)
-        # Changing an exemption for tackle changes tackle's policy_digest, leaving contract_digest unchanged
-        raw = mp.plain_policy(pol)
+        # Alternative policy goes through the diagnostic entry point only and cannot be used as a registered record
+        raw = json.loads(mp.POLICY_PATH.read_text())
         raw['exemptions'] = [dict(x, reason=x['reason'] + ' (revised)') if x['move'] == 'tackle' else x for x in raw['exemptions']]
-        pol_alt = mp.build_policy(raw)
-        rec_alt = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [], policy=pol_alt)
+        pol_alt = mp.diagnostic_build_policy(raw)
+        rec_alt = mp.diagnostic_record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT,
+                                       [], prov, [], policy=pol_alt)
+        self.assertIs(rec_alt['diagnostic'], True)
+        self.assertEqual(rec_alt['schema'], mp.DIAGNOSTIC_RECORD_SCHEMA)
         self.assertNotEqual(rec_alt['policy_digest'], rec['policy_digest'])
-        self.assertEqual(mp.digest(c_tackle), contract_before)
+        self.assertEqual(rec_alt['contract_digest'], contract_before)
+        with self.assertRaises(ValueError):
+            mp.verify_record(rec_alt)
         # Changing an exemption for tackle does NOT change leer's policy_digest
-        self.assertEqual(mp.policy_digest(leer, [], pol), mp.policy_digest(leer, [], pol_alt))
-        # Changing the .hits row exclusion reason changes leer's policy_digest
-        raw2 = mp.plain_policy(pol)
+        self.assertEqual(mp.diagnostic_policy_digest(leer, [], pol), mp.diagnostic_policy_digest(leer, [], pol_alt))
+        # Changing the .hits row exclusion reason changes leer's diagnostic_policy_digest
+        raw2 = json.loads(mp.POLICY_PATH.read_text())
         raw2['row_exclusions'] = [dict(x, reason=x['reason'] + ' (revised)') if x['row'] == '.damage_moves.hits' else x
                                   for x in raw2['row_exclusions']]
-        pol_hits = mp.build_policy(raw2)
-        self.assertNotEqual(mp.policy_digest(leer, [], pol), mp.policy_digest(leer, [], pol_hits))
+        pol_hits = mp.diagnostic_build_policy(raw2)
+        self.assertNotEqual(mp.diagnostic_policy_digest(leer, [], pol), mp.diagnostic_policy_digest(leer, [], pol_hits))
+
+    def test_overlapping_row_exclusions_use_single_function_and_first_match_wins(self):
+        # Meditate-like self move with accuracy=True matches BOTH not_foe_targeting and always_hits on .accuracy
+        f = facts()
+        pol = mp.load_policy()
+        meditate = dict(f['moves']['substitute'], id='meditate', name='Meditate', accuracy=True, target='self',
+                        boosts={'atk': 1})
+        swift = dict(f['moves']['tackle'], id='swift', name='Swift', accuracy=True, target='allAdjacentFoes')
+        f['moves']['meditate'] = meditate
+        f['moves']['swift'] = swift
+        sel_med = mp.diagnostic_effective_row_exclusions(pol, meditate, [])
+        eff_med = mp.diagnostic_effective_policy(meditate, [], pol)
+        self.assertEqual(eff_med['row_exclusion_order'], 'first_match_wins')
+        self.assertEqual(sel_med['.accuracy'].when, 'not_foe_targeting')
+        self.assertEqual(eff_med['row_exclusions']['.accuracy']['when'], 'not_foe_targeting')
+        self.assertEqual(eff_med['row_exclusions']['.accuracy']['reason'], sel_med['.accuracy'].reason)
+        # Foe-targeting accuracy=True move selects always_hits (second rule)
+        sel_sw = mp.diagnostic_effective_row_exclusions(pol, swift, [])
+        eff_sw = mp.diagnostic_effective_policy(swift, [], pol)
+        self.assertEqual(sel_sw['.accuracy'].when, 'always_hits')
+        self.assertEqual(eff_sw['row_exclusions']['.accuracy']['when'], 'always_hits')
+        # Overlapping-pair test: changing ONLY the selected declaration (not_foe_targeting) changes the digest
+        # and refuses a retained digest; changing ONLY the unselected declaration (always_hits) leaves meditate's
+        # digest identical while changing swift's digest.
+        base_raw = json.loads(mp.POLICY_PATH.read_text())
+        base_digest_med = mp.diagnostic_policy_digest(meditate, [], pol)
+        base_digest_sw = mp.diagnostic_policy_digest(swift, [], pol)
+        raw_sel = copy.deepcopy(base_raw)
+        for x in raw_sel['row_exclusions']:
+            if x['row'] == '.accuracy' and x['when'] == 'not_foe_targeting':
+                x['reason'] = x['reason'] + ' (selected rule edited)'
+        pol_sel = mp.diagnostic_build_policy(raw_sel)
+        self.assertNotEqual(mp.diagnostic_policy_digest(meditate, [], pol_sel), base_digest_med)
+        self.assertEqual(mp.diagnostic_policy_digest(swift, [], pol_sel), base_digest_sw)
+        raw_unsel = copy.deepcopy(base_raw)
+        for x in raw_unsel['row_exclusions']:
+            if x['row'] == '.accuracy' and x['when'] == 'always_hits':
+                x['reason'] = x['reason'] + ' (unselected rule edited)'
+        pol_unsel = mp.diagnostic_build_policy(raw_unsel)
+        self.assertEqual(mp.diagnostic_policy_digest(meditate, [], pol_unsel), base_digest_med)
+        self.assertNotEqual(mp.diagnostic_policy_digest(swift, [], pol_unsel), base_digest_sw)
+        # Swapping declaration order flips BOTH the selected rule and the digest together
+        raw_swapped = copy.deepcopy(base_raw)
+        accs = [i for i, x in enumerate(raw_swapped['row_exclusions']) if x['row'] == '.accuracy']
+        self.assertEqual(len(accs), 2)
+        raw_swapped['row_exclusions'][accs[0]], raw_swapped['row_exclusions'][accs[1]] = (
+            raw_swapped['row_exclusions'][accs[1]], raw_swapped['row_exclusions'][accs[0]])
+        pol_swapped = mp.diagnostic_build_policy(raw_swapped)
+        self.assertEqual(mp.diagnostic_effective_row_exclusions(pol_swapped, meditate, [])['.accuracy'].when, 'always_hits')
+        self.assertEqual(mp.diagnostic_effective_policy(meditate, [], pol_swapped)['row_exclusions']['.accuracy']['when'], 'always_hits')
+        self.assertNotEqual(mp.diagnostic_policy_digest(meditate, [], pol_swapped), base_digest_med)
+        # Retained digest with changed selected declaration in self_test refused at record-reading boundary
+        prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                   cases=[], unmapped_volatiles={}, not_exact=[])]
+        muts = [dict(entry='row .accuracy', leaf='.accuracy[184]', leaves_named=['.accuracy[184]'],
+                     detected=False, attributed=False, blocking=False,
+                     exempt=f'{sel_med[".accuracy"].when}: {sel_med[".accuracy"].reason}', detail='still exact')]
+        rec = mp.record('meditate', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, muts, prov, [])
+        self.assertEqual(mp.verify_record(rec), rec)
+        bad_sel = copy.deepcopy(rec)
+        bad_sel['self_test'][0]['exempt'] = bad_sel['self_test'][0]['exempt'] + ' (edited)'
+        with self.assertRaises(ValueError):
+            mp.verify_record(bad_sel)
+        bad_wrong_rule = copy.deepcopy(rec)
+        always_rule = next(x for x in pol.row_exclusions if x.row == '.accuracy' and x.when == 'always_hits')
+        bad_wrong_rule['self_test'][0]['exempt'] = f'{always_rule.when}: {always_rule.reason}'
+        with self.assertRaises(ValueError):
+            mp.verify_record(bad_wrong_rule)
+
+    def test_record_reading_boundary_authenticates_policy_digest_and_content(self):
+        f = facts()
+        pol = mp.load_policy()
+        meditate = dict(f['moves']['substitute'], id='meditate', name='Meditate', accuracy=True, target='self',
+                        boosts={'atk': 1}, fns=dict(move=[], condition=[], self=[]))
+        f['moves']['meditate'] = meditate
+        prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                   cases=[], unmapped_volatiles={}, not_exact=[])]
+        sel = mp.diagnostic_effective_row_exclusions(pol, meditate, [])
+        muts = [
+            dict(entry='row .accuracy', leaf='.accuracy[184]', leaves_named=['.accuracy[184]'],
+                 detected=False, attributed=False, blocking=False,
+                 exempt=f'{sel[".accuracy"].when}: {sel[".accuracy"].reason}', detail='still exact'),
+            dict(entry='row .effects.self_boosts', leaf='.effects.self_boosts[184]', leaves_named=['.effects.self_boosts[184]'],
+                 detected=True, attributed=True, blocking=True, exempt=None, detail='caught'),
+        ]
+        rec = mp.record('meditate', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, muts, prov, [])
+        self.assertEqual(mp.verify_record(rec), rec)
+        # Record with non-empty contract: adding/removing/altering ANY contract row under retained contract_digest refuses
+        c_tackle = [
+            dict(id='ability:overgrow:attacker', kind='ability', name='Overgrow', ref='overgrow', side='attacker',
+                 why=['onModifyAtk'], placeable=True),
+            dict(id='ability:pressure:defender', kind='ability', name='Pressure', ref='pressure', side='defender',
+                 why=['onDeductPP'], placeable=True),
+        ]
+        rec_c = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+        self.assertEqual(mp.verify_record(rec_c), rec_c)
+        # Remove a non-policy ability row (policy_digest unchanged, contract_digest retained) -> refused!
+        removed_row = copy.deepcopy(rec_c);removed_row['contract'].pop(0)
+        with self.assertRaises(ValueError): mp.verify_record(removed_row)
+        # Add an extra contract row under retained contract_digest -> refused!
+        added_row = copy.deepcopy(rec_c)
+        added_row['contract'].append(dict(id='ability:blaze:attacker', kind='ability', name='Blaze', ref='blaze',
+                                          side='attacker', why=['onModifySpA'], placeable=True, encountered=0, outcomes={}))
+        with self.assertRaises(ValueError): mp.verify_record(added_row)
+        # Alter a contract row's why under retained contract_digest -> refused!
+        edited_why = copy.deepcopy(rec_c);edited_why['contract'][0]['why'] = ['onHit']
+        with self.assertRaises(ValueError): mp.verify_record(edited_why)
+        # contract_digest omitted, malformed, or stale -> refused!
+        omit_cd = copy.deepcopy(rec_c);del omit_cd['contract_digest']
+        with self.assertRaises(ValueError): mp.verify_record(omit_cd)
+        bad_cd = copy.deepcopy(rec_c);bad_cd['contract_digest'] = rec_c['contract_digest'].upper()
+        with self.assertRaises(ValueError): mp.verify_record(bad_cd)
+        stale_cd = copy.deepcopy(rec_c);stale_cd['contract_digest'] = '0' * 64
+        with self.assertRaises(ValueError): mp.verify_record(stale_cd)
+        # Round-trip through write_record / load_record
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'meditate.json'
+            mp.write_record(p, rec)
+            self.assertEqual(mp.load_record(p), rec)
+            # Diagnostic record cannot be written as or read back as a registered record
+            diag = mp.diagnostic_record('meditate', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT,
+                                        muts, prov, [], policy=pol)
+            diag_path = Path(d) / 'diag.json'
+            with self.assertRaises(ValueError):
+                mp.write_record(diag_path, diag)
+            self.assertFalse(diag_path.exists())
+            diag_path.write_text(json.dumps(diag))
+            with self.assertRaises(ValueError):
+                mp.load_record(diag_path)
+            # Even with RECORD_SCHEMA spoofed, a record carrying diagnostic=True is refused
+            with self.assertRaises(ValueError):
+                mp.verify_record(dict(rec, diagnostic=True))
+        # Historical embedded SHA fields also require exact 64 lowercase hex (Rule 9)
+        bad_hist = copy.deepcopy(rec)
+        bad_hist['provenance'] = dict(prov, simulator=dict(compiled_tree='A' * 64))
+        with self.assertRaises(ValueError):
+            mp.verify_record(bad_hist)
+        # 1. policy_digest omitted
+        omitted = copy.deepcopy(rec);del omitted['policy_digest']
+        with self.assertRaises(ValueError): mp.verify_record(omitted)
+        # 2. policy_digest malformed (must be exact 64 lowercase hex str)
+        for bad_pd in (rec['policy_digest'].upper(), rec['policy_digest'][:-1], rec['policy_digest'] + '0',
+                       'g' + '0' * 63, '', None, 123, UserString(rec['policy_digest'])):
+            bad = copy.deepcopy(rec);bad['policy_digest'] = bad_pd
+            with self.subTest(malformed_digest=repr(bad_pd)), self.assertRaises(ValueError):
+                mp.verify_record(bad)
+        # 3. policy_digest stale (valid 64 lowercase hex, wrong value)
+        for stale_pd in ('0' * 64, mp.diagnostic_policy_digest(f['moves']['tackle'], [], pol)):
+            bad = copy.deepcopy(rec);bad['policy_digest'] = stale_pd
+            with self.subTest(stale_digest=stale_pd), self.assertRaises(ValueError):
+                mp.verify_record(bad)
+        # 4. Retained digest with changed content (Rule 8b)
+        tamper_cases = [
+            ('move_data.target changed', lambda r: r['move_data'].update(target='normal')),
+            ('move_data.category changed', lambda r: r['move_data'].update(category='Physical')),
+            ('move_data.damage changed', lambda r: r['move_data'].update(damage=40)),
+            ('move_data.fns changed', lambda r: r['move_data'].update(fns={'move': ['damageCallback'], 'condition': [], 'self': []})),
+            ('contract changed', lambda r: r['contract'].append(dict(
+                id='ability:wonderguard:defender', kind='ability', name='Wonder Guard', ref='wonderguard',
+                side='defender', why=['onTryHit'], placeable=True, encountered=0, outcomes={}))),
+            ('minimums changed', lambda r: r['minimums']['uses'].update(value=1)),
+            ('handler_gaps changed', lambda r: r['handler_gaps'].append('fake gap')),
+            ('self_test blocking flipped', lambda r: r['self_test'][1].update(blocking=False)),
+            ('self_test exempt forged', lambda r: r['self_test'][1].update(exempt='always: forged')),
+            ('partial policy summary re-added', lambda r: r.update(policy=dict(exemptions=[], handler_gaps=[], handled=[]))),
+        ]
+        for label, mutate_fn in tamper_cases:
+            bad = copy.deepcopy(rec)
+            mutate_fn(bad)
+            with self.subTest(rule8b=label), self.assertRaises(ValueError):
+                mp.verify_record(bad)
+        # On a foe-targeting accuracy=True move (Swift), always_hits is selected, so changing accuracy under retained digest refuses
+        swift = dict(f['moves']['tackle'], id='swift', name='Swift', accuracy=True, target='allAdjacentFoes')
+        f['moves']['swift'] = swift
+        rec_sw = mp.record('swift', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+        self.assertEqual(mp.verify_record(rec_sw), rec_sw)
+        bad_sw = copy.deepcopy(rec_sw);bad_sw['move_data']['accuracy'] = 100
+        with self.assertRaises(ValueError):
+            mp.verify_record(bad_sw)
+
+    def test_introspective_adversary_every_public_callable_method_and_property(self):
+        """WORKER-RULES rules 7-9: explicitly classify EVERY public callable, EVERY parameter of every public callable,
+        and EVERY public class/method/property of gpu_engine/move_proof_contract.py and gpu_engine/move_proof.py (zero
+        heuristics; any unclassified symbol or parameter fails), then attack every taker parameter and every record
+        property/method/__eq__/__hash__ with every malformed generator and assert ValueError every time."""
+        pol = mp.load_policy()
+        # Positive fixtures with NON-EMPTY nested fields, verified against independent expectations
+        self.assertGreater(len(pol.exemptions), 0)
+        self.assertGreater(len(pol.row_exclusions), 0)
+        self.assertGreater(len(pol.handled), 0)
+        self.assertGreater(len(pol.handled[0].requires), 0)
+        self.assertGreater(len(pol.leaf_exclusions), 0)
+        self.assertGreater(len(pol.conditional_exemptions), 0)
+
+        # Explicit per-function AND per-parameter classification tables.
+        # Each function entry: name -> (role, {param_name: ('taker', kind, checked_against) | ('not_taker', reason)})
+        NT = lambda reason: ('not_taker', reason)
+        TK = lambda kind, against: ('taker', kind, against)
+
+        MC_FUNCTIONS = {
+            'build_minimums': ('taker', {'entries': TK('minimums_mapping_build', 'exact dict/MappingProxyType, MINIMUM_KEYS, exact MinimumRule/2-tuple')}),
+            'check_minimums': ('taker', {'entries': TK('minimums_mapping_check', 'exact MappingProxyType, MINIMUM_KEYS, validated MinimumRule')}),
+            'build_preconditions': ('taker', {'entries': TK('preconditions_mapping_build', 'exact dict/MappingProxyType, PRECONDITION_KEYS, closed predicates by identity')}),
+            'check_preconditions': ('taker', {'entries': TK('preconditions_mapping_check', 'exact MappingProxyType, PRECONDITION_KEYS, per-key predicate identity')}),
+            'build_witnesses': ('taker', {'entries': TK('witnesses_mapping_build', 'exact dict/MappingProxyType, WITNESS_KEYS, exact non-empty str')}),
+            'check_witnesses': ('taker', {'entries': TK('witnesses_mapping_check', 'exact MappingProxyType, WITNESS_KEYS, exact non-empty str')}),
+            'add_use': ('not_taker', {p: NT('pure protocol coverage accumulator') for p in ('cov', 'outcome', 'case_label', 'entries', 'unmet', 'rolls', 'witnessed')}),
+            'blockers_from_contract': ('not_taker', {'contract': NT('pure simulator-contract parser'), 'facts': NT('optional facts dict')}),
+            'checks_type_immunity': ('not_taker', {'move': NT('pure move-data predicate')}),
+            'classify_use': ('not_taker', {p: NT('pure protocol use classifier') for p in ('use', 'move', 'pre_target', 'pre_user', 'blockers')}),
+            'damaging': ('not_taker', {'move': NT('pure move-data predicate')}),
+            'defining_state': ('not_taker', {'move': NT('pure move-data comparison contract')}),
+            'dynamic_type_move': ('not_taker', {'move': NT('pure move-data predicate')}),
+            'effects': ('not_taker', {'move': NT('pure move-data effect extractor')}),
+            'filler_allowed': ('not_taker', {'move': NT('pure move-data predicate')}),
+            'foe_targeting': ('not_taker', {'move': NT('pure move-data predicate')}),
+            'handler_gaps': ('not_taker', {'move': NT('pure move dict'), 'handled': NT('plain handled list passed by move_proof from validated policy')}),
+            'interaction_contract': ('not_taker', {p: NT('pure simulator-facts contract builder') for p in ('move', 'facts', 'abilities', 'items', 'holders')}),
+            'merge_coverage': ('not_taker', {'covs': NT('pure coverage dict merger')}),
+            'mutation_class': ('not_taker', {'m': NT('pure mutation dict classifier')}),
+            'new_coverage': ('not_taker', {}),
+            'out_of_format': ('not_taker', {p: NT('pure simulator-facts filter') for p in ('move', 'facts', 'abilities', 'items')}),
+            'parse_uses': ('not_taker', {'lines': NT('protocol lines'), 'move_name': NT('move display name')}),
+            'precondition_held': ('not_taker', {'ref': NT('ability/item ref str; reads module PRECONDITIONS'), 'ctx': NT('use context dict')}),
+            'requirements': ('not_taker', {p: NT('pure coverage evaluator reading module MINIMUMS/WITNESSES and plain dicts') for p in ('move', 'contract', 'cov', 'scenario_uses', 'cases', 'mutations', 'controls', 'exemptions', 'requires', 'conditional', 'boundaries')}),
+            'same_current_type': ('not_taker', {'ref': NT('ability ref str'), 'c': NT('use context dict')}),
+            'self_boosts': ('not_taker', {'move': NT('pure move-data boost extractor')}),
+            'state_verdict': ('not_taker', {p: NT('pure verdict reducer') for p in ('lane_counts', 'reqs', 'unmapped', 'defining', 'handler_gaps', 'lane_details')}),
+            'statuses': ('not_taker', {'move': NT('pure move-data status extractor')}),
+            'target_boosts': ('not_taker', {'move': NT('pure move-data boost extractor')}),
+            'threshold_cases': ('not_taker', {'move': NT('pure move dict'), 'crit': NT('int crit threshold or None')}),
+            'volatiles': ('not_taker', {'move': NT('pure move-data volatile extractor')}),
+            'witness_kind': ('not_taker', {'e': NT('pure contract-entry witness key lookup')}),
+        }
+        MC_CLASSES = {
+            'MinimumRule': ('record', ('basis', 'count', 'index', 'value')),
+            'PreconditionRule': ('record', ('count', 'description', 'index', 'predicate')),
+        }
+        MP_FUNCTIONS = {
+            'check_policy': ('taker', {'policy': TK('MoveProofPolicy', 'exact MoveProofPolicy + nested entries + covering-test AST & CI tier'), 'root': NT('repo root Path')}),
+            'diagnostic_build_policy': ('taker', {'raw': TK('policy_raw_mapping', 'exact dict/MappingProxyType, exact key sets, validated MoveProofPolicy'), 'root': NT('repo root Path')}),
+            'diagnostic_effective_row_exclusions': ('taker', {
+                'policy': TK('MoveProofPolicy', 'check_policy(policy)'),
+                'move': TK('move_dict', '_check_move(move) exact dict & primitive types by identity'),
+                'contract': TK('contract_entries', '_check_contract_entries(contract) exact list/tuple of complete contract dicts'),
+            }),
+            'diagnostic_effective_policy': ('taker', {
+                'move': TK('move_dict', '_check_move(move)'),
+                'contract': TK('contract_entries', '_check_contract_entries(contract)'),
+                'policy': TK('MoveProofPolicy', 'check_policy(policy)'),
+            }),
+            'diagnostic_policy_digest': ('taker', {
+                'move': TK('move_dict', '_check_move(move)'),
+                'contract': TK('contract_entries', '_check_contract_entries(contract)'),
+                'policy': TK('MoveProofPolicy', 'check_policy(policy)'),
+            }),
+            'diagnostic_record': ('taker', {
+                'move': NT('move id checked against facts.moves[move]'),
+                'facts': NT('facts dict whose move entry is checked by _check_move'),
+                'contract': TK('contract_entries', '_check_contract_entries(contract) + bound into contract_digest'),
+                'scenarios': NT('scenario results list'), 'cov': NT('coverage dict'), 'reqs': NT('requirements list'),
+                'state': NT('verdict str'), 'state_reasons': NT('reasons list'), 'public': NT('ignored; forced NOT_RUN'),
+                'mutations': NT('mutation results list'), 'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
+                'policy': TK('MoveProofPolicy', 'check_policy(policy); output marked diagnostic=True & DIAGNOSTIC_RECORD_SCHEMA'),
+            }),
+            'record': ('taker', {
+                'move': NT('move id str checked against facts.moves[move]'),
+                'facts': NT('facts dict whose move entry is checked by _check_move'),
+                'contract': TK('contract_entries', '_check_contract_entries(contract) + bound into contract_digest + verify_record(out)'),
+                'scenarios': NT('scenario results list'), 'cov': NT('coverage dict'), 'reqs': NT('requirements list'),
+                'state': NT('verdict str'), 'state_reasons': NT('reasons list'), 'public': NT('ignored; forced NOT_RUN'),
+                'mutations': NT('mutation results list'), 'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
+            }),
+            'verify_record': ('taker', {'rec': TK('stored_record', 'exact dict, non-diagnostic, no partial policy, mandatory 64-hex contract_digest & policy_digest recomputed from content and pinned registered policy, Rule 8b minimums/handler_gaps/self_test')}),
+            'write_record': ('taker', {'path': NT('destination Path'), 'rec': TK('stored_record', 'authenticated via verify_record(rec) before writing')}),
+            'effective_row_exclusions': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
+            'effective_policy': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
+            'policy_digest': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
+            'load_facts': ('not_taker', {'node': NT('node executable path'), 'showdown_root': NT('Showdown checkout Path'), 'moves': NT('move id sequence')}),
+            'load_policy': ('not_taker', {}),
+            'load_record': ('not_taker', {'path': NT('filesystem Path; strict duplicate-key JSON decoder -> verify_record')}),
+            'diagnostic_load_policy': ('not_taker', {'path': NT('filesystem Path; strict duplicate-key JSON decoder -> _build_policy'), 'root': NT('repo root Path')}),
+            'apply_patches': ('not_taker', {'patches': NT('CLI negative-control patch strings')}),
+            'attributed': ('not_taker', {p: NT('pure first-divergence attribution check') for p in ('target', 'contract', 'move', 'fd')}),
+            'boundary_requirements': ('not_taker', {p: NT('pure modified-threshold coverage check') for p in ('move', 'contract', 'scenarios', 'cov')}),
+            'boundary_scenarios': ('not_taker', {p: NT('pure modified-threshold scenario builder') for p in ('move', 'scenarios', 'cov', 'lanes', 'steps')}),
+            'build_scenarios': ('not_taker', {p: NT('pure scenario builder') for p in ('move_id', 'facts', 'contract', 'lanes', 'steps')}),
+            'digest': ('not_taker', {'obj': NT('generic canonical JSON SHA-256 helper')}),
+            'effectiveness': ('not_taker', {p: NT('pure type-chart multiplier') for p in ('facts', 'move_type', 'types')}),
+            'encounters': ('not_taker', {p: NT('pure protocol encounter counter') for p in ('contract', 'use', 'outcome', 'pre_target', 'pre_user', 'control', 'move', 'rolls', 'sec_draw')}),
+            'exact_lane_coverage': ('not_taker', {'lane_cov': NT('per-lane coverage list'), 'statuses': NT('per-lane statuses')}),
+            'exact_lanes': ('not_taker', {'results': NT('scenario results list')}),
+            'holders_of': ('not_taker', {p: NT('pure ability-holder lookup') for p in ('facts', 'aid', 'move_id')}),
+            'lane_details': ('not_taker', {'results': NT('scenario results list')}),
+            'lane_teams': ('not_taker', {'scenario': NT('scenario dict'), 'lane': NT('int lane index')}),
+            'main': ('not_taker', {'argv': NT('CLI argv strings')}),
+            'new_lines': ('not_taker', {'previous': NT('previous log tail'), 'current': NT('current log tail')}),
+            'policy_choice': ('not_taker', {p: NT('pure seeded battle-action chooser') for p in ('scenario', 'lane', 'step', 'side', 'snap_side', 'moves')}),
+            'scenario_uses': ('not_taker', {'results': NT('scenario results list')}),
+            'secondary_control': ('not_taker', {'move': NT('pure move dict'), 'facts': NT('facts dict')}),
+            'witnessed': ('not_taker', {p: NT('pure behavioural witness detector') for p in ('contract', 'use', 'outcome', 'pre_target', 'pre_user', 'move')}),
+        }
+        MP_CLASSES = {
+            'ExemptionEntry': ('record', ('count', 'entry', 'index', 'leaf', 'move', 'reason', 'scope')),
+            'RowExclusionEntry': ('record', ('count', 'index', 'reason', 'row', 'when')),
+            'HandledEntry': ('record', ('count', 'handler', 'index', 'move', 'reason', 'requires', 'scope')),
+            'LeafExclusionEntry': ('record', ('count', 'covered_by', 'entry_prefix', 'index', 'leaf', 'reason', 'requires_blocking_leaf')),
+            'ConditionalExemptionEntry': ('record', ('count', 'entry_prefix', 'index', 'reason', 'rule')),
+            'MoveProofPolicy': ('record', ('conditional_exemptions', 'count', 'exemptions', 'handled', 'index', 'leaf_exclusions', 'note', 'row_exclusions', 'schema')),
+        }
+
+        # 1. Exact enumeration check: EVERY public function, EVERY parameter name, EVERY public class, and EVERY
+        #    public method/property must appear in the explicit table (zero heuristics; unclassified fails!).
+        for mod_name, mod, fn_table, cls_table in (
+            ('move_proof_contract', mc, MC_FUNCTIONS, MC_CLASSES),
+            ('move_proof', mp, MP_FUNCTIONS, MP_CLASSES),
+        ):
+            found_fns, found_cls = set(), set()
+            for k, v in vars(mod).items():
+                if k.startswith('_') or inspect.ismodule(v):
+                    continue
+                if inspect.isclass(v):
+                    if v.__module__ != mod.__name__:
+                        continue
+                    found_cls.add(k)
+                    self.assertIn(k, cls_table, f'unclassified public class {mod_name}.{k}')
+                    pub_members = tuple(sorted(m for m in dir(v) if not m.startswith('_')))
+                    self.assertEqual(pub_members, cls_table[k][1], f'unclassified/changed public members on {mod_name}.{k}')
+                elif callable(v):
+                    if getattr(v, '__module__', None) != mod.__name__:
+                        continue
+                    found_fns.add(k)
+                    self.assertIn(k, fn_table, f'unclassified public callable {mod_name}.{k}')
+                    sig_params = tuple(inspect.signature(v).parameters.keys())
+                    self.assertEqual(sig_params, tuple(fn_table[k][1].keys()),
+                                     f'unclassified/mismatched parameters on {mod_name}.{k}')
+            self.assertEqual(found_fns, set(fn_table), f'stale entries in {mod_name} function table')
+            self.assertEqual(found_cls, set(cls_table), f'stale entries in {mod_name} class table')
+
+        # 2. Malformed generators for every record class (exact type, length, primitives, spoofing metaclasses, nested fields)
+        class _SpoofMeta(type):
+            def __eq__(cls, other): return True
+            def __hash__(cls): return hash(dict)
+        class _SpoofDict(dict, metaclass=_SpoofMeta): pass
+        class _SpoofList(list, metaclass=_SpoofMeta): pass
+
+        valid_records = {
+            'MinimumRule': mc.MINIMUMS['entry'],
+            'PreconditionRule': mc.PRECONDITIONS['colorchange'],
+            'ExemptionEntry': pol.exemptions[0],
+            'RowExclusionEntry': pol.row_exclusions[0],
+            'HandledEntry': pol.handled[0],
+            'LeafExclusionEntry': pol.leaf_exclusions[0],
+            'ConditionalExemptionEntry': pol.conditional_exemptions[0],
+            'MoveProofPolicy': pol,
+        }
+
+        def malformed_records_for(name):
+            good = valid_records[name]
+            cls = type(good)
+            snap = tuple(good)
+            out = []
+            extra = ['mutable']
+            overlong = tuple.__new__(cls, (*snap, extra))
+            out.append(('overlong_before_mutate', overlong, None))
+            out.append(('overlong_after_mutate', overlong, lambda e=extra: e.append('mutated')))
+            out.append(('shortened', tuple.__new__(cls, snap[:-1]), None))
+            class Sub(cls): pass
+            class SpoofSub(cls, metaclass=_SpoofMeta): pass
+            out.append(('subclass', tuple.__new__(Sub, snap), None))
+            out.append(('spoof_subclass', tuple.__new__(SpoofSub, snap), None))
+            out.append(('plain_tuple', tuple(snap), None))
+            for i, fname in enumerate(cls._fields):
+                val = snap[i]
+                if type(val) is str:
+                    out.append((f'UserString_{fname}', tuple.__new__(cls, snap[:i] + (UserString(val),) + snap[i + 1:]), None))
+                    out.append((f'empty_{fname}', tuple.__new__(cls, snap[:i] + ('',) + snap[i + 1:]), None))
+                    out.append((f'whitespace_{fname}', tuple.__new__(cls, snap[:i] + ('   ',) + snap[i + 1:]), None))
+                elif type(val) is int:
+                    out.append((f'bool_True_{fname}', tuple.__new__(cls, snap[:i] + (True,) + snap[i + 1:]), None))
+                    out.append((f'bool_False_{fname}', tuple.__new__(cls, snap[:i] + (False,) + snap[i + 1:]), None))
+                    out.append((f'zero_{fname}', tuple.__new__(cls, snap[:i] + (0,) + snap[i + 1:]), None))
+                    out.append((f'neg_{fname}', tuple.__new__(cls, snap[:i] + (-1,) + snap[i + 1:]), None))
+                elif type(val) is tuple:
+                    out.append((f'list_{fname}', tuple.__new__(cls, snap[:i] + (list(val),) + snap[i + 1:]), None))
+                    out.append((f'spoof_list_{fname}', tuple.__new__(cls, snap[:i] + (_SpoofList(val),) + snap[i + 1:]), None))
+                    if len(val) > 0 and type(val[0]) is str:
+                        out.append((f'empty_tuple_{fname}', tuple.__new__(cls, snap[:i] + ((),) + snap[i + 1:]), None))
+                        out.append((f'UserString_elem_{fname}', tuple.__new__(cls, snap[:i] + ((UserString(val[0]),) + val[1:],) + snap[i + 1:]), None))
+                    elif len(val) > 0:
+                        elem_cls = type(val[0])
+                        bad_elem = tuple.__new__(elem_cls, (*tuple(val[0]), 'extra'))
+                        out.append((f'bad_nested_elem_{fname}', tuple.__new__(cls, snap[:i] + ((bad_elem,) + val[1:],) + snap[i + 1:]), None))
+            if name == 'PreconditionRule':
+                out.append(('arbitrary_lambda_pred', tuple.__new__(cls, (snap[0], lambda c: True)), None))
+            elif name == 'RowExclusionEntry':
+                out.append(('unknown_when', tuple.__new__(cls, (snap[0], 'bogus_when', snap[2])), None))
+            elif name == 'LeafExclusionEntry':
+                out.append(('filename_covered_by', tuple.__new__(cls, snap[:3] + ('tests/test_x.py', snap[4])), None))
+            elif name == 'ConditionalExemptionEntry':
+                out.append(('unknown_rule', tuple.__new__(cls, (snap[0], 'bogus_rule', snap[2])), None))
+            elif name == 'MoveProofPolicy':
+                out.append(('bad_schema', tuple.__new__(cls, ('wrong.schema.v0',) + snap[1:]), None))
+                out.append(('plain_dict', json.loads(mp.POLICY_PATH.read_text()), None))
+            return out
+
+        # 3. Attack EVERY public property, public method, and dunder reader of EVERY record class
+        for rec_name, good in valid_records.items():
+            cls = type(good)
+            pub_members = sorted(m for m in dir(cls) if not m.startswith('_'))
+            for case_label, bad, pre_hook in malformed_records_for(rec_name):
+                if pre_hook is not None:
+                    pre_hook()
+                if isinstance(bad, cls):
+                    for member in pub_members:
+                        with self.subTest(record=rec_name, member=member, case=case_label):
+                            attr = getattr(cls, member)
+                            if isinstance(attr, property):
+                                with self.assertRaises(ValueError): getattr(bad, member)
+                            elif member == 'count':
+                                with self.assertRaises(ValueError): bad.count(tuple.__getitem__(good, 0))
+                            elif member == 'index':
+                                with self.assertRaises(ValueError): bad.index(tuple.__getitem__(good, 0))
+                            else:
+                                self.fail(f'unhandled public member {rec_name}.{member}')
+                    with self.subTest(record=rec_name, member='__eq__', case=case_label):
+                        with self.assertRaises(ValueError): _ = (bad == good)
+                        with self.assertRaises(ValueError): _ = (good == bad)
+                    with self.subTest(record=rec_name, member='__ne__', case=case_label):
+                        with self.assertRaises(ValueError): _ = (bad != good)
+                    with self.subTest(record=rec_name, member='__hash__', case=case_label):
+                        with self.assertRaises(ValueError): hash(bad)
+                    with self.subTest(record=rec_name, member='__getitem__', case=case_label):
+                        with self.assertRaises(ValueError): _ = bad[0]
+                    with self.subTest(record=rec_name, member='_asdict', case=case_label):
+                        with self.assertRaises(ValueError): bad._asdict()
+                    with self.subTest(record=rec_name, member='_replace', case=case_label):
+                        with self.assertRaises(ValueError): bad._replace(**{cls._fields[0]: tuple.__getitem__(good, 0)})
+                else:
+                    with self.subTest(record=rec_name, member='__eq__other', case=case_label):
+                        with self.assertRaises(ValueError): _ = (good == bad)
+            # Rule 9b: unbound foreign receivers (None and FakeReceiver with spoofed attributes), both operand orders,
+            # and an overriding subclass probed through EVERY inherited method and property.
+            class _FakeReceiver:
+                _exact_cls = cls
+                _fields = cls._fields
+                @staticmethod
+                def _validate(v): return v
+                def __eq__(self, other): return True
+                def __ne__(self, other): return False
+                def __hash__(self): return 0
+            class _OverrideSub(cls):
+                def __eq__(self, other): return True
+                def __hash__(self): return 0
+            override_inst = tuple.__new__(_OverrideSub, tuple(good))
+            foreigns = [('None', None), ('FakeReceiver', _FakeReceiver()), ('OverrideSub', override_inst)]
+            def _assert_value_error(call):
+                try:
+                    res = call()
+                except ValueError:
+                    return
+                except Exception as err:
+                    self.fail(f'expected ValueError refusal before downstream operation, got {type(err).__name__}: {err}')
+                self.fail(f'expected ValueError refusal, returned {res!r}')
+            for flabel, foreign in foreigns:
+                for member in pub_members:
+                    with self.subTest(rule9b=rec_name, receiver=flabel, member=member):
+                        attr = getattr(cls, member)
+                        if isinstance(attr, property):
+                            _assert_value_error(lambda a=attr, f=foreign: a.fget(f))
+                            if flabel == 'OverrideSub':
+                                _assert_value_error(lambda f=foreign, m=member: getattr(f, m))
+                        elif member == 'count':
+                            _assert_value_error(lambda f=foreign, g=good: cls.count(f, tuple.__getitem__(g, 0)))
+                        elif member == 'index':
+                            _assert_value_error(lambda f=foreign, g=good: cls.index(f, tuple.__getitem__(g, 0)))
+                with self.subTest(rule9b=rec_name, receiver=flabel, member='dunders'):
+                    for binop in ('__eq__', '__ne__', '__lt__', '__le__', '__gt__', '__ge__', '__add__'):
+                        fn = getattr(cls, binop)
+                        _assert_value_error(lambda fn=fn, f=foreign, g=good: fn(f, g))
+                        _assert_value_error(lambda fn=fn, f=foreign, g=good: fn(g, f))
+                        _assert_value_error(lambda fn=fn, f=foreign: fn(f, f))
+                    _assert_value_error(lambda f=foreign: cls.__hash__(f))
+                    _assert_value_error(lambda f=foreign: cls.__len__(f))
+                    _assert_value_error(lambda f=foreign: cls.__bool__(f))
+                    _assert_value_error(lambda f=foreign: cls.__getitem__(f, 0))
+                    _assert_value_error(lambda f=foreign: cls.__iter__(f))
+                    _assert_value_error(lambda f=foreign, g=good: cls.__contains__(f, tuple.__getitem__(g, 0)))
+                    _assert_value_error(lambda f=foreign: cls.__mul__(f, 2))
+                    _assert_value_error(lambda f=foreign: cls.__rmul__(f, 2))
+                    _assert_value_error(lambda f=foreign: cls._asdict(f))
+                    _assert_value_error(lambda f=foreign, g=good: cls._replace(f, **{cls._fields[0]: tuple.__getitem__(g, 0)}))
+                    _assert_value_error(lambda f=foreign: cls.__copy__(f))
+                    _assert_value_error(lambda f=foreign: cls.__deepcopy__(f, {}))
+                    _assert_value_error(lambda f=foreign: cls.__repr__(f))
+                    if flabel == 'OverrideSub':
+                        _assert_value_error(lambda f=foreign, g=good: (f != g))
+                        _assert_value_error(lambda f=foreign, g=good: (g != f))
+                        _assert_value_error(lambda f=foreign, g=good: (f < g))
+                        _assert_value_error(lambda f=foreign, g=good: (g < f))
+                        _assert_value_error(lambda f=foreign: len(f))
+                        _assert_value_error(lambda f=foreign: bool(f))
+                        _assert_value_error(lambda f=foreign: f[0])
+                        _assert_value_error(lambda f=foreign: list(f))
+                        _assert_value_error(lambda f=foreign, g=good: (tuple.__getitem__(g, 0) in f))
+                        _assert_value_error(lambda f=foreign, g=good: f.count(tuple.__getitem__(g, 0)))
+                        _assert_value_error(lambda f=foreign, g=good: f.index(tuple.__getitem__(g, 0)))
+                        _assert_value_error(lambda f=foreign: f._asdict())
+                        _assert_value_error(lambda f=foreign, g=good: f._replace(**{cls._fields[0]: tuple.__getitem__(g, 0)}))
+
+        # 4. Malformed generators for mapping takers, move/contract takers, move_name takers, and stored-record takers
+        def bad_mappings_for(kind):
+            if kind.startswith('minimums_'):
+                base = dict(mc.MINIMUMS);bad_val = tuple.__new__(mc.MinimumRule, (True, 'basis'))
+            elif kind.startswith('preconditions_'):
+                base = dict(mc.PRECONDITIONS);bad_val = tuple.__new__(mc.PreconditionRule, ('desc', lambda c: True))
+            elif kind.startswith('witnesses_'):
+                base = dict(mc.WITNESSES);bad_val = UserString('ability')
+            elif kind == 'policy_raw_mapping':
+                base = json.loads(mp.POLICY_PATH.read_text());bad_val = 'not_a_list'
+            else:
+                raise AssertionError(kind)
+            k0 = next(iter(base))
+            cases = [
+                ('empty_dict', {}),
+                ('empty_proxy', MappingProxyType({})),
+                ('spoof_dict', _SpoofDict(base)),
+                ('wrong_key_UserString', {UserString(k) if k == k0 else k: v for k, v in base.items()}),
+                ('wrong_key_int', {1 if k == k0 else k: v for k, v in base.items()}),
+                ('omitted_key', {k: v for k, v in base.items() if k != k0}),
+                ('extra_key', dict(base, extra_key=base[k0])),
+                ('bad_value', dict(base, **{k0: bad_val})),
+            ]
+            if kind.endswith('_check'):
+                cases.append(('plain_dict', dict(base)))
+                cases = [(lbl, MappingProxyType(m) if (lbl != 'plain_dict' and type(m) is dict) else m) for lbl, m in cases]
+            return cases
+
+        f = facts();leer = f['moves']['leer']
+        good_contract = [dict(id='ability:pressure:defender', kind='ability', name='Pressure', ref='pressure',
+                              side='defender', why=['onDeductPP'], placeable=True)]
+        bad_moves = [
+            ('non_dict', ['not', 'dict']),
+            ('spoof_dict', _SpoofDict(leer)),
+            ('UserString_id', dict(leer, id=UserString('leer'))),
+            ('bool_basePower', dict(leer, basePower=True)),
+            ('False_accuracy', dict(leer, accuracy=False)),
+            ('bad_fns', dict(leer, fns=['not_dict'])),
+        ]
+        bad_contracts = [
+            ('non_seq', {'not': 'list'}),
+            ('spoof_list', _SpoofList(good_contract)),
+            ('spoof_entry_dict', [_SpoofDict(good_contract[0])]),
+            ('missing_ref', [{k: v for k, v in good_contract[0].items() if k != 'ref'}]),
+            ('extra_key', [dict(good_contract[0], extra='x')]),
+            ('UserString_id', [dict(good_contract[0], id=UserString('ability:pressure:defender'))]),
+            ('empty_why', [dict(good_contract[0], why=[])]),
+            ('int_placeable', [dict(good_contract[0], placeable=1)]),
+        ]
+        bad_move_names = [
+            ('empty', ''),
+            ('UserString', UserString('meditate')),
+            ('path_traversal', '../meditate'),
+            ('uppercase', 'Meditate'),
+            ('nonexistent', 'nosuchmove999'),
+            ('int', 42),
+        ]
+        prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                   cases=[], unmapped_volatiles={}, not_exact=[])]
+        good_rec = mp.record('leer', f, good_contract, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+        bad_stored_records = [
+            ('non_dict', ['not', 'a', 'dict']),
+            ('spoof_dict', _SpoofDict(good_rec)),
+            ('diagnostic_rec', mp.diagnostic_record('leer', f, good_contract, sc, self.coverage(), [], 'PROVEN', [],
+                                                    mp.PUBLIC_VERDICT, [], prov, [], policy=pol)),
+            ('missing_policy_digest', {k: v for k, v in good_rec.items() if k != 'policy_digest'}),
+            ('missing_contract_digest', {k: v for k, v in good_rec.items() if k != 'contract_digest'}),
+            ('malformed_digest_upper', dict(good_rec, policy_digest=good_rec['policy_digest'].upper())),
+            ('stale_policy_digest', dict(good_rec, policy_digest='0' * 64)),
+            ('stale_contract_digest', dict(good_rec, contract_digest='0' * 64)),
+            ('removed_contract_row_retained_digest', dict(good_rec, contract=[])),
+            ('partial_policy_key', dict(good_rec, policy={'exemptions': []})),
+            ('rule8b_changed_minimums', dict(good_rec, minimums=dict(good_rec['minimums'], uses={'value': 1, 'basis': 'x'}))),
+        ]
+
+        # 5. Attack EVERY taker parameter of EVERY public taker function in BOTH modules
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir) / 'should_never_exist.json'
+            for mod_name, mod, fn_table in (('move_proof_contract', mc, MC_FUNCTIONS), ('move_proof', mp, MP_FUNCTIONS)):
+                for fn_name, (role, param_table) in fn_table.items():
+                    if role != 'taker':
+                        continue
+                    fn = getattr(mod, fn_name)
+                    for pname, pspec in param_table.items():
+                        if pspec[0] != 'taker':
+                            continue
+                        kind = pspec[1]
+                        if kind in valid_records:
+                            for case_label, bad, pre_hook in malformed_records_for(kind):
+                                if pre_hook is not None:
+                                    pre_hook()
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        if fn_name == 'check_policy':
+                                            fn(bad)
+                                        elif fn_name == 'diagnostic_effective_row_exclusions':
+                                            fn(bad, leer, good_contract)
+                                        elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
+                                            fn(leer, good_contract, bad)
+                                        elif fn_name == 'diagnostic_record':
+                                            fn('leer', f, good_contract, sc, self.coverage(), [], 'PROVEN', [],
+                                               mp.PUBLIC_VERDICT, [], prov, [], policy=bad)
+                                        else:
+                                            self.fail(f'unhandled record taker {mod_name}.{fn_name}.{pname}')
+                        elif kind == 'move_dict':
+                            for case_label, bad_m in bad_moves:
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        if fn_name == 'diagnostic_effective_row_exclusions':
+                                            fn(pol, bad_m, good_contract)
+                                        elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
+                                            fn(bad_m, good_contract, pol)
+                                        else:
+                                            self.fail(f'unhandled move taker {mod_name}.{fn_name}.{pname}')
+                        elif kind == 'contract_entries':
+                            for case_label, bad_c in bad_contracts:
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        if fn_name == 'diagnostic_effective_row_exclusions':
+                                            fn(pol, leer, bad_c)
+                                        elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
+                                            fn(leer, bad_c, pol)
+                                        elif fn_name == 'record':
+                                            fn('leer', f, bad_c, sc, self.coverage(), [], 'PROVEN', [],
+                                               mp.PUBLIC_VERDICT, [], prov, [])
+                                        elif fn_name == 'diagnostic_record':
+                                            fn('leer', f, bad_c, sc, self.coverage(), [], 'PROVEN', [],
+                                               mp.PUBLIC_VERDICT, [], prov, [], policy=pol)
+                                        else:
+                                            self.fail(f'unhandled contract taker {mod_name}.{fn_name}.{pname}')
+                        elif kind == 'move_name':
+                            for case_label, bad_mn in bad_move_names:
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        fn(bad_mn)
+                        elif kind == 'stored_record':
+                            for case_label, bad_rec in bad_stored_records:
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        if fn_name == 'verify_record':
+                                            fn(bad_rec)
+                                        elif fn_name == 'write_record':
+                                            fn(tmp_path, bad_rec)
+                                        else:
+                                            self.fail(f'unhandled record-dict taker {mod_name}.{fn_name}.{pname}')
+                                    self.assertFalse(tmp_path.exists())
+                        else:
+                            for case_label, bad_map in bad_mappings_for(kind):
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        fn(bad_map)
 
     def test_mismatch_and_unresolved_reasons_name_first_divergence_details(self):
         f = facts()
@@ -932,9 +1678,10 @@ class FailClosedTests(unittest.TestCase):
 
     def test_caller_moves_are_not_authorised_by_hits_exclusion(self):
         pol = mp.load_policy()
-        # Focus Punch's guard in the .hits exclusion reason names the damaging-move classification, not dealt > 0
+        # Focus Punch's guard in the .hits exclusion reason names direct damaging hits even at zero Endure damage
         hits_rule = next(x for x in pol.row_exclusions if x.row == '.damage_moves.hits')
-        self.assertIn('focus_punch.py', hits_rule.reason)
+        self.assertIn('focus_punch.py:19,42-50', hits_rule.reason)
+        self.assertIn('zero Endure damage', hits_rule.reason)
         self.assertIn('damaging-move classification', hits_rule.reason)
         self.assertNotIn('(Color Change, Focus Punch) require dealt > 0', hits_rule.reason)
         leer = facts()['moves']['leer']
@@ -950,29 +1697,29 @@ class FailClosedTests(unittest.TestCase):
             dict(leer, id='mirrormove', name='Mirror Move', type='Flying', target='normal', boosts=None,
                  fns=dict(move=['onHit'], condition=[], self=[])),
         ]
-        handled_plain = [mp.plain_policy(x) for x in pol.handled]
+        handled_plain = [x._asdict() for x in pol.handled]
         for m in callers:
             with self.subTest(caller=m['id']):
                 # 1. Explicit caller rule: status_no_damage refuses all five caller moves
                 self.assertFalse(mp.ROW_CONDITIONS['status_no_damage'](m, []))
-                self.assertNotIn('.damage_moves.hits', mp.row_exclusions(pol, m, []))
+                self.assertNotIn('.damage_moves.hits', mp.diagnostic_effective_row_exclusions(pol, m, []))
                 # 2. While their handlers are unhandled, handler_gaps forces HARNESS_GAP (never PROVEN)
                 gaps, _ = mc.handler_gaps(m, handled_plain)
                 self.assertTrue(gaps)
                 st, _ = mc.state_verdict({'EXACT': 64}, [('uses', True, '')], Counter(), [], handler_gaps=gaps)
                 self.assertEqual(st, 'HARNESS_GAP')
-                # 3. Authorising a caller handler while a .hits row exclusion still matches it is refused by build_policy
-                raw = mp.plain_policy(pol)
+                # 3. Authorising a caller handler while a .hits row exclusion still matches it is refused by diagnostic_build_policy
+                raw = json.loads(mp.POLICY_PATH.read_text())
                 raw['handled'] = list(raw['handled']) + [dict(move=m['id'], scope='move', handler='onHit',
                                                               requires=['outcome:hit'], reason='hypothetical caller handler')]
                 # With status_no_damage (which excludes CALLER_MOVES), .hits is still NOT excluded for the caller
-                pol_with_caller = mp.build_policy(raw)
-                self.assertNotIn('.damage_moves.hits', mp.row_exclusions(pol_with_caller, m, []))
-                # If a .hits row exclusion DOES match the caller (e.g. 'always'), build_policy refuses
+                pol_with_caller = mp.diagnostic_build_policy(raw)
+                self.assertNotIn('.damage_moves.hits', mp.diagnostic_effective_row_exclusions(pol_with_caller, m, []))
+                # If a .hits row exclusion DOES match the caller (e.g. 'always'), diagnostic_build_policy refuses
                 raw_bad = dict(raw, row_exclusions=[dict(x, when='always') if x['row'] == '.damage_moves.hits' else x
                                                     for x in raw['row_exclusions']])
                 with self.assertRaises(ValueError):
-                    mp.build_policy(raw_bad)
+                    mp.diagnostic_build_policy(raw_bad)
 
     def test_unhandled_simulator_handlers_make_a_harness_gap(self):
         m = dict(facts()['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
@@ -1142,10 +1889,26 @@ class RecordTests(unittest.TestCase):
     def test_committed_records_earn_their_verdicts(self):
         paths = sorted((ROOT / 'gpu_engine/move_proofs').glob('*.json'))
         self.assertTrue(paths)
+        overlap_moves = {'amnesia', 'barrier', 'detect', 'doubleteam', 'hail', 'howl', 'irondefense', 'meditate', 'sandstorm'}
         for path in paths:
-            rec = json.loads(path.read_text())
+            # Authenticates mandatory 64-lowercase-hex contract_digest & policy_digest against independently loaded
+            # registered policy, refuses diagnostic/partial policy summaries, and verifies minimums/handler_gaps/self_test.
+            rec = mp.load_record(path)
             self.assertEqual(rec['schema'], mp.RECORD_SCHEMA, path.name)
+            self.assertNotIn('policy', rec, path.name)
+            self.assertIn('contract_digest', rec, path.name)
             self.assertEqual(rec['move'], path.stem)
+            # Name-only registered query functions agree with the authenticated record
+            self.assertEqual(mp.policy_digest(rec['move']), rec['policy_digest'], path.name)
+            eff = mp.effective_policy(rec['move'])
+            sel = mp.effective_row_exclusions(rec['move'])
+            self.assertEqual(eff['row_exclusion_order'], 'first_match_wins', path.name)
+            self.assertEqual(set(eff['row_exclusions']), set(sel), path.name)
+            if rec['move'] in overlap_moves:
+                self.assertEqual(sel['.accuracy'].when, 'not_foe_targeting', path.name)
+                self.assertEqual(eff['row_exclusions']['.accuracy']['when'], 'not_foe_targeting', path.name)
+                acc_row = next(x for x in rec['self_test'] if x['entry'] == 'row .accuracy')
+                self.assertTrue(acc_row['exempt'].startswith('not_foe_targeting: '), path.name)
             self.assertTrue(rec['provenance']['simulator']['certified'], path.name)
             self.assertEqual(rec['provenance']['patched'], [], path.name)
             state, public = rec['verdict']['state'], rec['verdict']['public']
@@ -1155,7 +1918,7 @@ class RecordTests(unittest.TestCase):
             unmet = [r for r in rec['requirements'] if not r['met']]
             lanes = Counter()
             for sc in rec['compared']['scenarios']:lanes.update(sc['status_counts'])
-            earned = (not unmet and not rec['unmapped_volatiles'] and not rec['policy']['handler_gaps']
+            earned = (not unmet and not rec['unmapped_volatiles'] and not rec['handler_gaps']
                       and all(d['compared'] for d in rec['comparison']['defining_state'])
                       and all(k == 'EXACT' or k.startswith('DEFERRED:') for k in lanes))
             self.assertEqual(state == 'PROVEN', earned, path.name)
@@ -1170,10 +1933,6 @@ class RecordTests(unittest.TestCase):
                 self.assertTrue(all(x['result'] == 'DETECTED' for x in rec['self_test'] if x['blocking']), path.name)
                 self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], path.name)
                 self.assertTrue(any(x['result'] == 'DETECTED' for x in rec['self_test']) or not rec['contract'], path.name)
-            self.assertEqual(rec['policy']['exemptions'],
-                             [mp.plain_policy(x) for x in mp.load_policy().exemptions if x.move == rec['move']], path.name)
-            if 'policy_digest' in rec:
-                self.assertEqual(len(rec['policy_digest']), 64, path.name)
             self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], path.name)
 
 

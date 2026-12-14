@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "2d64a0d453c7fbb8c0664371cd54017268798a830b246b36b8f3a2b017bdb999",
+ "policy_digest": "8fe088c3c1dd9fe2030f7bb9a810e7d6d3876369befed90e8275dee174788a7c",
+ "contract_digest": "fbc0f6bc0f373a0b30bd8730ca27560ab520e5fa6b6f2295a4c723f62242c7f8",
  "reasons": {
   "state": [
    "contract ability:serenegrace:attacker: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 27 with its precondition holding",
@@ -50,18 +51,27 @@
   ],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy",
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 204,
    "outcomes": {
     "applied:boost:spe-1": 44,
@@ -74,10 +84,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 102,
    "outcomes": {
     "applied:boost:spe-1": 77,
@@ -89,10 +101,12 @@
    "id": "ability:colorchange:defender",
    "kind": "ability",
    "name": "Color Change",
+   "ref": "colorchange",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 14,
    "outcomes": {
     "applied:boost:spe-1": 14,
@@ -105,10 +119,12 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 203,
    "outcomes": {
     "applied:boost:spe-1": 147,
@@ -120,10 +136,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 204,
    "outcomes": {
     "applied:boost:spe-1": 86,
@@ -135,10 +153,12 @@
    "id": "ability:serenegrace:attacker",
    "kind": "ability",
    "name": "Serene Grace",
+   "ref": "serenegrace",
    "side": "attacker",
    "why": [
     "onModifyMove"
    ],
+   "placeable": true,
    "encountered": 27,
    "outcomes": {
     "applied:boost:spe-1": 21,
@@ -150,10 +170,12 @@
    "id": "ability:wonderguard:defender",
    "kind": "ability",
    "name": "Wonder Guard",
+   "ref": "wonderguard",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 53,
    "outcomes": {
     "hit": 24,
@@ -165,10 +187,12 @@
    "id": "ability:battlearmor:defender",
    "kind": "ability",
    "name": "Battle Armor",
+   "ref": "battlearmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 17,
    "outcomes": {
     "applied:boost:spe-1": 13,
@@ -179,10 +203,12 @@
    "id": "ability:clearbody:defender",
    "kind": "ability",
    "name": "Clear Body",
+   "ref": "clearbody",
    "side": "defender",
    "why": [
     "onTryBoost[spe]"
    ],
+   "placeable": true,
    "encountered": 81,
    "outcomes": {
     "hit": 45,
@@ -195,10 +221,12 @@
    "id": "ability:hugepower:attacker",
    "kind": "ability",
    "name": "Huge Power",
+   "ref": "hugepower",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 29,
    "outcomes": {
     "applied:boost:spe-1": 17,
@@ -210,10 +238,12 @@
    "id": "ability:marvelscale:defender",
    "kind": "ability",
    "name": "Marvel Scale",
+   "ref": "marvelscale",
    "side": "defender",
    "why": [
     "onModifyDef"
    ],
+   "placeable": true,
    "encountered": 0,
    "outcomes": {}
   },
@@ -221,10 +251,12 @@
    "id": "ability:purepower:attacker",
    "kind": "ability",
    "name": "Pure Power",
+   "ref": "purepower",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 30,
    "outcomes": {
     "applied:boost:spe-1": 17,
@@ -236,10 +268,12 @@
    "id": "ability:shellarmor:defender",
    "kind": "ability",
    "name": "Shell Armor",
+   "ref": "shellarmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 23,
    "outcomes": {
     "applied:boost:spe-1": 18,
@@ -250,10 +284,12 @@
    "id": "ability:shielddust:defender",
    "kind": "ability",
    "name": "Shield Dust",
+   "ref": "shielddust",
    "side": "defender",
    "why": [
     "onModifySecondaries"
    ],
+   "placeable": true,
    "encountered": 19,
    "outcomes": {
     "hit": 19
@@ -263,10 +299,12 @@
    "id": "ability:whitesmoke:defender",
    "kind": "ability",
    "name": "White Smoke",
+   "ref": "whitesmoke",
    "side": "defender",
    "why": [
     "onTryBoost[spe]"
    ],
+   "placeable": true,
    "encountered": 60,
    "outcomes": {
     "hit": 24,
@@ -279,10 +317,12 @@
    "id": "item:choiceband:attacker",
    "kind": "item",
    "name": "Choice Band",
+   "ref": "choiceband",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 28,
    "outcomes": {
     "applied:boost:spe-1": 15,
@@ -294,10 +334,12 @@
    "id": "item:stick:attacker",
    "kind": "item",
    "name": "Stick",
+   "ref": "stick",
    "side": "attacker",
    "why": [
     "onModifyCritRatio"
    ],
+   "placeable": true,
    "encountered": 132,
    "outcomes": {
     "applied:boost:spe-1": 82,
@@ -309,10 +351,12 @@
    "id": "item:thickclub:attacker",
    "kind": "item",
    "name": "Thick Club",
+   "ref": "thickclub",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 27,
    "outcomes": {
     "applied:boost:spe-1": 17,
@@ -324,10 +368,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 204,
    "outcomes": {
     "missed": 35,
@@ -340,10 +386,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 335,
    "outcomes": {
     "protected": 335,
@@ -354,10 +402,12 @@
    "id": "state:stage-limit:spe",
    "kind": "state",
    "name": "target spe at -6",
+   "ref": "spe",
    "side": "defender",
    "why": [
     "a stage at its limit does not move"
    ],
+   "placeable": true,
    "encountered": 85,
    "outcomes": {
     "hit": 62,
@@ -906,6 +956,7 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<80",
@@ -1902,7 +1953,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1927,10 +1978,9 @@
   }
  },
  "seconds": {
-  "proof": 31.0,
-  "self_test": 87.1
+  "proof": 45.1,
+  "self_test": 158.2
  },
- "contract_digest": "fbc0f6bc0f373a0b30bd8730ca27560ab520e5fa6b6f2295a4c723f62242c7f8",
  "scenario_inventory": [
   "ability:battlearmor:defender@crit0",
   "ability:battlearmor:defender@crit1",
@@ -2003,10 +2053,5 @@
   "state:stage-limit:spe",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

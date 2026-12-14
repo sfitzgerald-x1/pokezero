@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "6d3b31f86e48df1f1effb194f4e61e225d5b5c2ed78a350bb6397f4a98ee9712",
+ "policy_digest": "95d1dbab1db7d186517823f1844da1fa534433ed2467ee8a967ab5e76317dd38",
+ "contract_digest": "3a87f8ff0c74e3a888a73ab97366389b0b4b5454a99dc3abd936711aeb5ba864",
  "reasons": {
   "state": [
    "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 27 more without it",
@@ -47,17 +48,26 @@
   ],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:cutecharm:defender",
    "kind": "ability",
    "name": "Cute Charm",
+   "ref": "cutecharm",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 82,
    "outcomes": {
     "applied:boost:def-1": 48,
@@ -69,10 +79,12 @@
    "id": "ability:effectspore:defender",
    "kind": "ability",
    "name": "Effect Spore",
+   "ref": "effectspore",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 63,
    "outcomes": {
     "applied:boost:def-1": 41,
@@ -85,10 +97,12 @@
    "id": "ability:flamebody:defender",
    "kind": "ability",
    "name": "Flame Body",
+   "ref": "flamebody",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 66,
    "outcomes": {
     "applied:boost:def-1": 38,
@@ -101,11 +115,13 @@
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy",
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 192,
    "outcomes": {
     "applied:boost:def-1": 48,
@@ -117,10 +133,12 @@
    "id": "ability:poisonpoint:defender",
    "kind": "ability",
    "name": "Poison Point",
+   "ref": "poisonpoint",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 62,
    "outcomes": {
     "applied:boost:def-1": 29,
@@ -133,10 +151,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 45,
    "outcomes": {
     "applied:boost:def-1": 34,
@@ -147,10 +167,12 @@
    "id": "ability:roughskin:defender",
    "kind": "ability",
    "name": "Rough Skin",
+   "ref": "roughskin",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 55,
    "outcomes": {
     "applied:boost:def-1": 23,
@@ -163,10 +185,12 @@
    "id": "ability:static:defender",
    "kind": "ability",
    "name": "Static",
+   "ref": "static",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 23,
    "outcomes": {
     "applied:boost:def-1": 21,
@@ -178,10 +202,12 @@
    "id": "ability:colorchange:defender",
    "kind": "ability",
    "name": "Color Change",
+   "ref": "colorchange",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 3,
    "outcomes": {
     "applied:boost:def-1": 3,
@@ -194,10 +220,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 134,
    "outcomes": {
     "applied:boost:def-1": 45,
@@ -209,10 +237,12 @@
    "id": "ability:serenegrace:attacker",
    "kind": "ability",
    "name": "Serene Grace",
+   "ref": "serenegrace",
    "side": "attacker",
    "why": [
     "onModifyMove"
    ],
+   "placeable": true,
    "encountered": 185,
    "outcomes": {
     "applied:boost:def-1": 139,
@@ -223,10 +253,12 @@
    "id": "ability:wonderguard:defender",
    "kind": "ability",
    "name": "Wonder Guard",
+   "ref": "wonderguard",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 56,
    "outcomes": {
     "immune": 40,
@@ -239,10 +271,12 @@
    "id": "ability:battlearmor:defender",
    "kind": "ability",
    "name": "Battle Armor",
+   "ref": "battlearmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 25,
    "outcomes": {
     "applied:boost:def-1": 22,
@@ -253,10 +287,12 @@
    "id": "ability:clearbody:defender",
    "kind": "ability",
    "name": "Clear Body",
+   "ref": "clearbody",
    "side": "defender",
    "why": [
     "onTryBoost[def]"
    ],
+   "placeable": true,
    "encountered": 54,
    "outcomes": {
     "hit": 31,
@@ -268,10 +304,12 @@
    "id": "ability:hugepower:attacker",
    "kind": "ability",
    "name": "Huge Power",
+   "ref": "hugepower",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 28,
    "outcomes": {
     "applied:boost:def-1": 24,
@@ -282,10 +320,12 @@
    "id": "ability:marvelscale:defender",
    "kind": "ability",
    "name": "Marvel Scale",
+   "ref": "marvelscale",
    "side": "defender",
    "why": [
     "onModifyDef"
    ],
+   "placeable": true,
    "encountered": 0,
    "outcomes": {}
   },
@@ -293,10 +333,12 @@
    "id": "ability:purepower:attacker",
    "kind": "ability",
    "name": "Pure Power",
+   "ref": "purepower",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 28,
    "outcomes": {
     "applied:boost:def-1": 23,
@@ -308,10 +350,12 @@
    "id": "ability:shellarmor:defender",
    "kind": "ability",
    "name": "Shell Armor",
+   "ref": "shellarmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 18,
    "outcomes": {
     "applied:boost:def-1": 14,
@@ -322,10 +366,12 @@
    "id": "ability:shielddust:defender",
    "kind": "ability",
    "name": "Shield Dust",
+   "ref": "shielddust",
    "side": "defender",
    "why": [
     "onModifySecondaries"
    ],
+   "placeable": true,
    "encountered": 29,
    "outcomes": {
     "hit": 29
@@ -335,10 +381,12 @@
    "id": "ability:whitesmoke:defender",
    "kind": "ability",
    "name": "White Smoke",
+   "ref": "whitesmoke",
    "side": "defender",
    "why": [
     "onTryBoost[def]"
    ],
+   "placeable": true,
    "encountered": 66,
    "outcomes": {
     "hit": 34,
@@ -350,10 +398,12 @@
    "id": "item:choiceband:attacker",
    "kind": "item",
    "name": "Choice Band",
+   "ref": "choiceband",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 28,
    "outcomes": {
     "applied:boost:def-1": 22,
@@ -365,10 +415,12 @@
    "id": "item:stick:attacker",
    "kind": "item",
    "name": "Stick",
+   "ref": "stick",
    "side": "attacker",
    "why": [
     "onModifyCritRatio"
    ],
+   "placeable": true,
    "encountered": 143,
    "outcomes": {
     "applied:boost:def-1": 116,
@@ -381,10 +433,12 @@
    "id": "item:thickclub:attacker",
    "kind": "item",
    "name": "Thick Club",
+   "ref": "thickclub",
    "side": "attacker",
    "why": [
     "onModifyAtk"
    ],
+   "placeable": true,
    "encountered": 28,
    "outcomes": {
     "applied:boost:def-1": 22,
@@ -397,10 +451,13 @@
    "id": "type:ghost:immune",
    "kind": "type",
    "name": "Ghost",
+   "ref": "Ghost",
    "side": "defender",
    "why": [
     "type chart: Ghost is immune to Fighting"
    ],
+   "placeable": true,
+   "move_type": "Fighting",
    "encountered": 194,
    "outcomes": {
     "immune": 178,
@@ -413,10 +470,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 269,
    "outcomes": {
     "protected": 3,
@@ -428,10 +487,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 97,
    "outcomes": {
     "protected": 97,
@@ -442,10 +503,12 @@
    "id": "state:stage-limit:def",
    "kind": "state",
    "name": "target def at -6",
+   "ref": "def",
    "side": "defender",
    "why": [
     "a stage at its limit does not move"
    ],
+   "placeable": true,
    "encountered": 132,
    "outcomes": {
     "hit": 131,
@@ -1026,6 +1089,7 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "boost:def-1<50",
@@ -2154,7 +2218,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -2179,10 +2243,9 @@
   }
  },
  "seconds": {
-  "proof": 32.7,
-  "self_test": 91.3
+  "proof": 46.6,
+  "self_test": 162.7
  },
- "contract_digest": "3a87f8ff0c74e3a888a73ab97366389b0b4b5454a99dc3abd936711aeb5ba864",
  "scenario_inventory": [
   "ability:battlearmor:defender@crit0",
   "ability:battlearmor:defender@crit1",
@@ -2253,18 +2316,5 @@
   "type:ghost:immune",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [
-   {
-    "move": "rocksmash",
-    "entry": "ability:wonderguard:defender",
-    "leaf": "*",
-    "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
-    "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
-   }
-  ],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

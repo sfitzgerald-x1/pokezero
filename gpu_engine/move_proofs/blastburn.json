@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "40d960449cbfbfe91892a754130a1bf188c3f5ebdae6eccca29a129780a396d2",
+ "policy_digest": "0c791a671dc9fdef3904c800325b7f5469b20c4e9781a5589c20ea4124b84233",
+ "contract_digest": "409a3768a2ca9df7f6033df70abe26144ca1e67ef78e298c00ebcdfad6347538",
  "reasons": {
   "state": [
    "contract ability:wonderguard:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 55 with its precondition holding",
@@ -31,17 +32,26 @@
   "secondaries": [],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:flashfire:defender",
    "kind": "ability",
    "name": "Flash Fire",
+   "ref": "flashfire",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 184,
    "outcomes": {
     "failed": 36,
@@ -56,10 +66,12 @@
    "id": "ability:minus:attacker",
    "kind": "ability",
    "name": "Minus",
+   "ref": "minus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 13,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 10,
@@ -72,10 +84,12 @@
    "id": "ability:plus:attacker",
    "kind": "ability",
    "name": "Plus",
+   "ref": "plus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 14,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 7,
@@ -88,10 +102,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 30,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 27,
@@ -103,10 +119,12 @@
    "id": "ability:colorchange:defender",
    "kind": "ability",
    "name": "Color Change",
+   "ref": "colorchange",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 17,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 17,
@@ -119,10 +137,12 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 112,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 112,
@@ -133,10 +153,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 148,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 39,
@@ -148,10 +170,12 @@
    "id": "ability:thickfat:defender",
    "kind": "ability",
    "name": "Thick Fat",
+   "ref": "thickfat",
    "side": "defender",
    "why": [
     "onSourceBasePower"
    ],
+   "placeable": true,
    "encountered": 43,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 39,
@@ -163,10 +187,12 @@
    "id": "ability:wonderguard:defender",
    "kind": "ability",
    "name": "Wonder Guard",
+   "ref": "wonderguard",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 55,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 25,
@@ -179,10 +205,12 @@
    "id": "ability:battlearmor:defender",
    "kind": "ability",
    "name": "Battle Armor",
+   "ref": "battlearmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 9,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 9,
@@ -193,10 +221,12 @@
    "id": "ability:shellarmor:defender",
    "kind": "ability",
    "name": "Shell Armor",
+   "ref": "shellarmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 16,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 16,
@@ -207,10 +237,12 @@
    "id": "item:lightball:attacker",
    "kind": "item",
    "name": "Light Ball",
+   "ref": "lightball",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 15,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 15,
@@ -221,10 +253,12 @@
    "id": "item:stick:attacker",
    "kind": "item",
    "name": "Stick",
+   "ref": "stick",
    "side": "attacker",
    "why": [
     "onModifyCritRatio"
    ],
+   "placeable": true,
    "encountered": 79,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 76,
@@ -236,10 +270,12 @@
    "id": "item:souldew:defender",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "defender",
    "why": [
     "onModifySpD"
    ],
+   "placeable": true,
    "encountered": 15,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 15,
@@ -250,10 +286,12 @@
    "id": "item:souldew:attacker",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 16,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 16,
@@ -264,10 +302,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 127,
    "outcomes": {
     "immune": 23,
@@ -282,10 +322,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 79,
    "outcomes": {
     "protected": 79,
@@ -296,10 +338,13 @@
    "id": "state:target-frozen",
    "kind": "state",
    "name": "target frozen",
+   "ref": "frz",
    "side": "defender",
    "why": [
     "a damaging Fire move thaws a frozen target (data/conditions.ts frz.onDamagingHit; engine absorption.fire_thaws)"
    ],
+   "placeable": false,
+   "unplaced": "no generated case freezes the target yet",
    "encountered": 0,
    "outcomes": {}
   },
@@ -726,6 +771,7 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<90",
@@ -1552,7 +1598,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1577,10 +1623,9 @@
   }
  },
  "seconds": {
-  "proof": 24.2,
-  "self_test": 46.9
+  "proof": 34.6,
+  "self_test": 77.9
  },
- "contract_digest": "409a3768a2ca9df7f6033df70abe26144ca1e67ef78e298c00ebcdfad6347538",
  "scenario_inventory": [
   "ability:battlearmor:defender@crit0",
   "ability:battlearmor:defender@crit1",
@@ -1640,10 +1685,5 @@
   "matchup:x4 Forretress",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "781e7b334bc448799613b83ede1bbf1c6ae3d0082a1e59b5b59886fe3ea9b545",
+ "policy_digest": "f8bafc6d5221c7ff4017c2d340eec049e02ae5ffe811734c902e9b31a2f9c8d5",
+ "contract_digest": "285092441f41912ed6e33fb6ea178d6f69a34ae8d484554e637aa4f3c0dd8337",
  "reasons": {
   "state": [
    "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 264 with its precondition holding",
@@ -36,6 +37,13 @@
   "volatile": null,
   "boosts": {
    "def": -1
+  },
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
   }
  },
  "contract": [
@@ -43,10 +51,12 @@
    "id": "ability:hustle:attacker",
    "kind": "ability",
    "name": "Hustle",
+   "ref": "hustle",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 169,
    "outcomes": {
     "applied:boost:def-1": 48,
@@ -58,10 +68,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 110,
    "outcomes": {
     "applied:boost:def-1": 105,
@@ -72,10 +84,12 @@
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
+   "placeable": true,
    "encountered": 152,
    "outcomes": {
     "applied:boost:def-1": 68,
@@ -87,10 +101,12 @@
    "id": "ability:clearbody:defender",
    "kind": "ability",
    "name": "Clear Body",
+   "ref": "clearbody",
    "side": "defender",
    "why": [
     "onTryBoost[def]"
    ],
+   "placeable": true,
    "encountered": 90,
    "outcomes": {
     "failed": 15,
@@ -104,10 +120,12 @@
    "id": "ability:whitesmoke:defender",
    "kind": "ability",
    "name": "White Smoke",
+   "ref": "whitesmoke",
    "side": "defender",
    "why": [
     "onTryBoost[def]"
    ],
+   "placeable": true,
    "encountered": 85,
    "outcomes": {
     "failed": 22,
@@ -121,10 +139,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 264,
    "outcomes": {
     "failed": 260,
@@ -135,10 +155,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 99,
    "outcomes": {
     "protected": 99,
@@ -149,10 +171,12 @@
    "id": "state:stage-limit:def",
    "kind": "state",
    "name": "target def at -6",
+   "ref": "def",
    "side": "defender",
    "why": [
     "a stage at its limit does not move"
    ],
+   "placeable": true,
    "encountered": 130,
    "outcomes": {
     "failed": 3,
@@ -431,6 +455,7 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "boost:def-1 at 100%",
@@ -755,7 +780,7 @@
    "attributed": false,
    "result": "SURVIVED",
    "blocking": false,
-   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,50) uses the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status', because a zero-damage direct hit breaks focus in Gen 3), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, Color Change requires dealt > 0, and Focus Punch's guard (gpu_engine/focus_punch.py:19,42-50) triggers on any eligible non-status direct hit, even at zero Endure damage (not Substitute), using the damaging-move classification (table.focus_punch.damaging[move], i.e. category != 'Status'), which is false for every Status move. The condition excludes any Status move with power, fixed or OHKO damage, any move-calling Status move (sleeptalk, metronome, naturepower, assist, mirrormove), or any damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -968,7 +993,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -988,10 +1013,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 14.4,
-  "self_test": 34.2
+  "proof": 20.8,
+  "self_test": 62.2
  },
- "contract_digest": "285092441f41912ed6e33fb6ea178d6f69a34ae8d484554e637aa4f3c0dd8337",
  "scenario_inventory": [
   "ability:clearbody:defender",
   "ability:clearbody:defender+protect",
@@ -1023,10 +1047,5 @@
   "state:stage-limit:def",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }

@@ -8,7 +8,8 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
- "policy_digest": "0eba3a1503fa585f41d2e2585681b5e645dc5d80008aa19efe1cf1200b0fc905",
+ "policy_digest": "43051e2850259f0777336f356f11751e53162abf93b140442db67968896868d3",
+ "contract_digest": "488cb5701e11001c58d6665c4fe3ec5a4e2f0d1e917b248c83466000a2e48fd8",
  "reasons": {
   "state": [
    "contract ability:wonderguard:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 38 with its precondition holding",
@@ -30,17 +31,26 @@
   "secondaries": [],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:minus:attacker",
    "kind": "ability",
    "name": "Minus",
+   "ref": "minus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 24,
    "outcomes": {
     "hit": 15,
@@ -52,10 +62,12 @@
    "id": "ability:plus:attacker",
    "kind": "ability",
    "name": "Plus",
+   "ref": "plus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 26,
    "outcomes": {
     "hit": 9,
@@ -67,10 +79,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 87,
    "outcomes": {
     "hit": 87
@@ -80,10 +94,12 @@
    "id": "ability:colorchange:defender",
    "kind": "ability",
    "name": "Color Change",
+   "ref": "colorchange",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 26,
    "outcomes": {
     "hit": 26,
@@ -95,10 +111,12 @@
    "id": "ability:wonderguard:defender",
    "kind": "ability",
    "name": "Wonder Guard",
+   "ref": "wonderguard",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 38,
    "outcomes": {
     "hit": 32,
@@ -109,10 +127,12 @@
    "id": "ability:battlearmor:defender",
    "kind": "ability",
    "name": "Battle Armor",
+   "ref": "battlearmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 24,
    "outcomes": {
     "hit": 24
@@ -122,10 +142,12 @@
    "id": "ability:shellarmor:defender",
    "kind": "ability",
    "name": "Shell Armor",
+   "ref": "shellarmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 33,
    "outcomes": {
     "hit": 33
@@ -135,10 +157,12 @@
    "id": "item:lightball:attacker",
    "kind": "item",
    "name": "Light Ball",
+   "ref": "lightball",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 27,
    "outcomes": {
     "hit": 24,
@@ -150,10 +174,12 @@
    "id": "item:stick:attacker",
    "kind": "item",
    "name": "Stick",
+   "ref": "stick",
    "side": "attacker",
    "why": [
     "onModifyCritRatio"
    ],
+   "placeable": true,
    "encountered": 127,
    "outcomes": {
     "hit": 122,
@@ -164,10 +190,12 @@
    "id": "item:souldew:defender",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "defender",
    "why": [
     "onModifySpD"
    ],
+   "placeable": true,
    "encountered": 27,
    "outcomes": {
     "hit": 27
@@ -177,10 +205,12 @@
    "id": "item:souldew:attacker",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 28,
    "outcomes": {
     "hit": 28
@@ -190,10 +220,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 174,
    "outcomes": {
     "protected": 8,
@@ -205,10 +237,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 207,
    "outcomes": {
     "protected": 207,
@@ -457,6 +491,7 @@
    "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "crit<1",
@@ -1062,7 +1097,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c1d9b8aff238428c681b534f08f80969634d8dfa",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1082,10 +1117,9 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 17.4,
-  "self_test": 36.5
+  "proof": 25.3,
+  "self_test": 63.6
  },
- "contract_digest": "488cb5701e11001c58d6665c4fe3ec5a4e2f0d1e917b248c83466000a2e48fd8",
  "scenario_inventory": [
   "ability:battlearmor:defender@crit0",
   "ability:battlearmor:defender@crit1",
@@ -1123,10 +1157,5 @@
   "matchup:x2 Celebi",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }
