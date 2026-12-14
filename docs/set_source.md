@@ -70,6 +70,10 @@ membership check refuses.
 
 ## The declaration
 
+`write_declaration` and `read_declaration` handle declaration METADATA only. They write and check the two keys, and
+they do not authenticate the content of the document that carries them. The registered writers of a lineage's content
+are `vocabulary_document` and `lineage_files`, which build that content themselves.
+
 Every document that records it writes `set_source` (the pin name) and `set_source_sha256` (the lineage record's
 digest) only when a pin is declared (`write_declaration`, `read_declaration`), so an undeclared run's documents,
 hashes and compiled programs are those of today. Writing the default removes an existing declaration; a document

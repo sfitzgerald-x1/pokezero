@@ -430,6 +430,13 @@ class AdversaryTests(unittest.TestCase):
         'set_generator_sha256': ('content', ('value',), 'the digest of the object it is given'),
         'check_bank_generator': ('manifest', ('manifest', 'name', 'context'), ''),
     }
+    # Every class the module defines, and what == and hash() do for it (a new class fails the test until it is listed).
+    CLASS_DUNDERS = {
+        'SetSourceError': 'an exception: object identity',
+        'SetSourceLineage': 'validated: __eq__, __ne__ and __hash__ check both operands first; a malformed record or another '
+                            'tuple-derived value refuses, any other value compares unequal',
+        'SetSourceTables': 'eq=False: object identity (nothing compares carriers)',
+    }
     # The record's and the carrier's own public attributes besides their fields; tuple's count/index read no identity.
     RECORD_METHODS = {'identity': 'validates self first', 'sha256': 'validates self first (through identity)',
                       'count': "tuple's own; reads no identity", 'index': "tuple's own; reads no identity"}
@@ -458,6 +465,14 @@ class AdversaryTests(unittest.TestCase):
             with self.subTest(callable=name):
                 parameters = tuple(inspect.signature(value).parameters)
                 self.assertEqual(parameters, self.PUBLIC[name][1])
+        classes = {n for n, v in found.items() if inspect.isclass(v)}
+        self.assertEqual(classes, set(self.CLASS_DUNDERS))
+        lineage_class = set_source.SetSourceLineage
+        for dunder in ('__eq__', '__ne__', '__hash__'):
+            with self.subTest(dunder=dunder):
+                self.assertIn(dunder, vars(lineage_class))   # defined by the record itself, not inherited from tuple
+        self.assertIs(set_source.SetSourceTables.__eq__, object.__eq__)
+        self.assertIs(set_source.SetSourceTables.__hash__, object.__hash__)
         record_public = {n for n in dir(set_source.SetSourceLineage) if not n.startswith('_')} - set(DECEMBER_RECORD)
         self.assertEqual(record_public, set(self.RECORD_METHODS))
         carrier_public = {n for n in dir(set_source.SetSourceTables) if not n.startswith('_')}
@@ -566,6 +581,54 @@ class AdversaryTests(unittest.TestCase):
         record[-1].append('mutated')
         self.assert_refused('sha256 after mutating the extra element', lambda: record.sha256)
         self.assertEqual(good.identity()['pin'], DEC)
+
+    def test_equality_and_hashing_refuse_every_malformed_record_in_both_directions(self):
+        good = set_source.LINEAGES[DEC]
+        for label, make in self.records(good).items():
+            if label.startswith('substituted'):
+                continue   # a well-formed different record: compared normally (unequal), below
+            self.assert_refused(f'good == {label}', lambda: good == make())
+            self.assert_refused(f'{label} == good', lambda: make() == good)
+            self.assert_refused(f'good != {label}', lambda: good != make())
+            self.assert_refused(f'hash({label})', lambda: hash(make()))
+            self.assert_refused(f'dictionary lookup with {label}', lambda: {good: 'registered'}.get(make()))
+        substituted = good._replace(source_hash='f5a5265143d423af')
+        self.assertFalse(good == substituted)
+        self.assertTrue(good != substituted)
+        self.assertTrue(good == set_source.SetSourceLineage(**DECEMBER_RECORD))
+        self.assertEqual(hash(good), hash(set_source.SetSourceLineage(**DECEMBER_RECORD)))
+        self.assertFalse(good == 'sets-24c80eef')
+        self.assert_refused('good == a plain tuple', lambda: good == tuple(good))
+
+    def test_the_dictionary_key_case_of_the_review(self):
+        good = set_source.LINEAGES[DEC]
+        from collections import UserString
+        for label, bad in (('a float size', good._replace(category_vocab_size=917.0)),
+                           ('a str-like pin', good._replace(pin=UserString(good.pin)))):
+            with self.subTest(case=label):
+                self.assert_refused(f'{label}: lookup', lambda: {good: 'registered'}.get(bad))
+                self.assert_refused(f'{label}: equality', lambda: good == bad)
+                self.assert_refused(f'{label}: reversed equality', lambda: bad == good)
+                self.assert_refused(f'{label}: hash', lambda: hash(bad))
+
+    def test_the_payload_refuses_a_non_str_mapping_key(self):
+        @dataclasses.dataclass(frozen=True)
+        class Meta:
+            source_hash: str
+        @dataclasses.dataclass(frozen=True)
+        class Source:
+            metadata: Meta
+            universes: dict
+            move_metadata: dict
+            species_metadata: dict
+        clean = Source(Meta('c77b19b6990ed2e5'), {'pikachu': {'level': 86}}, {'1': {'base': 10}}, {'pikachu': {'types': ['Electric']}})
+        shadowed = Source(Meta('c77b19b6990ed2e5'), {'pikachu': {'level': 86}}, {1: {'base': 999}, '1': {'base': 10}},
+                          {'pikachu': {'types': ['Electric']}})
+        set_source.source_payload_sha256(clean)
+        self.assert_refused('an int key beside its str form', lambda: set_source.source_payload_sha256(shadowed))
+        for label, value in (('a set', {'a'}), ('bytes', b'x'), ('an object', object())):
+            bad = Source(Meta('c77b19b6990ed2e5'), {'pikachu': {'level': value}}, {}, {})
+            self.assert_refused(f'a {label} value', lambda: set_source.source_payload_sha256(bad))
 
     def test_every_registry_reader_refuses_every_malformed_registered_record(self):
         good = set_source.LINEAGES[DEC]

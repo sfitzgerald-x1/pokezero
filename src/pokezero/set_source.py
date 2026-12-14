@@ -76,13 +76,31 @@ class SetSourceLineage(NamedTuple):
     def identity(self) -> dict[str, Any]:
         """Every field and the vocabulary recipe. The record is checked first (``_intact``): an over-long, shortened or
         mistyped instance refuses here instead of hashing to a good record's digest or crashing."""
-        if not _intact(self):
-            raise _refuse('set source: the lineage record is not an intact record')
+        _require_intact(self)
         return dict(self._asdict(), vocabulary_recipe=dict(VOCABULARY_RECIPE))
 
     @property
     def sha256(self) -> str:
         return _sha(self.identity())
+
+    # Equality and hashing validate first (rule 9; the choice of #2085's SetVersion): both operands must be intact records.
+    # A malformed record, or another tuple-derived value, REFUSES (SetSourceError); a value that is not tuple-derived
+    # compares unequal. A malformed record therefore never equals, hashes like, or finds the dictionary entry of a good one.
+    def __eq__(self, other: Any) -> bool:
+        _require_intact(self)
+        if type(other) is not SetSourceLineage:
+            if any(base is tuple for base in type(other).__mro__):
+                raise _refuse('set source: a lineage record is compared only with a lineage record')
+            return False
+        _require_intact(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other: Any) -> bool:
+        return not self.__eq__(other)
+
+    def __hash__(self) -> int:
+        _require_intact(self)
+        return tuple.__hash__(self)
 
 
 LINEAGES: Mapping[str, SetSourceLineage] = MappingProxyType({
@@ -139,6 +157,11 @@ def _intact(record: Any) -> bool:
     return (all(_hex(values[field], length) for field, length in HEX_FIELDS.items())
             and all(_name(values[field]) for field in NAME_FIELDS) and values['category_vocab_size'] > 0
             and set(HEX_FIELDS) | set(NAME_FIELDS) | {'category_vocab_size'} == set(SetSourceLineage._fields))
+
+
+def _require_intact(record: Any) -> None:
+    if not _intact(record):
+        raise _refuse('set source: the lineage record is not an intact record')
 
 
 def _checked_record(name: str, record: Any) -> SetSourceLineage:
@@ -232,21 +255,36 @@ def require_equal(recorded: str | None, expected: str | None, *, context: str) -
 
 
 # ---------------------------------------------------------------------------------------------------- source payload
-# Copied verbatim from #2085 (src/pokezero/set_versions.py, S1 r3: source_payload and source_payload_sha256) so that
+# Copied from #2085 (src/pokezero/set_versions.py; _plain as of its head 0a383add: exact types, exact str keys) so that
 # its rule-port entry at a pin's commit and the lineage here record the same digest. Replace with an import when #2085
 # merges.
 
 _CHECKOUT_FIELDS = ('showdown_root', 'sets_path', 'generator_path')
 
 
+_SCALARS = (str, int, float, bool, type(None))
+
+
+def _is(value: Any, kinds: tuple) -> bool:
+    """Whether ``value``'s type is exactly one of ``kinds``, by identity (never ``==`` or ``isinstance``)."""
+    return any(type(value) is kind for kind in kinds)
+
+
 def _plain(value: Any) -> Any:
-    """A JSON value of every field of a dataclass value, recursively (mappings by key, sequences in order)."""
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+    """A JSON value of every field of a dataclass value, recursively (mappings by key, sequences in order). Types are
+    matched exactly: a dataclass instance, a dict or read-only mapping with str keys, a list or tuple, or a JSON scalar;
+    anything else is refused. (As #2085's current head, 0a383add: no key is converted, so two different mappings can
+    never serialise alike.)"""
+    if dataclasses.is_dataclass(value) and type(value) is not type:
         return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
-    if isinstance(value, Mapping):
-        return {str(key): _plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
+    if _is(value, (dict, MappingProxyType)):
+        if not all(type(key) is str for key in value):
+            raise _refuse('a port source holds a mapping with a key that is not an exact str')
+        return {key: _plain(item) for key, item in value.items()}
+    if _is(value, (list, tuple)):
         return [_plain(item) for item in value]
+    if not _is(value, _SCALARS):
+        raise _refuse(f'a port source holds a value of type {type(value).__name__}')
     return value
 
 
@@ -411,14 +449,15 @@ def vocabulary_identities(vocabulary: Any) -> tuple[str, str, int]:
     return _vocab_sha(vocabulary), _sha(category_identity_payload(vocabulary)), vocabulary.size
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class SetSourceTables:
     """Everything a declared run builds from its pin, each part checked against the lineage record by ``load``.
 
     A transient carrier, not an identity-bearing record: ``load`` builds it and returns it, and its caller uses the parts.
     No public function of this module accepts one back (WORKER-RULES validator rule 8): whatever emits or binds a
     registered identity (``vocabulary_document``, ``lineage_files``) calls ``load`` itself and serialises what it has
-    just built and verified. It has no methods: reading a part is reading a field."""
+    just built and verified. It has no methods: reading a part is reading a field. ``eq=False``: carriers compare and
+    hash by identity only (nothing compares carriers, and a field-wise comparison would compare unvalidated parts)."""
     lineage: SetSourceLineage
     world: Any                 # search_tables.WorldTables: pin, source, K1 prior, team model path
     generator_weights: Any     # generator_weights.GeneratorWeights of the pin
