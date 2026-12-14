@@ -1214,6 +1214,7 @@ class PairObserver:
         self.channel_mismatch = []
         self.display_violations = []
         self.log_seen = 0
+        self.physical_species = None
         self.stream_chunks = []                   # captured player-stream chunks per boundary (bridge)
         self.game_inputs = []                     # per step: the actions (and witness chance tapes) the driver used
         self.transcript_checked = bool(getattr(env, 'owner_transcripts', None) is not None)
@@ -2131,8 +2132,12 @@ class BridgeWorker:
                              source_tree=self.source_tree, parity=parity)
         diverged = first_ineligible <= (record['request_steps'] or 0) and reason is not None
         snap = obs.last_snapshot
-        obs.terminal_boundary(record['request_steps'] or 0, None if snap is None else snap.bridge_snapshot.get('battle'),
-                              {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
+        if getattr(obs, 'physical_species', None) is not None:
+            # (A pair whose game never started — e.g. a gate HARNESS_ERROR before the first boundary — has no
+            # physical order and no terminal boundary to record; its rows refuse below.)
+            obs.terminal_boundary(record['request_steps'] or 0,
+                                  None if snap is None else snap.bridge_snapshot.get('battle'),
+                                  {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
         if identity_ok:
             obs.run_hooks(first_ineligible if diverged else (record['request_steps'] or 0) + 1)
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
