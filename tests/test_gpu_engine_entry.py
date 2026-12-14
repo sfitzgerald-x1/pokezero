@@ -207,7 +207,7 @@ class EntryTests(unittest.TestCase):
         resumed = self.play(r,[[5,0]])
         self.assertEqual(resumed.active.tolist(),[[2,1]])
         self.assertEqual(resumed.queued_switch_target.tolist(),[[-1,-1]])
-        self.assertEqual(resumed.hp[0,:,[2,1]].tolist(),[89,89])
+        self.assertEqual([int(resumed.hp[0,0,2]),int(resumed.hp[0,1,1])],[89,89])
         self.assertEqual(int(resumed.weather[0]),self.w.SUN)
 
     def test_skipped_toxic_switch_in_keeps_stage_for_resumed_residual(self):
