@@ -277,6 +277,7 @@ def game_record(key, unit_row, observer, identity):
 
 
 NODE_CHILDREN = dict(checked=False, record=None)
+_P_CONSTRUCTED = dict(record=None, root=None)
 
 
 def verify_node_children(node_identity, roots):
@@ -1390,7 +1391,16 @@ class PairObserver:
             owner.feed(list(public), step=index)
             if not requested:
                 return None
-            return (owner.view(request, step=index), None)
+            view = owner.view(request, step=index)
+            if _P_CONSTRUCTED['record'] is None:
+                # p_constructed once per run, after the first P view (so the dex and whitelist it consumed are
+                # recorded), from the owner's own environment (gpu_engine/a2_python_constructed.p_constructed).
+                try:
+                    from .a2_python_constructed import p_constructed
+                    _P_CONSTRUCTED['record'] = p_constructed(owner, registered_root=_P_CONSTRUCTED['root'])
+                except Exception as error:
+                    _P_CONSTRUCTED['record'] = dict(error=f'{type(error).__name__}: {error}'[:500])
+            return (view, None)
         except PRefused as refused:
             self.p_refusal[seat] = dict(refused.reason)
             return (None, self.p_refusal[seat])
@@ -2576,6 +2586,7 @@ def main(argv=None):
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
     node_identity = check_node_identity(a.node)
+    _P_CONSTRUCTED['root'] = a.registered_root or a.showdown_root
     # Every process this run spawns (workers, the bridge, the P owner) reads the simulator root from the environment:
     # set every root variable to the run's checkout explicitly, and record the dex root actually consumed.
     root = str(Path(a.showdown_root).resolve())
@@ -2858,7 +2869,8 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
-            w_p_source='online', process_identity=_PROCESS['identity'], node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
+            w_p_source='online', process_identity=_PROCESS['identity'], p_constructed=_P_CONSTRUCTED['record'],
+            dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
                                                                or {}).items() if v)),

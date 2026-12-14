@@ -58,23 +58,10 @@ def _bindings(readers, python_config):
     return contract, python_config
 
 
-# The runner's lifecycle file (p_lifecycle.jsonl): every PythonOwner event as it happens; None: kept in memory only.
-LIFECYCLE_SINK = {'stream': None}
-
-
-def _config_sha(config):
-    """Content digest of the Python owner's configuration (a2_digest over its lowered fields); None if unhashable."""
-    from . import a2_digest
-    try:
-        return a2_digest.digest('python_config', a2_digest.lower(config))
-    except Exception:
-        return None
-
-
 class PythonOwner:
     """One owning stream of the production Python encoder over a seat's own channel."""
 
-    def __init__(self, readers, owner_side, case, *, python_config=None):
+    def __init__(self, readers, owner_side, case, *, python_config=None, allow_undeclared=False):
         self.owner_side, self.owner, self.case = owner_side, _owner(owner_side), str(case)
         self.refusal = None
         self.step = None
@@ -86,21 +73,28 @@ class PythonOwner:
         self.battle_id = 'a2-%s-%s' % (self.case, self.owner)
         self.stream_id = zlib.crc32(self.battle_id.encode()) & 0x7fffffff or 1
         self.backend = None
-        # The ordered lifecycle of this stream (replay contract): init, then feed / request / view in call order,
-        # refuse once, every later call on the refused stream, and close. lifecycle_sha256() digests it.
-        self.lifecycle = []
-        config_sha = None
+        from .a2_python_constructed import consuming, install_dex_probe
+        install_dex_probe()
         try:
-            from pokezero.live_protocol_actor import PythonBackend
+            from pokezero import live_protocol_actor
+            # The comparison's reference-only Python view where the tree has one (it alone may encode under a declared
+            # set-posterior law, and no actor can take it); the production backend otherwise.
+            PythonBackend = getattr(live_protocol_actor, 'PythonReferenceBackend', live_protocol_actor.PythonBackend)
             self.contract, config = _bindings(readers, python_config)
-            config_sha = _config_sha(config)
-            self.backend = PythonBackend(self.contract, config=config, battle_id=self.battle_id,
-                                         owner=self.owner, stream_id=self.stream_id)
+            if not allow_undeclared:
+                # P reads the declared set source W and D read: a plain configuration would load the checkout's own
+                # default source instead.
+                from pokezero import local_showdown
+                declared = getattr(local_showdown, 'DeclaredSourceConfig', None)
+                if declared is None or not any(base is declared for base in type(config).__mro__):
+                    raise ValueError('the Python view requires a DeclaredSourceConfig (the declared set source)')
+            with consuming(self):
+                self.backend = PythonBackend(self.contract, config=config, battle_id=self.battle_id,
+                                             owner=self.owner, stream_id=self.stream_id)
+            from .a2_python_constructed import instrument_env
+            instrument_env(self)
         except Exception as error:
             self._record(error, 'construct')
-        self._event(dict(event='init', case=self.case, owner=self.owner, battle_id=self.battle_id,
-                                   stream_id=self.stream_id, config_sha256=config_sha,
-                                   refused=self.refusal is not None))
 
     # -- refusal -------------------------------------------------------------------------------------------------
     def _record(self, error, stage):
@@ -109,15 +103,11 @@ class PythonOwner:
                                 reason=type(error).__name__ + ': ' + str(error)[:2000])
 
     def _refuse(self, error, stage):
-        first = self.refusal is None
         self._record(error, stage)
-        if first:
-            self._event(dict(event='refuse', stage=stage, step=self.step, reason=self.refusal['reason']))
         raise PRefused(self.refusal)
 
-    def _check(self, call, step):
+    def _check(self):
         if self.refusal is not None:
-            self._event(dict(event='refused_' + call, step=step))
             raise PRefused(self.refusal)
 
     # -- feeding -------------------------------------------------------------------------------------------------
@@ -129,7 +119,7 @@ class PythonOwner:
 
     def feed(self, lines, *, step=None):
         """The seat's own channel lines since the previous boundary. Requests are excluded (see `view`)."""
-        self._check('feed', step)
+        self._check()
         if step is not None:
             self.step = step
         try:
@@ -141,9 +131,9 @@ class PythonOwner:
                 if line.startswith('|request|'):
                     raise ValueError('requests enter through view(request), never the public lines')
             if lines:
-                self._ingest(list(lines))
-            self._event(dict(event='feed', step=self.step, lines=len(lines),
-                                       prefix_sha256=self.prefix.hexdigest()))
+                from .a2_python_constructed import consuming
+                with consuming(self):
+                    self._ingest(list(lines))
         except PRefused:
             raise
         except Exception as error:
@@ -154,7 +144,7 @@ class PythonOwner:
         """P's view at a boundary where this seat is requested: the request is ingested after the public delta
         (once per distinct request), then the production encoder runs. Returns a dict of VIEW_SHAPES arrays plus
         `admitted` (True). A seat with no request, or a `wait` request, has no view (ValueError, not a refusal)."""
-        self._check('view', step)
+        self._check()
         if step is not None:
             self.step = step
         requested, _, _, _ = a2_records.sim_seat(request)
@@ -167,11 +157,11 @@ class PythonOwner:
                 self._ingest([line])
                 self.request_line = line
                 self.request_count += 1
-                self._event(dict(event='request', step=self.step, request_count=self.request_count,
-                                           request_sha256=hashlib.sha256(line.encode()).hexdigest()))
             snapshot = OwnerSnapshot(self.contract.namespace, self.battle_id, self.owner, 0, self.stream_id, 0,
                                      tuple(self.history), self.prefix.hexdigest(), self.request_count, line)
-            observation, targets = self.backend.encode(snapshot)
+            from .a2_python_constructed import consuming
+            with consuming(self):
+                observation, targets = self.backend.encode(snapshot)
             result = {}
             for name, (shape, dtype) in VIEW_SHAPES.items():
                 value = np.asarray(targets if name == 'switch_targets' else getattr(observation, name))
@@ -185,9 +175,6 @@ class PythonOwner:
                 result[name] = value.astype(dtype)
             result['admitted'] = True
             self.views += 1
-            from .a2_digest import leaves_digest
-            self._event(dict(event='view', step=self.step,
-                                       view_sha256=leaves_digest({k: v for k, v in result.items() if k != 'admitted'})))
             return result
         except PRefused:
             raise
@@ -197,25 +184,9 @@ class PythonOwner:
     def metadata(self):
         return dict(owner=self.owner, case=self.case, prefix_sha256=self.prefix.hexdigest(),
                     request_count=self.request_count, views=self.views,
-                    refusal=None if self.refusal is None else dict(self.refusal),
-                    battle_id=self.battle_id, stream_id=self.stream_id,
-                    lifecycle_events=len(self.lifecycle), lifecycle_sha256=self.lifecycle_sha256())
-
-    def _event(self, event):
-        """Append one lifecycle event; with a sink set (LIFECYCLE_SINK['stream'], a text file the runner opens), also
-        write it at once as a JSON line keyed by (case, owner, seq)."""
-        self.lifecycle.append(event)
-        stream = LIFECYCLE_SINK['stream']
-        if stream is not None:
-            stream.write(json.dumps(dict(event, case=self.case, owner=self.owner, seq=len(self.lifecycle) - 1),
-                                    sort_keys=True, separators=(',', ':')) + '\n')
-
-    def lifecycle_sha256(self):
-        from .a2_digest import json_digest
-        return json_digest(self.lifecycle)
+                    refusal=None if self.refusal is None else dict(self.refusal))
 
     def close(self):
-        self._event(dict(event='close', step=self.step))
         if self.backend is not None:
             self.backend.close()
 
