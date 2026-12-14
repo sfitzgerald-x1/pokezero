@@ -406,12 +406,16 @@
   "4": {
    "secondary.1": 0
   },
+  "6": {
+   "phazing.1": 1
+  },
   "8": {
    "secondary.1": 0,
    "draws.1.7": 3
   },
   "10": {
-   "draws.0.3": 99
+   "draws.0.3": 99,
+   "phazing.1": 2
   }
  },
  "expect": {
