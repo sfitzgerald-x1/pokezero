@@ -1371,7 +1371,8 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
             from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
             env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=APRIL_ROOT))
             try:
-                self.assertIsNotNone(env.reset(seed=7))
+                env.reset(seed=7)   # reset returns None; a refusal would raise here
+                self.assertEqual(env._simulator_revision, APRIL_REV)
             finally:
                 env.close()
 
@@ -1390,7 +1391,8 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
             from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
             env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=DEC_ROOT))
             try:
-                self.assertIsNotNone(env.reset(seed=7))
+                env.reset(seed=7)   # reset returns None; a refusal would raise here
+                self.assertEqual(env._simulator_revision, DEC_REV)
             finally:
                 env.close()
 
