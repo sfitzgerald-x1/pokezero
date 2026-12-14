@@ -111,6 +111,10 @@ def load_scenario(path):
             raise ValueError(f'{path}: showdown_lines[{step}] must be protocol lines starting with |')
     unknown = sorted(set(scenario.get('require_fields', ())) - set(REQUIRABLE))
     if unknown:raise ValueError(f'{path}: unknown require_fields {unknown}; choose from {REQUIRABLE}')
+    for step, edits in scenario.get('before', {}).items():
+        if not 0 <= int(step) < len(scenario['script']):raise ValueError(f'{path}: before step {step} outside the script')
+        if not isinstance(edits, list) or not edits:raise ValueError(f'{path}: before[{step}] must be a non-empty list of edits')
+        for edit in edits:check_guard_edit(edit, scenario['teams'], f'{path}: before[{step}]')
     scenario.setdefault('format', SLEEP_CLAUSE_FORMAT)
     scenario.setdefault('seed', [1, 2, 3, 4])
     scenario.setdefault('axes', [])
@@ -134,6 +138,86 @@ def _check_value(field, value):
         bound = bound[index[1]]
     elif index and index[0] not in (0, 1):raise ValueError(f'{field}: side must be 0 or 1')
     if type(value) is not int or not 0 <= value < bound:raise ValueError(f'{field}={value}: outside [0,{bound})')
+
+
+# ---------------------------------------------------------------------------
+# Guard-witness state edits (D-only mode).
+#
+# A scenario's "before" maps a script row to edits applied at that row's decision boundary, before its choices, to the
+# simulator battle AND the engine state alike: {"side", "physical"} name the member by its stable team index, and any of
+# "hp" (1..max HP), "status" (one of STATUS; "status_counter" sets a sleep's remaining turns or a toxic stage), "stats"
+# ({stat: value} for atk/def/spa/spd/spe) and "pp" ({move id: remaining PP}). Right after the edits the two states are
+# compared exactly and the case is refused on any difference. An edit writes state with no protocol line, so the public
+# readers see unexplained state: a run with edits is labelled guard_d_only, and its device-public comparisons stop at
+# the first edit (they are never counted as passes).
+
+GUARD_MODE = 'guard_d_only'
+GUARD_EDIT_KEYS = frozenset({'side', 'physical', 'hp', 'status', 'status_counter', 'stats', 'pp'})
+GUARD_STATS = ('atk', 'def', 'spa', 'spd', 'spe')
+
+
+def check_guard_edit(edit, teams, where):
+    """Refuse a malformed edit (what can be checked before the battle exists)."""
+    if not isinstance(edit, dict) or not set(edit) <= GUARD_EDIT_KEYS or not set(edit) - {'side', 'physical'}:
+        raise ValueError(f'{where}: an edit names side, physical and at least one of hp, status, stats, pp')
+    side, physical = edit.get('side'), edit.get('physical')
+    if side not in (0, 1) or not isinstance(physical, int) or not 0 <= physical < 6:
+        raise ValueError(f'{where}: side 0..1 and physical 0..5 required')
+    if 'hp' in edit and (not isinstance(edit['hp'], int) or edit['hp'] < 1):
+        raise ValueError(f'{where}: hp must be a positive integer (a faint is never written directly)')
+    if 'status' in edit and edit['status'] not in STATUS:raise ValueError(f'{where}: status must be one of {STATUS}')
+    if 'status_counter' in edit and (edit.get('status') not in ('slp', 'tox') or not isinstance(edit['status_counter'], int)
+                                     or edit['status_counter'] < 1):
+        raise ValueError(f'{where}: status_counter goes with status slp or tox and is a positive integer')
+    if edit.get('status') in ('slp', 'tox') and 'status_counter' not in edit:
+        raise ValueError(f'{where}: status {edit["status"]} needs status_counter')
+    if 'stats' in edit and (not isinstance(edit['stats'], dict) or not edit['stats'] or not set(edit['stats']) <= set(GUARD_STATS)
+                            or not all(isinstance(v, int) and v >= 1 for v in edit['stats'].values())):
+        raise ValueError(f'{where}: stats is a non-empty {{stat: positive int}} over {GUARD_STATS}')
+    if 'pp' in edit:
+        moves = [re.sub(r'[^a-z0-9]', '', m.lower()) for m in teams[side][physical].get('moves', [])]
+        moves = ['hiddenpower' if m.startswith('hiddenpower') else m for m in moves]
+        if (not isinstance(edit['pp'], dict) or not edit['pp'] or not set(edit['pp']) <= set(moves)
+                or not all(isinstance(v, int) and v >= 0 for v in edit['pp'].values())):
+            raise ValueError(f'{where}: pp is a non-empty {{move id of that member: remaining PP >= 0}}')
+
+
+def apply_engine_edits(state, edits, lanes, vocab):
+    """The engine state after `edits` on lanes `lanes` (a list of lane indices); the mirror of effect_probe.cjs edit."""
+    import jax.numpy as j
+    names = {name: i for i, name in enumerate(vocab['moves'])}
+    leaves = {}
+    get = lambda name: leaves.get(name, getattr(state, name))
+    rows = j.asarray(np.asarray(lanes, np.int32))
+    for edit in edits:
+        s, p = edit['side'], edit['physical']
+        if 'hp' in edit:
+            leaves['hp'] = get('hp').at[rows, s, p].set(edit['hp'])
+        if 'status' in edit:
+            leaves['status'] = get('status').at[rows, s, p].set(STATUS.index(edit['status']))
+            leaves['status_counter'] = get('status_counter').at[rows, s, p].set(edit.get('status_counter', 0))
+            leaves['sleep_skipped'] = get('sleep_skipped').at[rows, s, p].set(0)
+            leaves['rest_origin'] = get('rest_origin').at[rows, s, p].set(False)
+        for stat, value in edit.get('stats', {}).items():
+            leaves['stats'] = get('stats').at[rows, s, p, 1 + GUARD_STATS.index(stat)].set(value)
+        for move, value in edit.get('pp', {}).items():
+            slots = np.asarray(get('moves'))[lanes[0], s, p]
+            hits = [k for k, m in enumerate(slots) if int(m) == names.get(move, -1)]
+            if len(hits) != 1:raise ValueError(f'guard edit: move {move} is not one slot of side {s} member {p}')
+            leaves['pp'] = get('pp').at[rows, s, p, hits[0]].set(value)
+    return state._replace(**leaves)
+
+
+def guard_edit_diffs(view, snapshot, vocab, mask, edits, *, destiny_bond=None, transform=False):
+    """The exact comparison right after an edit: every compared field, plus the edited members' stats."""
+    diffs = compare_lane(view, snapshot, vocab, mask=mask, destiny_bond=destiny_bond, transform=transform)
+    for edit in edits:
+        if 'stats' not in edit:continue
+        s, p = edit['side'], edit['physical']
+        want = snapshot['sides'][s]['mons'][p]['transform']['stats']
+        got = [int(x) for x in view['stats'][s, p, 1:]]
+        if want != got:diffs.append(dict(field=f'{s}:{p}:stats', showdown=want, engine=got))
+    return diffs
 
 
 def enumerate_cases(scenario):
@@ -542,7 +626,11 @@ def judge_device(records):
     return not reasons, '; '.join(reasons) or 'every case exact on the device public path'
 
 
-def run_scenario(scenario, engine, showdown, metadata, device=None):
+def run_scenario(scenario, engine, showdown, metadata, device=None, *, guard_apply=('engine', 'showdown'),
+                 engine_edit=None):
+    """One scenario on both engines. `guard_apply` and `engine_edit` exist for the guard-edit refusal tests: a guard
+    edit applied to one side only, or written wrongly on the engine side, must refuse the case."""
+    engine_edit = engine_edit or apply_engine_edits
     missing = sorted(set(scenario.get('require_fields', ())) - engine.fields)
     if missing:
         return dict(schema=RESULT_SCHEMA, move=scenario['move'], format=scenario['format'], cases=0,
@@ -589,8 +677,34 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
             if records[-1]['live']:
                 device.compare(scenario, records[-1], 'initial', host_trackers, host_b2, i, vocab, started['channels'][i],
                                state=host_state)
+    guard_used = False
     for step, script in enumerate(scenario['script']):
         if not any(r['live'] for r in records):break
+        edits = scenario.get('before', {}).get(str(step))
+        if edits:
+            guard_used = True
+            every_lane = list(range(engine.lanes))
+            if 'engine' in guard_apply:
+                state = engine_edit(state, edits, every_lane, vocab)
+                if device is not None:pstate = engine_edit(pstate, edits, every_lane, vocab)
+            edited = showdown.ask(cmd='edit', edits=edits if 'showdown' in guard_apply else [],
+                                  live=[r['live'] for r in records])
+            arrays, mask = engine.views(state)
+            if device is not None:edit_equal = dev.trees_equal(state, pstate)
+            for i, record in enumerate(records):
+                if not record['live']:continue
+                sd = edited['results'][i]
+                entry = dict(step=step, edits=edits, error=sd['error'], diffs=[])
+                record.setdefault('guard_edits', []).append(entry)
+                if sd['error']:
+                    record.update(status='GUARD_EDIT_REFUSED', live=False);continue
+                entry['diffs'] = guard_edit_diffs(lane_view(arrays, i), sd['snapshot'], vocab, mask[i], edits,
+                                                  destiny_bond=engine.destiny_bond, transform=transform)
+                if entry['diffs']:record.update(status='GUARD_EDIT_MISMATCH', live=False);continue
+                if device is not None:
+                    record['device']['state_equal'] &= edit_equal
+                    # the public readers saw no line for the edit: their comparison stops here and never counts
+                    if record['device']['status'] is None:record['device']['status'] = 'GUARD_D_ONLY'
         pending = np.asarray(state.pending_residual)
         tapes, auxes, actions, choices = [], [], [], []
         active = np.asarray(state.active)
@@ -676,6 +790,7 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
     counts = {}
     for record in records:counts[record['status']] = counts.get(record['status'], 0) + 1
     out = dict(schema=RESULT_SCHEMA, move=scenario['move'], format=scenario['format'], cases=len(records),
+        mode=GUARD_MODE if guard_used else 'ordinary',
         status_counts=counts, expectation=scenario.get('expect'), expectation_met=met, expectation_detail=reason,
         engine_fields=sorted(engine.fields), neutral_engine_fields=sorted(set(REQUIRABLE) - engine.fields - {'effect'}),
         require_fields=scenario.get('require_fields', []),
