@@ -490,16 +490,17 @@ def adapter_equivalence(units: Sequence[Unit], encoder_catalog, readers: Mapping
 
 
 # ------------------------------------------------------------------------------------------------ evaluation
-def observe(unit: Unit, readers: Mapping[str, Callable], maximum_pp) -> tuple[list, list]:
-    """(observed keys with duplicates, mismatches) for one unit."""
-    observed, mismatches = [], []
+def observe(unit: Unit, readers: Mapping[str, Callable], maximum_pp) -> tuple[list, list, list]:
+    """(observed keys with duplicates, value mismatches, reader errors) for one unit. A reader that raises is an
+    ERROR (REFUSE_READER_ERROR, with its exception), never a mechanics mismatch."""
+    observed, mismatches, errors = [], [], []
     for reader_name, reader in readers.items():
         for index, boundary in enumerate(unit.boundaries):
             prefix = tuple(unit.lines[:boundary['line'] + 1])
             try:
                 states = reader(prefix, boundary['request'], maximum_pp)
             except Exception as error:   # noqa: BLE001
-                mismatches.append({'reader': reader_name, 'boundary': index, 'error': f'{type(error).__name__}: {error}'})
+                errors.append({'reader': reader_name, 'boundary': index, 'type': type(error).__name__, 'message': str(error)[:300]})
                 continue
             for nick, truth in boundary['truth'].items():
                 state = states.get(nick.casefold())
@@ -515,7 +516,7 @@ def observe(unit: Unit, readers: Mapping[str, Callable], maximum_pp) -> tuple[li
                     if want is None or got != want[0]:
                         mismatches.append({'reader': reader_name, 'boundary': index, 'member': nick, 'slot': slot,
                                            'move': label, 'expected': None if want is None else want[0], 'observed': got})
-    return observed, mismatches
+    return observed, mismatches, errors
 
 
 def compare_keys(expected: set, observed: list) -> list:
@@ -639,17 +640,26 @@ def evaluate(census: Mapping, allowlist: Mapping, impossible: Mapping, templates
                     combo['refusals'].append('REFUSE_EXPANSION_DRIFT')
                     combo['check'] = {'expansion': str(error), 'variant': variant}
                     continue
+                except Exception as error:   # noqa: BLE001 - a defect in expansion is its own refusal, never a mechanics one
+                    combo['refusals'].append('REFUSE_EXPANSION_ERROR')
+                    combo['check'] = {'expansion_error': f'{type(error).__name__}: {error}', 'variant': variant}
+                    continue
                 unit.variant, unit.branch, unit.context = variant, branch.name, context
                 representatives.setdefault(name, unit)
-                keys, bad = observe(unit, readers, maximum_pp)
+                keys, bad, errors = observe(unit, readers, maximum_pp)
                 observed += keys
+                if errors:
+                    if 'REFUSE_READER_ERROR' not in combo['refusals']:
+                        combo['refusals'].append('REFUSE_READER_ERROR')
+                    combo.setdefault('reader_errors', []).extend(errors[:5])
                 if bad:
                     failed += 1
                     if combo['check'] is None:
                         combo['check'] = {'variant': variant, 'mismatches': bad[:20], 'suffix_sha256': _sha('\n'.join(unit.lines))}
                 if results is not None:
                     results.append({'branch': branch.name, 'context': context, 'variant': variant,
-                                    'suffix_sha256': _sha('\n'.join(unit.lines)), 'keys': len(keys), 'mismatches': bad})
+                                    'suffix_sha256': _sha('\n'.join(unit.lines)), 'keys': len(keys), 'mismatches': bad,
+                                    'errors': errors})
             if failed:
                 combo['refusals'].append(f'REFUSE_READER_MISMATCH_{branch.name}')
             combo['evidence']['failed_units'] = failed

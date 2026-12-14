@@ -227,6 +227,16 @@ class SourceGuardV2Tests(unittest.TestCase):
         code, doc = guard(readers={'own_moves': stub_reader(duplicate=True), 'wire': stub_reader()})
         self.assertIn('REFUSE_KEYSET_EXTRA', doc['refusals'])
 
+    def test_a_raising_reader_refuses_as_a_reader_error_not_a_mechanics_refusal(self):
+        def broken(lines, request, maximum_pp):
+            raise TypeError("OwnMoveHistory.__init__() missing 1 required keyword-only argument: 'pressure_species'")
+        code, doc = guard(readers={'own_moves': broken, 'wire': stub_reader()})
+        self.assertEqual(code, G.REFUSE)
+        self.assertIn('REFUSE_READER_ERROR', doc['refusals'])
+        self.assertFalse([r for r in doc['refusals'] if r.startswith('REFUSE_READER_MISMATCH')])
+        errors = [e for c in doc['combinations'] for e in c.get('reader_errors', [])]
+        self.assertTrue(errors and errors[0]['type'] == 'TypeError' and 'pressure_species' in errors[0]['message'])
+
     def test_an_absent_reader_refuses(self):
         code, doc = guard(readers={'own_moves': stub_reader()})
         self.assertIn('REFUSE_KEYSET_MISSING', doc['refusals'])
