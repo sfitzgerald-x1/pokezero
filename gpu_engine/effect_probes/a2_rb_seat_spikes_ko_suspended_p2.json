@@ -400,5 +400,9 @@
    "firing_step": 3
   }
  ],
- "a2_guard_keys": []
+ "a2_guard_keys": [],
+ "a2_status": {
+  "simulator_exact": "held receipt 20261214T202702Z (tree 23a858145e32), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified",
+  "legality": "held receipt 20261214T205114Z (tree d5ebfb913f76), checker f8076ba1"
+ }
 }

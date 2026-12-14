@@ -70,6 +70,48 @@ class GuardEditLoadTests(unittest.TestCase):
                 load(scenario_with(before))
 
 
+class GuardBranchCheckTests(unittest.TestCase):
+    """The firing and consequence judgement from the simulator's own record (pure)."""
+
+    @staticmethod
+    def snap(pp, active=0, mask=(True, True, True, True), fainted=False):
+        mon = dict(moves=['bodyslam', 'tackle', 'scratch', 'headbutt'], pp=list(pp), fainted=fainted)
+        other = dict(moves=['tackle'], pp=[56], fainted=False)
+        side0 = dict(active=active, mask=list(mask) + [False] * 5, mons=[mon] + [other] * 5)
+        side1 = dict(active=0, mask=[True] * 9, mons=[other] * 6)
+        return dict(sides=[side0, side1], log_tail=[])
+
+    def record(self, lines, pp_after, engine_pp=None, fainted=True):
+        engine = engine_pp if engine_pp is not None else pp_after
+        return dict(sim_log=[(1, l) for l in lines],
+                    snapshots={0: self.snap([24, 56, 56, 24]), 1: self.snap(pp_after, mask=(False,) * 4, fainted=fainted)},
+                    engine_pp={1: [[engine] + [[56, 0, 0, 0]] * 5, [[56, 0, 0, 0]] * 6]})
+
+    def scenario(self, step=1):
+        return dict(a2_guard=dict(branch='PRESSURE_FOE_HOLDER', context='-', firing_step=step, side=0, physical=0, move=None),
+                    guard_source=dict(require=['^\\|move\\|p1a: Ours\\|Body Slam\\|', '^\\|faint\\|p1a: Ours']))
+
+    LINES = ['|move|p1a: Ours|Body Slam|p2a: Foe', '|faint|p1a: Ours']
+
+    def test_fired_at_the_firing_step_with_a_matching_consequence(self):
+        check = probe.guard_branch_check(self.scenario(), self.record(self.LINES, [22, 56, 56, 24]))
+        self.assertEqual(check['problems'], [])
+        self.assertEqual(check['observed_step'], 1)
+        self.assertEqual([s['delta'] for s in check['consequence']['slots']], [-2, 0, 0, 0])   # a payment and three non-deductions
+
+    def test_a_missing_line_is_not_fired(self):
+        check = probe.guard_branch_check(self.scenario(), self.record(self.LINES[:1], [22, 56, 56, 24]))
+        self.assertEqual(check['problems'][0]['kind'], 'NOT_FIRED')
+
+    def test_firing_at_another_step_refuses(self):
+        check = probe.guard_branch_check(self.scenario(step=2), self.record(self.LINES, [22, 56, 56, 24]))
+        self.assertIn('FIRED_ELSEWHERE', [p['kind'] for p in check['problems']])
+
+    def test_an_engine_pp_that_differs_from_the_simulator_refuses(self):
+        check = probe.guard_branch_check(self.scenario(), self.record(self.LINES, [22, 56, 56, 24], engine_pp=[23, 56, 56, 24]))
+        self.assertEqual(check['problems'], [dict(kind='CONSEQUENCE_MISMATCH', slot=0, move='bodyslam', simulator=22, engine=23)])
+
+
 @requires_showdown()
 @unittest.skipUnless(NODE and HAS_JAX and POOL, 'requires node, JAX and POKEZERO_GPU_TEAM_POOL')
 class GuardEditRunTests(unittest.TestCase):

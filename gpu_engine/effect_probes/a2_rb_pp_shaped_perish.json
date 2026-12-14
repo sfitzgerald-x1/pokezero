@@ -1,0 +1,541 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_pp_shaped_perish",
+ "note": "Random-battle-legal recording-shaped turns on a Perish Song clock: foe Misdreavus sings, and four turns later our payer faints at the residual of the turn it pays or is stopped. Snorlax, paralysed by Pressure Zapdos, is fully paralysed facing Zapdos; Metagross is flinched by Flygon's Rock Slide; Dusclops loses its Focus Punch to Swampert's Surf; Blastoise's Roar fails on Soundproof Exploud; Electrode's Thunderbolt fails on Volt Absorb Lanturn. Chance outcomes are set on the shared tape. Every member is one concrete variant of the December gen-3 random battle source.",
+ "teams": [
+  [
+   {
+    "species": "Snorlax",
+    "level": 71,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "curse",
+     "rest",
+     "sleeptalk"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Dusclops",
+    "level": 86,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "focuspunch",
+     "painsplit",
+     "shadowball",
+     "substitute"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Blastoise",
+    "level": 81,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "icebeam",
+     "roar",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Electrode",
+    "level": 81,
+    "ability": "Static",
+    "item": "Leftovers",
+    "moves": [
+     "explosion",
+     "hiddenpowerice",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 30,
+     "def": 30,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "protect",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Misdreavus",
+    "level": 85,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "meanlook",
+     "perishsong",
+     "protect",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Zapdos",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "batonpass",
+     "substitute",
+     "thunderbolt",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Flygon",
+    "level": 78,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "dragonclaw",
+     "earthquake",
+     "fireblast",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Exploud",
+    "level": 87,
+    "ability": "Soundproof",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "icebeam",
+     "return",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Lanturn",
+    "level": 82,
+    "ability": "Volt Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "icebeam",
+     "surf",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 2",
+   "switch 1"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "switch 3"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 4"
+  ],
+  [
+   "switch 3",
+   ""
+  ],
+  [
+   "move 2",
+   "switch 1"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "switch 4"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "switch 4",
+   ""
+  ],
+  [
+   "move 4",
+   "switch 1"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "switch 5"
+  ],
+  [
+   "move 4",
+   "move 3"
+  ],
+  [
+   "move 2",
+   "move 3"
+  ],
+  [
+   "switch 5",
+   ""
+  ],
+  [
+   "move 4",
+   "switch 1"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "switch 6"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "switch 6",
+   ""
+  ]
+ ],
+ "axes": [],
+ "tape_steps": {
+  "3": {
+   "draws.0.2": 0
+  },
+  "9": {
+   "secondary.1": 0
+  }
+ },
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "snorlax-2-variant-4",
+   "metagross-2-variant-4",
+   "dusclops-3-variant-6",
+   "blastoise-2-variant-8",
+   "electrode-1-variant-2",
+   "skarmory-1-variant-1"
+  ],
+  [
+   "misdreavus-2-variant-8",
+   "zapdos-2-variant-5",
+   "flygon-2-variant-3",
+   "swampert-1-variant-2",
+   "exploud-2-variant-6",
+   "lanturn-1-variant-1"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "FAILED_BEFORE_PAYMENT",
+   "context": "pressure",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "FAILED_BEFORE_PAYMENT/FLINCH",
+   "context": "flinch",
+   "firing_step": 10,
+   "side": 0,
+   "physical": 1,
+   "move": "meteormash"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/FOCUSPUNCH",
+   "context": "focuspunch",
+   "firing_step": 16,
+   "side": 0,
+   "physical": 2,
+   "move": "focuspunch"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/SOUNDPROOF",
+   "context": "soundproof",
+   "firing_step": 22,
+   "side": 0,
+   "physical": 3,
+   "move": "roar"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/VOLTABSORB",
+   "context": "voltabsorb",
+   "firing_step": 28,
+   "side": 0,
+   "physical": 4,
+   "move": "thunderbolt"
+  }
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T205811Z (tree becb13c8bd9e), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T205811Z (tree becb13c8bd9e), EXACT 1/1 at 24c80eef"
+ }
+}
