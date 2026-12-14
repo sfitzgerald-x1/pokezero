@@ -852,6 +852,56 @@ class EvaluatorTests(unittest.TestCase):
             for x in fx.runs['overlay']['rows']:x['engine_state_sha256'] = None
         self.assert_fails('control_binding', no_digest)
 
+    GUARD_CASE = 'a2_witnesses/guard/PRESSURE_FOE_HOLDER_PRESSURE/base'
+
+    def run_guard(self, mutate=lambda fx, g, t, sc: None):
+        """The clean run holds a D-compared S-PP anchor in the directed witness PRESSURE_FOE_HOLDER_PRESSURE at step 1."""
+        guard = {'combinations': [dict(branch='PRESSURE_FOE_HOLDER', context='pressure', status='supported'),
+                                  dict(branch='PRESSURE_FOE_HOLDER', context='plain', status='absent')]}
+        table = {'schema': 's', 'branches': [dict(name='PRESSURE_FOE_HOLDER', contexts=['pressure', 'plain'],
+                                                  templates=['PRESSURE_FOE_HOLDER_PRESSURE', 'PRESSURE_FOE_HOLDER_PLAIN'])]}
+        scen = {'PRESSURE_FOE_HOLDER_PRESSURE': {'a2_guard': dict(branch='PRESSURE_FOE_HOLDER', context='pressure',
+                                                                   firing_step=1, side=0, physical=0, move='rest')}}
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d)
+            fx.runs['clean']['anchors'].append(anchor(self.GUARD_CASE, 1, name='S-PP.effective', key='move:rest',
+                                                      expected={'pp.remaining': 4}, d=4, w=4, p=4))
+            mutate(fx, guard, table, scen)
+            args = fx.write()
+            g = Path(d) / 'guard';g.mkdir()
+            for n, doc in scen.items():(g / f'{n}.json').write_text(json.dumps(doc))
+            (Path(d) / 'guard.json').write_text(json.dumps(guard));(Path(d) / 'branches.json').write_text(json.dumps(table))
+            out = Path(d) / 'v.json';err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = ev.main(args + ['--guard', str(Path(d) / 'guard.json'), '--guard-branches', str(Path(d) / 'branches.json'),
+                                     '--guard-scenarios', str(g), '--out', str(out)])
+            return rc, err.getvalue(), json.loads(out.read_text()) if out.exists() else None
+
+    def test_guard_coverage(self):
+        rc, err, v = self.run_guard()
+        self.assertEqual(rc, 0, (err, v and v['failures']));self.assertEqual(v['counts'].get('guard.covered'), 1)
+        def at(**kw):
+            def m(fx, g, t, sc):fx.runs['clean']['anchors'][-1].update(kw)
+            return m
+        for name, m in (('before the firing step', at(step=0)), ('another member', at(physical=1)),
+                        ('another move', at(key='move:tackle')), ('no D value', at(D=None)),
+                        ('excluded', at(status='excluded')), ('not S-PP', at(anchor='S-SLEEP.raw'))):
+            with self.subTest(name):
+                rc, err, _ = self.run_guard(m)
+                self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP PRESSURE_FOE_HOLDER/pressure', err)
+        def any_member(fx, g, t, sc):
+            sc['PRESSURE_FOE_HOLDER_PRESSURE']['a2_guard'].update(side=None, physical=None, move=None)
+            fx.runs['clean']['anchors'][-1].update(physical=3, key='move:tackle')
+        rc, err, v = self.run_guard(any_member)
+        self.assertEqual(rc, 0, err)                                         # nothing named: any member and slot
+        def refused(fx, g, t, sc):g['combinations'][0]['status'] = 'refused'
+        rc, err, _ = self.run_guard(refused);self.assertEqual(rc, 2);self.assertIn("status 'refused'", err)
+        def wrong_suffix(fx, g, t, sc):sc['PRESSURE_FOE_HOLDER_PRESSURE']['a2_guard']['context'] = 'plain'
+        rc, err, _ = self.run_guard(wrong_suffix);self.assertEqual(rc, 2);self.assertIn('suffix', err)
+        def unknown(fx, g, t, sc):g['combinations'][0]['branch'] = 'NOPE'
+        rc, err, _ = self.run_guard(unknown);self.assertEqual(rc, 2);self.assertIn('branch table', err)
+        self.assertEqual(ev.scenario_of(self.GUARD_CASE), 'PRESSURE_FOE_HOLDER_PRESSURE')
+
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
         self.assert_fails('execution', lambda fx: fx.runs['nseat']['meta'].pop('d_execution'))

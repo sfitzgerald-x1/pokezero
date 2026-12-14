@@ -91,12 +91,13 @@ ANCHOR_STATUS = ('ok', 'fail', 'excluded', 'omitted') + CLASSIFIED
 EXCLUSION_REASONS = {'S-PP': ('copied_slot',), 'S-ITEM': ('undetermined_possession',), 'S-SLEEP': ()}
 SEAT_CASE = 'pin_n28_spikes_ko_suspended_request'
 # A witness case key is '<dir>/<scenario>/<case_id>' (scenario names collide across directories).
-CASE_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses')
+CASE_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses', 'a2_witnesses/guard')
 
 
 def scenario_of(case):
     """The scenario name of a witness case key '<dir>/<scenario>/<case_id>'."""
     parts = case.split('/')
+    if len(parts) == 4 and '/'.join(parts[:2]) in CASE_DIRS:return parts[2]   # a2_witnesses/guard/<scenario>/<case_id>
     if len(parts) != 3 or parts[0] not in CASE_DIRS:raise Refuse(f'witness case key {case!r} is not <dir>/<scenario>/<case_id>')
     return parts[1]
 # Knock Off -> Trick and White Herb + Trick witnesses: possession is never excluded there (marked-but-holding and both
@@ -802,12 +803,60 @@ def check_witness_coverage(runs, manifest_doc, v):
 # Frozen inputs of the activation ledger; None until the lead registers each, and until then the verdict cannot pass.
 REGISTERED_ROSTER_SHA256 = None
 REGISTERED_MANIFEST_SHA256 = None
+# The source guard's verdict (guard.json) and its branch table (a2_source_guard_branches.table_document() as JSON).
+REGISTERED_GUARD_SHA256 = None
+REGISTERED_GUARD_BRANCHES_SHA256 = None
+GUARD_DIR = 'a2_witnesses/guard'
+GUARD_STATUS = ('absent', 'supported')
+GUARD_CONTEXT_SUFFIX = {'pressure': '_PRESSURE', 'plain': '_PLAIN', '-': ''}
+
+
+def check_guard_coverage(runs, guard, table, scenario_dir, v):
+    """REFUSE_ANCHOR_GAP: every SUPPORTED branch x context of the source guard's verdict must have at least one
+    D-compared S-PP anchor cell (status ok or fail, a D value present) in its directed witness case at or after the
+    scenario's recorded firing step, on the scenario's member and, where the scenario names one, its move. Absent
+    combinations need none; any other status refuses the guard itself."""
+    branches = {b['name']: b for b in table.get('branches') or ()}
+    if not branches:raise Refuse('--guard-branches: no branches')
+    gaps = []
+    for combo in guard.get('combinations') or ():
+        name, ctx, status = combo.get('branch'), combo.get('context'), combo.get('status')
+        if status not in GUARD_STATUS:raise Refuse(f'guard: {name}/{ctx} has status {status!r}')
+        b = branches.get(name)
+        if b is None or ctx not in b.get('contexts', ()):raise Refuse(f'guard: {name}/{ctx} is not in the branch table')
+        v.count(f'guard.{status}')
+        if status == 'absent':continue
+        template = b['templates'][b['contexts'].index(ctx)]
+        path = Path(scenario_dir) / f'{template}.json'
+        if not path.exists():raise Refuse(f'guard: {name}/{ctx}: no directed witness {path}')
+        g = read_json(path).get('a2_guard')
+        if not isinstance(g, dict):raise Refuse(f'{path}: no a2_guard object')
+        # pressure / plain require the _PRESSURE / _PLAIN suffix; '-' (a single-context branch) requires none.
+        suffixed = template.endswith(('_PRESSURE', '_PLAIN'))
+        if g.get('branch') != name or g.get('context') != ctx or \
+                (not template.endswith(GUARD_CONTEXT_SUFFIX[ctx]) if ctx != '-' else suffixed):
+            raise Refuse(f'{path}: a2_guard {g.get("branch")}/{g.get("context")} does not name {name}/{ctx} with its suffix')
+        missing = [k for k in ('firing_step', 'side', 'physical', 'move') if k not in g]
+        if missing or type(g['firing_step']) is not int or g['side'] not in (0, 1, None) or \
+                not (g['physical'] is None or g['physical'] in range(6)) or not (g['move'] is None or isinstance(g['move'], str)):
+            raise Refuse(f'{path}: a2_guard needs firing_step, side, physical and move (each null where not named)')
+        member = dict(side=g['side'], physical=g['physical']);g = dict(g, fires_at_step=g['firing_step'])
+        prefix = f'{GUARD_DIR}/{template}/'
+        hit = any(a['case'].startswith(prefix) and a['anchor'].startswith('S-PP.') and a['status'] in ('ok', 'fail')
+                  and a.get('D') is not None and a['step'] >= g['fires_at_step']
+                  and member['side'] in (None, a['side']) and member['physical'] in (None, a['physical'])
+                  and (g['move'] is None or a['key'] == f'move:{g["move"]}')
+                  for r in runs if r.meta['kind'] in CLEAN_KINDS for a in r.anchors)
+        if hit:v.count('guard.covered')
+        else:gaps.append(f'{name}/{ctx}')
+    if gaps:raise Refuse('REFUSE_ANCHOR_GAP ' + ', '.join(gaps))
 TOKENS, WIDTH = 29, {'numeric': 132, 'categorical': 41}
 
 
 def check_frozen(label, got, v):
     """A frozen input against its registered sha256: unregistered fails the verdict, a different file refuses."""
-    want = {'roster': REGISTERED_ROSTER_SHA256, 'manifest': REGISTERED_MANIFEST_SHA256}[label]
+    want = {'roster': REGISTERED_ROSTER_SHA256, 'manifest': REGISTERED_MANIFEST_SHA256, 'guard': REGISTERED_GUARD_SHA256,
+            'guard_branches': REGISTERED_GUARD_BRANCHES_SHA256}[label]
     if want is None:v.fail('-', 'frozen_inputs', f'the {label} sha256 is not registered yet')
     elif got != want:raise Refuse(f'--{label} sha256 {got[:8]} is not the registered {want[:8]}')
 
@@ -1101,6 +1150,7 @@ def evaluate(args):
     stray = sorted(str(f) for d in CASE_DIRS for f in (root.parent / d).rglob('*.a2_expect.json'))
     if stray:raise Refuse(f'expect files inside scenario directories: {stray[:5]}')
     unknown = sorted(str(p) for p in root.iterdir() if p.is_dir() and p.name not in CASE_DIRS)
+    unknown += sorted(str(p) for p in (root / 'a2_witnesses').glob('*') if p.is_dir() and f'a2_witnesses/{p.name}' not in CASE_DIRS)
     if unknown:raise Refuse(f'{root}: unknown case directories {unknown}')
     for sub in CASE_DIRS:
         for f in sorted((root / sub).glob('*.a2_expect.json')):
@@ -1209,6 +1259,13 @@ def evaluate(args):
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     check_execution(runs, v)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
+    if args.guard or args.guard_branches or args.guard_scenarios:
+        if not (args.guard and args.guard_branches and args.guard_scenarios):
+            raise Refuse('--guard, --guard-branches and --guard-scenarios go together')
+        for label, path in (('guard', args.guard), ('guard_branches', args.guard_branches)):
+            inputs[f'{label}_sha256'] = got = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+            check_frozen(label, got, v)
+        check_guard_coverage(runs, read_json(args.guard), read_json(args.guard_branches), args.guard_scenarios, v)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
         if not isinstance(roster.get('runs'), list):raise Refuse('--roster: a runs list required')
@@ -1246,6 +1303,9 @@ def main(argv=None):
     ap.add_argument('--manifest', help='a2_manifest.json')
     ap.add_argument('--roster', help='gpu_engine/a2_registration/a2_run_roster.json: the frozen run roster (order = roster order)')
     ap.add_argument('--coverage-out', help='write the merged first-activation ledger (coverage.json) here')
+    ap.add_argument('--guard', help="the source guard's verdict (guard.json)")
+    ap.add_argument('--guard-branches', help="the guard's branch table (a2_source_guard_branches.table_document() as JSON)")
+    ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
     ap.add_argument('--control-allowlist', help='the registered patch/shim allowlist of the historical controls')
     ap.add_argument('--nseat-expected', help='the seat control\'s frozen expected ownership differences on the pre-fix tree')
     ap.add_argument('--plan', required=True, help='an archived frozen copy of the acceptance plan (registration/); it must hold '
