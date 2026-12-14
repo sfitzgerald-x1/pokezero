@@ -191,7 +191,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '04f04bc763d3b33a4a529a6fc4f1e9e058f5806d2cb86391e62f48cfc550024b',
                           '1a3197e83fad93f26638f13cb20169e4d37626e15ae266809b4c20d99b9c4cb8',
                           '128860cc730fb535785a91794e1e52c033c651e31102ecd8813579fab322d411',
-                          '2fc7ed4787afab93c6ccdba1148d5070753eccf5b601407535fb16d03329caea')
+                          '2fc7ed4787afab93c6ccdba1148d5070753eccf5b601407535fb16d03329caea',
+                          '131fad90393a2db4774adf757a38d5b038093de30336790dbb41f53b6fbe4012')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -206,7 +207,11 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 registration note (2026-12-14 19:14Z', 'A2 registration note (2026-12-14 19:30Z',
                           'A2 registration note (2026-12-14 19:41Z', 'Runtime registration (2026-12-14 19:48Z',
                           'A2 registration note (2026-12-14 20:33Z', 'A2 registration note (2026-12-14 20:36Z',
-                          'Registered acceptance roster (2026-12-14 20:37Z')
+                          'Registered acceptance roster (2026-12-14 20:37Z',
+                          '40,000-pair placement: launcher and decision rule (2026-12-14 20:41Z',
+                          'Freeze condition (2026-12-14 20:43Z',
+                          'Freeze condition amended (2026-12-14 20:49Z',
+                          'Freeze condition (2026-12-14 21:26Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
