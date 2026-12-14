@@ -1,0 +1,173 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_legal_belief_strike",
+ "note": "Legal belief witness on the bound December source: Leftovers Zangoose (Swords Dance / Quick Attack / Return / Shadow Ball) Returns into Blissey on turn 1 (one damage strike: the Choice Band variant's damage differs, the non-Band Return variants fit alike, an active multi-variant pin), then Swords Dances on turns 2 and 3 (H5); Blissey's three Seismic Tosses leave it at or below a quarter with no berry (the Salac variant excluded).",
+ "teams": [
+  [
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "seismictoss",
+     "protect",
+     "toxic",
+     "wish"
+    ]
+   },
+   {
+    "species": "Sableye",
+    "level": 92,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "knockoff",
+     "recover",
+     "seismictoss",
+     "toxic"
+    ]
+   },
+   {
+    "species": "Registeel",
+    "level": 78,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "rest",
+     "seismictoss",
+     "sleeptalk",
+     "toxic"
+    ]
+   },
+   {
+    "species": "Shuckle",
+    "level": 98,
+    "ability": "Sturdy",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "rest",
+     "toxic",
+     "wrap"
+    ]
+   },
+   {
+    "species": "Smeargle",
+    "level": 89,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "explosion",
+     "spikes",
+     "spore"
+    ]
+   },
+   {
+    "species": "Wobbuffet",
+    "level": 82,
+    "ability": "Shadow Tag",
+    "item": "Leftovers",
+    "moves": [
+     "counter",
+     "destinybond",
+     "encore",
+     "mirrorcoat"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Zangoose",
+    "level": 78,
+    "ability": "Immunity",
+    "item": "Leftovers",
+    "moves": [
+     "swordsdance",
+     "quickattack",
+     "return",
+     "shadowball"
+    ]
+   },
+   {
+    "species": "Deoxys-Defense",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "recover",
+     "seismictoss",
+     "spikes",
+     "toxic"
+    ]
+   },
+   {
+    "species": "Registeel",
+    "level": 78,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "rest",
+     "seismictoss",
+     "sleeptalk",
+     "toxic"
+    ]
+   },
+   {
+    "species": "Shuckle",
+    "level": 98,
+    "ability": "Sturdy",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "rest",
+     "toxic",
+     "wrap"
+    ]
+   },
+   {
+    "species": "Smeargle",
+    "level": 89,
+    "ability": "Own Tempo",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "explosion",
+     "spikes",
+     "spore"
+    ]
+   },
+   {
+    "species": "Wobbuffet",
+    "level": 82,
+    "ability": "Shadow Tag",
+    "item": "Leftovers",
+    "moves": [
+     "counter",
+     "destinybond",
+     "encore",
+     "mirrorcoat"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ }
+}
