@@ -504,6 +504,21 @@ class PPAnchorTests(unittest.TestCase):
         self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK),
                          [c for b in bs[-1:] for c in app.enumerate_cells(b, NO_MARK)])
 
+    def test_failed_move_with_blanked_target_still_pays_pressure(self):
+        """A failed Encore prints `|move|X|Encore||[still]`: the target field is blanked (sim/battle.ts:3206-3210) but
+        the Pressure extra was already paid in useMove (data/mods/gen3/scripts.ts:196-209)."""
+        bt = Battle([dict(species='kangaskhan', moves=[('encore', 7, 8, 'normal')])],
+                    [dict(species='zapdos', moves=[('splash', 64, 64, 'self')], ability='pressure')])
+        bt.switch(0, 0)
+        bt.switch(1, 0)
+        b0 = bt.boundary()
+        bt.lines(f'|move|{bt.name(0, 0)}|Encore||[still]', f'|-fail|{bt.name(0, 0)}')
+        bt.m(0, 0)['moveSlots'][0]['pp'] -= 2
+        b1 = bt.boundary()
+        tracker = anchors.AnchorTracker('t', None, capabilities=NO_MARK)
+        rows = tracker.observe(b0) + tracker.observe(b1)
+        self.assertEqual(tracker.identity_failures, 0, [r for r in rows if r['reason'] == 'ANCHOR_RULE_SELF_CHECK'])
+
     def test_own_fraction_pseudo_moves_skipped_by_rule(self):
         bt, bs, dc = pp_case(sleep_talk_pp=10)
         bs = pp_facts(bt, bs, dc, [6, 8])
@@ -675,6 +690,39 @@ class CorruptedControlTests(unittest.TestCase):
 # ---------------------------------------------------------------------------------------------------------------
 
 class ApplicabilityTests(unittest.TestCase):
+    def test_white_herb_received_through_trick_is_wire_order_undetermined(self):
+        """The received White Herb is used inside Trick's onHit: its -enditem precedes the delivering -item, so the
+        log says Kecleon holds it while the simulator holds nothing (possession excluded, removed still compared)."""
+        bt = Battle([dict(species='kecleon', moves=[('trick', 16, 16, 'normal')], item='leftovers')],
+                    [dict(species='deoxys', moves=[('psychic', 16, 16, 'normal')], item='whiteherb')])
+        bt.switch(0, 0)
+        bt.switch(1, 0)
+        bs = [bt.boundary()]
+        k, d = bt.name(0, 0), bt.name(1, 0)
+        bt.lines(f'|move|{k}|Trick|{d}', f'|-activate|{k}|move: Trick|[of] {d}', f'|-item|{d}|Leftovers|[from] move: Trick',
+                 f'|-enditem|{k}|White Herb', f'|-clearnegativeboost|{k}|[silent]', f'|-item|{k}|White Herb|[from] move: Trick')
+        bt.m(0, 0)['item'], bt.m(1, 0)['item'] = '', 'leftovers'
+        bs.append(bt.boundary())
+        history = app.History()
+        for b in bs:
+            history.update(b)
+        cells = {(c['observer'], c['anchor']): c['classification'] for c in app.cells(history, bs[-1], NO_MARK)
+                 if c['side'] == 0 and c['physical'] == 0}
+        self.assertEqual(cells[(1, 'S-ITEM.possession')], 'undetermined_wire_order')
+        self.assertEqual(cells[(1, 'S-ITEM.removed')], app.ANCHORED)
+        self.assertEqual(history.item_named[(0, 0)], 'whiteherb')
+        # Deoxys received Leftovers by an ordinary Trick line: determined
+        self.assertIsNone(history.possession_reason(history.mons[1][0]))
+        # removed is compared against the PUBLIC fact (not lost), revealed against the last named item
+        tracker = anchors.AnchorTracker('t', None, capabilities=NO_MARK)
+        rows = []
+        for b in bs:
+            rows += tracker.observe(b)
+        kec = {r['anchor']: r for r in rows if r['step'] == 1 and r['observer'] == 1 and r['side'] == 0}
+        self.assertEqual(kec['S-ITEM.removed']['expected'], False)
+        self.assertEqual(kec['S-ITEM.revealed']['expected'], 'whiteherb')
+        self.assertEqual(kec['S-ITEM.possession']['status'], 'excluded')
+
     def test_reported_classifications_equal_the_predicate_enumeration(self):
         bt, bs, dc = item_case('drag')
         bs = item_facts(bt, bs, dc)
@@ -706,6 +754,7 @@ class ApplicabilityTests(unittest.TestCase):
 
     def test_classifications_are_only_the_registered_ones(self):
         self.assertEqual(app.CLASSIFICATIONS, {'copied_slot': 'excluded', 'undetermined_possession': 'excluded',
+                                               'undetermined_wire_order': 'excluded',
                                                'wake_known_candidate_set': 'UNANCHORED_SIMULATOR',
                                                'reader_keeps_no_mark': 'NOT_REPRESENTED'})
 

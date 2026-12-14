@@ -15,6 +15,10 @@ Classifications (only these; any other non-ok cell is a failure):
     copied slots only, never the Pokemon or its other slots);
   - `excluded` undetermined_possession: S-ITEM.possession of an opponent Pokemon no item of which was ever named on
     the public log and which carries no knocked-off mark (extension 1 item 5: possession only);
+  - `excluded` undetermined_wire_order: S-ITEM.possession of an opponent Pokemon M whose `-enditem|M|X` was followed,
+    in the same step, by `-item|M|X|[from] move: Trick/Thief/Covet` (a received White Herb used inside Trick's onHit
+    prints its consumption BEFORE the delivering line, so the public log says M holds X while M holds nothing), from
+    that step until M's next public item event (possession only; removed, knocked and revealed stay compared);
   - `UNANCHORED_SIMULATOR` wake_known_candidate_set: WAKE_KNOWN of an opponent asleep from Rest whose ability no
     protocol line has revealed (extension 3 item 1). Deterministic WAKE_KNOWN cells ARE anchored: not asleep 0,
     induced sleep 0, own Rest 1, opponent Rest with a revealed ability 1;
@@ -43,6 +47,7 @@ ANCHORED = 'anchored'
 CLASSIFICATIONS = {
     'copied_slot': 'excluded',
     'undetermined_possession': 'excluded',
+    'undetermined_wire_order': 'excluded',
     'wake_known_candidate_set': 'UNANCHORED_SIMULATOR',
     'reader_keeps_no_mark': 'NOT_REPRESENTED',
 }
@@ -205,7 +210,8 @@ def parse_events(lines, mons):
         elif kind == '-start' and len(args) >= 3 and args[1] in ('Mimic', 'move: Mimic'):
             out.append(('mimic', subject, move_key(args[2])))
         elif kind in ('-item', '-enditem') and len(args) >= 2:
-            out.append(('item', subject, toid(args[1])))
+            source = attr(args[2:], '[from] move:')
+            out.append(('item', subject, toid(args[1]), kind, source))
             if toid(args[1]) == 'leppaberry':
                 out.append(('pp_event', subject, None))
         elif kind == '-activate' and len(args) >= 3 and args[1] in ('move: Spite', 'move: Grudge'):
@@ -226,7 +232,7 @@ def parse_events(lines, mons):
             if item_name is not None and subject is not None:
                 of = attr(args[1:], '[of]')
                 holder = mon_of(of) if of and ident(of) else subject
-                out.append(('item', holder, toid(item_name)))
+                out.append(('item', holder, toid(item_name), 'attr', None))
                 if toid(item_name) == 'leppaberry':
                     out.append(('pp_event', holder, None))
     return out
@@ -240,6 +246,7 @@ class History:
         self.step = None
         self.seen = set()            # (side, physical) that appeared on the field
         self.item_named = {}         # (side, physical) -> last item id named for it on the log
+        self.wire_order = set()      # (side, physical) whose possession the public log misstates (undetermined_wire_order)
         self.ability_revealed = set()
         self.declared = {}           # (side, physical) -> set of move keys named by its |move| lines
         self.ever_copied = {}        # (side, physical) -> moves declared while transformed, or copied by Mimic
@@ -260,6 +267,7 @@ class History:
             raise ValueError('simulator log shrank between boundaries')
         events = parse_events(step_lines(log[self.cursor:]), mons)
         self.cursor = len(log)
+        ended = set()                # (side, physical, item) with an -enditem earlier in this step
         for ev in events:
             m = ev[1] if len(ev) > 1 else None
             if m is None:
@@ -278,6 +286,12 @@ class History:
                 self.ever_copied.setdefault(key, set()).add(ev[2])
             elif ev[0] == 'item':
                 self.item_named[key] = ev[2]
+                if ev[3] == '-item' and ev[4] in ('Trick', 'Thief', 'Covet') and (key + (ev[2],)) in ended:
+                    self.wire_order.add(key)
+                else:
+                    self.wire_order.discard(key)
+                if ev[3] == '-enditem':
+                    ended.add(key + (ev[2],))
             elif ev[0] == 'ability':
                 self.ability_revealed.add(key)
             elif ev[0] == 'move' and ev[2] != 'struggle':
@@ -293,8 +307,17 @@ class History:
 
     def determined(self, m):
         """Possession is publicly determined: an item of this Pokemon was named on the log, or it carries the
-        knocked-off mark (a public Knock Off)."""
-        return (m.side, m.physical) in self.item_named or bool(m.get('itemKnockedOff'))
+        knocked-off mark (a public Knock Off), and the log's line order does not misstate it."""
+        return self.possession_reason(m) is None
+
+    def possession_reason(self, m):
+        """None when possession is determined, else its exclusion reason."""
+        key = (m.side, m.physical)
+        if key in self.wire_order:
+            return 'undetermined_wire_order'
+        if key in self.item_named or bool(m.get('itemKnockedOff')):
+            return None
+        return 'undetermined_possession'
 
 
 def keeps_mark(capabilities, reader):
@@ -360,7 +383,7 @@ def cells(history, b, capabilities, readers=READERS):
                 # S-ITEM (opponent only)
                 if role == 'opponent':
                     add(observer, side, m.physical, 'S-ITEM.possession', 'item',
-                        ANCHORED if history.determined(m) else 'undetermined_possession')
+                        history.possession_reason(m) or ANCHORED)
                     add(observer, side, m.physical, 'S-ITEM.removed', 'item')
                     keep = tuple(r for r in readers if keeps_mark(capabilities, r))
                     lack = tuple(r for r in readers if not keeps_mark(capabilities, r))

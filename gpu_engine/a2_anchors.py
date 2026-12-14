@@ -223,6 +223,10 @@ class AnchorTracker:
             return 0, True
         post = mons[foe.side][foe.physical]
         hits_foe = target is not None and (target.side, target.physical) == (foe.side, foe.physical)
+        if target is None and '[still]' in parts:
+            # sim/battle.ts:3206-3210: a move with no animation has its logged target blanked; the move was still
+            # aimed at its chosen target (the one foe in singles; a fainted target is [notarget], handled above)
+            hits_foe = True
         ability = post.get('ability') if post.active else post.get('baseAbility')
         if toid(ability) != 'pressure':
             return 0, True       # no Pressure holder can be among the pressure targets
