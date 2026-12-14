@@ -859,13 +859,14 @@ class EvaluatorTests(unittest.TestCase):
         guard = {'combinations': [dict(branch='PRESSURE_FOE_HOLDER', context='pressure', status='supported'),
                                   dict(branch='PRESSURE_FOE_HOLDER', context='plain', status='absent')]}
         table = {'schema': 's', 'branches': [dict(name='PRESSURE_FOE_HOLDER', contexts=['pressure', 'plain'],
-                                                  templates=['PRESSURE_FOE_HOLDER_PRESSURE', 'PRESSURE_FOE_HOLDER_PLAIN'])]}
+                                                  templates=['PRESSURE_FOE_HOLDER_PRESSURE', 'PRESSURE_FOE_HOLDER_PLAIN'],
+                                                  consequence={'role': 'OURS', 'move': None})]}
         scen = {'PRESSURE_FOE_HOLDER_PRESSURE': {'a2_guard': dict(branch='PRESSURE_FOE_HOLDER', context='pressure',
                                                                    firing_step=1, side=0, physical=0, move='rest')}}
         with tempfile.TemporaryDirectory() as d:
             fx = Fixture(d)
             fx.runs['clean']['anchors'].append(anchor(self.GUARD_CASE, 1, name='S-PP.effective', key='move:rest',
-                                                      expected={'pp.remaining': 4}, d=4, w=4, p=4))
+                                                      expected={'pp.remaining': 4}, d=4, w=4, p=4, observer=0))
             mutate(fx, guard, table, scen)
             args = fx.write()
             g = Path(d) / 'guard_scenarios';g.mkdir()
@@ -885,7 +886,8 @@ class EvaluatorTests(unittest.TestCase):
             return m
         for name, m in (('before the firing step', at(step=0)), ('another member', at(physical=1)),
                         ('another move', at(key='move:tackle')), ('no D value', at(D=None)),
-                        ('excluded', at(status='excluded')), ('not S-PP', at(anchor='S-SLEEP.raw'))):
+                        ('excluded', at(status='excluded')), ('not S-PP', at(anchor='S-SLEEP.raw')),
+                        ("the foe's view, not ours", at(observer=1))):
             with self.subTest(name):
                 rc, err, _ = self.run_guard(m)
                 self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP PRESSURE_FOE_HOLDER/pressure', err)
@@ -898,13 +900,15 @@ class EvaluatorTests(unittest.TestCase):
         rc, err, _ = self.run_guard(refused);self.assertEqual(rc, 2);self.assertIn("status 'refused'", err)
         def wrong_suffix(fx, g, t, sc):sc['PRESSURE_FOE_HOLDER_PRESSURE']['a2_guard']['context'] = 'plain'
         rc, err, _ = self.run_guard(wrong_suffix);self.assertEqual(rc, 2);self.assertIn('suffix', err)
+        def fixed_move(fx, g, t, sc):t['branches'][0]['consequence']['move'] = 'tackle'
+        rc, err, _ = self.run_guard(fixed_move);self.assertEqual(rc, 2);self.assertIn('consequence move', err)
         def unknown(fx, g, t, sc):g['combinations'][0]['branch'] = 'NOPE'
         rc, err, _ = self.run_guard(unknown);self.assertEqual(rc, 2);self.assertIn('branch table', err)
         self.assertEqual(ev.scenario_of(self.GUARD_CASE), 'PRESSURE_FOE_HOLDER_PRESSURE')
 
     def guard_run(self, fx, d=4, w=9, edits=(3, 0)):
         r = fx.witness_run('guard', 'guard_d_only', None, [self.GUARD_CASE], case=self.GUARD_CASE)
-        r['anchors'] = [anchor(self.GUARD_CASE, 1, name='S-PP.effective', key='move:rest', status='fail', d=d, w=w, p=None, expected=4)]
+        r['anchors'] = [anchor(self.GUARD_CASE, 1, name='S-PP.effective', key='move:rest', status='fail', d=d, w=w, p=None, expected=4, observer=0)]
         for x in r['rows']:
             if x['class'] == 'COMPARED' and x['step'] == 1 and x['seat'] == 1:x['class'] = 'W_REFUSED'   # W does not run here
         r['meta'].update(state_edit_checks=edits[0], state_edit_failures=edits[1],

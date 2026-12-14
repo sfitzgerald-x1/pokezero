@@ -848,20 +848,26 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v):
         if not path.exists():raise Refuse(f'guard: {name}/{ctx}: no directed witness {path}')
         g = read_json(path).get('a2_guard')
         if not isinstance(g, dict):raise Refuse(f'{path}: no a2_guard object')
-        # pressure / plain require the _PRESSURE / _PLAIN suffix; '-' (a single-context branch) requires none.
-        suffixed = template.endswith(('_PRESSURE', '_PLAIN'))
-        if g.get('branch') != name or g.get('context') != ctx or \
-                (not template.endswith(GUARD_CONTEXT_SUFFIX[ctx]) if ctx != '-' else suffixed):
+        # pressure / plain require the _PRESSURE / _PLAIN suffix on the table's template; '-' (a single-context branch)
+        # adds none, so its file is the table's template as named (TRACE_PRESSURE is a branch, not a suffix).
+        if g.get('branch') != name or g.get('context') != ctx or not template.endswith(GUARD_CONTEXT_SUFFIX[ctx]):
             raise Refuse(f'{path}: a2_guard {g.get("branch")}/{g.get("context")} does not name {name}/{ctx} with its suffix')
         missing = [k for k in ('firing_step', 'side', 'physical', 'move') if k not in g]
         if missing or type(g['firing_step']) is not int or g['side'] not in (0, 1, None) or \
                 not (g['physical'] is None or g['physical'] in range(6)) or not (g['move'] is None or isinstance(g['move'], str)):
             raise Refuse(f'{path}: a2_guard needs firing_step, side, physical and move (each null where not named)')
         member = dict(side=g['side'], physical=g['physical']);g = dict(g, fires_at_step=g['firing_step'])
+        # The branch's consequence: whose PP it charges (OURS: the observer's own member) and, when fixed, which move.
+        cons = b.get('consequence')
+        if not isinstance(cons, dict) or cons.get('role') not in ('OURS', 'FOE'):
+            raise Refuse(f'--guard-branches: {name} has no consequence {{role: OURS|FOE, move}}')
+        if cons.get('move') is not None and g['move'] != cons['move']:
+            raise Refuse(f'{path}: a2_guard move {g["move"]!r} is not the branch consequence move {cons["move"]!r}')
+        own = cons['role'] == 'OURS'
         prefix = f'{GUARD_DIR}/{template}/'
         hit = any(a['case'].startswith(prefix) and a['anchor'].startswith('S-PP.') and a['status'] in ('ok', 'fail')
                   and a.get('D') is not None and a['step'] >= g['fires_at_step']
-                  and member['side'] in (None, a['side']) and member['physical'] in (None, a['physical'])
+                  and (a['observer'] == a['side']) == own and member['side'] in (None, a['side']) and member['physical'] in (None, a['physical'])
                   and (g['move'] is None or a['key'] == f'move:{g["move"]}')
                   for r in runs if r.meta['kind'] in CLEAN_KINDS + D_ONLY_KINDS for a in r.anchors)
         if hit:v.count('guard.covered')
