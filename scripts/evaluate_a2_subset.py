@@ -190,6 +190,10 @@ CLASSIFIED_RULE = {'UNANCHORED_SIMULATOR': ('S-SLEEP.', 'wake_known_candidate_se
                    'NOT_REPRESENTED': ('S-ITEM.knocked', 'reader_keeps_no_mark')}
 # pp.max is authored beside pp.remaining for the same move; it is used only by pp_column.
 AUX_FIELD = ('pp.max',)
+# Expectation-only, not compared: author-side documentation on LITERAL-universe witnesses, where P is bound to the real
+# set source, so its candidate list is not comparable to the declared universe. On any other run (randbat-legal,
+# real-source) the field refuses until a mapping is registered.
+EXPECTATION_ONLY_FIELD = ('belief_candidates_python',)
 
 
 def f32_ulps(got, want):
@@ -615,6 +619,12 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                     if got != want:v.fail(run.name, 'authored', f'{where}: {reader}={got!r}, expected {fact["value"]!r}')
             elif field in AUX_FIELD:
                 pass
+            elif field in EXPECTATION_ONLY_FIELD:
+                if not universe or run.meta.get('belief_universe_sha256') not in universe:
+                    raise Refuse(f'{where}: {field} is expectation-only on literal-universe witnesses; on this run it needs '
+                                 'a registered mapping')
+                v.count('authored.expectation_only')
+                continue
             elif field in SEAT_FIELD:
                 r = run.by_key.get(('witness', case, step, obs_seat))
                 if r is None:v.fail(run.name, 'authored', f'{where}: no row');continue

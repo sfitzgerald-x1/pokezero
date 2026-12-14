@@ -422,6 +422,14 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(rc, 1, v)                               # a reader whose law bit is clear fails
         self.assertIn('law_posterior', canonical_failures(v))
 
+    def test_python_candidates_are_expectation_only_on_universe_runs(self):
+        rc, v = self.run_belief(lambda fx: self.belief(fx, 'belief_candidates_python', ['a-0', 'a-1']))
+        self.assertEqual(rc, 0, v and v['failures'])
+        self.assertEqual(v['counts'].get('authored.expectation_only'), 2)   # once per run holding the witness, never compared
+        def m(fx):self.belief(fx, 'belief_candidates_python', ['a-0']);fx.declare_universe = False
+        rc, v = self.run_belief(m)
+        self.assertEqual(rc, 2)                                             # a run with no literal universe refuses
+
     def test_belief_facts_need_the_universe(self):
         self.assert_refuses(lambda fx: (self.belief(fx, 'belief_conflicts', 0)), 'belief-universe')
 
