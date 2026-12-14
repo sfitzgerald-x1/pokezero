@@ -42,7 +42,7 @@ def queues_without_trigger(simulator_revision):
     the fold replays; an unregistered revision refuses."""
     from pokezero.replay_rules import described_rules
     rules=described_rules(simulator_revision)
-    return rules.entry_ability_after_hazard_ko=='doomed_entrant'
+    return rules.entry_ability_after_hazard_ko=='targets_doomed_entrant'
 
 
 def compile_switch_evidence(source,species,abilities,*,simulator_revision):

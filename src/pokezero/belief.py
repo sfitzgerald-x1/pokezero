@@ -81,7 +81,7 @@ def _entry_ability_waits_for_replacement(revision: Any) -> bool:
         rules = described_rules(revision)
     except ReplayRuleError as error:
         raise SimulatorRevisionError(str(error)) from None
-    return rules.entry_ability_after_hazard_ko == "replacement"
+    return rules.entry_ability_after_hazard_ko == "targets_replacement"
 
 
 @dataclass(frozen=True)
