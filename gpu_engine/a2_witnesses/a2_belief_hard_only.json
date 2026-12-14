@@ -1,0 +1,169 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_belief_hard_only",
+ "note": "A2 belief witness: Vaporeon reveals Sleep Talk (fails awake) with no strike: a singleton hard mask with no pin; then Shed Skin Arbok switches in without an Intimidate activation (the registered ability exclusion).",
+ "teams": [
+  [
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Vaporeon",
+    "level": 75,
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "surf",
+     "icebeam",
+     "rest",
+     "sleeptalk"
+    ]
+   },
+   {
+    "species": "Arbok",
+    "level": 75,
+    "ability": "Shed Skin",
+    "item": "Leftovers",
+    "moves": [
+     "sludgebomb",
+     "earthquake",
+     "rest",
+     "sleeptalk"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "switch 2"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ }
+}

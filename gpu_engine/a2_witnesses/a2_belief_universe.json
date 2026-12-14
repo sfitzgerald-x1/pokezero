@@ -1,0 +1,16 @@
+{
+ "schema": "pokezero.a2.belief_universe.v1",
+ "note": "The catalog universe of the A2 extension-4 belief expectations: a witness run whose literal belief source is built from exactly these scenarios' authored sets. Each species' variants are its distinct (moves, ability, item, level) tuples in sorted order; a variant's index in that order is its lane (0..63). The belief facts in these scenarios' a2_expect files hold only for this universe.",
+ "scenarios": ["a2_belief_strike", "a2_belief_hard_only", "a2_belief_variants"],
+ "species": {
+  "vaporeon": [
+   {"lane": 0, "moves": ["surf", "icebeam", "acidarmor", "protect"], "ability": "Water Absorb", "item": "Leftovers", "level": 75},
+   {"lane": 1, "moves": ["surf", "icebeam", "acidarmor", "protect"], "ability": "Water Absorb", "item": "Mystic Water", "level": 75},
+   {"lane": 2, "moves": ["surf", "icebeam", "rest", "sleeptalk"], "ability": "Water Absorb", "item": "Leftovers", "level": 75}
+  ],
+  "arbok": [
+   {"lane": 0, "moves": ["sludgebomb", "earthquake", "rest", "sleeptalk"], "ability": "Intimidate", "item": "Leftovers", "level": 75},
+   {"lane": 1, "moves": ["sludgebomb", "earthquake", "rest", "sleeptalk"], "ability": "Shed Skin", "item": "Leftovers", "level": 75}
+  ]
+ }
+}

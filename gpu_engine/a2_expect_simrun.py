@@ -31,7 +31,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECT_DIRS = ('gpu_engine/effect_probes', 'gpu_engine/pin_gate_scenarios')
+EXPECT_DIRS = ('gpu_engine/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
 TAPE_SCHEMA = 'pokezero.gpu_chance_tape.v6'
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 # The probe's neutral tape and bounds (gpu_engine/effect_probe.py): the same tape both engines receive.
