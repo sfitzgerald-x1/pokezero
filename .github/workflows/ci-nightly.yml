@@ -147,10 +147,12 @@ jobs:
           tests.test_v2_distributed_launch
           tests.test_v2_foulplay_client
           tests.test_v2_fused_deferred
+          tests.test_v2_fused_launch_refusals
           tests.test_v2_fused_resume_provenance
           tests.test_v2_learner_profile
           tests.test_v2_native_embedding
           tests.test_v2_offline_view_parity
+          tests.test_v2_rank_state
           tests.test_v2_role_routing
           tests.test_v2_trainer
           tests.test_v5_contract
