@@ -97,6 +97,7 @@ class AnchorTracker:
         self._raw = {}               # (side, physical, move) -> cumulative raw charge, None once undetermined
         self._leak = {}
         self.identity_failures = 0
+        self.stats = {}              # counts of the simulator events the identities were checked on (receipts)
 
     # ------------------------------------------------------------------ entry points
     def observe(self, b):
@@ -104,8 +105,7 @@ class AnchorTracker:
         rows = []
         rows += self._update_sleep(b, events, mons)
         rows += self._update_pp(b, events, mons)
-        readers = tuple(r for r in records.READERS if r in (b.facts or {}))
-        for cell in app.cells(self.history, b, self.capabilities, readers):
+        for cell in app.cells(self.history, b, self.capabilities, records.READERS):
             rows += self._cell_rows(b, mons, cell)
         rows += self._reader_extra_rows(b, mons)
         self._prev = mons
@@ -117,7 +117,7 @@ class AnchorTracker:
             if len(values) > 1:
                 rows.append(self._row(None, None, None, None, 'S-SLEEP.normalized', f'leak:{role}:{column}:{key}',
                     expected='one value per public key', values={reader: sorted(values)}, status='fail',
-                    reason='HIDDEN_TIMER_LEAK', failed=[reader], covers=[reader]))
+                    reason='HIDDEN_TIMER_LEAK', failed=[reader], readers=[reader]))
         return rows
 
     # ------------------------------------------------------------------ the expected-value source (corruptible)
@@ -160,6 +160,9 @@ class AnchorTracker:
                     ep['skipped'] = 0      # blocked with no sleep-usable move after it (conditions.ts:39)
                 if was_active and not m.active and m.status == 'slp' and ep is not None:
                     step['refund'] = ep['skipped']             # the departure refund (conditions.ts:20-23)
+                    self._count('sleep_departures_asleep')
+                    if ep['skipped']:
+                        self._count('sleep_departure_refunds')
                     ep['refunded'] += ep['skipped']
                     ep['skipped'] = 0
                 if m.status != 'slp':
@@ -172,6 +175,9 @@ class AnchorTracker:
                     problems.append('asleep in the simulator with no -status slp line in this case')
                     ep = dict(rest=m.rest_sleep, attempts=0, refunded=0, skipped=skipped, initial=time, time=time)
                 elif step['new']:
+                    self._count('sleep_episodes_rest' if ep['rest'] else 'sleep_episodes_induced')
+                    if step['attempts']:
+                        self._count('sleep_attempts_in_application_step')
                     initial = time + u * step['attempts'] - step['refund'] if isinstance(time, int) else None
                     ep['initial'] = initial
                     if ep['rest'] != m.rest_sleep:
@@ -181,6 +187,9 @@ class AnchorTracker:
                     if not ep['rest'] and (initial is None or not 2 <= initial <= 5):
                         problems.append(f'induced initial timer {initial!r} outside 2..5')
                 else:
+                    self._count('sleep_timer_deltas_checked')
+                    if u == 2 and step['attempts']:
+                        self._count('sleep_early_bird_attempts')
                     expected_time = ep['time'] - u * step['attempts'] + step['refund']
                     if time != expected_time:
                         problems.append(f'time {time!r} != {ep["time"]} - {u}x{step["attempts"]} + {step["refund"]}')
@@ -191,7 +200,7 @@ class AnchorTracker:
                 for p in problems:
                     self.identity_failures += 1
                     rows.append(self._row(b, None, side, m.physical, 'S-SLEEP.raw', 'identity:timer', expected=p,
-                        values={}, status='fail', reason='ANCHOR_IDENTITY', failed=[], covers=[]))
+                        values={}, status='fail', reason='ANCHOR_IDENTITY', failed=[], readers=[]))
         return rows
 
     def _sleep_expected(self, m):
@@ -300,9 +309,13 @@ class AnchorTracker:
                         step_raw = charge if det else None
                     elif after > 0:
                         step_raw = delta
+                        if det and (charge or delta):
+                            self._count('pp_rule_checked_unclamped')
                         if det and charge != delta:
                             rows.append(self._rule_failure(b, side, m.physical, mk, charge, delta))
                     else:
+                        if charge > delta or not det:
+                            self._count('pp_clamp_steps')
                         if det and charge < delta:
                             rows.append(self._rule_failure(b, side, m.physical, mk, charge, delta))
                         step_raw = max(charge, delta) if det else None
@@ -312,11 +325,14 @@ class AnchorTracker:
                     self._raw[k] = None if cur is None or step_raw is None else cur + step_raw
         return rows
 
+    def _count(self, name):
+        self.stats[name] = self.stats.get(name, 0) + 1
+
     def _rule_failure(self, b, side, physical, move, charge, delta):
         self.identity_failures += 1
         return self._row(b, None, side, physical, 'S-PP.raw', f'identity:move:{move}',
             expected={'rule_charge': charge, 'simulator_delta': delta}, values={}, status='fail',
-            reason='ANCHOR_RULE_SELF_CHECK', failed=[], covers=[])
+            reason='ANCHOR_RULE_SELF_CHECK', failed=[], readers=[])
 
     # ------------------------------------------------------------------ rows
     def _facts(self, b, observer, role, physical, covers):
@@ -342,11 +358,7 @@ class AnchorTracker:
         if anchor in ('S-PP.effective', 'S-PP.raw'):
             row = self._pp_row(b, cell, src, facts)
         elif anchor == 'S-SLEEP.raw':
-            exp = self._sleep_expected(src)
-            expected = None if exp is None else [exp['count'], exp['skipped'], exp['rest']]
-            values = {r: (None if f is None else [int(f.sleep_raw[0]), int(f.sleep_raw[1]), bool(f.sleep_raw[2])])
-                      for r, f in facts.items()}
-            row = self._compare(b, cell, expected, values, facts)
+            row = self._sleep_raw_row(b, cell, src, facts)
         elif anchor == 'S-SLEEP.normalized':
             row = self._sleep_column_row(b, cell, src, facts)
         else:
@@ -357,6 +369,29 @@ class AnchorTracker:
         if refused:
             row['refused'] = sorted(refused)
         return [row]
+
+    def _sleep_raw_row(self, b, cell, m, facts):
+        """(count, skipped, rest) against each reader's carry. The expected dict also carries the simulator's hidden
+        quantities for the authored-fact check (never model-visible): sleep.timer = statusState.time now,
+        sleep.initial, sleep.attempts and sleep.units = initial - time (net timer units consumed)."""
+        values = {r: (None if f is None else {'count': int(f.sleep_raw[0]), 'skipped': int(f.sleep_raw[1]),
+                                               'rest': bool(f.sleep_raw[2])}) for r, f in facts.items()}
+        exp = self._sleep_expected(m)
+        if exp is None:
+            return self._compare(b, cell, None, values, facts)
+        ep = self._sleep.get((m.side, m.physical))
+        public = {'count': exp['count'], 'skipped': exp['skipped'], 'rest': exp['rest']}
+        expected = dict(public, **{'sleep.timer': exp['remaining'], 'sleep.initial': ep['initial'],
+                                   'sleep.attempts': ep['attempts'],
+                                   'sleep.units': None if ep['initial'] is None or exp['remaining'] is None
+                                   else ep['initial'] - exp['remaining']})
+        failed = [r for r, v in values.items() if v != public]
+        reason = None
+        if failed:
+            reason = 'READER_MISSING_MON' if all(values[r] is None for r in failed) else 'MISMATCH'
+        return self._row(b, cell['observer'], cell['side'], cell['physical'], cell['anchor'], cell['key'],
+            expected=expected, values=values, status='fail' if failed else 'ok', reason=reason, failed=failed,
+            readers=cell['readers'])
 
     def _sleep_column_row(self, b, cell, m, facts):
         column = cell['key']
@@ -391,10 +426,11 @@ class AnchorTracker:
         if ms is None:
             return self._row(b, cell['observer'], cell['side'], cell['physical'], cell['anchor'], cell['key'],
                 expected=None, values={r: (None if v is None else list(v)) for r, v in ledgers.items()}, status='fail',
-                reason='ANCHOR_NO_SLOT', failed=sorted(facts), covers=cell['readers'])
+                reason='ANCHOR_NO_SLOT', failed=sorted(facts), readers=cell['readers'])
         pp, maxpp = int(ms.get('pp') or 0), int(ms.get('maxpp') or 0)
         if cell['anchor'] == 'S-PP.effective':
-            expected = dict(used=maxpp - pp, fraction=f32(pp / maxpp) if maxpp else None, valid=True)
+            expected = {'used': maxpp - pp, 'fraction': f32(pp / maxpp) if maxpp else None, 'valid': True,
+                        'pp.remaining': pp, 'pp.max': maxpp}
             values, failed = {}, []
             for r, e in ledgers.items():
                 if e is None:
@@ -411,13 +447,13 @@ class AnchorTracker:
             reason = None if not failed else ('READER_MISSING_MOVE' if all(values[r] is None for r in failed) else 'MISMATCH')
             return self._row(b, cell['observer'], cell['side'], cell['physical'], cell['anchor'], cell['key'],
                 expected=expected, values=values, status='fail' if failed else 'ok', reason=reason, failed=failed,
-                covers=cell['readers'])
+                readers=cell['readers'])
         raw = self._raw.get((m.side, m.physical, mk))
         values = {r: (None if e is None else e[0]) for r, e in ledgers.items()}
         if raw is None:
             return self._row(b, cell['observer'], cell['side'], cell['physical'], cell['anchor'], cell['key'],
                 expected=None, values=values, status='fail', reason='RAW_RULE_UNDETERMINED', failed=[],
-                covers=cell['readers'])
+                readers=cell['readers'])
         return self._compare(b, cell, raw, values, facts)
 
     def _item_row(self, b, cell, m, facts):
@@ -443,8 +479,8 @@ class AnchorTracker:
                 elif writes is not None and v['held_col'] != want_col:
                     failed.append(r)
             return self._row(b, cell['observer'], cell['side'], cell['physical'], anchor, cell['key'],
-                expected=dict(held=held), values=values, status='fail' if failed else 'ok',
-                reason='MISMATCH' if failed else None, failed=failed, covers=cell['readers'])
+                expected={'held': held, 'item.possession': held}, values=values, status='fail' if failed else 'ok',
+                reason='MISMATCH' if failed else None, failed=failed, readers=cell['readers'])
         if anchor == 'S-ITEM.removed':
             removed = determined and not held
             return self._compare(b, cell, removed, {r: (None if f is None else bool(f.item_removed))
@@ -485,13 +521,13 @@ class AnchorTracker:
                 self.identity_failures += 1
                 row = self._row(b, observer, observer, cell['physical'], 'S-PP.own_fraction', cell['key'],
                     expected={'request': [mv.get('pp'), mv.get('maxpp')], 'battle': [slot.get('pp'), slot.get('maxpp')]},
-                    values=values, status='fail', reason='ANCHOR_IDENTITY', failed=[], covers=cell['readers'])
+                    values=values, status='fail', reason='ANCHOR_IDENTITY', failed=[], readers=cell['readers'])
             else:
                 expected = f32(max(0.0, min(1.0, mv['pp'] / mv['maxpp'])))
                 failed = [r for r, v in values.items() if v != expected]
                 row = self._row(b, observer, observer, cell['physical'], 'S-PP.own_fraction', cell['key'],
                     expected=expected, values=values, status='fail' if failed else 'ok',
-                    reason='MISMATCH' if failed else None, failed=failed, covers=cell['readers'])
+                    reason='MISMATCH' if failed else None, failed=failed, readers=cell['readers'])
         if refused:
             row['refused'] = sorted(refused)
         return row
@@ -509,7 +545,7 @@ class AnchorTracker:
                         continue
                     base, copied = m.slots()
                     base_ids = {move_key(ms.get('id')) for ms in base}
-                    ever = self.history.ever_copied.get(key, set()) | copied
+                    ever = self.history.copied(m)
                     allowed = (base_ids | copied) if role == 'own' else self.history.declared.get(key, set()) & (base_ids | ever)
                     for r in records.READERS:
                         pf = (b.facts or {}).get(r, (None, None))[observer]
@@ -521,17 +557,17 @@ class AnchorTracker:
                         for mk in sorted(set(_ledger(f)) - allowed):
                             rows.append(self._row(b, observer, side, m.physical, 'S-PP.effective', 'move:' + mk,
                                 expected=None, values={r: list(_ledger(f)[mk])}, status='fail',
-                                reason='READER_UNKNOWN_MOVE', failed=[r], covers=[r]))
+                                reason='READER_UNKNOWN_MOVE', failed=[r], readers=[r]))
                         for mk in sorted({move_key(x) for x in f.copied_slots} - ever):
                             rows.append(self._row(b, observer, side, m.physical, 'S-PP.effective', 'copied:' + mk,
                                 expected=False, values={r: True}, status='fail', reason='READER_OVER_DECLARES_COPIED',
-                                failed=[r], covers=[r]))
+                                failed=[r], readers=[r]))
         return rows
 
     def _classified(self, b, cell, values):
         return self._row(b, cell['observer'], cell['side'], cell['physical'], cell['anchor'], cell['key'],
             expected=None, values=values, status=app.status_of(cell['classification']), reason=cell['classification'],
-            failed=[], covers=cell['readers'])
+            failed=[], readers=cell['readers'])
 
     def _compare(self, b, cell, expected, values, facts):
         if cell['classification'] != app.ANCHORED:
@@ -544,9 +580,9 @@ class AnchorTracker:
             failed, reason = sorted(values), 'ANCHOR_NO_EXPECTATION'
         return self._row(b, cell['observer'], cell['side'], cell['physical'], cell['anchor'], cell['key'],
             expected=expected, values=values, status='fail' if failed else 'ok', reason=reason, failed=failed,
-            covers=cell['readers'])
+            readers=cell['readers'])
 
-    def _row(self, b, observer, side, physical, anchor, key, *, expected, values, status, reason, failed, covers):
+    def _row(self, b, observer, side, physical, anchor, key, *, expected, values, status, reason, failed, readers):
         if anchor not in ANCHORS or status not in STATUSES:
             raise ValueError('unregistered anchor or status')
         row = dict(schema=records.SCHEMA_ANCHOR, source=self.source, case=self.case,
@@ -554,7 +590,7 @@ class AnchorTracker:
                    observer=observer, side=side, physical=physical,
                    role=None if observer is None else ('own' if side == observer else 'opponent'),
                    anchor=anchor, key=key, expected=expected, status=status, reason=reason,
-                   failed=sorted(failed), covers=sorted(covers))
+                   failed=sorted(failed), readers=sorted(readers))
         for r in records.READERS:
             row[r] = values.get(r)
         if self.corrupt is not None:

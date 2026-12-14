@@ -10,24 +10,25 @@ Nothing reads a reader's values. The anchor module (`a2_anchors.py`) emits exact
 the evaluator recomputes the same set from this module independently of the anchor code; the two must be equal.
 
 Classifications (only these; any other non-ok cell is a failure):
-  - `excluded` COPIED_SLOT: a PP cell whose move is a simulator copy (a `virtual` move slot: Transform, Mimic), now or
-    at an earlier boundary of this case (extension 1 item 5: copied slots only, never the Pokemon or its other slots);
-  - `excluded` PSEUDO_MOVE_NO_PP: an own action lane whose request move carries no `pp`/`maxpp` (recharge, Struggle,
-    a charge lock) (extension 1 item 7);
-  - `excluded` UNDETERMINED_POSSESSION: S-ITEM.possession of an opponent Pokemon no item of which was ever named on
+  - `excluded` copied_slot: a PP cell whose move is a simulator copy: a `virtual` move slot now (Transform, Mimic),
+    or, by the log, a move declared while its user was transformed or the move a Mimic copied (extension 1 item 5:
+    copied slots only, never the Pokemon or its other slots);
+  - `excluded` undetermined_possession: S-ITEM.possession of an opponent Pokemon no item of which was ever named on
     the public log and which carries no knocked-off mark (extension 1 item 5: possession only);
-  - `UNANCHORED_SIMULATOR` WAKE_KNOWN_CANDIDATE_SET: WAKE_KNOWN of an opponent asleep from Rest whose ability no
+  - `UNANCHORED_SIMULATOR` wake_known_candidate_set: WAKE_KNOWN of an opponent asleep from Rest whose ability no
     protocol line has revealed (extension 3 item 1). Deterministic WAKE_KNOWN cells ARE anchored: not asleep 0,
     induced sleep 0, own Rest 1, opponent Rest with a revealed ability 1;
-  - `NOT_REPRESENTED` READER_KEEPS_NO_MARK: S-ITEM.knocked for a reader whose capability manifest says it keeps no
+  - `NOT_REPRESENTED` reader_keeps_no_mark: S-ITEM.knocked for a reader whose capability manifest says it keeps no
     knocked-off mark (extension 3 item 2). Its possession, history and strip cells stay anchored.
+A request move without PP fields (recharge, Struggle, a charge lock; extension 1 item 7) is not a cell: there is no
+PP to compare, so it is skipped by rule, not excluded.
 
 Cells (role = the Pokemon's side relative to the observer):
   - S-PP.effective and S-PP.raw, key `move:<id>`: own role, every base move of every own Pokemon; opponent role,
     every base move of a publicly seen opponent that the log has declared for it (a `|move|` line naming it, called
     moves included), plus each declared move that is or was a copy (excluded);
-  - S-PP.own_fraction, key `lane:<i>:<id>`: every move of the seat's request when it has `active` and is not
-    `wait`/`forceSwitch`;
+  - S-PP.own_fraction, key `lane:<i>:<id>`: every move of the seat's request that carries pp and maxpp, when the
+    request has `active` and is not `wait`/`forceSwitch`;
   - S-ITEM.possession, .removed, .revealed (key `item`): every publicly seen opponent; S-ITEM.knocked the same, per
     reader by capability;
   - S-SLEEP.raw (key `carry`): every asleep own Pokemon and asleep seen opponent;
@@ -40,12 +41,12 @@ ANCHORS = ('S-PP.effective', 'S-PP.raw', 'S-PP.own_fraction', 'S-ITEM.possession
            'S-ITEM.revealed', 'S-SLEEP.raw', 'S-SLEEP.normalized')
 ANCHORED = 'anchored'
 CLASSIFICATIONS = {
-    'COPIED_SLOT': 'excluded',
-    'PSEUDO_MOVE_NO_PP': 'excluded',
-    'UNDETERMINED_POSSESSION': 'excluded',
-    'WAKE_KNOWN_CANDIDATE_SET': 'UNANCHORED_SIMULATOR',
-    'READER_KEEPS_NO_MARK': 'NOT_REPRESENTED',
+    'copied_slot': 'excluded',
+    'undetermined_possession': 'excluded',
+    'wake_known_candidate_set': 'UNANCHORED_SIMULATOR',
+    'reader_keeps_no_mark': 'NOT_REPRESENTED',
 }
+READERS = ('D', 'W', 'P')
 STATUSES = ('ok', 'fail', 'excluded', 'UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
 SLEEP_COLUMNS = ('SLEEP_TURNS', 'REST_SLEEP', 'WAKE_KNOWN')
 
@@ -201,6 +202,8 @@ def parse_events(lines, mons):
             out.append(('faint', subject))
         elif kind == '-transform':
             out.append(('transform', subject))
+        elif kind == '-start' and len(args) >= 3 and args[1] in ('Mimic', 'move: Mimic'):
+            out.append(('mimic', subject, move_key(args[2])))
         elif kind in ('-item', '-enditem') and len(args) >= 2:
             out.append(('item', subject, toid(args[1])))
             if toid(args[1]) == 'leppaberry':
@@ -239,12 +242,16 @@ class History:
         self.item_named = {}         # (side, physical) -> last item id named for it on the log
         self.ability_revealed = set()
         self.declared = {}           # (side, physical) -> set of move keys named by its |move| lines
-        self.ever_copied = {}        # (side, physical) -> move keys that were simulator copies at some boundary
+        self.ever_copied = {}        # (side, physical) -> moves declared while transformed, or copied by Mimic
+        self.transformed_now = set()
+        self.active = [None, None]
         self.mons = None
         self.events = []
 
     def update(self, b):
-        """Advance to boundary b; returns (mons, events of the step that ended at b)."""
+        """Advance to boundary b; returns (mons, events of the step that ended at b). Everything kept here is read
+        from the log, so a fresh History fed one boundary (whose log runs from the battle's start) equals one fed every
+        boundary in order."""
         if self.step is not None and b.step <= self.step:
             raise ValueError('boundaries must be observed in increasing step order')
         mons = map_mons(b.battle, b.physical_species)
@@ -260,19 +267,29 @@ class History:
             key = (m.side, m.physical)
             if ev[0] == 'arrive':
                 self.seen.add(key)
+                self.transformed_now = {k for k in self.transformed_now
+                                        if k[0] != m.side or k == key} - {key}
+                self.active[m.side] = key
+            elif ev[0] == 'faint':
+                self.transformed_now.discard(key)
+            elif ev[0] == 'transform':
+                self.transformed_now.add(key)
+            elif ev[0] == 'mimic':
+                self.ever_copied.setdefault(key, set()).add(ev[2])
             elif ev[0] == 'item':
                 self.item_named[key] = ev[2]
             elif ev[0] == 'ability':
                 self.ability_revealed.add(key)
             elif ev[0] == 'move' and ev[2] != 'struggle':
                 self.declared.setdefault(key, set()).add(ev[2])
-        for side in range(2):
-            for m in mons[side]:
-                copied = m.slots()[1]
-                if copied:
-                    self.ever_copied.setdefault((side, m.physical), set()).update(copied)
+                if key in self.transformed_now:
+                    self.ever_copied.setdefault(key, set()).add(ev[2])
         self.mons, self.events, self.step = mons, events, b.step
         return mons, events
+
+    def copied(self, m):
+        """Move keys that are or were simulator copies for m: its virtual slots now, plus the log's copies."""
+        return m.slots()[1] | self.ever_copied.get((m.side, m.physical), set())
 
     def determined(self, m):
         """Possession is publicly determined: an item of this Pokemon was named on the log, or it carries the
@@ -298,14 +315,14 @@ def wake_known(history, m, role):
         return ANCHORED, 1.0
     if (m.side, m.physical) in history.ability_revealed:
         return ANCHORED, 1.0
-    return 'WAKE_KNOWN_CANDIDATE_SET', None
+    return 'wake_known_candidate_set', None
 
 
 def pseudo_move(request_move):
     return not isinstance(request_move.get('pp'), (int, float)) or not request_move.get('maxpp')
 
 
-def cells(history, b, capabilities, readers):
+def cells(history, b, capabilities, readers=READERS):
     """Every cell of boundary b (after history.update(b)): dicts with observer, side, physical, role, anchor, key,
     classification (ANCHORED or a CLASSIFICATIONS reason) and the readers it covers."""
     mons = history.mons
@@ -325,13 +342,13 @@ def cells(history, b, capabilities, readers):
                 # S-PP
                 base, copied = m.slots()
                 base_ids = {move_key(ms.get('id')) for ms in base}
-                ever = history.ever_copied.get(key, set()) | copied
+                ever = history.copied(m)
                 if role == 'own':
                     ids = set(base_ids) | copied
                 else:
                     ids = history.declared.get(key, set()) & (base_ids | ever)
                 for mk in sorted(ids):
-                    cls = 'COPIED_SLOT' if (mk in copied or (mk in ever and mk not in base_ids)) else ANCHORED
+                    cls = 'copied_slot' if (mk in copied or (mk in ever and mk not in base_ids)) else ANCHORED
                     add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls)
                     add(observer, side, m.physical, 'S-PP.raw', 'move:' + mk, cls)
                 # S-SLEEP
@@ -343,22 +360,24 @@ def cells(history, b, capabilities, readers):
                 # S-ITEM (opponent only)
                 if role == 'opponent':
                     add(observer, side, m.physical, 'S-ITEM.possession', 'item',
-                        ANCHORED if history.determined(m) else 'UNDETERMINED_POSSESSION')
+                        ANCHORED if history.determined(m) else 'undetermined_possession')
                     add(observer, side, m.physical, 'S-ITEM.removed', 'item')
                     keep = tuple(r for r in readers if keeps_mark(capabilities, r))
                     lack = tuple(r for r in readers if not keeps_mark(capabilities, r))
                     if keep:
                         add(observer, side, m.physical, 'S-ITEM.knocked', 'item', ANCHORED, keep)
                     if lack:
-                        add(observer, side, m.physical, 'S-ITEM.knocked', 'item', 'READER_KEEPS_NO_MARK', lack)
+                        add(observer, side, m.physical, 'S-ITEM.knocked', 'item', 'reader_keeps_no_mark', lack)
                     add(observer, side, m.physical, 'S-ITEM.revealed', 'item')
         request = b.requests[observer] if b.requests else None
         if request and not request.get('wait') and not request.get('forceSwitch') and request.get('active'):
             active = next((m for m in mons[observer] if m.active), None)
             copied = active.slots()[1] if active is not None else set()
             for lane, mv in enumerate(request['active'][0].get('moves') or []):
+                if pseudo_move(mv):
+                    continue        # no PP field: skipped by rule (extension 1 item 7), not a cell
                 mk = move_key(mv.get('id') or mv.get('move'))
-                cls = 'PSEUDO_MOVE_NO_PP' if pseudo_move(mv) else 'COPIED_SLOT' if mk in copied else ANCHORED
+                cls = 'copied_slot' if mk in copied else ANCHORED
                 add(observer, observer, active.physical if active is not None else None, 'S-PP.own_fraction',
                     f'lane:{lane}:{mk}', cls)
     return out
@@ -367,3 +386,32 @@ def cells(history, b, capabilities, readers):
 def status_of(classification):
     """The anchor row status of a classified cell."""
     return CLASSIFICATIONS[classification]
+
+
+def enumerate_cells(boundary, capabilities):
+    """The evaluator's entry point: every CLASSIFIED cell of ONE boundary (the JSON form of a2_records.Boundary, or the
+    Boundary itself), as [{observer, side, physical, anchor, key, reader, reason, status}], one per reader. Pure in
+    the boundary: its serialized battle carries the simulator log from the battle's start."""
+    if isinstance(boundary, dict):
+        boundary = _BoundaryView(boundary)
+    history = History()
+    history.update(boundary)
+    out = []
+    for c in cells(history, boundary, capabilities):
+        if c['classification'] == ANCHORED:
+            continue
+        for reader in c['readers']:
+            out.append(dict(observer=c['observer'], side=c['side'], physical=c['physical'], anchor=c['anchor'],
+                            key=c['key'], reader=reader, reason=c['classification'],
+                            status=status_of(c['classification'])))
+    return out
+
+
+class _BoundaryView:
+    """Attribute access over a Boundary's JSON form (only the simulator-side fields are read)."""
+
+    def __init__(self, d):
+        self.step = d['step']
+        self.battle = d['battle']
+        self.requests = tuple(d.get('requests') or (None, None))
+        self.physical_species = tuple(tuple(x) for x in d['physical_species'])

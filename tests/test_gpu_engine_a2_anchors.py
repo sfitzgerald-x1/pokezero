@@ -259,9 +259,11 @@ class SleepAnchorTests(unittest.TestCase):
         self.assertEqual(tracker.identity_failures, 0)
         self.assertFalse(fails(rows), fails(rows)[:3])
         raw = [r for r in rows if r['anchor'] == 'S-SLEEP.raw' and r['side'] == 1 and r['physical'] == 0]
-        self.assertEqual([r['expected'][0] for r in raw if r['observer'] == 0], [1, 2, 1])
-        # the bench value changes at the departure boundary itself, before any re-entry
-        self.assertEqual([r['expected'] for r in raw if r['step'] == 3], [[1, 0, False], [1, 0, False]])
+        self.assertEqual([r['expected']['count'] for r in raw if r['observer'] == 0], [1, 2, 1])
+        # the bench value changes at the departure boundary itself, before any re-entry; timer units net of the refund
+        last = [r['expected'] for r in raw if r['step'] == 3]
+        self.assertEqual([(e['count'], e['skipped'], e['rest'], e['sleep.attempts'], e['sleep.units']) for e in last],
+                         [(1, 0, False, 2, 1), (1, 0, False, 2, 1)])
 
     def test_drag_out_refund(self):
         bt, bs, _ = self._case(drag=True)
@@ -290,7 +292,7 @@ class SleepAnchorTests(unittest.TestCase):
         own = [r for r in wake if r['role'] == 'own']
         opp = [r for r in wake if r['role'] == 'opponent']
         self.assertTrue(own and all(r['status'] == 'ok' and r['expected'] == 1.0 for r in own))
-        self.assertTrue(opp and all(r['status'] == 'UNANCHORED_SIMULATOR' and r['reason'] == 'WAKE_KNOWN_CANDIDATE_SET'
+        self.assertTrue(opp and all(r['status'] == 'UNANCHORED_SIMULATOR' and r['reason'] == 'wake_known_candidate_set'
                                     for r in opp))
 
     def test_revealed_ability_rest_is_anchored(self):
@@ -464,10 +466,43 @@ class PPAnchorTests(unittest.TestCase):
             out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
         rows, _ = self._rows(out)
         copied = [r for r in rows if r['key'] == 'move:bodyslam' and r['side'] == 0]
-        self.assertTrue(copied and all(r['status'] == 'excluded' and r['reason'] == 'COPIED_SLOT' for r in copied))
+        self.assertTrue(copied and all(r['status'] == 'excluded' and r['reason'] == 'copied_slot' for r in copied))
         self.assertEqual([r['failed'] for r in rows if r['reason'] == 'READER_OVER_DECLARES_COPIED'], [['W']])
         # the Pokemon's other slot stays anchored
         self.assertTrue([r for r in rows if r['key'] == 'move:transform' and r['status'] == 'ok' and r['observer'] == 1])
+
+    def test_restored_slots_after_transform_revert(self):
+        """Ditto transforms, uses the copied Body Slam, then leaves: moveSlots are restored (baseMoveSlots no longer
+        serialized). The move declared while transformed stays a copied slot by the log; Transform stays anchored."""
+        bt = Battle([dict(species='ditto', moves=[('transform', 16, 16, 'normal')]),
+                     dict(species='blissey', moves=[('softboiled', 16, 16, 'self')])],
+                    [dict(species='snorlax', moves=[('bodyslam', 24, 24, 'normal')])])
+        bt.switch(0, 0)
+        bt.switch(1, 0)
+        bs = [bt.boundary()]
+        D = bt.m(0, 0)
+        bt.lines(f'|move|{bt.name(0, 0)}|Transform|{bt.name(1, 0)}', f'|-transform|{bt.name(0, 0)}|{bt.name(1, 0)}')
+        D['moveSlots'][0]['pp'] -= 1
+        D['baseMoveSlots'] = copy.deepcopy(D['moveSlots'])
+        D['moveSlots'] = [{'id': 'bodyslam', 'move': 'bodyslam', 'pp': 5, 'maxpp': 5, 'target': 'normal', 'virtual': True}]
+        D['transformed'] = True
+        bs.append(bt.boundary())
+        bt.lines(f'|move|{bt.name(0, 0)}|Body Slam|{bt.name(1, 0)}')
+        D['moveSlots'][0]['pp'] -= 1
+        bs.append(bt.boundary())
+        bt.switch(0, 1)
+        D['moveSlots'] = D.pop('baseMoveSlots')
+        D['transformed'] = False
+        bs.append(bt.boundary())
+        history = app.History()
+        for b in bs:
+            history.update(b)
+        cells = {(c['observer'], c['anchor'], c['key']): c['classification']
+                 for c in app.cells(history, bs[-1], NO_MARK) if c['side'] == 0 and c['physical'] == 0}
+        self.assertEqual(cells[(1, 'S-PP.raw', 'move:bodyslam')], 'copied_slot')
+        self.assertEqual(cells[(1, 'S-PP.raw', 'move:transform')], app.ANCHORED)
+        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK),
+                         [c for b in bs[-1:] for c in app.enumerate_cells(b, NO_MARK)])
 
     def test_own_fraction_pseudo_moves_skipped_by_rule(self):
         bt, bs, dc = pp_case(sleep_talk_pp=10)
@@ -484,8 +519,7 @@ class PPAnchorTests(unittest.TestCase):
         bs[1] = b._replace(requests=(req2, req), facts=facts)
         rows, _ = self._rows(bs)
         lanes = [r for r in rows if r['anchor'] == 'S-PP.own_fraction']
-        self.assertEqual([(r['observer'], r['status'], r['reason']) for r in lanes if r['observer'] == 1],
-                         [(1, 'excluded', 'PSEUDO_MOVE_NO_PP')])
+        self.assertEqual([r for r in lanes if r['observer'] == 1], [])     # no PP field: not a cell
         self.assertEqual(sorted((r['key'], r['status'], tuple(r['failed'])) for r in lanes if r['observer'] == 0),
                          [('lane:0:sleeptalk', 'fail', ('D',)), ('lane:1:bodyslam', 'ok', ())])
 
@@ -587,7 +621,7 @@ class ItemAnchorTests(unittest.TestCase):
             self.assertEqual([(r['step'], r['status'], (r['expected'] or {}).get('held')) for r in poss],
                              [(0, 'excluded', None), (1, 'ok', False), (2, 'ok', True), (3, 'ok', True), (4, 'ok', False)])
             knocked = self._h(rows, 'S-ITEM.knocked')
-            self.assertTrue(all(r['status'] == 'NOT_REPRESENTED' and r['reason'] == 'READER_KEEPS_NO_MARK' for r in knocked))
+            self.assertTrue(all(r['status'] == 'NOT_REPRESENTED' and r['reason'] == 'reader_keeps_no_mark' for r in knocked))
             self.assertEqual([r['expected'] for r in self._h(rows, 'S-ITEM.revealed')],
                              ['', 'leftovers', 'choiceband', 'choiceband', 'choiceband'])
 
@@ -603,8 +637,8 @@ class ItemAnchorTests(unittest.TestCase):
         bt, bs, dc = item_case()
         rows, _ = self._rows(item_facts(bt, bs, dc, knocked=('D',)), capabilities=MARK_D)
         knocked = self._h(rows, 'S-ITEM.knocked')
-        self.assertTrue([r for r in knocked if r['status'] == 'ok' and r['covers'] == ['D']])
-        self.assertTrue([r for r in knocked if r['status'] == 'NOT_REPRESENTED' and r['covers'] == ['P', 'W']])
+        self.assertTrue([r for r in knocked if r['status'] == 'ok' and r['readers'] == ['D']])
+        self.assertTrue([r for r in knocked if r['status'] == 'NOT_REPRESENTED' and r['readers'] == ['P', 'W']])
         # a reader whose manifest says "no mark" but that exposes one is a capability mismatch
         rows, _ = self._rows(item_facts(bt, bs, dc, knocked=('D', 'W')), capabilities=MARK_D)
         self.assertTrue([r for r in rows if r['reason'] == 'CAPABILITY_MANIFEST_MISMATCH' and r['failed'] == ['W']])
@@ -650,7 +684,7 @@ class ApplicabilityTests(unittest.TestCase):
         for b in bs:
             for r in tracker.observe(b):
                 if r['status'] not in ('ok', 'fail'):
-                    for reader in r['covers']:
+                    for reader in r['readers']:
                         reported.add((b.step, r['observer'], r['side'], r['physical'], r['anchor'], r['key'], reader,
                                       r['status'], r['reason']))
             history.update(b)
@@ -661,10 +695,19 @@ class ApplicabilityTests(unittest.TestCase):
                                       app.status_of(c['classification']), c['classification']))
         self.assertTrue(expected)
         self.assertEqual(reported, expected)
+        # the evaluator's entry point, one boundary at a time on the JSON form, gives the same set
+        from gpu_engine.a2_records import to_jsonable
+        alone = set()
+        for b in bs:
+            for c in app.enumerate_cells(json.loads(json.dumps(to_jsonable(b))), NO_MARK):
+                alone.add((b.step, c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['reader'],
+                           c['status'], c['reason']))
+        self.assertEqual(alone, expected)
 
     def test_classifications_are_only_the_registered_ones(self):
-        self.assertEqual(set(app.CLASSIFICATIONS), {'COPIED_SLOT', 'PSEUDO_MOVE_NO_PP', 'UNDETERMINED_POSSESSION',
-                                                    'WAKE_KNOWN_CANDIDATE_SET', 'READER_KEEPS_NO_MARK'})
+        self.assertEqual(app.CLASSIFICATIONS, {'copied_slot': 'excluded', 'undetermined_possession': 'excluded',
+                                               'wake_known_candidate_set': 'UNANCHORED_SIMULATOR',
+                                               'reader_keeps_no_mark': 'NOT_REPRESENTED'})
 
     def test_side_ident_is_not_a_pokemon(self):
         self.assertIsNone(app.ident('p1: someone'))
