@@ -1291,6 +1291,8 @@ def main(argv=None):
     p.add_argument('--workers', type=int, default=1)
     p.add_argument('--anchors', action='store_true', help='run the simulator-truth anchors on every boundary')
     p.add_argument('--capabilities', default=None, help='reader capability manifest (JSON) the anchors require')
+    p.add_argument('--anchor-corrupt', default=None, help='a deliberately corrupted anchor extraction (control run; '
+                   'one per process, names in a2_anchors.CORRUPTIONS)')
     p.add_argument('--execution', default='eager', choices=('eager', 'compiled'),
                    help='eager (default; CPU): every jitted function op by op; compiled: on an accelerator')
     p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
@@ -1354,8 +1356,9 @@ def main(argv=None):
         from . import a2_anchors, a2_anchors_more
         source = 'bridge' if case.startswith('pair:') else 'witness'
         capabilities = json.loads(Path(a.capabilities).read_text()) if a.capabilities else None
+        extra = {} if a.anchor_corrupt is None else dict(corrupt=a.anchor_corrupt)
         return [a2_anchors.AnchorTracker(case, manifest, capabilities=capabilities, source=source, fault=a.fault,
-                                         source_tree=source_tree),
+                                         source_tree=source_tree, **extra),
                 a2_anchors_more.MoreAnchorTracker(case, manifest, fault=a.fault, source_tree=source_tree)]
 
     def flush_boundaries(observer):
@@ -1438,7 +1441,8 @@ def main(argv=None):
     finally:
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
-            kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree),
+            kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
+            corrupt=a.anchor_corrupt),
             indent=1, sort_keys=True) + '\n')
     header.update(finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
