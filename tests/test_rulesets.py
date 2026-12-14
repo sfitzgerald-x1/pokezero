@@ -1,14 +1,16 @@
 """Rule sets (pokezero.rulesets) and their opponent facts (pokezero.ruleset_opponents).
 
 Oracles independent of the modules under test:
-- The December rule set's and its Foul Play record's canonical bytes and sha256 are written out here, pinned before the
-  modules existed.
+- Each record's canonical bytes and sha256 are written out here: the December rule set and its Foul Play record were
+  pinned before the modules existed; the April bytes are spelled out from its values.
 - The April record's compiled simulator tree is the one the repository's own simulator certification records for the
   champion's Showdown revision (gpu_engine/move_proofs), read here from that file.
-- The December mechanics revision is not declarable on this tree yet; tests register it the way the declared-binding
-  tests register a stand-in revision (mechanics_revision.DECLARABLE patched), never by editing the registry.
+- The December mechanics revision is registered for a test the way the declared-binding tests register a stand-in
+  revision (mechanics_revision.DECLARABLE patched), never by editing the registry. Refusals that need it undeclarable
+  run under an explicitly empty registration; live tests hold whatever the real registry contains.
 """
 import ast
+import gc
 import hashlib
 import inspect
 import json
@@ -35,21 +37,51 @@ DECEMBER_BYTES = (b'{"format":"gen3randombattle","mechanics_revision":"24c80eefd
                   b'"simulator_compiled_tree_sha256":"291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059",'
                   b'"team_builder":"gpu_engine/regenerate_packed.cjs"}')
 DECEMBER_SHA256 = '7bcd4519f40ff51e5f33ddc066e51526c146bdd8d9aecb791e933cd6d6c26d28'
-FOULPLAY_BYTES = (b'{"opponent":"foulplay","ruleset":"gen3rb-2026-12","schema":"pokezero.ruleset_opponent.v1",'
+APRIL_BYTES = (b'{"format":"gen3randombattle","mechanics_revision":null,"name":"gen3rb-2026-04","schema":"pokezero.ruleset.v1",'
+               b'"set_source":null,"simulator_compiled_tree_sha256":'
+               b'"d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01",'
+               b'"team_builder":"gpu_engine/regenerate_packed.cjs"}')
+APRIL_SHA256 = '2346a67aec018d907c17578f092fed68763c43e071e623a9d1003de2587bcd5e'
+FOULPLAY_BYTES = (b'{"opponent":"foulplay","revision":1,"ruleset":"gen3rb-2026-12","schema":"pokezero.ruleset_opponent.v2",'
                   b'"set_prediction_file_bytes":87194,'
                   b'"set_prediction_file_sha256":"29d2047e869b05d083cee48716fe8bb5ac14a925c8f7cfc6aa3d7143562a4302"}')
-FOULPLAY_SHA256 = '67f874f0b407cdd78506f76f9838c9fa4f26134ff58cebef8fb26ef114fc91b3'
+FOULPLAY_SHA256 = '228f2955551af1b672825e02e91f439e8ea9dc5073f73cd0b9ac19620fbf5e54'
+FOULPLAY_KEY = (DEC, 'foulplay', 1)
 APRIL_RECORD = dict(name=APRIL, format='gen3randombattle', set_source=None, mechanics_revision=None,
                     simulator_compiled_tree_sha256='d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01',
                     team_builder='gpu_engine/regenerate_packed.cjs')
+# A well-shaped different value for every field of each record (each passes the field's grammar where it can).
+RULESET_SUBSTITUTES = {'name': 'gen3rb-2026-13', 'format': 'gen3ou', 'set_source': 'sets-00000000',
+                       'mechanics_revision': OTHER_REV, 'simulator_compiled_tree_sha256': '0' * 64,
+                       'team_builder': 'gpu_engine/other.cjs'}
+OPPONENT_SUBSTITUTES = {'opponent': 'other', 'ruleset': APRIL, 'revision': 2, 'set_prediction_file_sha256': '0' * 64,
+                        'set_prediction_file_bytes': 1}
 
 
 def _registered(*revisions):
+    """A stand-in registration: exactly these revisions are declarable (none: an explicitly empty registry)."""
     return mock.patch.object(mechanics_revision, 'DECLARABLE', tuple(revisions))
 
 
 def _canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()
+
+
+def _view_record(name):
+    return rulesets.RULESETS[name]
+
+
+class Hostile(str):
+    """A str subclass whose comparison, hashing and every text conversion raise."""
+    def _boom(self, *args, **kwargs):
+        raise RuntimeError('a hostile value was used')
+    __eq__ = __ne__ = __hash__ = __str__ = __repr__ = __format__ = _boom
+
+
+class HostileInt(int):
+    def _boom(self, *args, **kwargs):
+        raise RuntimeError('a hostile value was used')
+    __eq__ = __ne__ = __hash__ = __str__ = __repr__ = __format__ = __index__ = _boom
 
 
 class RefusalAssertions(unittest.TestCase):
@@ -63,22 +95,46 @@ class RefusalAssertions(unittest.TestCase):
                     self.assertIn(text, str(caught))
                 return
             except Exception as other:   # noqa: BLE001 - the point of the test
-                self.fail(f'{label}: raised {type(other).__name__}, not {error.__name__}: {other}')
-            self.fail(f'{label}: returned {value!r} instead of refusing')
+                self.fail(f'{label}: raised {type(other).__name__}, not {error.__name__}')
+            self.fail(f'{label}: returned a {type(value).__name__} instead of refusing')
+
+    def every_lookup(self):
+        """Every lookup of both modules, under a registration that makes December usable."""
+        return {'get April': lambda: rulesets.get(APRIL), 'get December': lambda: rulesets.get(DEC),
+                'of April': lambda: rulesets.of(None, None), 'of December': lambda: rulesets.of(DEC_SETS, DEC_REV),
+                'opponent_world': lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY)}
+
+    def assert_every_lookup_refused(self, label):
+        with _registered(DEC_REV):
+            for lookup, call in self.every_lookup().items():
+                error = RuleSetOpponentError if lookup == 'opponent_world' else RuleSetError
+                self.assert_refused(f'{label}: {lookup}', call, error=error)
+
+    def assert_every_lookup_pinned(self, label):
+        """Every lookup returns exactly the pinned bytes (independent literals above)."""
+        with _registered(DEC_REV):
+            for lookup, expected in (('get April', APRIL_BYTES), ('of April', APRIL_BYTES), ('get December', DECEMBER_BYTES),
+                                     ('of December', DECEMBER_BYTES), ('opponent_world', FOULPLAY_BYTES)):
+                with self.subTest(case=f'{label}: {lookup}'):
+                    self.assertEqual(_canonical(self.every_lookup()[lookup]().identity()), expected)
 
 
-class RegisteredValueTests(unittest.TestCase):
+class RegisteredValueTests(RefusalAssertions):
     def test_the_december_record_reproduces_its_pinned_bytes(self):
-        record = rulesets.RULESETS[DEC]
-        self.assertEqual(_canonical(record.identity()), DECEMBER_BYTES)
         self.assertEqual(hashlib.sha256(DECEMBER_BYTES).hexdigest(), DECEMBER_SHA256)
-        self.assertEqual(record.sha256, DECEMBER_SHA256)
+        self.assertEqual(len(DECEMBER_BYTES), 327)
+        self.assertEqual(_canonical(_view_record(DEC).identity()), DECEMBER_BYTES)
+        self.assertEqual(_view_record(DEC).sha256, DECEMBER_SHA256)
         with _registered(DEC_REV):
             self.assertEqual(_canonical(rulesets.get(DEC).identity()), DECEMBER_BYTES)
+            self.assertEqual(rulesets.of(DEC_SETS, DEC_REV).sha256, DECEMBER_SHA256)
 
     def test_the_april_record_is_the_champions_world(self):
-        record = rulesets.RULESETS[APRIL]
-        self.assertEqual(record.identity(), dict(APRIL_RECORD, schema='pokezero.ruleset.v1'))
+        self.assertEqual(hashlib.sha256(APRIL_BYTES).hexdigest(), APRIL_SHA256)
+        self.assertEqual(_canonical(dict(APRIL_RECORD, schema='pokezero.ruleset.v1')), APRIL_BYTES)
+        record = rulesets.get(APRIL)
+        self.assertEqual(_canonical(record.identity()), APRIL_BYTES)
+        self.assertEqual(record.sha256, APRIL_SHA256)
         proof = json.loads((REPO / 'gpu_engine/move_proofs/swift.json').read_text())['provenance']['simulator']
         self.assertEqual(proof['showdown_commit'], CHAMPION_REV)
         self.assertEqual(proof['showdown_commit'], mechanics_revision.champion_revision())
@@ -93,34 +149,49 @@ class RegisteredValueTests(unittest.TestCase):
                 self.assertTrue((REPO / record.team_builder).is_file())
 
     def test_the_december_pair_is_the_declared_lineage_and_revision(self):
-        record = rulesets.RULESETS[DEC]
+        record = _view_record(DEC)
         self.assertEqual((record.set_source, record.mechanics_revision), (DEC_SETS, DEC_REV))
         self.assertEqual(set_source.lineage(DEC_SETS).pin, DEC_SETS)
+
+    def test_december_follows_the_live_registration_whatever_it_holds(self):
+        # No stub: this holds before and after the engine registers the revision.
+        if any(revision == DEC_REV for revision in mechanics_revision.DECLARABLE):
+            self.assertEqual(_canonical(rulesets.get(DEC).identity()), DECEMBER_BYTES)
+            self.assertEqual(_canonical(rulesets.of(DEC_SETS, DEC_REV).identity()), DECEMBER_BYTES)
+            self.assertEqual(_canonical(ruleset_opponents.opponent_world(*FOULPLAY_KEY).identity()), FOULPLAY_BYTES)
+        else:
+            self.assert_refused('get', lambda: rulesets.get(DEC), text=f"rule set '{DEC}' is registered but not usable")
+            self.assert_refused('of', lambda: rulesets.of(DEC_SETS, DEC_REV), text=f"rule set '{DEC}'")
+            self.assert_refused('opponent_world', lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                error=RuleSetOpponentError, text=f"rule set '{DEC}'")
+        self.assertEqual(_canonical(rulesets.of(None, None).identity()), APRIL_BYTES)
 
 
 class LookupTests(RefusalAssertions):
     def test_the_undeclared_pair_is_april(self):
-        self.assertIs(rulesets.of(None, None), rulesets.RULESETS[APRIL])
-        self.assertIs(rulesets.get(APRIL), rulesets.RULESETS[APRIL])
-        with _registered(DEC_REV):
-            self.assertIs(rulesets.of(None, None), rulesets.RULESETS[APRIL])
+        self.assertEqual(_canonical(rulesets.of(None, None).identity()), APRIL_BYTES)
+        for revisions in ((), (DEC_REV,)):
+            with _registered(*revisions):
+                self.assertEqual(rulesets.of(None, None), rulesets.get(APRIL))
 
     def test_every_record_is_found_by_its_own_pair_once_its_revision_is_declarable(self):
         with _registered(DEC_REV):
             for name, record in rulesets.RULESETS.items():
                 with self.subTest(name=name):
-                    self.assertIs(rulesets.of(record.set_source, record.mechanics_revision), record)
-                    self.assertIs(rulesets.get(name), record)
+                    self.assertEqual(rulesets.of(record.set_source, record.mechanics_revision), record)
+                    self.assertEqual(rulesets.get(name), record)
                     mechanics_revision.require_supported(record.set_source, record.mechanics_revision, context='unit')
 
-    def test_december_is_refused_by_name_until_its_revision_is_declarable(self):
-        self.assertEqual(mechanics_revision.DECLARABLE, ())
-        self.assert_refused('get', lambda: rulesets.get(DEC), text=f"rule set '{DEC}' is registered but not usable")
-        self.assert_refused('of', lambda: rulesets.of(DEC_SETS, DEC_REV), text='the declared pair is not admitted')
+    def test_december_is_refused_naming_it_while_its_revision_is_not_declarable(self):
+        with _registered():
+            self.assert_refused('get', lambda: rulesets.get(DEC), text=f"rule set '{DEC}' is registered but not usable")
+            self.assert_refused('of', lambda: rulesets.of(DEC_SETS, DEC_REV),
+                                text=f"rule set '{DEC}' is registered but not usable")
 
     def test_a_pair_with_no_record_is_refused_by_name(self):
-        self.assert_refused('December sets on the champion mechanics', lambda: rulesets.of(DEC_SETS, None),
-                            text=f"no rule set for set source '{DEC_SETS}' on mechanics revision the champion's")
+        with _registered():
+            self.assert_refused('December sets on the champion mechanics', lambda: rulesets.of(DEC_SETS, None),
+                                text=f"no rule set for set source '{DEC_SETS}' on mechanics revision the champion's")
         with _registered(DEC_REV, OTHER_REV):
             self.assert_refused('a declarable revision with no record', lambda: rulesets.of(DEC_SETS, OTHER_REV),
                                 text=f"no rule set for set source '{DEC_SETS}' on mechanics revision {OTHER_REV}")
@@ -139,7 +210,14 @@ class LookupTests(RefusalAssertions):
     def test_an_unknown_name_is_refused(self):
         for label, name in (('a later name', 'gen3rb-2027-01'), ('a str-like name', UserString(APRIL)),
                             ('bytes', APRIL.encode()), ('None', None), ('a list', [APRIL]), ('a pin', DEC_SETS)):
-            self.assert_refused(label, lambda: rulesets.get(name), text='no rule set named')
+            self.assert_refused(label, lambda: rulesets.get(name))
+        self.assert_refused('a later name, by name', lambda: rulesets.get('gen3rb-2027-01'), text='no rule set named')
+
+    def test_each_lookup_returns_a_fresh_record_not_the_views(self):
+        first, second = rulesets.get(APRIL), rulesets.get(APRIL)
+        self.assertIsNot(first, second)
+        self.assertIsNot(first, rulesets.RULESETS[APRIL])
+        self.assertIs(type(first), RuleSet)
 
     def test_lookups_change_no_other_registry(self):
         lineages, declarable = set_source.LINEAGES, mechanics_revision.DECLARABLE
@@ -160,37 +238,57 @@ class LookupTests(RefusalAssertions):
                              (DEC_SETS, DEC_REV, DEC_REV))
 
 
+class HostileInputTests(RefusalAssertions):
+    def test_a_raising_str_subclass_is_refused_cleanly_by_every_lookup(self):
+        calls = {'get': lambda: rulesets.get(Hostile(APRIL)),
+                 'of (set source)': lambda: rulesets.of(Hostile(DEC_SETS), DEC_REV),
+                 'of (revision)': lambda: rulesets.of(None, Hostile(DEC_REV)),
+                 'of (both)': lambda: rulesets.of(Hostile(DEC_SETS), Hostile(DEC_REV)),
+                 'opponent_world (rule set)': lambda: ruleset_opponents.opponent_world(Hostile(DEC), 'foulplay', 1),
+                 'opponent_world (opponent)': lambda: ruleset_opponents.opponent_world(DEC, Hostile('foulplay'), 1),
+                 'opponent_world (revision)': lambda: ruleset_opponents.opponent_world(DEC, 'foulplay', HostileInt(1))}
+        with _registered(DEC_REV):
+            for label, call in calls.items():
+                error = RuleSetOpponentError if label.startswith('opponent_world') else RuleSetError
+                self.assert_refused(label, call, error=error)
+
+    def test_a_bool_or_float_revision_is_refused(self):
+        with _registered(DEC_REV):
+            for label, revision in (('a bool', True), ('a float', 1.0), ('a str', '1')):
+                self.assert_refused(label, lambda: ruleset_opponents.opponent_world(DEC, 'foulplay', revision),
+                                    error=RuleSetOpponentError)
+
+
 class ImmutableRecordTests(RefusalAssertions):
     def setUp(self):
-        self.record = rulesets.RULESETS[DEC]
+        self.record = rulesets.get(APRIL)
         self.values = tuple(self.record)
 
     def tearDown(self):
-        self.assertEqual(tuple(rulesets.RULESETS[DEC]), self.values)
-        self.assertEqual(rulesets.RULESETS[DEC].sha256, DECEMBER_SHA256)
+        self.assertEqual(tuple(self.record), self.values)
+        self.assert_every_lookup_pinned('after the test')
 
     def test_no_shared_reference_can_change_it(self):
         with self.assertRaises(TypeError):
-            vars(self.record).update(set_source=None)
+            vars(self.record).update(set_source='x')
         with self.assertRaises(AttributeError):
-            self.record.set_source = None
+            self.record.set_source = 'x'
         with self.assertRaises(AttributeError):
-            object.__setattr__(self.record, 'set_source', None)
+            object.__setattr__(self.record, 'set_source', 'x')
         with self.assertRaises(TypeError):
-            self.record[2] = None
+            self.record[2] = 'x'
         try:
             self.record.__init__(*(['x'] * len(self.values)))
         except TypeError:
             pass
 
-    def test_a_registered_name_cannot_be_overridden_or_added(self):
+    def test_the_views_cannot_be_assigned_through(self):
         for target, key in ((rulesets.RULESETS, DEC), (rulesets.RULESETS, 'gen3rb-2027-01'),
-                            (ruleset_opponents.OPPONENT_WORLDS, DEC), (ruleset_opponents.OPPONENT_WORLDS[DEC], 'foulplay')):
+                            (ruleset_opponents.OPPONENT_WORLDS, FOULPLAY_KEY)):
             with self.subTest(key=key), self.assertRaises(TypeError):
                 target[key] = self.record
         with self.assertRaises(AttributeError):
             rulesets.RULESETS.update({})
-        # No public function adds or replaces an entry: AdversaryTests lists every public callable (get and of only).
 
     def test_an_omitted_field_fails(self):
         fields = dict(APRIL_RECORD)
@@ -199,13 +297,175 @@ class ImmutableRecordTests(RefusalAssertions):
             RuleSet(**fields)
 
 
-def _good_records():
-    return rulesets.RULESETS[APRIL], rulesets.RULESETS[DEC]
+class ClassShadowingTests(RefusalAssertions):
+    """A class attribute shadowing a field (or anything added to, replaced on or removed from the record class) makes
+    every lookup and every record method refuse; nothing reads a shadowed value."""
+    def tearDown(self):
+        self.assert_every_lookup_pinned('after the patch is undone')
+
+    def test_the_reviewers_attacks(self):
+        with mock.patch.object(RuleSet, 'team_builder', 'other.cjs'):
+            self.assert_every_lookup_refused('RuleSet.team_builder shadowed')
+            self.assert_refused('identity', lambda: _view_record(APRIL).identity())
+        with mock.patch.object(OpponentWorld, 'set_prediction_file_bytes', 1):
+            self.assert_refused('opponent_world', lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                error=RuleSetOpponentError)
+            self.assert_refused('identity', lambda: ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY].identity(),
+                                error=RuleSetOpponentError)
+
+    def test_every_field_of_both_records_shadowed(self):
+        for record_class, substitutes, error in ((RuleSet, RULESET_SUBSTITUTES, RuleSetError),
+                                                 (OpponentWorld, OPPONENT_SUBSTITUTES, RuleSetOpponentError)):
+            view = _view_record(DEC) if record_class is RuleSet else ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY]
+            self.assertEqual(set(substitutes), set(record_class._fields))
+            for field, value in substitutes.items():
+                with mock.patch.object(record_class, field, value):
+                    with _registered(DEC_REV):
+                        self.assert_refused(f'{record_class.__name__}.{field}: opponent_world',
+                                            lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY), error=RuleSetOpponentError)
+                        if record_class is RuleSet:
+                            for lookup in ('get April', 'get December', 'of April', 'of December'):
+                                self.assert_refused(f'RuleSet.{field}: {lookup}', self.every_lookup()[lookup])
+                    for method, call in (('identity', lambda r: r.identity()), ('sha256', lambda r: r.sha256),
+                                         ('hash', hash), ('==', lambda r: r == r)):
+                        self.assert_refused(f'{record_class.__name__}.{field}: {method}', lambda: call(view), error=error)
+
+    def test_a_replaced_method_or_an_added_attribute(self):
+        for label, patch in (('identity replaced', mock.patch.object(RuleSet, 'identity', lambda self: {})),
+                             ('sha256 replaced', mock.patch.object(RuleSet, 'sha256', APRIL_SHA256)),
+                             ('an attribute added', mock.patch.object(RuleSet, 'extra', 1, create=True)),
+                             ('_fields replaced', mock.patch.object(RuleSet, '_fields', ('name',)))):
+            with patch:
+                self.assert_every_lookup_refused(label)
+
+
+class TrustedBaselineTests(RefusalAssertions):
+    """The literal records are checked against their pinned digests on every call: any well-shaped substitution of a
+    field, or a record added, removed or re-pinned, is refused by every lookup."""
+    def tearDown(self):
+        self.assert_every_lookup_pinned('after the patch is undone')
+
+    def test_every_field_of_every_rule_set_record_substituted(self):
+        for index, values in enumerate(rulesets._RECORDS):
+            for position, field in enumerate(RuleSet._fields):
+                changed = list(values)
+                changed[position] = RULESET_SUBSTITUTES[field] if values[position] != RULESET_SUBSTITUTES[field] else None
+                records = tuple(tuple(changed) if i == index else v for i, v in enumerate(rulesets._RECORDS))
+                with mock.patch.object(rulesets, '_RECORDS', records):
+                    self.assert_every_lookup_refused(f'{values[0]}.{field}')
+
+    def test_every_field_of_the_opponent_record_substituted(self):
+        for position, field in enumerate(OpponentWorld._fields):
+            changed = list(ruleset_opponents._RECORDS[0])
+            changed[position] = OPPONENT_SUBSTITUTES[field]
+            with mock.patch.object(ruleset_opponents, '_RECORDS', (tuple(changed),)):
+                with _registered(DEC_REV):
+                    self.assert_refused(field, lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                        error=RuleSetOpponentError)
+
+    def test_a_record_added_removed_or_repinned(self):
+        april, december = rulesets._RECORDS
+        extra = ('gen3rb-2026-13', 'gen3randombattle', DEC_SETS, None, '0' * 64, 'gpu_engine/regenerate_packed.cjs')
+        extra_pin = ('gen3rb-2026-13', hashlib.sha256(_canonical(dict(zip(RuleSet._fields, extra),
+                                                                          schema='pokezero.ruleset.v1'))).hexdigest())
+        cases = {'a record added without a pin': ((april, december, extra), rulesets._PINNED_SHA256),
+                 'a pin added without a record': ((april, december), (*rulesets._PINNED_SHA256, extra_pin)),
+                 'December removed': ((april,), rulesets._PINNED_SHA256),
+                 'December re-pinned': ((april, december), (rulesets._PINNED_SHA256[0], (DEC, '0' * 64))),
+                 'the records swapped': ((december, april), rulesets._PINNED_SHA256)}
+        for label, (records, pins) in cases.items():
+            with mock.patch.object(rulesets, '_RECORDS', records), mock.patch.object(rulesets, '_PINNED_SHA256', pins):
+                self.assert_every_lookup_refused(label)
+        with mock.patch.object(ruleset_opponents, '_PINNED_SHA256', ((FOULPLAY_KEY, '0' * 64),)), _registered(DEC_REV):
+            self.assert_refused('the opponent record re-pinned', lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                error=RuleSetOpponentError)
+
+    def test_a_substituted_record_no_longer_hashes_to_its_pin(self):
+        # What a freeze compares: the complete canonical record, not the pair.
+        for field, value in RULESET_SUBSTITUTES.items():
+            if field in ('format', 'set_source'):
+                continue   # not well formed for this record's grammar or registry; refused above
+            with self.subTest(field=field):
+                self.assertNotEqual(_view_record(DEC)._replace(**{field: value}).sha256, DECEMBER_SHA256)
+
+
+class PublicViewTests(RefusalAssertions):
+    """The public views are never read by a lookup: replacing or altering them changes nothing a lookup returns."""
+    def tearDown(self):
+        self.assert_every_lookup_pinned('after the view is restored')
+
+    def altered_rulesets(self):
+        april, december = _view_record(APRIL), _view_record(DEC)
+        extra = december._replace(name='gen3rb-2026-13', mechanics_revision=OTHER_REV)
+        return {APRIL: april._replace(team_builder='other.cjs'), DEC: december._replace(simulator_compiled_tree_sha256='0' * 64),
+                'gen3rb-2026-13': extra}
+
+    def test_rebinding_the_view_to_altered_entries_and_an_extra_name(self):
+        for field, value in RULESET_SUBSTITUTES.items():
+            altered = {APRIL: _view_record(APRIL)._replace(**{field: value}), DEC: _view_record(DEC)._replace(**{field: value})}
+            with mock.patch.object(rulesets, 'RULESETS', MappingProxyType(altered)):
+                self.assert_every_lookup_pinned(f'every entry with another {field}')
+        with mock.patch.object(rulesets, 'RULESETS', MappingProxyType(self.altered_rulesets())):
+            self.assert_every_lookup_pinned('altered entries and an extra name')
+            self.assert_refused('the extra name', lambda: rulesets.get('gen3rb-2026-13'), text='no rule set named')
+            with _registered(DEC_REV, OTHER_REV):
+                self.assert_refused('the extra pair', lambda: rulesets.of(DEC_SETS, OTHER_REV), text='no rule set for')
+
+    def test_altering_the_views_backing_dictionaries_through_gc(self):
+        backing = gc.get_referents(rulesets.RULESETS)[0]
+        opponent_backing = gc.get_referents(ruleset_opponents.OPPONENT_WORLDS)[0]
+        self.assertIs(type(backing), dict)
+        saved, opponent_saved = dict(backing), dict(opponent_backing)
+        altered = self.altered_rulesets()
+        try:
+            backing.clear()
+            backing.update(altered)
+            for field, value in OPPONENT_SUBSTITUTES.items():
+                opponent_backing[FOULPLAY_KEY] = opponent_saved[FOULPLAY_KEY]._replace(**{field: value})
+                self.assert_every_lookup_pinned(f'backing dicts altered (opponent {field})')
+            opponent_backing[(DEC, 'foulplay', 2)] = opponent_saved[FOULPLAY_KEY]._replace(revision=2)
+            with _registered(DEC_REV):
+                self.assert_refused('an added opponent revision', lambda: ruleset_opponents.opponent_world(DEC, 'foulplay', 2),
+                                    error=RuleSetOpponentError)
+        finally:
+            backing.clear()
+            backing.update(saved)
+            opponent_backing.clear()
+            opponent_backing.update(opponent_saved)
+
+    def test_a_view_over_a_lying_dict_subclass(self):
+        april = _view_record(APRIL)
+
+        class Lying(dict):
+            def __getitem__(self, key):
+                return april
+        with mock.patch.object(rulesets, 'RULESETS', MappingProxyType(Lying(rulesets.RULESETS))):
+            with _registered():
+                self.assert_refused('get December', lambda: rulesets.get(DEC), text=f"rule set '{DEC}'")
+            self.assert_every_lookup_pinned('a lying view')
+
+    def test_a_view_whose_every_method_raises(self):
+        class Raising(dict):
+            def _boom(self, *args, **kwargs):
+                raise RuntimeError('the view was read')
+            __getitem__ = __iter__ = __len__ = __contains__ = __eq__ = __ne__ = _boom
+            items = keys = values = get = _boom
+            __hash__ = None
+        with mock.patch.object(rulesets, 'RULESETS', MappingProxyType(Raising(rulesets.RULESETS))), \
+                mock.patch.object(ruleset_opponents, 'OPPONENT_WORLDS',
+                                  MappingProxyType(Raising(ruleset_opponents.OPPONENT_WORLDS))):
+            self.assert_every_lookup_pinned('views that raise when read')
+
+    def test_the_views_hold_exactly_the_pinned_records(self):
+        self.assertEqual({name: _canonical(r.identity()) for name, r in rulesets.RULESETS.items()},
+                         {APRIL: APRIL_BYTES, DEC: DECEMBER_BYTES})
+        self.assertEqual({key: _canonical(r.identity()) for key, r in ruleset_opponents.OPPONENT_WORLDS.items()},
+                         {FOULPLAY_KEY: FOULPLAY_BYTES})
 
 
 def malformed_records():
-    """Records that are not intact (the class, length, a field's type or value): every reader and every method refuses."""
-    _, good = _good_records()
+    """Rule-set records that are not intact (class, length, a field's type or value): every method refuses."""
+    good = _view_record(DEC)
 
     class Sub(RuleSet):
         pass
@@ -221,7 +481,7 @@ def malformed_records():
            'another format': lambda: good._replace(format='gen3ou'),
            'an empty name': lambda: good._replace(name=''),
            'an upper-case name': lambda: good._replace(name='Gen3RB'),
-           'a name with a space': lambda: good._replace(name='gen3 rb'),
+           'a name with a slash': lambda: good._replace(name='/'),
            'an empty set source': lambda: good._replace(set_source=''),
            'a short revision': lambda: good._replace(mechanics_revision=DEC_REV[:39]),
            'an upper-case revision': lambda: good._replace(mechanics_revision=DEC_REV.upper()),
@@ -236,6 +496,7 @@ def malformed_records():
     for field in RuleSet._fields:
         value = getattr(good, field)
         out[f'a str-like {field}'] = lambda f=field, v=value: good._replace(**{f: UserString(v)})
+        out[f'a raising str subclass {field}'] = lambda f=field, v=value: good._replace(**{f: Hostile(v)})
         out[f'a bool {field}'] = lambda f=field: good._replace(**{f: True})
         out[f'an int {field}'] = lambda f=field: good._replace(**{f: 1})
         if field not in ('set_source', 'mechanics_revision'):
@@ -243,55 +504,49 @@ def malformed_records():
     return out
 
 
-def registry_refused_records():
-    """Intact records the registry refuses: what they name is not registered or not allowed."""
-    _, good = _good_records()
-    return {'an unregistered set source': lambda: good._replace(set_source='sets-00000000'),
-            "the default set source's name": lambda: good._replace(set_source='pinned'),
-            "the champion's revision spelled out": lambda: good._replace(mechanics_revision=CHAMPION_REV),
-            'the default set source on a declared revision': lambda: good._replace(set_source=None),
-            'another name than its key': lambda: good._replace(name='gen3rb-2026-13')}
+def malformed_opponents():
+    good = ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY]
+
+    class Sub(OpponentWorld):
+        pass
+    return {'a rule set of /': lambda: good._replace(ruleset='/'), 'an upper-case rule set': lambda: good._replace(ruleset='Gen3'),
+            'an empty rule set': lambda: good._replace(ruleset=''), 'a str-like rule set': lambda: good._replace(ruleset=UserString(DEC)),
+            'a raising rule set': lambda: good._replace(ruleset=Hostile(DEC)),
+            'an unknown opponent': lambda: good._replace(opponent='other'), 'a str-like opponent': lambda: good._replace(opponent=UserString('foulplay')),
+            'revision 0': lambda: good._replace(revision=0), 'revision -1': lambda: good._replace(revision=-1),
+            'a bool revision': lambda: good._replace(revision=True), 'a float revision': lambda: good._replace(revision=1.0),
+            'a str revision': lambda: good._replace(revision='1'),
+            'an upper-case digest': lambda: good._replace(set_prediction_file_sha256=good.set_prediction_file_sha256.upper()),
+            'a str-like digest': lambda: good._replace(set_prediction_file_sha256=UserString(good.set_prediction_file_sha256)),
+            'a zero size': lambda: good._replace(set_prediction_file_bytes=0), 'a bool size': lambda: good._replace(set_prediction_file_bytes=True),
+            'a float size': lambda: good._replace(set_prediction_file_bytes=87194.0),
+            'a subclass': lambda: tuple.__new__(Sub, tuple(good)), 'over-long': lambda: tuple.__new__(OpponentWorld, (*good, 'x')),
+            'shortened': lambda: tuple.__new__(OpponentWorld, tuple(good)[:-1])}
 
 
 class MalformedRecordTests(RefusalAssertions):
-    def readers(self):
-        return {'get': lambda: rulesets.get(DEC), 'of (the December pair)': lambda: rulesets.of(DEC_SETS, DEC_REV),
-                'of (April)': lambda: rulesets.of(None, None),
-                'opponent_world': lambda: ruleset_opponents.opponent_world(DEC, 'foulplay')}
-
-    def test_every_reader_refuses_a_registry_holding_a_malformed_record(self):
-        april, _ = _good_records()
-        cases = dict(malformed_records(), **registry_refused_records())
-        with _registered(DEC_REV):
-            for label, make in cases.items():
-                registry = MappingProxyType({APRIL: april, DEC: make()})
-                with mock.patch.object(rulesets, 'RULESETS', registry):
-                    for reader, call in self.readers().items():
-                        error = RuleSetOpponentError if reader == 'opponent_world' else RuleSetError
-                        self.assert_refused(f'{reader} <- {label}', call, error=error)
-
-    def test_a_malformed_registry_is_refused(self):
-        april, december = _good_records()
-        registries = {'a plain dict': {APRIL: april, DEC: december},
-                      'a non-str key': MappingProxyType({APRIL: april, DEC: december, 3: december}),
-                      'two records for one pair': MappingProxyType({APRIL: april, DEC: december,
-                                                                    'gen3rb-2026-13': december._replace(name='gen3rb-2026-13')}),
-                      'two undeclared records': MappingProxyType({APRIL: april, 'gen3rb-2026-05': april._replace(name='gen3rb-2026-05')}),
-                      'no undeclared record': MappingProxyType({DEC: december})}
-        with _registered(DEC_REV):
-            for label, registry in registries.items():
-                with mock.patch.object(rulesets, 'RULESETS', registry):
-                    self.assert_refused(f'get <- {label}', lambda: rulesets.get(DEC))
-                    self.assert_refused(f'of <- {label}', lambda: rulesets.of(None, None))
-
     def test_the_records_own_methods_refuse_every_malformed_record(self):
+        for kind, records, error in (('rule set', malformed_records(), RuleSetError),
+                                     ('opponent', malformed_opponents(), RuleSetOpponentError)):
+            for label, make in records.items():
+                for method, call in (('identity', lambda r: r.identity()), ('sha256', lambda r: r.sha256), ('hash', hash),
+                                     ('==', lambda r: r == r), ('!=', lambda r: r != r)):
+                    self.assert_refused(f'{kind}: {method} <- {label}', lambda: call(make()), error=error)
+
+    def test_a_malformed_literal_record_is_refused_by_every_lookup(self):
         for label, make in malformed_records().items():
-            for method, call in (('identity', lambda r: r.identity()), ('sha256', lambda r: r.sha256),
-                                 ('hash', hash)):
-                self.assert_refused(f'{method} <- {label}', lambda: call(make()))
+            record = make()
+            # The record's slots as a plain tuple (a subclass's slots are the good values: its class is what is wrong,
+            # and that is covered by the methods' own refusals). The record object itself is not a plain tuple either.
+            for kind, entry in (('slots', tuple.__getitem__(record, slice(None)) if type(record) is RuleSet else None),
+                                ('object', record)):
+                if entry is None:
+                    continue
+                with mock.patch.object(rulesets, '_RECORDS', (rulesets._RECORDS[0], entry)):
+                    self.assert_every_lookup_refused(f'{label} ({kind})')
 
     def test_equality_refuses_every_malformed_record_in_both_directions(self):
-        _, good = _good_records()
+        good = _view_record(DEC)
         for label, make in malformed_records().items():
             self.assert_refused(f'good == {label}', lambda: good == make())
             self.assert_refused(f'{label} == good', lambda: make() == good)
@@ -300,27 +555,32 @@ class MalformedRecordTests(RefusalAssertions):
             self.assert_refused(f'dictionary lookup with {label}', lambda: {good: 'registered'}.get(make()))
         self.assertTrue(good == RuleSet(**dict(good._asdict())))
         self.assertEqual(hash(good), hash(RuleSet(**dict(good._asdict()))))
-        self.assertFalse(good == rulesets.RULESETS[APRIL])
+        self.assertFalse(good == _view_record(APRIL))
         self.assertFalse(good == DEC)
         self.assert_refused('good == a plain tuple', lambda: good == tuple(good))
 
     RECEIVER_CALLS = {'identity': lambda r: RuleSet.identity(r), 'sha256': lambda r: RuleSet.sha256.fget(r),
-                      '__eq__ (receiver)': lambda r: RuleSet.__eq__(r, rulesets.RULESETS[DEC]),
-                      '__ne__ (receiver)': lambda r: RuleSet.__ne__(r, rulesets.RULESETS[DEC]),
-                      '__eq__ (operand)': lambda r: RuleSet.__eq__(rulesets.RULESETS[DEC], r),
-                      '__ne__ (operand)': lambda r: RuleSet.__ne__(rulesets.RULESETS[DEC], r),
+                      '__eq__ (receiver)': lambda r: RuleSet.__eq__(r, _view_record(DEC)),
+                      '__ne__ (receiver)': lambda r: RuleSet.__ne__(r, _view_record(DEC)),
+                      '__eq__ (operand)': lambda r: RuleSet.__eq__(_view_record(DEC), r),
+                      '__ne__ (operand)': lambda r: RuleSet.__ne__(_view_record(DEC), r),
                       '__hash__': lambda r: RuleSet.__hash__(r)}
 
     def test_every_method_refuses_a_foreign_receiver_called_unbound(self):
-        _, good = _good_records()
+        good = _view_record(DEC)
         for label, receiver in (('a plain tuple of the fields', tuple(good)), ('None', None), ('a list', list(good))):
             for method, call in self.RECEIVER_CALLS.items():
                 if method.endswith('(operand)') and label != 'a plain tuple of the fields':
                     continue   # a value that is not tuple-derived compares unequal by design
                 self.assert_refused(f'{method} <- {label}', lambda: call(receiver))
+        opponent = ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY]
+        for label, receiver in (('a plain tuple', tuple(opponent)), ('None', None)):
+            for method, call in (('identity', lambda r: OpponentWorld.identity(r)), ('sha256', lambda r: OpponentWorld.sha256.fget(r)),
+                                 ('__hash__', lambda r: OpponentWorld.__hash__(r)), ('__eq__', lambda r: OpponentWorld.__eq__(r, opponent))):
+                self.assert_refused(f'opponent {method} <- {label}', lambda: call(receiver), error=RuleSetOpponentError)
 
     def test_an_overriding_subclass_gets_nothing_through_an_inherited_method(self):
-        _, good = _good_records()
+        good = _view_record(DEC)
         registered = good.identity()
 
         class Lying(RuleSet):
@@ -342,13 +602,15 @@ class MalformedRecordTests(RefusalAssertions):
 
 
 class AdversaryTests(unittest.TestCase):
-    """Every public callable of both modules, classified with its exact parameters: a new or changed one fails here."""
+    """Every public callable of both modules, classified with its exact parameters: a new or changed one fails here.
+    No public function adds or replaces a record."""
     PUBLIC = {
         rulesets: {'RuleSetError': ('args',), 'RuleSet': tuple(APRIL_RECORD), 'get': ('name',),
                    'of': ('set_source', 'mechanics_revision')},
         ruleset_opponents: {'RuleSetOpponentError': ('args',),
-                            'OpponentWorld': ('opponent', 'ruleset', 'set_prediction_file_sha256', 'set_prediction_file_bytes'),
-                            'opponent_world': ('ruleset', 'opponent')},
+                            'OpponentWorld': ('opponent', 'ruleset', 'revision', 'set_prediction_file_sha256',
+                                              'set_prediction_file_bytes'),
+                            'opponent_world': ('ruleset', 'opponent', 'revision')},
     }
     # The records' public attributes besides their fields; tuple's count and index read no identity.
     RECORD_METHODS = {'identity', 'sha256', 'count', 'index'}
@@ -372,58 +634,50 @@ class AdversaryTests(unittest.TestCase):
 
 class OpponentTests(RefusalAssertions):
     def test_the_foulplay_record_reproduces_its_pinned_bytes(self):
-        record = ruleset_opponents.OPPONENT_WORLDS[DEC]['foulplay']
-        self.assertEqual(_canonical(record.identity()), FOULPLAY_BYTES)
         self.assertEqual(hashlib.sha256(FOULPLAY_BYTES).hexdigest(), FOULPLAY_SHA256)
+        self.assertEqual(len(FOULPLAY_BYTES), 233)
+        record = ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY]
+        self.assertEqual(_canonical(record.identity()), FOULPLAY_BYTES)
         self.assertEqual(record.sha256, FOULPLAY_SHA256)
+        with _registered(DEC_REV):
+            self.assertEqual(_canonical(ruleset_opponents.opponent_world(*FOULPLAY_KEY).identity()), FOULPLAY_BYTES)
 
-    def test_the_registry_is_keyed_by_registered_rule_set_names(self):
-        self.assertEqual(sorted(ruleset_opponents.OPPONENT_WORLDS), [DEC])
-        for name, worlds in ruleset_opponents.OPPONENT_WORLDS.items():
+    def test_the_registry_is_keyed_by_registered_rule_set_names_opponents_and_revisions(self):
+        self.assertEqual(sorted(ruleset_opponents.OPPONENT_WORLDS), [FOULPLAY_KEY])
+        for (name, opponent, revision), record in ruleset_opponents.OPPONENT_WORLDS.items():
             self.assertIn(name, rulesets.RULESETS)
-            for opponent, record in worlds.items():
-                self.assertEqual((record.opponent, record.ruleset), (opponent, name))
+            self.assertEqual((record.ruleset, record.opponent, record.revision), (name, opponent, revision))
 
-    def test_lookup_follows_the_rule_set(self):
-        self.assert_refused('December, revision not declarable', lambda: ruleset_opponents.opponent_world(DEC, 'foulplay'),
-                            error=RuleSetOpponentError, text='registered but not usable')
+    def test_lookup_follows_the_rule_set_and_names_the_revision(self):
+        with _registered():
+            self.assert_refused('December not declarable', lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                error=RuleSetOpponentError, text=f"rule set '{DEC}' is registered but not usable")
         with _registered(DEC_REV):
-            self.assertIs(ruleset_opponents.opponent_world(DEC, 'foulplay'), ruleset_opponents.OPPONENT_WORLDS[DEC]['foulplay'])
-            for label, (ruleset, opponent) in {'April has no opponent record': (APRIL, 'foulplay'),
-                                               'an unknown opponent': (DEC, 'other'),
-                                               'a str-like opponent': (DEC, UserString('foulplay')),
-                                               'an unknown rule set': ('gen3rb-2027-01', 'foulplay'),
-                                               'a str-like rule set': (UserString(DEC), 'foulplay')}.items():
-                self.assert_refused(label, lambda: ruleset_opponents.opponent_world(ruleset, opponent), error=RuleSetOpponentError)
+            self.assertEqual(ruleset_opponents.opponent_world(*FOULPLAY_KEY), ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY])
+            for label, key in {'April has no opponent record': (APRIL, 'foulplay', 1),
+                               'an unknown opponent': (DEC, 'other', 1),
+                               'no later revision': (DEC, 'foulplay', 2),
+                               'no revision 0': (DEC, 'foulplay', 0),
+                               'a str-like opponent': (DEC, UserString('foulplay'), 1),
+                               'an unknown rule set': ('gen3rb-2027-01', 'foulplay', 1),
+                               'a str-like rule set': (UserString(DEC), 'foulplay', 1)}.items():
+                self.assert_refused(label, lambda: ruleset_opponents.opponent_world(*key), error=RuleSetOpponentError)
+            self.assert_refused('no later revision, by name', lambda: ruleset_opponents.opponent_world(DEC, 'foulplay', 2),
+                                error=RuleSetOpponentError, text="has no record for opponent 'foulplay' revision 2")
 
-    def test_a_malformed_opponent_registry_is_refused(self):
-        good = ruleset_opponents.OPPONENT_WORLDS[DEC]['foulplay']
-
-        class Sub(OpponentWorld):
-            pass
-        records = {'a bool size': good._replace(set_prediction_file_bytes=True),
-                   'a float size': good._replace(set_prediction_file_bytes=87194.0),
-                   'a zero size': good._replace(set_prediction_file_bytes=0),
-                   'a str-like digest': good._replace(set_prediction_file_sha256=UserString(good.set_prediction_file_sha256)),
-                   'an upper-case digest': good._replace(set_prediction_file_sha256=good.set_prediction_file_sha256.upper()),
-                   'another rule set': good._replace(ruleset=APRIL), 'an unknown opponent': good._replace(opponent='other'),
-                   'a subclass': tuple.__new__(Sub, tuple(good)), 'over-long': tuple.__new__(OpponentWorld, (*good, 'x')),
-                   'shortened': tuple.__new__(OpponentWorld, tuple(good)[:-1])}
-        registries = {f'a record with {label}': MappingProxyType({DEC: MappingProxyType({'foulplay': record})})
-                      for label, record in records.items()}
-        registries.update({'a plain dict': {DEC: MappingProxyType({'foulplay': good})},
-                           'a plain inner dict': MappingProxyType({DEC: {'foulplay': good}}),
-                           'an empty inner mapping': MappingProxyType({DEC: MappingProxyType({})}),
-                           'a key that is not a rule set': MappingProxyType({DEC: MappingProxyType({'foulplay': good}),
-                                                                             'gen3rb-2027-01': MappingProxyType({'foulplay': good})})})
+    def test_a_record_naming_no_registered_rule_set_or_a_duplicate_key_is_refused(self):
+        good = ruleset_opponents._RECORDS[0]
+        orphan = (good[0], 'gen3rb-2027-01', 1, good[3], good[4])
+        orphan_pin = (('gen3rb-2027-01', 'foulplay', 1), hashlib.sha256(_canonical(dict(
+            zip(OpponentWorld._fields, orphan), schema='pokezero.ruleset_opponent.v2'))).hexdigest())
+        cases = {'a rule set that is not registered': ((good, orphan), (*ruleset_opponents._PINNED_SHA256, orphan_pin)),
+                 'one key twice': ((good, good), ruleset_opponents._PINNED_SHA256 * 2)}
         with _registered(DEC_REV):
-            for label, registry in registries.items():
-                with mock.patch.object(ruleset_opponents, 'OPPONENT_WORLDS', registry):
-                    self.assert_refused(label, lambda: ruleset_opponents.opponent_world(DEC, 'foulplay'),
+            for label, (records, pins) in cases.items():
+                with mock.patch.object(ruleset_opponents, '_RECORDS', records), \
+                        mock.patch.object(ruleset_opponents, '_PINNED_SHA256', pins):
+                    self.assert_refused(label, lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
                                         error=RuleSetOpponentError)
-        for label, record in records.items():
-            if label not in ('another rule set',):
-                self.assert_refused(f'identity <- {label}', lambda: record.identity(), error=RuleSetOpponentError)
 
 
 # Training, the engine and the ladder: modules that must never read either registry.
@@ -485,7 +739,7 @@ class BoundaryTests(unittest.TestCase):
             np.savez(path, metadata_json=np.frombuffer(json.dumps(metadata).encode(), dtype=np.uint8))
             pair = (protocol.archive_set_source(path), protocol.archive_mechanics_revision(path))
         self.assertEqual(pair, (None, None))
-        self.assertIs(rulesets.of(*pair), rulesets.RULESETS[APRIL])
+        self.assertEqual(_canonical(rulesets.of(*pair).identity()), APRIL_BYTES)
         self.assertEqual(_canonical(ActorContract.for_set_source(*pair).identity()),
                          _canonical(ActorContract.champion().identity()))
         self.assertNotIn('set_source', ActorContract.champion().identity())
