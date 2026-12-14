@@ -796,14 +796,25 @@ def _generator_backline(inputs):
 
 
 # Search-table pins: another pin's world source carries its verified pin (search_world_source.pin_of); a default source
-# carries none, so every default lookup below takes exactly the path it took before pins existed.
-from .search_world_source import pin_of,admit as admit_search_tables,PinRefusal
+# carries none, so every default lookup below takes exactly the path it took before pins existed. A declared home set
+# source's own source (search_world_source.home_of) is a default source whose K1 prior and team model are its home pin's
+# (search_tables.world_tables, sealed by bind_home), never the module defaults.
+from .search_world_source import pin_of,home_of,admit as admit_search_tables,PinRefusal
 
 
 def _team_rules(source):
     from pokezero.determinization import generator_team_rules
     pin=None if source is None else pin_of(source)
+    if pin is None and source is not None:
+        home=home_of(source)
+        if home is not None:return generator_team_rules(home.team_model_path)
     return generator_team_rules() if pin is None else generator_team_rules(pin.team_model_path)
+
+
+def table_source(source):
+    """The source the K1 prior and generator weights are read from: a bound source carrying a world pin or a declared home
+    itself (its sealed tables), else (as before pins) its original randbat source."""
+    return source if pin_of(source) is not None or home_of(source) is not None else source.original
 
 
 def _world_axis(detached,source):
@@ -848,7 +859,7 @@ def _backline(inputs,source):
     """The random backline's sampler arguments (determinization._sample_hidden_backline): the generator's draw under its
     team rules (law3, model under law 3), its weights alone (law3-uncapped), or the uniform draw ({})."""
     if not _generator_backline(inputs):return {}
-    weights=dict(hidden_weights=_generator_weights(source if pin_of(source) is not None else source.original))
+    weights=dict(hidden_weights=_generator_weights(table_source(source)))
     return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=_team_rules(source))
 
 
@@ -858,8 +869,9 @@ _GENERATOR_WEIGHTS={}
 def _generator_weights(source):
     """The generator weights of every species of a bound source in source order (its K1 prior as floats), once per process
     and prior: the default source's by source hash, another pin's by its verified pin."""
-    pin=pin_of(source)
-    key=('pin',pin.sha256,pin.k1_prior_sha256) if pin is not None else ('default',getattr(source,'original',source).metadata.source_hash)
+    pin=pin_of(source);home=None if pin is not None else home_of(source)
+    key=(('pin',pin.sha256,pin.k1_prior_sha256) if pin is not None else ('home',home.name,home.k1_prior_sha256) if home is not None
+         else ('default',getattr(source,'original',source).metadata.source_hash))
     if key not in _GENERATOR_WEIGHTS:
         _GENERATOR_WEIGHTS[key]={species:tuple(float(w) for w in row) for species,row in _k1_prior(source).items()}
     return _GENERATOR_WEIGHTS[key]
@@ -873,6 +885,8 @@ def _k1_prior(source):
     default source's (set_posterior_tables.k1_prior, hash-pinned), once per process."""
     pin=pin_of(source)   # a raw or unpinned source of a known non-default hash is refused here
     if pin is not None:return pin.k1_prior
+    home=home_of(source)   # a declared home's own source: its pin's sealed prior (search_tables.world_tables)
+    if home is not None:return home.k1_prior
     original=getattr(source,'original',source)   # a bound source, or (callers before pins) the randbat source itself
     key=original.metadata.source_hash
     if key not in _K1_PRIORS:
@@ -888,8 +902,8 @@ def _expected_law_digests(inputs):
     """(prior_sha256, law_sha256) a law snapshot for these inputs must carry: the world source's K1 prior and the law it
     is drawn under, bound to that source (set_posterior_law.law_sha256, as HostFold computes it)."""
     from pokezero import set_posterior_law as LAW
-    pin=pin_of(inputs.source)
-    key=('pin',pin.sha256) if pin is not None else ('default',inputs.source.original.metadata.source_hash)
+    pin=pin_of(inputs.source);home=None if pin is not None else home_of(inputs.source)
+    key=('pin',pin.sha256) if pin is not None else ('home',home.name) if home is not None else ('default',inputs.source.original.metadata.source_hash)
     if key not in _PRIOR_DIGESTS:_PRIOR_DIGESTS[key]=LAW.prior_sha256(_k1_prior(inputs.source))
     prior=_PRIOR_DIGESTS[key]
     return prior,LAW.law_sha256(law=_law(inputs),prior_sha256=prior,source_binding=inputs.source.original.metadata.source_hash)

@@ -361,6 +361,8 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     # B2 admission is against the encoder's own source. A world source of another search-table pin (a verified bound source,
     # search_world_source.bind) only binds the detached root; its world eligibility is rebuilt at materialization, never read
     # from B2 masks. A pinned world source needs the separate default encoder source; a default world source needs none.
+    # A declared home set source's own source (search_world_source.home_of) carries no world pin: it is admitted here as a
+    # default source, as the encoder of its own worlds or (admit_encoder) as the home encoder of another pin's worlds.
     from .search_world_source import pin_of, PinRefusal, admit_encoder
     admitted = source if encoder_source is None else encoder_source
     if type(admitted) is not original.Source or catalog.source.source_hash != admitted.source_hash:
