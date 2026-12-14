@@ -362,6 +362,8 @@ def note_unit(units, key, unit_row, rows):
         units['step_limited'].append(key)
     if unit_row.get('channel_mismatch'):
         units.setdefault('transcript_failures', []).append(key)
+    if unit_row.get('status') == 'HARNESS_ERROR' or unit_row.get('harness_error'):
+        units.setdefault('harness_errors', []).append(dict(unit=key, error=str(unit_row.get('harness_error'))[:500]))
 
 
 def completeness_verdict(units, budget_stop=None, refusal=None):
@@ -378,6 +380,8 @@ def completeness_verdict(units, budget_stop=None, refusal=None):
         reasons.append('STEP_LIMITED')
     if units.get('transcript_failures'):
         reasons.append('TRANSCRIPT_CHECK_FAILED')
+    if units.get('harness_errors'):
+        reasons.append('HARNESS_ERROR')
     if budget_stop:
         reasons.append('BUDGET_STOP')
     if refusal:
@@ -1360,6 +1364,15 @@ class PairObserver:
     pre_tick = None        # fn(role 'D'|'W0'|'W1', case, step, value) -> value (None or the same object: unchanged)
 
     def advance(self, state, actions, chance=None):
+        try:
+            return self._advance(state, actions, chance)
+        except Exception:
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            sys.stderr.flush()
+            raise
+
+    def _advance(self, state, actions, chance=None):
         """fidelity.run_one_game's advance: build the D view at this boundary, route the gate's engine actions
         through it, and run one collector tick with those actions forced."""
         if self.step_limit is not None and self.boundaries >= self.step_limit:
@@ -2192,6 +2205,7 @@ class BridgeWorker:
         pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, address=roster_address(pair), comparison_digest=record.get('comparison_digest'),
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
+            harness_error=record.get('error') or record.get('close_error'),
             game_identity=game_identity, identity_mismatched_keys=mismatched,
             channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
             removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside,
