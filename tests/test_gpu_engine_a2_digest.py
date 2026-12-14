@@ -18,7 +18,8 @@ class _Vocab(NamedTuple):
 
 
 def _vocab(tokens=('pikachu', 'raichu', 'thunderbolt', 'surf'), aliases=None):
-    return dict(tokens=list(tokens), oov_buckets=16, aliases=dict(aliases or {'pikachucosplay': 'pikachu'}))
+    return dict(tokens=list(tokens), oov_buckets=16,
+                aliases=dict({'pikachucosplay': 'pikachu'} if aliases is None else aliases))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -132,7 +133,7 @@ class CanonicalDigestTests(unittest.TestCase):
         self.assertEqual(paths['w/catalog/species'], dict(path='w/catalog/species', kind='array', dtype='<i4',
                                                          shape=[3, 4], count=None))
         self.assertEqual(paths['w/vocabulary/tokens/[]']['kind'], 'str')
-        self.assertEqual(paths['w/vocabulary/tokens/[]#'], dict(path='w/vocabulary/tokens/[]', kind='sequence',
+        self.assertEqual(paths['w/vocabulary/tokens/[]#'], dict(path='w/vocabulary/tokens/[]#', kind='sequence',
                                                                dtype=None, shape=None, count=4))
         self.assertEqual(paths['w/tail']['kind'], 'null')
         self.assertEqual(paths['w/prior/gengar/[]']['kind'], 'fraction')
