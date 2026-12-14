@@ -986,6 +986,31 @@ def fail_attempt(attempt, error):
                 dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number, error=type(error).__name__))
 
 
+def supervise(command, match_dir, *, owner, pod_uid, env=None):
+    """Run one declared match in a child process and, after it ends, record its RAW exit in the attempt it opened (the
+    one whose start record names this owner and pod UID), create-once, in v2_gate_refusal's exit-record shape (world
+    size 1, the child's code as both the rank and coordinator exit), checked by read_exit_record. A child that opened no
+    attempt leaves nothing to record. Returns the child's code. The terminal decision stays the child's or the
+    classifier's; this record is the raw fact beside it."""
+    from pokezero import v2_gate_refusal
+    started = time.monotonic()
+    code = subprocess.run(command, env=env, check=False).returncode
+    elapsed = round(time.monotonic() - started, 3)
+    match_dir = Path(match_dir)
+    if not match_dir.is_dir():
+        return code
+    mine = [path for _, path in _attempts(match_dir)
+            if (path / 'start.json').is_file() and (lambda start: type(start) is dict and start.get('owner') == owner
+                                                    and start.get('pod_uid') == pod_uid)(_read(path / 'start.json'))]
+    if len(mine) > 1:
+        raise DeclaredEvaluationError(f'match {match_dir.name}: more than one attempt names this owner and pod')
+    if mine:
+        _write_once(mine[0] / v2_gate_refusal.EXIT_RECORD,
+                    dict(attempt=owner, world_size=1, codes={'0': code}, coordinator_exit=code, wall_seconds=elapsed))
+        v2_gate_refusal.read_exit_record(mine[0])   # the record reads back in the trainer's strict shape
+    return code
+
+
 def classify_interruption(match_dir, number, evidence):
     """The classifier's side of the race: commit attempt ``number``'s terminal decision 'interrupted' from cluster
     evidence bound to its start record's pod UID. Refused when the evidence is not eligible, when anything is already

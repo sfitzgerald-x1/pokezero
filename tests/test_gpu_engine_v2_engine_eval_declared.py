@@ -1030,6 +1030,27 @@ class AttemptTests(unittest.TestCase):
         runner.finish_attempt(attempt, self.receipt(attempt))
         self.assertEqual(self.scored(sides=(dict(path='unit'), dict(kind='max_damage')))['attempt']['number'], 1)
 
+    def test_the_supervisor_records_the_childs_raw_exit_in_its_own_attempt(self):
+        import sys
+        from pokezero import v2_gate_refusal
+        child = ('import sys; from pathlib import Path; from gpu_engine import v2_engine_eval_runner as r; '
+                 'r.open_attempt(Path(sys.argv[1]), {"dispatch_sha256": "a" * 64, "config": "unit"}, owner="job-1", '
+                 'pod_uid=sys.argv[2]); sys.exit(int(sys.argv[3]))')
+        for code in (0, 3):
+            with self.subTest(code=code):
+                match = self.match.parent / f'supervised-{code}'
+                got = runner.supervise([sys.executable, '-c', child, str(match), UID, str(code)], match,
+                                       owner='job-1', pod_uid=UID, env=dict(os.environ, PYTHONPATH=os.pathsep.join(
+                                           [os.getcwd(), os.path.join(os.getcwd(), 'src')])))
+                self.assertEqual(got, code)
+                record = v2_gate_refusal.read_exit_record(match / 'attempt-0001')
+                self.assertEqual((record['attempt'], record['codes'], record['coordinator_exit']),
+                                 ('job-1', {'0': code}, code))
+        nothing = self.match.parent / 'never-opened'
+        self.assertEqual(runner.supervise([sys.executable, '-c', 'raise SystemExit(5)'], nothing, owner='job-1',
+                                          pod_uid=UID), 5)
+        self.assertFalse(nothing.exists())
+
     def test_attempts_are_numbered_consecutively(self):
         self.match.mkdir()
         (self.match / 'attempt-0002').mkdir()
