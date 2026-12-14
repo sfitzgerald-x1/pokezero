@@ -191,6 +191,11 @@ def corrupt_literal_prior(prior):
 
 
 def _prior_shared(found):
+    # The wire posterior features cache LOGP per (source, prior) in set_posterior_features._LAW_LOGP: a warm cache would
+    # keep the clean tables on the wire side. Install only in a fresh process, before anything has filled it.
+    features = importlib.import_module('gpu_engine.set_posterior_features')
+    if getattr(features, '_LAW_LOGP', None):
+        raise FaultRefused('prior_shared: set_posterior_features._LAW_LOGP is already populated; install in a fresh process')
     owner_s, attr_s, law_source_tables, _ = found['law_source_tables']
     belief = importlib.import_module('gpu_engine.engine_device_belief')
 

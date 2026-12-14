@@ -115,6 +115,17 @@ print(json.dumps(dict(rec=rec, seen=seen)))
         self.assertEqual(r['rec']['patched'], ['gpu_engine.engine_device_belief.law_source_tables',
                                                'gpu_engine.v5_observation.law_tables'])
 
+    def test_prior_fault_refuses_a_warm_logp_cache(self):
+        rc, out, err = self.run_py('''
+from gpu_engine import a2_faults as f, set_posterior_features as sp
+sp._LAW_LOGP[('h', 1)] = 'warm'
+try:
+    f.install('prior_shared'); print('installed')
+except f.FaultRefused as e:
+    print('REFUSED', e)
+''')
+        self.assertEqual(rc, 0, err);self.assertTrue(out.startswith('REFUSED'), out);self.assertIn('_LAW_LOGP', out)
+
     def test_faults_without_their_fixed_code_refuse_by_target(self):
         for name in ('item_shared', 'sleep_shared'):
             with self.subTest(name=name):
