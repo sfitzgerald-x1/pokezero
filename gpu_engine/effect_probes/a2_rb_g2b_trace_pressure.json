@@ -369,8 +369,7 @@
  "require_fields": [
   "item_knocked",
   "destiny_bond",
-  "effect",
-  "transform"
+  "effect"
  ],
  "randbat_variants": [
   [

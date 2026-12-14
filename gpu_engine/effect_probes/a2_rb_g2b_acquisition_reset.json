@@ -401,14 +401,6 @@
    "move": "selfdestruct"
   },
   {
-   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
-   "context": "-",
-   "firing_step": 2,
-   "side": 0,
-   "physical": 0,
-   "move": "thunderbolt"
-  },
-  {
    "branch": "INTERRUPT_RECOIL/SELFDESTRUCT",
    "context": "selfdestruct",
    "firing_step": 4,
