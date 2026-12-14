@@ -95,7 +95,11 @@ dict keys and leaves two members None). This module turns prepared roots into De
     count of the peer's PP stays B2's (the owner view's reference): from_b2's copy at the root; the device hook counts the
     owner's own Pressure in search. B2 also charges an owner move a [from] tag attributes to an unknown caller (e.g.
     [from]Magic Coat: public_moves' OTHER_FROM caller); line_facts and the device do not count those declarations, so
-    neither does this recount: an existing B2-vs-device difference, not one this fill introduces.
+    neither does this recount: an existing B2-vs-device difference, not one this fill introduces. A foe-targeted move CALLED
+    by the owner's Sleep Talk (a [from] Sleep Talk line, facts.owner_calls) against that silently Pressured peer charges Sleep
+    Talk one more where the world's simulator revision charges the caller (24c80eef; nothing at f76228a1): the device move
+    hook's caller_move charge and B2's own public rule (public_moves.sleep_talk_caller_extra). The revision is the carry
+    tables' (carry_tables: the constructor's catalog), read through _sleep_talk_charges_caller.
   - a Trace holder's base ability (on the world STATE, both sides): the materializer writes an ACTIVE Trace holder's current
     copy into both ability and base_ability (local_showdown._apply_traced_ability_materialization_state ->
     engine_world._resolved_ability -> v5_hypothetical_state.map_spec), for the owner's own tracer as for the peer's, so that
@@ -355,6 +359,13 @@ class CarryTables:
     pressure:tuple=()           # per engine ability id: the ability is Pressure (the hooks' belief_tables.public_pressure)
     ability_names:tuple=()      # metadata['vocabulary']['abilities'] normalized
     item_names:tuple=()         # metadata['vocabulary']['items'] normalized (the engine item ids fill_item_ledger writes)
+    # The simulator revision of the world the carry replays (carry_tables: the catalog's move-ledger revision); it selects the
+    # revision-dependent PP rules (_sleep_talk_charges_caller). None: not given; a rule that needs it then refuses.
+    simulator_revision:object=None
+
+    def __post_init__(self):
+        from pokezero.belief import _registered_simulator_revision
+        _registered_simulator_revision(self.simulator_revision)   # None or an exact registered revision str; else refuses
 
 
 def _table(species_types,species_count=None,type_count=None,species_names=(),move_names=(),foe_targeted=(),pressure=(),ability_names=(),
@@ -374,7 +385,36 @@ def _table(species_types,species_count=None,type_count=None,species_names=(),mov
         raise CarryLayoutError(f'species_types: {st.shape[0]} rows for {species_count} engine species')
     if np.any(st<0)or type_count is not None and np.any(st>=type_count):raise CarryLayoutError('species_types: a type id outside the engine namespace')
     st=st.copy();st.setflags(write=False)
-    return CarryTables(st,species_names,move_names,foe_targeted,pressure,ability_names,item_names)
+    # No revision here: carry_tables sets the catalog's; tables without one refuse a revision-dependent rule.
+    return CarryTables(st,species_names,move_names,foe_targeted,pressure,ability_names,item_names,simulator_revision=None)
+
+
+def catalog_simulator_revision(catalog):
+    """The simulator revision an encoder catalog's public PP ledger replays: its move tables' rule record
+    (catalog.moves.device.pressure_rule, the record engine_device_belief.compile_tables checks), re-validated."""
+    from .public_moves import sleep_talk_caller_extra
+    rule=catalog.moves.device.pressure_rule
+    sleep_talk_caller_extra(rule)   # an exact registered rule record, else UnregisteredSimulatorRevision
+    return tuple.__getitem__(rule,0)
+
+
+def _sleep_talk_charges_caller(simulator_revision):
+    """Whether Sleep Talk pays Pressure's extra PP for a foe-targeted move it calls, at the world's simulator revision: the belief
+    ledger's rule row (pokezero.belief._SimulatorRules.sleep_talk_pressure_charges_caller; 24c80eef data/mods/gen3/scripts.ts:198-210
+    callerMoveForPressure charges the caller, f76228a1 data/mods/gen3/scripts.ts:176 charges nothing). The one lookup of that rule in
+    this module. A missing or unregistered revision refuses (SimulatorRevisionError)."""
+    from pokezero.belief import _simulator_rules
+    return _simulator_rules(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move").sleep_talk_pressure_charges_caller
+
+
+def copied_charges(fact,simulator_revision):
+    """{move: PP charged} of a transformed active's copied slots (TransformFacts): its copied_uses, plus, where the world's
+    simulator revision charges the caller, one per pressured Sleep Talk call on Sleep Talk's slot (fact.pressured_calls). The
+    revision is read only when there is such a call."""
+    uses=dict(fact.copied_uses)
+    if fact.pressured_calls and _sleep_talk_charges_caller(simulator_revision):
+        for caller,n in fact.pressured_calls:uses[caller]=uses.get(caller,0)+n
+    return uses
 
 
 def carry_tables(metadata,catalog):
@@ -386,8 +426,9 @@ def carry_tables(metadata,catalog):
     except RuntimeError:context=nullcontext()   # no CPU backend in this process: the default device
     with context:belief=engine_device_belief.compile_tables(metadata,catalog)
     v=metadata['vocabulary']
-    return _table(jax.device_get(belief.species_types),len(v['species']),len(v['types']),v['species'],v['moves'],
+    table=_table(jax.device_get(belief.species_types),len(v['species']),len(v['types']),v['species'],v['moves'],
         np.asarray(jax.device_get(belief.public_foe_targeted)),np.asarray(jax.device_get(belief.public_pressure)),v['abilities'],v.get('items',()))
+    return replace(table,simulator_revision=catalog_simulator_revision(catalog))
 
 
 _CARRY_TABLES={}
@@ -567,6 +608,10 @@ class LineFacts:
     # whose open window is a blocked move at the prefix's end (-1: none), which B2's readout counts provisionally (fill_blocked_window)
     blocked_closed:tuple=(0,0)
     blocked_open:int=-1
+    # Each owner move line CALLED by Sleep Talk (a [from] Sleep Talk line, the owner's active not transformed, not Struggle), in
+    # order: (actor, called move, peer active, alive, its Pressure public), as owner_moves. Lexical: whether Sleep Talk pays
+    # Pressure's extra PP for it is the world's simulator revision's rule (fill_peer_pressure, _sleep_talk_charges_caller).
+    owner_calls:tuple=()
 
 
 @dataclass(frozen=True)
@@ -575,10 +620,13 @@ class TransformFacts:
     latest -transform line's target, `copied_uses` ((move, pp charged), ...) in first-use order since that line: each move
     line of the transformer without [from] (not Struggle), or with [from] Pursuit (a switch intercept), charges 1, or 2 when
     the opposing active's Pressure is known to the owner (a public -ability Pressure, or the owner's own side-private start
-    line) and the move is foe-targeted. A switch,
-    drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
+    line) and the move is foe-targeted. `pressured_calls` ((caller, count), ...): the transformer's move lines CALLED by
+    Sleep Talk ([from] Sleep Talk; not Struggle) whose called move is foe-targeted against that known Pressure. Lexical: at
+    24c80eef each charges the caller one more (callerMoveForPressure), at f76228a1 nothing; copied_charges applies the world's
+    revision. A switch, drag or faint ends it; a re-transform restarts the uses (fresh 5 PP)."""
     donor:str
     copied_uses:tuple=()
+    pressured_calls:tuple=()
 
 
 def _seat_name(field):
@@ -607,7 +655,8 @@ def line_facts(lines,owner,*,peer_damage=False):
     member=lambda seat,name:species.get((seat,name))or normalize_id(name)
     count={'p1':0,'p2':0}   # recharge_counter: 2 at -mustrecharge, -1 at each residual's |upkeep|, 0 when cleared
     donors={};copied={}   # Transform: per seat, the current copy's donor species and its copied-slot uses (TransformFacts)
-    from pokezero.belief import _NEVER_PRESSURED_POOL_MOVES
+    calls={};owner_calls=[]   # Sleep Talk's called moves: per transformed seat, (caller -> count) against known Pressure; the owner's
+    from pokezero.belief import _NEVER_PRESSURED_POOL_MOVES,_called_move_source
     for line in lines:
         parts=str(line).split('|')
         if parts[1:2]==['upkeep']:count={seat:max(0,n-1)for seat,n in count.items()}
@@ -616,7 +665,7 @@ def line_facts(lines,owner,*,peer_damage=False):
         if len(parts)>=4 and seat in active:
             for found in _ability_attributions(kind,seat,member(seat,name),parts,tags,member):
                 (private if found[0]=='private'else public).add(found[1:])
-        if kind=='faint'and seat in alive:alive[seat]=recharge[seat]=False;count[seat]=0;donors.pop(seat,None);copied.pop(seat,None)   # |faint|IDENT: three fields
+        if kind=='faint'and seat in alive:alive[seat]=recharge[seat]=False;count[seat]=0;donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)   # |faint|IDENT: three fields
         if kind=='-mustrecharge'and seat in recharge:recharge[seat]=True;count[seat]=2   # |-mustrecharge|IDENT
         if kind=='cant'and seat in recharge and len(parts)>3 and normalize_id(parts[3])=='recharge':recharge[seat]=False;count[seat]=0
         if len(parts)<4:continue
@@ -629,26 +678,32 @@ def line_facts(lines,owner,*,peer_damage=False):
             # Gen 3's Pursuit intercept ([from] Pursuit) is a paid use, Pressure included (data/mods/gen3/scripts.ts:176);
             # every other [from] line (a Sleep Talk call, a locked move) pays nothing.
             paid=not any(t.startswith('[from]')and t!='[from] pursuit'for t in tags)
-            if seat in copied and paid and move!='struggle':
+            # A Sleep Talk call ([from] Sleep Talk; Showdown prints [from] Sleep Talk at f76228a1, [from] move: Sleep Talk at
+            # 24c80eef) pays nothing on its own slot; whether Sleep Talk pays Pressure's extra PP for it is the revision's rule.
+            sleep_talk=not paid and move!='struggle'and _called_move_source(str(line))=='sleeptalk'
+            if seat in copied and(paid or sleep_talk)and move!='struggle':
                 other=peer if seat==own else own
                 known=(active[other]in original_pressure or active[other]in running_pressure if other==peer
                        else (other,active[other],'pressure')in private|public)
-                charge=1+int(known and move not in _NEVER_PRESSURED_POOL_MOVES)
-                copied[seat][move]=copied[seat].get(move,0)+charge
+                pressured=known and move not in _NEVER_PRESSURED_POOL_MOVES
+                if paid:copied[seat][move]=copied[seat].get(move,0)+1+int(pressured)
+                elif pressured:calls[seat]['sleeptalk']=calls[seat].get('sleeptalk',0)+1
             if move=='batonpass':pending.add(seat)
             else:pending.discard(seat)
             if (seat==own and not any(t.startswith('[from]')for t in tags)and move!='struggle'and seat not in transformed
                     and active[own]):
                 foe=active[peer];moves.append((active[own],move,foe,alive[peer],foe in original_pressure or foe in running_pressure))
+            if seat==own and sleep_talk and seat not in transformed and active[own]:
+                foe=active[peer];owner_calls.append((active[own],move,foe,alive[peer],foe in original_pressure or foe in running_pressure))
         elif kind=='-transform'and seat in active:
-            transformed.add(seat);target_seat,target=_seat_name(parts[3]);donors[seat]=member(target_seat,target);copied[seat]={}
+            transformed.add(seat);target_seat,target=_seat_name(parts[3]);donors[seat]=member(target_seat,target);copied[seat]={};calls[seat]={}
         elif kind=='-ability'and seat==peer and normalize_id(parts[3])=='pressure':
             target=species.get((seat,name),'')
             (running_pressure if any(t.startswith('[from] ability: trace')for t in tags)else original_pressure).add(target)
         if kind in SWITCH_KINDS and seat in active:
             arrived=normalize_id(parts[3].split(',')[0]);species[(seat,name)]=arrived;active[seat]=arrived;alive[seat]=True
             transformed.discard(seat);running_pressure.discard(arrived);recharge[seat]=False;count[seat]=0
-            donors.pop(seat,None);copied.pop(seat,None)
+            donors.pop(seat,None);copied.pop(seat,None);calls.pop(seat,None)
             baton[seat]=kind=='switch'and(seat in pending or any('baton pass'in t for t in tags));pending.discard(seat)
         if kind in SWITCH_KINDS:
             if seat==peer:switches.append(normalize_id(parts[3].split(',')[0]))
@@ -669,8 +724,9 @@ def line_facts(lines,owner,*,peer_damage=False):
         (tuple(sorted(tracers['p1'])),tuple(sorted(tracers['p2']))),(hidden,())if own=='p1'else((),hidden),
         knocked=tuple(tuple(sorted(knocked[seat].items()))for seat in('p1','p2')),
         recharge_counter=tuple(count[seat]if recharge[seat]else 0 for seat in('p1','p2')),
-        transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()))if seat in donors else None for seat in('p1','p2')),
-        blocked_closed=closed,blocked_open=opened)
+        transform=tuple(TransformFacts(donors[seat],tuple(copied[seat].items()),tuple(calls[seat].items()))if seat in donors else None
+            for seat in('p1','p2')),
+        blocked_closed=closed,blocked_open=opened,owner_calls=tuple(owner_calls))
 
 
 def _blocked_windows(lines):
@@ -972,7 +1028,7 @@ def fix_copied_pp(state,owner,facts,tables):
     peer=1-owner;fact=None if facts is None else facts.transform[peer]
     if fact is None or not hasattr(state,'transformed')or not bool(_host(state.transformed)[0,peer]):return state
     at=int(_host(state.active)[0,peer]);moves=_host(state.moves)[0,peer,at];pp=_host(state.pp).copy()
-    uses=dict(fact.copied_uses)
+    uses=copied_charges(fact,getattr(tables,'simulator_revision',None))
     for k,mid in enumerate(moves):
         if mid:pp[0,peer,at,k]=max(0,5-uses.get(_name_index_key(tables,int(mid)),0))
     return state._replace(pp=jnp.asarray(pp,state.pp.dtype))
@@ -990,7 +1046,7 @@ def fill_copied_pp(state,public,owner,facts,tables):
     peer=1-owner;fact=None if facts is None else facts.transform[peer]
     if (fact is None or getattr(public,'copied_pp_used',None)is None or not hasattr(state,'transformed')
             or not bool(_host(state.transformed)[0,peer])):return public
-    at=int(_host(state.active)[0,peer]);moves=_host(state.moves)[0,peer,at];uses=dict(fact.copied_uses)
+    at=int(_host(state.active)[0,peer]);moves=_host(state.moves)[0,peer,at];uses=copied_charges(fact,getattr(tables,'simulator_revision',None))
     used=_host(public.copied_pp_used).copy()
     used[0,peer]=[uses.get(_name_index_key(tables,int(mid)),0)if mid else 0 for mid in moves]
     return public._replace(copied_pp_used=jnp.asarray(used,public.copied_pp_used.dtype))
@@ -1048,9 +1104,12 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
     hook's rule (the receiving observer knows its own active's ability; engine_device_public_hooks.move) and the env's
     (Foul Play counts its own Pressure). Gen 3 Pressure is silent, so B2's public rule (public_abilities.move_context:
     revealed Pressure only) charged one. The count starts from `root`'s pp_used (from_b2's, B2's own), so it is the same
-    on every pass; unchanged without root or facts, or when a move or member does not join."""
+    on every pass; unchanged without root or facts, or when a move or member does not join. Each owner move CALLED by Sleep Talk
+    (facts.owner_calls) under the same conditions, its called move foe-targeted, costs Sleep Talk's slot one more where the world's
+    simulator revision charges the caller (tables.simulator_revision through _sleep_talk_charges_caller: 24c80eef yes, f76228a1
+    no; the device move hook's caller_move charge, read only when such a call would be charged here)."""
     b=_trackers(public)
-    if facts is None or root is None or not facts.owner_moves or not tables.pressure:return public
+    if facts is None or root is None or not(facts.owner_moves or facts.owner_calls)or not tables.pressure:return public
     peer=1-owner
     for name,value,shape in(('pp_used',public.pp_used,(1,2,6,4)),('observed_moves',public.observed_moves,(1,2,6,4)),
             ('root pp_used',root.pp_used,(1,2,6,4)),('state.base_ability',state.base_ability,(1,2,6)),('state.species',state.species,(1,2,6)),
@@ -1069,6 +1128,16 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
         if slot is None:continue
         column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],move,move=True)
         if column is not None:target[0,owner,slot,column]+=1
+    for actor,move,foe,alive,public_pressure in facts.owner_calls:   # Sleep Talk's called moves: the caller pays, by revision
+        if not alive or public_pressure or not foe:continue
+        p=_name_index(peers,foe);a=int(ability[p])if p is not None else 0
+        if p is None or not(0<a<len(tables.pressure)and tables.pressure[a]):continue
+        engine=_name_index(tables.move_names,move,move=True)
+        if engine is None or not tables.foe_targeted[engine]:continue
+        slot=_name_index(owners,actor)
+        if slot is None:continue
+        column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],'sleeptalk',move=True)
+        if column is not None and _sleep_talk_charges_caller(getattr(tables,'simulator_revision',None)):target[0,owner,slot,column]+=1
     current=_host(public.pp_used)
     if np.array_equal(current[0,owner],target[0,owner]):return public
     current=current.copy();current[0,owner]=target[0,owner]

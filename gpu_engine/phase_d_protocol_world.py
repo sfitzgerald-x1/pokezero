@@ -1314,7 +1314,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             from types import SimpleNamespace
             from . import constructor_worlds as completion
             facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner))
-            tables=SimpleNamespace(move_names=metadata['vocabulary']['moves'])
+            tables=SimpleNamespace(move_names=metadata['vocabulary']['moves'],simulator_revision=state.belief_engine.simulator_revision)
             physical=completion.fix_copied_pp(physical,owner,facts,tables)
             carry=completion.fill_copied_pp(physical,carry,owner,facts,tables)
             physical=_transform_history(physical,detached,metadata)
