@@ -1823,6 +1823,26 @@ class SleepRefundAtDepartureTest(unittest.TestCase):
         # replaces it without refusing.
         self.engine(lines, None)
 
+    def test_witness_rest_cant_sleep_talk_switch_out(self) -> None:
+        # Directed witness (tests/sleep_refund_witness.py): Rest, a plain attempt, a Sleep Talk attempt, then a
+        # switch-out, as a 24c80eef wire showed. Expected values are the simulator's own statusState at each
+        # boundary (startTime - time attempts, skippedTime stored), which test_sleep_refund_witness_simulator
+        # checks against both simulator checkouts.
+        import sleep_refund_witness as witness
+
+        def sleeper(lines: list[str], revision: str) -> tuple[int, int]:
+            engine = ExactStateLedgerTest.engine_from(lines, simulator_revision=revision)
+            belief = next(b for b in engine.snapshot().sides["p1"] if b.species == witness.SLEEPER)
+            return belief.sleep_turns, belief.sleep_skipped_turns
+
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            with self.subTest(revision=revision):
+                self.assertEqual(
+                    sleeper(witness.BEFORE_SWITCH, revision), witness.expected_counters(revision, "active")
+                )
+                self.assertEqual(sleeper(witness.WITNESS_LINES, revision), witness.expected_counters(revision, "bench"))
+        self.assertEqual(witness.expected_counters(DECEMBER_REVISION, "bench"), (1, 0))
+
     def test_a_ledger_without_a_revision_refuses_at_the_refund(self) -> None:
         lines = _sleep_lines(*_REST, *_TALK, "|upkeep", "|turn|3")
         self.assertEqual(self.snorlax(lines, None), (1, 1))

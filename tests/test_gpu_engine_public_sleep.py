@@ -22,6 +22,9 @@ class PublicSleepTests(unittest.TestCase):
         cls.sleep=s;cls.Engine=PublicBattleBeliefEngine
         cls.sleep_tables=s.compile_sleep(cls.catalog,cls.vocab,simulator_revision=cls.revision)
 
+    def at(self,state,side=0,slot=0):
+        return int(state.count[0,side,slot]),int(state.skipped[0,side,slot]),bool(state.pending[0,side,slot])
+
     def initial(self,batch=1):
         return self.sleep.initialize(batch,self.sleep_tables,species_binding=self.catalog.device.binding),self.m.initialize(batch,species_binding=self.catalog.device.binding)
 
@@ -229,6 +232,15 @@ class PublicSleepTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.sleep.project(state._replace(age=state.age.astype(self.j.float32)),self.sleep_tables,mons,
             observer_side=0,expected_vocabulary=self.sleep_tables.vocabulary_binding,own_status=self.own(mons,0))
 
+    def test_witness_rest_cant_sleep_talk_switch_out(self):
+        # Directed witness (tests/sleep_refund_witness.py), at this class's revision: expected counters are the
+        # simulator's own statusState (startTime - time, skippedTime), checked against both checkouts by
+        # test_sleep_refund_witness_simulator. prefixes() also compares the belief ledger at every line.
+        import sleep_refund_witness as witness
+        for boundary,lines in (('active',witness.BEFORE_SWITCH),('bench',witness.WITNESS_LINES)):
+            state,_,_,_=self.prefixes(lines[2:])
+            self.assertEqual(self.at(state)[:2],witness.expected_counters(self.revision,boundary))
+
 
 class PublicSleepDecemberTests(PublicSleepTests):
     """24c80eef: a living sleeper's trailing Sleep Talk/Snore attempts are refunded as it departs
@@ -237,9 +249,6 @@ class PublicSleepDecemberTests(PublicSleepTests):
     Early Bird, one unit back per skipped attempt). count is net ATTEMPTS, not timer units."""
     revision=DECEMBER
     SNORLAX=(0,0)
-
-    def at(self,state,side=0,slot=0):
-        return int(state.count[0,side,slot]),int(state.skipped[0,side,slot]),bool(state.pending[0,side,slot])
 
     def test_rest_bench_before_return_and_after_return(self):
         talk=['|cant|p1a: Snorlax|slp','|move|p1a: Snorlax|Sleep Talk|p2a: Absol',
