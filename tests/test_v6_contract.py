@@ -96,7 +96,7 @@ def before_duration_fills(block):
     """A duration block as it was before its fill (divisors open, its earlier rules); any other block unchanged."""
     if block.v6_key not in RULES_BEFORE_DURATION_FILLS:
         return block
-    return dataclasses.replace(block, v6_divisors=None, v6_rules=RULES_BEFORE_DURATION_FILLS[block.v6_key],
+    return block._replace(v6_divisors=None, v6_rules=RULES_BEFORE_DURATION_FILLS[block.v6_key],
                                v6_open=(('v6_divisors', 'V6: read from the pinned simulator'),))
 
 
@@ -268,8 +268,75 @@ def v6_observation(base=None, declaration=None, data=None):
     return v6.V6Observation(v5_observation() if base is None else base, declaration, data)
 
 
+# Written out here, not read from the module: the records' field names in order, the module's public callables with
+# the record-typed arguments they take, the well-formed variants of the adversary test's fixtures, and the payload
+# and digest formulas.
+DESCRIPTOR_FIELDS = ('v6_name', 'v6_version', 'v6_kind', 'v6_carrier', 'v6_entry', 'v6_tokens', 'v6_shape', 'v6_columns',
+                     'v6_divisors', 'v6_rank', 'v6_rules', 'v6_engine_facts', 'v6_status', 'v6_initial_weight', 'v6_open')
+DECLARATION_FIELDS = ('v6_blocks', 'v6_base')
+FIELD_NAMES = {v6.V6BlockDescriptor: DESCRIPTOR_FIELDS, v6.V6Declaration: DECLARATION_FIELDS}
+MODULE_CALLABLES = {
+    'V6BlockDescriptor': ('constructor', DESCRIPTOR_FIELDS),   # offered every generated form's values
+    'V6Declaration': ('taker', ('v6_blocks', 'v6_base')),
+    'V6Observation': ('taker', ('v6_declaration',)),
+    'v6_contract_descriptor': ('taker', ('declaration',)),
+    'v6_project_v5': ('not a taker', 'reads a V6Observation, whose declaration is checked when it is built'),
+    'v0_catalogue_block': ('not a taker', 'takes a key; its registry check is test_the_catalogue_accessor_checks_the_registry'),
+    'NamedTuple': ('not a taker', 'imported from typing'),
+    'dataclass': ('not a taker', 'imported from dataclasses')}
+WELL_FORMED = {('slot', 'v6_tokens', 'an entry removed'), ('slot', 'v6_shape', 'an entry removed'),
+               ('slot', 'v6_engine_facts', 'empty'), ('slot', 'v6_engine_facts', 'an entry removed'),
+               ('hail', 'v6_rules', 'empty'), ('hail', 'v6_rules', 'an entry removed'),
+               ('hail', 'v6_engine_facts', 'empty'), ('hail', 'v6_engine_facts', 'an entry removed'),
+               ('hail', 'v6_open', 'empty'), ('hail', 'v6_open', 'an entry removed'),
+               ('declaration', 'v6_blocks', 'empty'), ('declaration', 'v6_blocks', 'an entry removed')}
+
+
+class _EqualsTupleMeta(type):
+    """A metaclass whose classes compare equal to ``tuple``: ``type(x) in (tuple,)`` admits its instances."""
+    def __eq__(cls, other):
+        return other is tuple or type.__eq__(cls, other)
+
+    __hash__ = type.__hash__
+
+
+class EqualsTuple(list, metaclass=_EqualsTupleMeta):
+    """A mutable list whose type compares equal to tuple."""
+
+
+def plain_payload(values):
+    f = dict(zip(DESCRIPTOR_FIELDS, values))
+    listed = lambda x: None if x is None else list(x)
+    return {'name': f['v6_name'], 'version': f['v6_version'], 'kind': f['v6_kind'], 'carrier': f['v6_carrier'],
+            'entry': f['v6_entry'], 'tokens': list(f['v6_tokens']), 'shape': listed(f['v6_shape']),
+            'columns': listed(f['v6_columns']), 'divisors': listed(f['v6_divisors']), 'rank': f['v6_rank'],
+            'rules': listed(f['v6_rules']), 'engine_facts': list(f['v6_engine_facts']), 'status': f['v6_status'],
+            'initial_weight': f['v6_initial_weight'], 'open': [list(e) for e in f['v6_open']]}
+
+
+def plain_digest(block_values, base_text):
+    return sha_json({'schema': 'pokezero.v6.block_declaration.v1', 'observation_schema': 'pokezero.observation.v6',
+                     'training_schema': 'pokezero.training_contract.v6', 'base': json.loads(base_text),
+                     'blocks': [plain_payload(values) for values in block_values]})
+
+
+def fields_of(record):
+    """The plain fields of a record, in field order, read through its own (validated) field readers."""
+    names = DESCRIPTOR_FIELDS if type(record) is v6.V6BlockDescriptor else DECLARATION_FIELDS
+    return tuple(getattr(record, name) for name in names)
+
+
+def forge(cls, fields):
+    """An instance of ``cls`` whose fields are placed in the module's private store without its constructor. This
+    simulates tampering with the backing store, which is out of scope, so that every reader's own re-validation can be
+    tested on records that are not intact."""
+    record = object.__new__(cls)
+    v6._register(record, fields)
+    return record
+
+
 def descriptor(**change):
-    return dataclasses.replace(v6.v0_catalogue_block('state.hail.v1'), **change)
+    return v6.v0_catalogue_block('state.hail.v1')._replace(**change)
 
 
 def hail_cell(value):
@@ -470,10 +537,9 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
                 self.assertRefuses(ValueError, 'divisors must be exact finite positive floats', descriptor,
                                    v6_divisors=divisors)
         rows = v6.v0_catalogue_block('rows.unknown.v1')
-        self.assertRefuses(ValueError, 'without observation data has shape ()', dataclasses.replace, rows,
-                           v6_shape=(29, 6))
+        self.assertRefuses(ValueError, 'without observation data has shape ()', rows._replace, v6_shape=(29, 6))
         bag = v6.v0_catalogue_block('bag.overflow.v1')
-        self.assertRefuses(ValueError, 'name columns have no divisors', dataclasses.replace, bag, v6_divisors=(1.0,) * 6)
+        self.assertRefuses(ValueError, 'name columns have no divisors', bag._replace, v6_divisors=(1.0,) * 6)
         self.assertRefuses(ValueError, 'only a slot block has a low-rank map', descriptor, v6_rank=64)
 
     def test_tokens(self):
@@ -482,7 +548,7 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
                 self.assertRefuses(ValueError, 'tokens must be sorted', descriptor, v6_tokens=tokens)
         self.assertRefuses(ValueError, 'enters at least one', descriptor, v6_tokens=())
         labels = v6.v0_catalogue_block('labels.appended.v1')
-        self.assertRefuses(ValueError, 'a label block enters no token', dataclasses.replace, labels, v6_tokens=(0,))
+        self.assertRefuses(ValueError, 'a label block enters no token', labels._replace, v6_tokens=(0,))
 
     def test_open_fields_are_exactly_the_empty_ones(self):
         self.assertRefuses(ValueError, 'None exactly when it is listed as open', descriptor, v6_divisors=None)
@@ -495,38 +561,414 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
                 self.assertRefuses(ValueError, 'open fields are a tuple of (field, filler) pairs', descriptor,
                                    v6_divisors=None, v6_open=bad)
         slot = v6.v0_catalogue_block('slot.v1')
-        self.assertRefuses(ValueError, 'in field order', dataclasses.replace, slot, v6_open=tuple(reversed(slot.v6_open)))
+        self.assertRefuses(ValueError, 'in field order', slot._replace, v6_open=tuple(reversed(slot.v6_open)))
 
-    def test_canonical_bytes_are_fixed_at_construction(self):
+    def test_records_are_immutable_and_every_reader_revalidates(self):
+        """The validator checklist for an immutable record (WORKER-RULES.md), for both records. The values used below
+        are spelled out here, not taken from the module's own tables."""
+        import collections
         block = descriptor()
-        with self.assertRaises(dataclasses.FrozenInstanceError):
+        good = fields_of(block)
+        self.assertEqual(len(good), 15)
+        before = block._v6_bytes
+        # vars() update, object.__setattr__, attribute and item assignment: there is nothing to write to.
+        with self.assertRaises(TypeError):
+            vars(block)
+        with self.assertRaises((AttributeError, TypeError)):
+            object.__setattr__(block, 'v6_status', 'LIVE')
+        with self.assertRaises(AttributeError):
             block.v6_status = 'LIVE'
+        with self.assertRaises(TypeError):
+            block[12] = 'LIVE'
+        with self.assertRaises(AttributeError):
+            object.__setattr__(block, '__weakref__', None)
+        # Opaque: no sequence protocol, nothing to iterate, index or unpack.
+        for call in (lambda: iter(block), lambda: len(block), lambda: block[0], lambda: [*block]):
+            with self.assertRaises(TypeError):
+                call()
+        for name in ('__iter__', '__len__', '__getitem__', '_asdict', '_fields', 'count', 'index'):
+            self.assertFalse(hasattr(block, name), name)
+        # The private store is written once, by the constructor: registering a built record again is refused.
+        self.assertRefuses(ValueError, 'registered once', v6._register, block, fields_of(v6.v0_catalogue_block('state.stockpile.v1')))
+        # Re-initialisation changes nothing.
+        block.__init__(*fields_of(v6.v0_catalogue_block('state.stockpile.v1')))
+        self.assertEqual(fields_of(block), good)
+        self.assertEqual(block._v6_bytes, before)
         payload = block.v6_payload()
         payload['status'] = 'LIVE'
         self.assertEqual(block.v6_payload()['status'], 'DECLARED_ONLY')   # a decoded copy, not the held value
-        forced = descriptor()
-        object.__setattr__(forced, 'v6_status', 'LIVE')   # forcing past the frozen dataclass
-        self.assertRefuses(ValueError, v6.LIVE_REFUSAL, v6.V6Declaration, (forced,))
-        edited = descriptor()
-        object.__setattr__(edited, 'v6_columns', ('renamed',))
-        self.assertRefuses(ValueError, 'descriptor changed after construction', v6.V6Declaration, (edited,))
-        declaration = v6.V6Declaration((descriptor(),))
-        object.__setattr__(declaration, 'v6_blocks', (v6.v0_catalogue_block('state.stockpile.v1'),))
-        self.assertRefuses(ValueError, 'declaration changed after construction', v6.v6_contract_descriptor, declaration)
-        self.assertRefuses(ValueError, 'declaration changed after construction', v6.V6Observation, v5_observation(),
-                           declaration, {})
-        # The named identity boundaries revalidate the cached digest too, and extension cannot launder a change.
-        forged_digest = v6.V6Declaration((descriptor(),))
-        object.__setattr__(forged_digest, '_v6_digest', 'f' * 64)
-        emptied = v6.V6Declaration((descriptor(),))
-        object.__setattr__(emptied, 'v6_blocks', ())
+        # _replace with an invalid value goes through the validating constructor.
+        self.assertRefuses(ValueError, v6.LIVE_REFUSAL, block._replace, v6_status='LIVE')
+        self.assertRefuses(ValueError, 'not descriptor fields', block._replace, v6_extra=1)
+        # Made without the constructor: every reader refuses, in order (type, length, field types, values).
+        made = lambda values: forge(v6.V6BlockDescriptor, tuple(values))
+        unregistered = object.__new__(v6.V6BlockDescriptor)
+        live = made(good[:12] + ('LIVE',) + good[13:])
+        too_long = made(good + ('extra',))
+        too_short = made(good[:-1])
+        user_string = made((collections.UserString('state.hail'),) + good[1:])
+        renamed = made(good[:7] + (('a', 'b'),) + good[8:])   # two columns for a one-column shape
+        cases = ((unregistered, 'not built by its constructor'), (live, v6.LIVE_REFUSAL), (too_long, 'wrong number of fields'), (too_short, 'wrong number of fields'),
+                 (user_string, 'v6_name is a UserString'), (renamed, 'one per column'))
         healthy = v6.V6Declaration((descriptor(),))
-        for forged in (forged_digest, emptied):
-            for call in (lambda: v6.v6_contract_descriptor(forged), lambda: v6.V6Observation(v5_observation(), forged, {}),
-                         lambda: forged.v6_extend(), lambda: forged.v6_extend(v6.v0_catalogue_block('state.stockpile.v1')),
-                         lambda: forged.v6_is_extension_of(healthy), lambda: healthy.v6_is_extension_of(forged)):
-                self.assertRefuses(ValueError, 'declaration changed after construction', call)
+        for value, message in cases:
+            with self.subTest(case=message):
+                self.assertRefuses(ValueError, message, v6.V6Declaration, (value,))
+                smuggled = forge(v6.V6Declaration, ((value,), healthy.v6_base))
+                for call in (lambda: v6.v6_contract_descriptor(smuggled), lambda: v6.V6Observation(v5_observation(), smuggled, {}),
+                             lambda: smuggled.v6_extend(), lambda: smuggled.v6_is_extension_of(healthy),
+                             lambda: healthy.v6_is_extension_of(smuggled)):
+                    self.assertRefuses(ValueError, message, call)
+        self.assertRefuses(ValueError, 'block name ' + v6.ASCII_REFUSAL, descriptor,
+                           v6_name=collections.UserString('state.hail'))   # a str-like value at construction
+        with self.assertRaises(TypeError):
+            v6.V6BlockDescriptor(*good[:-1])   # an omitted field
+        # The same for the declaration.
+        declaration = v6.V6Declaration((descriptor(),))
+        with self.assertRaises(TypeError):
+            vars(declaration)
+        with self.assertRaises((AttributeError, TypeError)):
+            object.__setattr__(declaration, 'v6_blocks', ())
+        with self.assertRaises(AttributeError):
+            declaration.v6_blocks = ()
+        with self.assertRaises(TypeError):
+            declaration[0] = ()
+        for call in (lambda: iter(declaration), lambda: len(declaration), lambda: declaration[0]):
+            with self.assertRaises(TypeError):
+                call()
+        digest = declaration.v6_digest
+        declaration.__init__((), 'x')
+        self.assertEqual(declaration.v6_digest, digest)
+        self.assertRefuses(ValueError, 'a declaration is a tuple', declaration._replace, v6_blocks=[descriptor()])
+        class SubDeclaration(v6.V6Declaration):
+            pass
+        self.assertRefuses(ValueError, 'exact V6Declaration', SubDeclaration, (descriptor(),))
+        sub = forge(SubDeclaration, fields_of(declaration))
+        plain = fields_of(declaration)
+        other_base = declaration.v6_base.replace(declaration.v6_payload()['base']['contract_descriptor_sha256'], 'f' * 64)
+        made = lambda values: forge(v6.V6Declaration, tuple(values))
+        cases = ((made(fields_of(declaration) + ('extra',)), 'wrong number of fields'),
+                 (made(fields_of(declaration)[:1]), 'wrong number of fields'),
+                 (object.__new__(v6.V6Declaration), 'not built by its constructor'),
+                 (made((declaration.v6_blocks, collections.UserString(declaration.v6_base))), 'its v5 base is a UserString'),
+                 (made((declaration.v6_blocks, other_base)), 'built over another v5 base'),
+                 (made(((descriptor(),) * 2, declaration.v6_base)), 'once per declaration'))
+        for value, message in cases:
+            with self.subTest(case=message):
+                for call in (lambda: v6.v6_contract_descriptor(value), lambda: v6.V6Observation(v5_observation(), value, {}),
+                             lambda: value.v6_extend(), lambda: healthy.v6_is_extension_of(value)):
+                    self.assertRefuses(ValueError, message, call)
+        for value in (sub, plain):
+            self.assertRefuses(ValueError, 'V6Declaration', v6.v6_contract_descriptor, value)
+            self.assertRefuses(ValueError, 'V6Declaration', healthy.v6_is_extension_of, value)
+        self.assertNotEqual(plain, declaration)   # equality is of the exact type
+        self.assertNotEqual(declaration, plain)
+        with self.assertRaises(TypeError):
+            v6.V6Declaration()   # an omitted field
+        # The accessors that emit an identity check the record first (all but the current-base check).
+        broken_block = forge(v6.V6BlockDescriptor, fields_of(descriptor())[:-1])
+        smuggled = made(((broken_block,), declaration.v6_base))
+        for call in (lambda: smuggled.v6_digest, smuggled.v6_payload, smuggled._replace,
+                     lambda: smuggled.v6_carrier_layout('v6_state'), lambda: smuggled.v6_same_blocks(healthy),
+                     lambda: healthy.v6_same_blocks(smuggled)):
+            self.assertRefuses(ValueError, 'wrong number of fields', call)
+        foreign = v6.V6Declaration((descriptor(),), other_base)   # restored from another v5 base: has an identity
+        self.assertNotEqual(foreign.v6_digest, healthy.v6_digest)
+        self.assertRefuses(ValueError, 'built over another v5 base', v6.v6_contract_descriptor, foreign)
+        # The base text is the canonical JSON of exactly the three base fields.
+        canonical = declaration.v6_base
+        for base, message in (('x', 'not canonical JSON'), (canonical.replace(':', ': ', 1), 'not canonical JSON'),
+                              (canonical + ' ', 'printable-ASCII'), ('{"a":"b"}', 'three base fields'),
+                              (canonical[:-1] + ',"extra":"x"}', 'three base fields'),
+                              (collections.UserString(canonical), 'its v5 base is a UserString')):
+            with self.subTest(base=base[:30]):
+                self.assertRefuses(ValueError, message, v6.V6Declaration, (descriptor(),), base)
+        # Pickling and copying go through the validating constructor and keep the identity.
+        import copy
+        import pickle
+        for restored in (pickle.loads(pickle.dumps(healthy)), copy.deepcopy(healthy), copy.copy(healthy)):
+            self.assertIs(type(restored), v6.V6Declaration)
+            self.assertEqual(restored, healthy)
+            self.assertEqual(restored.v6_digest, healthy.v6_digest)
+        self.assertEqual(pickle.loads(pickle.dumps(descriptor())), descriptor())
         self.assertEqual(v6.v6_contract_descriptor(healthy)['declaration_sha256'], healthy.v6_digest)   # control
+
+    def test_every_public_reader_refuses_every_malformed_record(self):
+        """Worker rules 6, 7 and 9. Every public callable of the module is classified in MODULE_CALLABLES (with its
+        argument names), and every public method and property of the two record types has a reader below; an
+        unclassified name fails the test. Each reader is called through the class, with the record as ``self`` and as
+        an argument, on every generated form of two fixtures: an OPEN descriptor with non-empty nested open-field pairs
+        (slot.v1) and a closed one (state.hail.v1), alone and inside a declaration, and the declaration itself.
+        A malformed form must be refused with ValueError, never another exception and never a value. The forms that
+        are well formed are listed by hand (WELL_FORMED), and their expected values are computed here from plain field
+        values (plain_payload, plain_digest), not by the module."""
+        import collections
+        import copy
+        import inspect
+        D, L = v6.V6BlockDescriptor, v6.V6Declaration
+        raw = lambda cls, values: forge(cls, tuple(values))
+
+        class SubD(D):
+            pass
+
+        class SubL(L):
+            pass
+
+        def outcome(call):
+            try:
+                return ('value', call())
+            except ValueError:
+                return ('refused',)
+            except Exception as error:   # any other exception type is a failure of the reader
+                return ('other', type(error).__name__, str(error)[:200])
+
+        # The module's public callables, classified by hand.
+        public_module = {n for n in dir(v6) if not n.startswith('_') and callable(getattr(v6, n))}
+        self.assertEqual(public_module, set(MODULE_CALLABLES))
+        for name, (role, arguments) in MODULE_CALLABLES.items():
+            if role == 'taker':
+                self.assertTrue(set(arguments) <= set(inspect.signature(getattr(v6, name)).parameters), name)
+        self.assertEqual(tuple(inspect.signature(D).parameters), DESCRIPTOR_FIELDS)
+        self.assertEqual(tuple(inspect.signature(L).parameters), DECLARATION_FIELDS)
+
+        slot_values = fields_of(v6.v0_catalogue_block('slot.v1'))
+        hail_values = fields_of(v6.v0_catalogue_block('state.hail.v1'))
+        stockpile = v6.v0_catalogue_block('state.stockpile.v1')
+        self.assertTrue(slot_values[14] and all(type(pair) is tuple and len(pair) == 2 for pair in slot_values[14]))
+        slot = D(*slot_values)
+        base = catalogue().v6_base
+        healthy = L((slot, stockpile))
+        decl_values = ((slot, stockpile), base)
+
+        def generated(label, cls, sub, values):
+            """(fixture, case label, record, the plain values of a well-formed record or None)."""
+            extra = []
+            yield label, 'over-long', raw(cls, values + (extra,)), None
+            mutated = []
+            record = raw(cls, values + (mutated,))
+            mutated.append('changed after construction')
+            yield label, 'over-long, extra element mutated afterwards', record, None
+            yield label, 'shortened', raw(cls, values[:-1]), None
+            yield label, 'not built by its constructor', object.__new__(cls), None
+            yield label, 'subclass', raw(sub, values), None
+            yield label, 'plain tuple', values, None
+            for index, value in enumerate(values):
+                name = FIELD_NAMES[cls][index]
+                change = lambda new: values[:index] + (new,) + values[index + 1:]
+                if type(value) is str:
+                    yield label, f'{name} str-like', raw(cls, change(collections.UserString(value))), None
+                if type(value) is int:
+                    yield label, f'{name} bool', raw(cls, change(bool(value))), None
+                if type(value) is tuple:
+                    forms = [('a list', list(value)), ('a list subclass equal to tuple', EqualsTuple(value)),
+                             ('a wrong element', value + (object(),)), ('empty', ()), ('an entry removed', value[1:])]
+                    if any(type(v) is str for v in value):
+                        forms.append(('a str-like element', tuple(collections.UserString(v) if type(v) is str else v for v in value)))
+                    if any(type(v) is int for v in value):
+                        forms.append(('a bool element', tuple(bool(v) if type(v) is int else v for v in value)))
+                    if any(type(v) is tuple for v in value):   # nested pairs (v6_open)
+                        forms.append(('a nested pair as a list', tuple(list(v) if type(v) is tuple else v for v in value)))
+                        forms.append(('a nested str-like', tuple(tuple(collections.UserString(x) for x in v) if type(v) is tuple else v
+                                                                for v in value)))
+                    for form, new in forms:
+                        well = (label, name, form) in WELL_FORMED
+                        yield label, f'{name} {form}', raw(cls, change(new)), change(new) if well else None
+
+        def descriptor_readers(first):
+            return {
+                'v6_key': lambda r: D.v6_key.fget(r), 'v6_is_open': lambda r: D.v6_is_open.fget(r),
+                'v6_dtype': lambda r: D.v6_dtype.fget(r), '_v6_bytes': lambda r: D._v6_bytes.fget(r),
+                'v6_payload': lambda r: D.v6_payload(r), '_replace': lambda r: D._replace(r, v6_version=2),
+                '__reduce__': lambda r: D.__reduce__(r), '__hash__': lambda r: D.__hash__(r),
+                '__eq__': lambda r: D.__eq__(r, slot), '__eq__ reflected': lambda r: D.__eq__(slot, r),
+                '__ne__': lambda r: D.__ne__(r, slot),
+                'pickle': lambda r: pickle.loads(pickle.dumps(r)), 'copy': copy.copy, 'deepcopy': copy.deepcopy,
+                'V6Declaration': lambda r: L((r,)), 'v6_extend': lambda r: L(()).v6_extend(r),
+                **{name: (lambda name: lambda r: getattr(D, name).fget(r))(name) for name in DESCRIPTOR_FIELDS}}
+
+        def declaration_readers(key):
+            return {
+                'v6_digest': lambda r: L.v6_digest.fget(r), 'v6_keys': lambda r: L.v6_keys.fget(r),
+                '_v6_bytes': lambda r: L._v6_bytes.fget(r), 'v6_payload': lambda r: L.v6_payload(r),
+                'v6_block': lambda r: L.v6_block(r, key), 'v6_extend': lambda r: L.v6_extend(r),
+                'v6_is_extension_of': lambda r: L.v6_is_extension_of(r, L(())),
+                'v6_same_blocks': lambda r: L.v6_same_blocks(r, healthy),
+                'v6_carrier_layout': lambda r: L.v6_carrier_layout(r, 'v6_state'),
+                '_replace': lambda r: L._replace(r, v6_blocks=()), '_verified': lambda r: L._verified(r),
+                '__reduce__': lambda r: L.__reduce__(r), '__hash__': lambda r: L.__hash__(r), '__eq__': lambda r: L.__eq__(r, healthy),
+                '__eq__ reflected': lambda r: L.__eq__(healthy, r), '__ne__': lambda r: L.__ne__(r, healthy),
+                'pickle': lambda r: pickle.loads(pickle.dumps(r)), 'copy': copy.copy, 'deepcopy': copy.deepcopy,
+                'as the argument of v6_is_extension_of': lambda r: healthy.v6_is_extension_of(r),
+                'as the argument of v6_same_blocks': lambda r: healthy.v6_same_blocks(r),
+                'v6_contract_descriptor': lambda r: v6.v6_contract_descriptor(r),
+                'V6Observation': lambda r: v6.V6Observation(v5_observation(), r, {}),
+                **{name: (lambda name: lambda r: getattr(L, name).fget(r))(name) for name in DECLARATION_FIELDS}}
+
+        # Completeness of the readers: every public method and property, and the protocol and equality operations.
+        for cls, readers in ((D, descriptor_readers('x')), (L, declaration_readers('x'))):
+            public = {n for n in dir(cls) if not n.startswith('_')}
+            self.assertEqual(public - set(readers), set(), cls.__name__)
+            self.assertTrue({'_replace', '__hash__', '__eq__', '__reduce__', 'pickle', 'copy'} <= set(readers))
+            for name in ('__iter__', '__len__', '__getitem__', '_asdict', '_fields', 'count', 'index'):
+                self.assertFalse(hasattr(cls, name), name)   # opaque: no sequence protocol to read through
+        # Python's own protocol and equality on a plain tuple or a subclass run no v6 code or compare unequal.
+        not_for_plain = {'pickle', 'copy', 'deepcopy'}
+        equality = {'__eq__': False, '__eq__ reflected': False, '__ne__': True}
+
+        cases = []
+        for label, values in (('slot', slot_values), ('hail', hail_values)):
+            for fixture_label, case, record, well in generated(label, D, SubD, values):
+                cases.append((f'descriptor {fixture_label} {case}', 'descriptor', descriptor_readers(values[0]), record, well))
+                if type(record) is D:
+                    inside = raw(L, ((record, stockpile), base))
+                    inside_well = ((well, fields_of(stockpile)), base) if well is not None else None
+                    cases.append((f'declaration holding descriptor {fixture_label} {case}', 'declaration',
+                                  declaration_readers(f'{values[0]}.v{values[1]}'), inside, inside_well))
+        for fixture_label, case, record, well in generated('declaration', L, SubL, decl_values):
+            if well is not None:
+                well = (tuple(fields_of(b) for b in well[0]), well[1])
+            cases.append((f'declaration {case}', 'declaration', declaration_readers('state.stockpile.v1'), record, well))
+        cases.append(('declaration with a duplicate block', 'declaration', declaration_readers('state.stockpile.v1'),
+                      raw(L, ((slot, slot), base)), None))
+        refused = checked = 0
+        for label, kind, readers, record, well in cases:
+            for name, call in readers.items():
+                if type(record) is tuple and name in not_for_plain:
+                    continue
+                with self.subTest(case=label, reader=name):
+                    got = outcome(lambda: call(record))
+                    self.assertNotEqual(got[0], 'other', got)
+                    if well is None:
+                        if name in equality and type(record) is not (D if kind == 'descriptor' else L):
+                            self.assertEqual(got, ('value', equality[name]))   # a subclass or plain tuple: unequal
+                        else:
+                            self.assertEqual(got, ('refused',))
+                            refused += 1
+                        continue
+                    checked += 1
+                    if kind == 'declaration' and name == 'v6_block':   # a well-formed declaration without the key
+                        keys = [f'{b[0]}.v{b[1]}' for b in well[0]]
+                        if not any(key in keys for key in ('state.stockpile.v1', 'slot.v1', 'state.hail.v1')):
+                            self.assertEqual(got, ('refused',))
+                            continue
+                    self.assertEqual(got[0], 'value', got)
+                    if kind == 'descriptor' and name == 'v6_payload':
+                        self.assertEqual(got[1], plain_payload(well))
+                    elif kind == 'descriptor' and name == 'v6_key':
+                        self.assertEqual(got[1], f'{well[0]}.v{well[1]}')
+                    elif kind == 'descriptor' and name in DESCRIPTOR_FIELDS:
+                        self.assertEqual(got[1], well[DESCRIPTOR_FIELDS.index(name)])
+                    elif kind == 'declaration' and name == 'v6_digest':
+                        self.assertEqual(got[1], plain_digest(well[0], well[1]))
+        self.assertGreater(refused, 3000)
+        self.assertGreater(checked, 300)
+        # Plain tuples compare unequal to both records, both ways, and are never their keys.
+        for record in (slot, healthy):
+            plain = fields_of(record)
+            self.assertFalse(plain == record)
+            self.assertFalse(record == plain)
+            self.assertTrue(plain != record)
+            self.assertNotIn(plain, {record: 1})
+
+    def test_type_checks_are_by_identity_and_equality_checks_both_operands(self):
+        """Worker rule 9, from #2115's review. (1) A list whose type compares equal to tuple, as the open-field list of
+        an OPEN descriptor, is refused everywhere, so an admitted declaration cannot change identity in place. (2) A
+        forged record (True for version 1) neither compares equal to nor hashes with the registered one. (3) The v5
+        base digest held by a declaration is exactly 64 lowercase hex characters."""
+        slot = v6.v0_catalogue_block('slot.v1')
+        self.assertTrue(slot.v6_open)
+        sneaky = EqualsTuple(slot.v6_open)
+        self.assertTrue(type(sneaky) in (tuple,))   # the hole: membership uses ==
+        self.assertRefuses(ValueError, 'v6_open is a EqualsTuple', slot._replace, v6_open=sneaky)
+        values = fields_of(slot)
+        forged = forge(v6.V6BlockDescriptor, values[:14] + (sneaky,))
+        declaration = forge(v6.V6Declaration, ((forged,), catalogue().v6_base))
+        for call in (lambda: declaration.v6_digest, lambda: v6.v6_contract_descriptor(declaration),
+                     lambda: v6.V6Declaration((forged,)), lambda: forged.v6_payload()):
+            self.assertRefuses(ValueError, 'v6_open is a EqualsTuple', call)
+        sneaky.append(('v6_rules', 'changed in place'))   # mutating it changes nothing admitted
+        self.assertRefuses(ValueError, 'v6_open is a EqualsTuple', lambda: declaration.v6_digest)
+        # (2) equality and hashing check both operands.
+        hail = v6.v0_catalogue_block('state.hail.v1')
+        hail_values = fields_of(hail)
+        true_values = hail_values[:1] + (True,) + hail_values[2:]
+        self.assertTrue(true_values == hail_values and hash(true_values) == hash(hail_values))   # the hole: 1 == True
+        true_version = forge(v6.V6BlockDescriptor, true_values)
+        for call in (lambda: true_version == hail, lambda: hail == true_version, lambda: true_version != hail,
+                     lambda: hash(true_version), lambda: {hail: 1}[true_version]):
+            self.assertRefuses(ValueError, 'v6_version is a bool', call)
+        genuine = v6.V6Declaration((hail,))
+        forged_declaration = forge(v6.V6Declaration, ((true_version,), genuine.v6_base))
+        for call in (lambda: forged_declaration == genuine, lambda: genuine == forged_declaration,
+                     lambda: hash(forged_declaration), lambda: {genuine: 1}[forged_declaration]):
+            self.assertRefuses(ValueError, 'v6_version is a bool', call)
+        self.assertEqual({genuine: 1}[v6.V6Declaration((hail,))], 1)   # control
+        for record in (hail, genuine):
+            plain = fields_of(record)
+            for compare, expected in ((lambda: plain == record, False), (lambda: record == plain, False),
+                                      (lambda: record != plain, True), (lambda: plain != record, True)):
+                try:
+                    got = compare()
+                except Exception as error:   # a failure by assertion, never an error
+                    self.fail(f'comparing a record with a plain tuple raised {error!r}')
+                self.assertIs(got, expected)
+        # (3) the v5 base digest's syntax.
+        base = json.loads(genuine.v6_base)
+        for digest in ('x', '3' * 63, '3' * 65, base['contract_descriptor_sha256'].upper(), 'g' * 64, '3' * 63 + 'G'):
+            changed = json.dumps({**base, 'contract_descriptor_sha256': digest}, sort_keys=True, separators=(',', ':'))
+            with self.subTest(digest=digest):
+                self.assertRefuses(ValueError, 'declaration changed after construction', v6.V6Declaration, (hail,), changed)
+        historical = json.dumps({**base, 'contract_descriptor_sha256': '0123456789abcdef' * 4}, sort_keys=True,
+                                separators=(',', ':'))
+        self.assertNotEqual(v6.V6Declaration((hail,), historical).v6_digest, genuine.v6_digest)   # a historical base
+
+    def test_the_store_guards_a_reused_id_and_a_late_cleanup(self):
+        """The private store's two guards, made deterministic: every record gets the same id, and cleanup is deferred
+        until the test runs it. (1) A record whose id is taken by another, live record fetches nothing. (2) A late
+        cleanup of a dead record does not remove the entry a new record has since written under the same id. (3)
+        Cleanup is never run at interpreter exit."""
+        deferred = []
+
+        class Cleanup:
+            atexit = True
+
+        def finalize(record, callback, *args):
+            cleanup = Cleanup()
+            deferred.append((cleanup, callback, args))
+            return cleanup
+
+        class Record:
+            __slots__ = ('__weakref__',)
+
+        register, fetch = v6._record_store(id_of=lambda record: 1, finalize=finalize)
+        first, second = Record(), Record()
+        register(first, ('first',))
+        self.assertEqual(fetch(first), ('first',))
+        self.assertIsNone(fetch(second))   # the same id, but the entry is the first record's
+        del first   # collected now; its cleanup is still queued
+        register(second, ('second',))
+        _, callback, args = deferred[0]
+        callback(*args)   # the first record's late cleanup (the second record's own cleanup stays queued)
+        self.assertEqual(fetch(second), ('second',))
+        self.assertEqual([cleanup.atexit for cleanup, _, _ in deferred], [False, False])
+
+    def test_typed_run_json_refuses_both_records(self):
+        """The one stricter change at a v5 path: the run journal's JSON encoder turned the earlier dataclass records into
+        dicts; it refuses the opaque records."""
+        from pokezero import v5_run
+        for record in (v6.v0_catalogue_block('slot.v1'), catalogue()):
+            with self.subTest(record=type(record).__name__):
+                self.assertRefuses(TypeError, 'typed run JSON required', v5_run._json, record)
+                self.assertRefuses(TypeError, 'typed run JSON required', v5_run._sha, {'block': record})
+
+    def test_the_catalogue_accessor_checks_the_registry(self):
+        block = v6.v0_catalogue_block('state.hail.v1')
+        self.assertIs(block, v6.V0_CATALOGUE[5])
+        with patch.object(v6, 'V0_CATALOGUE', list(v6.V0_CATALOGUE)):
+            self.assertRefuses(ValueError, 'the V0 catalogue is a tuple', v6.v0_catalogue_block, 'state.hail.v1')
+        broken = forge(v6.V6BlockDescriptor, fields_of(block)[:-1])
+        with patch.object(v6, 'V0_CATALOGUE', v6.V0_CATALOGUE[:5] + (broken,) + v6.V0_CATALOGUE[6:]):
+            self.assertRefuses(ValueError, 'wrong number of fields', v6.v0_catalogue_block, 'state.hail.v1')
 
 
 class DeclarationTests(RefusalAssertions, unittest.TestCase):
@@ -663,7 +1105,7 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         for change in (dict(v6_version=2), dict(v6_columns=('hail_set_this_game',)), dict(v6_divisors=(2.0,)),
                        dict(v6_engine_facts=()), dict(v6_tokens=(0,)), dict(v6_rules=('changed',)),
                        dict(v6_divisors=None, v6_open=(('v6_divisors', 'V6'),))):
-            variants.append(blocks[:hail] + (dataclasses.replace(blocks[hail], **change),) + blocks[hail + 1:])
+            variants.append(blocks[:hail] + (blocks[hail]._replace(**change),) + blocks[hail + 1:])
         for variant in variants:
             digest = v6.V6Declaration(variant).v6_digest
             self.assertNotIn(digest, seen)
@@ -671,8 +1113,8 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
 
     def test_filling_an_open_field_changes_the_digest(self):
         slot = v6.v0_catalogue_block('slot.v1')
-        rank64 = dataclasses.replace(slot, v6_rank=64, v6_open=slot.v6_open[1:])
-        rank32 = dataclasses.replace(slot, v6_rank=32, v6_open=slot.v6_open[1:])
+        rank64 = slot._replace(v6_rank=64, v6_open=slot.v6_open[1:])
+        rank32 = slot._replace(v6_rank=32, v6_open=slot.v6_open[1:])
         digests = {v6.V6Declaration((block,)).v6_digest for block in (slot, rank64, rank32)}
         self.assertEqual(len(digests), 3)   # open, and two different filled values
 
@@ -685,10 +1127,10 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertNotEqual(child.v6_digest, parent.v6_digest)
         self.assertFalse(v6.V6Declaration((blocks[1], blocks[0]) + blocks[2:7]).v6_is_extension_of(parent))
         self.assertFalse(v6.V6Declaration(blocks[1:7]).v6_is_extension_of(parent))
-        edited = dataclasses.replace(blocks[4], v6_rules=('lane order',), v6_open=blocks[4].v6_open[:1])
+        edited = blocks[4]._replace(v6_rules=('lane order',), v6_open=blocks[4].v6_open[:1])
         self.assertFalse(v6.V6Declaration(blocks[:4] + (edited,) + blocks[5:7]).v6_is_extension_of(parent))
         self.assertRefuses(ValueError, 'once per declaration', parent.v6_extend, blocks[0])
-        self.assertRefuses(ValueError, 'once per declaration', parent.v6_extend, dataclasses.replace(blocks[0], v6_version=2))
+        self.assertRefuses(ValueError, 'once per declaration', parent.v6_extend, blocks[0]._replace(v6_version=2))
         self.assertRefuses(ValueError, 'V6Declaration is required', child.v6_is_extension_of, blocks[:5])
 
     def test_carrier_layout_is_append_only(self):
@@ -699,7 +1141,7 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(first.v6_carrier_layout('v6_state'), (('state.hail.v1', 0, 1), ('state.side_timers.v1', 1, 9)))
         self.assertEqual(grown.v6_carrier_layout('v6_state')[:2], first.v6_carrier_layout('v6_state'))
         self.assertEqual(grown.v6_carrier_layout('v6_state')[2], ('state.stockpile.v1', 9, 10))
-        unshaped = dataclasses.replace(stockpile, v6_name='state.unshaped', v6_shape=None,
+        unshaped = stockpile._replace(v6_name='state.unshaped', v6_shape=None,
                                        v6_open=(('v6_shape', 'a later PR'),))
         blocked = first.v6_extend(unshaped, v6.v0_catalogue_block('state.locked.v1'))
         self.assertRefuses(ValueError, 'open shape has no packed position', blocked.v6_carrier_layout, 'v6_state')
@@ -708,8 +1150,10 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
     def test_only_exact_descriptors_and_tuples(self):
         class Sub(v6.V6BlockDescriptor):
             pass
-        sub = Sub(**{f.name: getattr(descriptor(), f.name) for f in dataclasses.fields(v6.V6BlockDescriptor)})
+        self.assertRefuses(ValueError, 'exact V6BlockDescriptor', Sub, *fields_of(descriptor()))   # refused at construction
+        sub = forge(Sub, fields_of(descriptor()))   # made without the constructor
         self.assertRefuses(ValueError, 'exact V6BlockDescriptor', v6.V6Declaration, (sub,))
+        self.assertRefuses(ValueError, 'exact V6BlockDescriptor', v6.V6Declaration, (fields_of(descriptor()),))
         self.assertRefuses(ValueError, 'exact V6BlockDescriptor', v6.V6Declaration, (descriptor().v6_payload(),))
         for blocks in ([descriptor()], 'state.hail.v1', None, np.array([descriptor()], dtype=object)):
             with self.subTest(blocks=type(blocks)):
@@ -798,7 +1242,7 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
 
     def test_not_a_subclass_and_only_v6_names(self):
         for value in (v6_observation(), catalogue(), v6.v0_catalogue_block('slot.v1')):
-            self.assertNotIsInstance(value, (c.V5Observation, V5ModelConfig, c.LabelVocabulary, c.V5Labels))
+            self.assertNotIsInstance(value, (c.V5Observation, V5ModelConfig, c.LabelVocabulary, c.V5Labels, tuple, list))
             self.assertEqual([n for n in dir(value) if not n.startswith('_') and not n.startswith('v6_')], [])
         for cls in (v6.V6Observation, v6.V6Declaration, v6.V6BlockDescriptor):
             self.assertEqual(cls.__mro__, (cls, object))
@@ -895,8 +1339,8 @@ class SourceScanTests(unittest.TestCase):
                 imported.update(a.name for a in node.names)
             elif isinstance(node, ast.ImportFrom):
                 imported.update((node.module or '') + ':' + a.name for a in node.names)
-        self.assertEqual(imported, {'__future__:annotations', 'dataclasses:dataclass', 'dataclasses:fields', 'hashlib',
-                                    'json', 'math', 're', 'struct', 'typing:Mapping', ':v5_contract'})
+        self.assertEqual(imported, {'__future__:annotations', 'dataclasses:dataclass', 'hashlib', 'json', 'math', 're',
+                                    'struct', 'typing:NamedTuple', 'weakref', ':v5_contract'})
 
 
 # ---- Consumer coverage, made mechanical (rule 2) --------------------------------------------------------------------
@@ -1744,6 +2188,139 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
 
 
 _TEST_CLASSES = (ConsumerRefusalTests, JaxConsumerRefusalTests, TorchConsumerRefusalTests)
+
+
+def _dataclass_repr(record):
+    """The text a frozen dataclass of the record's fields gives (the records' representation before #2115), built here
+    from the plain fields."""
+    if type(record) is v6.V6BlockDescriptor:
+        return 'V6BlockDescriptor(' + ', '.join(f'{n}={v!r}' for n, v in zip(DESCRIPTOR_FIELDS, fields_of(record))) + ')'
+    blocks = [_dataclass_repr(b) for b in record.v6_blocks]
+    return 'V6Declaration(v6_blocks=(' + ', '.join(blocks) + (',' if len(blocks) == 1 else '') + '))'
+
+
+# Consumer tests whose guarded call cannot be reached with a record offered in place of the v6 value: their setup
+# first builds, from that value, the object the guarded slot takes (a V6Batch store, a store layout or a contract
+# descriptor), so the record is refused in setup instead. Spelled out with the record it applies to.
+RECORD_UNREACHABLE = {
+    ('TorchConsumerRefusalTests.test_checkpoint_gate_and_loaders', 'descriptor'): 'setup needs v6_contract_descriptor',
+    ('BatchConsumerTests.test_audit_compare', 'descriptor'): 'setup writes a V6Batch store',
+    ('BatchConsumerTests.test_audit_compare', 'declaration'): 'setup writes a V6Batch store',
+    ('BatchConsumerTests.test_bench_compare_cache', 'descriptor'): 'setup writes a V6Batch store',
+    ('BatchConsumerTests.test_bench_compare_cache', 'declaration'): 'setup writes a V6Batch store',
+    ('BatchConsumerTests.test_batch_to_torch', 'descriptor'): 'setup builds a store layout from a declaration',
+    ('BatchConsumerTests.test_training_tensors', 'descriptor'): 'setup builds a store layout from a declaration',
+    ('BatchConsumerTests.test_update', 'descriptor'): 'setup builds a store layout from a declaration'}
+
+
+@unittest.skipUnless(HAS_TORCH and HAS_JAX, 'requires Torch and JAX')
+class RecordsAtV5PathsTests(unittest.TestCase):
+    """Worker rule 10 and #2115's review: what a v6 record does at each v5 path, as it did before #2115 made the records
+    opaque. Typed slots refuse both records; the untyped nested-data helpers treat a record exactly as they treated the
+    earlier dataclass records. Every expectation below is written out from the probe of main 2d370961 (the receipt
+    shows both columns), not taken from this module."""
+
+    def records(self):
+        return {'descriptor': v6.v0_catalogue_block('slot.v1'), 'declaration': catalogue()}
+
+    def test_every_typed_v5_slot_refuses_both_records(self):
+        """Each consumer test is run again with each record offered wherever it offers a v6 value; every guarded call
+        must still raise. The cases whose setup cannot be reached with a record are listed in RECORD_UNREACHABLE."""
+        import test_v6_data as data_tests
+        attempts = []
+
+        def loose(case, error, message, call, *args, **kwargs):
+            try:
+                call(*args, **kwargs)
+            except Exception:
+                attempts.append(True)
+                return
+            raise AssertionError('a v5 slot accepted a v6 record')
+
+        reached = 0
+        for rname, record in self.records().items():
+            for module, classes, helpers in ((sys.modules[__name__], _TEST_CLASSES, ('v6_observation', 'catalogue')),
+                                             (data_tests, (data_tests.BatchConsumerTests,), ('v6_batch', 'catalogue'))):
+                for cls in classes:
+                    for name in sorted(n for n in dir(cls) if n.startswith('test_')):
+                        label = (f'{cls.__name__}.{name}', rname)
+                        with self.subTest(case=label):
+                            offered = (lambda record: lambda *args, **kwargs: record)(record)
+                            with ExitStack() as stack:
+                                for helper in helpers:
+                                    stack.enter_context(patch.object(module, helper, offered))
+                                # The data tests import this file under its top-level name, a second module object:
+                                # patch the helpers and the assertion in both.
+                                for contract_module in {sys.modules[__name__], data_tests.contract}:
+                                    stack.enter_context(patch.object(contract_module, 'catalogue', offered))
+                                    stack.enter_context(patch.object(contract_module.RefusalAssertions, 'assertRefuses', loose))
+                                result = unittest.TestResult()
+                                cls(name).run(result)
+                            self.assertEqual(result.failures, [], label)
+                            if label in RECORD_UNREACHABLE:
+                                self.assertEqual(len(result.errors), 1, label)
+                                self.assertIn('ValueError', result.errors[0][1], label)
+                            else:
+                                self.assertEqual(result.errors, [], label)
+                                reached += 1
+        self.assertGreater(reached, 80)
+        self.assertGreater(len(attempts), 100)
+
+    def test_untyped_v5_helpers_treat_a_record_as_before(self):
+        import torch
+        from pokezero import v5_cuda_training_component, v5_data, v5_run
+        from gpu_engine import v5_collection, v5_collection_data, v5_evaluation_capture, v5_owning_history
+        shapes = {'category_embedding.weight': (100, 8), 'token_type_embedding.weight': (16, 8),
+                  'numeric_projection.weight': (8, 132)}
+        args = dict(source_category_vocabulary_sha256='b' * 64, target_category_vocabulary_sha256='b' * 64)
+        for rname, record in self.records().items():
+            with self.subTest(record=rname):
+                # src/pokezero/v5_contract.py warm_start_shape_plan: an extra shape on both sides is converted with
+                # tuple(); a record is not iterable (TypeError, as on main). An extra target-only shape is never read.
+                with self.assertRaises(TypeError):
+                    c.warm_start_shape_plan({**shapes, 'extra.weight': record}, {**shapes, 'extra.weight': record}, **args)
+                plan = c.warm_start_shape_plan(shapes, {**shapes, 'extra.weight': record}, **args)
+                self.assertEqual(plan['initialize'], ('extra.weight',))
+                self.assertNotIn('extra.weight', plan['copy'])
+                # The untyped walkers return the record itself, unchanged, as on main.
+                for walk in (v5_data._jsonable, v5_data._immutable, v5_collection._as_tuple, v5_collection_data._tuple,
+                             v5_evaluation_capture._host, v5_owning_history._freeze, v5_run._journal_diagnostics):
+                    self.assertIs(walk(record), record, walk.__qualname__)
+                # ... so serialising their result fails at the JSON step, and the v5 data digest raises, as on main.
+                with self.assertRaises(TypeError):
+                    json.dumps(v5_data._jsonable(record))
+                with self.assertRaises(TypeError):
+                    v5_data._sha(record)
+                # src/pokezero/v5_cuda_training_component.py tensor_tree_sha digests repr() of anything that is not a
+                # tensor, dict, tuple or list: the same text as the earlier dataclass, so the same digest as on main.
+                self.assertEqual(v5_cuda_training_component.tensor_tree_sha(record, torch),
+                                 hashlib.sha256(_dataclass_repr(record).encode()).hexdigest())
+                self.assertEqual(repr(record), _dataclass_repr(record))
+
+    def test_validate_batch_treats_a_record_as_before(self):
+        """src/pokezero/v5_data.py validate_batch checks the row COUNT of search_refusal, not its contents, so a record
+        there is accepted, as on main; at every other metadata row column it is refused, as on main."""
+        import dataclasses
+        import test_v5_data as rows
+        from pokezero import v5_data
+        decisions = [rows.row(0), rows.row(1)]
+        batch = v5_data.attach_batch(rows.base_batch(decisions), decisions)
+        columns = dict(batch.v5_columns)
+        expected = {'addresses': TypeError, 'source_frame_sha256': ValueError, 'terminal_status': ValueError,
+                    'search_status': ValueError, 'search_refusal': None, 'root_improvement_records': ValueError,
+                    'terminal_source_sha256': ValueError}
+        self.assertEqual(set(expected), set(v5_data.META_ROWS))
+        for rname, record in self.records().items():
+            for name, error in expected.items():
+                with self.subTest(record=rname, column=name):
+                    changed = dict(columns)
+                    changed[name] = (record,) + tuple(columns[name][1:])
+                    build = lambda: dataclasses.replace(batch, v5_columns=MappingProxyType(changed))
+                    if error is None:
+                        self.assertIs(build().v5_columns[name][0], record)
+                    else:
+                        with self.assertRaises(error):
+                            build()
 
 
 if __name__ == '__main__':

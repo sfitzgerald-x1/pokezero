@@ -97,12 +97,12 @@ def v6_batch(n=2, *, nonzero=False):
 
 
 def extended():
-    extra = dataclasses.replace(v6.v0_catalogue_block('state.stockpile.v1'), v6_name='state.test_extra')
+    extra = v6.v0_catalogue_block('state.stockpile.v1')._replace(v6_name='state.test_extra')
     return catalogue().v6_extend(extra)
 
 
 def replaced(key, **change):
-    return v6.V6Declaration(tuple(dataclasses.replace(b, **change) if b.v6_key == key else b for b in v6.V0_CATALOGUE))
+    return v6.V6Declaration(tuple(b._replace(**change) if b.v6_key == key else b for b in v6.V0_CATALOGUE))
 
 
 class Stop(Exception):
@@ -155,9 +155,9 @@ class LayoutTests(contract.RefusalAssertions, unittest.TestCase):
 
     def test_only_a_valid_declaration(self):
         self.assertRefuses(ValueError, 'a V6Declaration is required', v6_data.store_layout, v6.V0_CATALOGUE)
-        forged = extended()
-        object.__setattr__(forged, '_v6_digest', catalogue().v6_digest)
-        self.assertRefuses(ValueError, 'declaration changed after construction', v6_data.store_layout, forged)
+        other_base = catalogue().v6_base.replace(catalogue().v6_payload()['base']['contract_descriptor_sha256'], 'f' * 64)
+        foreign = v6.V6Declaration(v6.V0_CATALOGUE, other_base)   # the catalogue over another v5 base
+        self.assertRefuses(ValueError, 'declaration changed after construction', v6_data.store_layout, foreign)
 
 
 class BatchTests(contract.RefusalAssertions, unittest.TestCase):
