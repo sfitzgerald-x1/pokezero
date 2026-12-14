@@ -1,0 +1,229 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n12_pursuit_dbond_lastmon_no_spikes",
+ "pin_cause": "pursuit_destiny_bond_win_check",
+ "note": "N12 target 24c80eef: Pursuit+Destiny Bond KOs P2's last mon (Tyranitar) without Spikes while P1 switches to Blissey -> Blissey switches in before checkWin ends battle as P1 win (April ends with Gengar still active).",
+ "teams": [
+  [
+   {
+    "species": "Electrode",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Weezing",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "sludgebomb"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Claydol",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "earthquake"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Solrock",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "rockslide"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Gengar",
+    "moves": [
+     "destinybond",
+     "splash",
+     "protect",
+     "thunderbolt"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 55
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "",
+    "level": 75
+   }
+  ],
+  [
+   {
+    "species": "Forretress",
+    "moves": [
+     "spikes",
+     "splash",
+     "explosion",
+     "toxic"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Cloyster",
+    "moves": [
+     "splash",
+     "explosion",
+     "spikes",
+     "protect"
+    ],
+    "ability": "Shell Armor",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Lunatone",
+    "moves": [
+     "splash",
+     "explosion",
+     "protect",
+     "psychic"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Exeggutor",
+    "moves": [
+     "splash",
+     "explosion",
+     "protect",
+     "psychic"
+    ],
+    "ability": "Chlorophyll",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Muk",
+    "moves": [
+     "explosion",
+     "splash",
+     "protect",
+     "sludgebomb"
+    ],
+    "ability": "Sticky Hold",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Tyranitar",
+    "moves": [
+     "pursuit",
+     "splash",
+     "crunch",
+     "protect"
+    ],
+    "ability": "Sand Stream",
+    "item": "",
+    "level": 95
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 3",
+   "switch 3"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 4",
+   "switch 4"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 5",
+   "switch 5"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "",
+   "switch 6"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 6",
+   "move 1"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "pursuit_roll",
+   "field": "draws.1.5",
+   "values": [
+    0,
+    2,
+    4,
+    6,
+    8,
+    10,
+    12,
+    15
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond"
+ ]
+}
