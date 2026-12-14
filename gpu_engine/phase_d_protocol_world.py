@@ -402,7 +402,8 @@ def encore_support(k,b,*,simulator_revision):
     before the end check. Still active after k residuals means D + e > k, so the remaining count r = D + e - k is uniform on this
     support (empty: the lines contradict an active Encore). Pre-registered against Showdown's measured counts at both revisions
     (tests/fixtures/phase_d_held_volatiles)."""
-    e=b if _encore_world_rules(simulator_revision).encore_without_queued_move=='extra_turn' else 0
+    rules=_encore_world_rules(simulator_revision)
+    e=b if rules.encore_without_queued_move=='extra_turn' else 0
     return tuple(range(max(1,3+e-k),7+e-k))
 
 
