@@ -64,6 +64,7 @@ CATALOGUE_LAYOUT = (
     ('state.locked.v1', 'v6__state.locked.v1', 'v6_state', 'float32', (29, 2), MON),
     ('state.stockpile.v1', 'v6__state.stockpile.v1', 'v6_state', 'float32', (29, 1), MON),
     ('bag.overflow.v1', 'v6__bag.overflow.v1', 'v6_bag', 'int64', (29, 6), MON),
+    ('bag.disabled_move.v1', 'v6__bag.disabled_move.v1', 'v6_bag', 'int64', (29, 1), tuple(range(7, 13))),
 )
 CATALOGUE_ABSENT = ('slot.v1',)   # the three duration blocks are carried since their fill at Showdown 24c80eef
 
@@ -555,7 +556,7 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
     def test_a_store_written_under_the_catalogue_before_the_duration_fills_is_refused(self):
         """A store written under the catalogue as it was before the duration fills (digest e472127b) is refused under
         the current catalogue, naming both digests; read under its own declaration it is accepted."""
-        old = v6.V6Declaration(tuple(contract.before_duration_fills(b) for b in v6.V0_CATALOGUE))
+        old = v6.V6Declaration(tuple(contract.before_duration_fills(b) for b in contract.CATALOGUE_BEFORE_DISABLED_MOVE))
         self.assertEqual(old.v6_digest, contract.CATALOGUE_BEFORE_DURATION_FILLS)
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'store'

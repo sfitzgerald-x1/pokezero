@@ -30,10 +30,10 @@ def own_toxic_check(checks,condition,convert):
     else:checks.add('PUBLIC_TOXIC_STAGE_INVALID',False,applicability='NOT_APPLICABLE_OWN_STATUS_NOT_TOX')
 
 
-def payload_checks(request,payload,lines,*,owner,checks=None):
+def payload_checks(request,payload,lines,*,owner,checks=None,simulator_revision=None):
     c=Checks() if checks is None else checks
     from .phase_d_tail import inspect_facts
-    tail_checks,tail=inspect_facts(request,payload,lines)
+    tail_checks,tail=inspect_facts(request,payload,lines,simulator_revision=simulator_revision)
     c.rows.extend(tail_checks)
     replacement=tail['replacement'] is not None
     party=request.get('side',{}).get('pokemon')
@@ -80,10 +80,12 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
     from pokezero.dex import normalize_id
     from . import phase_d_live_worlds as w,public_context
     hooks=w.hooks
-    c=payload_checks(request,public.materialization_payload,lines,owner=public.address.owner,checks=checks)
+    from .phase_d_tail import simulator_revision
+    revision=simulator_revision(public)
+    c=payload_checks(request,public.materialization_payload,lines,owner=public.address.owner,checks=checks,simulator_revision=revision)
     owner=public.address.owner;foe=1-owner;catalog=adapter.catalog;state=adapter.state
     from .phase_d_tail import inspect_facts,facts
-    _,tail=inspect_facts(request,public.materialization_payload,lines)
+    _,tail=inspect_facts(request,public.materialization_payload,lines,simulator_revision=revision)
     replacement=tail['replacement'] is not None
     c.add('PUBLIC_SOURCE_BINDING_DIFFERS',catalog.source.source_hash!=source.source_hash)
     try:adapter.encode(request,owner_side=owner);c.add('B2_OWNING_OBSERVATION_REFUSED',False)
@@ -97,8 +99,9 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
     if np.any(w._host(state.context.abilities.transformed)[0,owner]):
         from .phase_d_constructor_rules import own_pp_carry
         maximum_pp={w._source_move(n):int(m['pp'])*8//5 for n,m in zip(source.vocabulary['moves'],metadata['moves']) if m and m.get('pp')}
+        from pokezero.own_moves import pressure_species
         try:_,transform_base=own_pp_carry(lines,request,maximum_pp,transform_base=True,
-                simulator_revision=getattr(adapter,'simulator_revision',None))
+                simulator_revision=getattr(adapter,'simulator_revision',None),pressure_species=pressure_species(source.original))
         except (ValueError,KeyError,TypeError,IndexError) as error:
             transform_unavailable=True;c.add(str(error),True)
     for slot,mon in enumerate(party):
@@ -224,7 +227,9 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
         c.add(getattr(error,'kind',None) or str(error).split(':',1)[0],True,original_refusal=str(error))
         c.add('PROTOCOL_INPUTS_DEPENDENT_CHECKS',None,reason='Original from_b2 refused; no detached surrogate made')
     else:
-        for check in protocol.diagnostic_inputs(public,detached,lines=lines,metadata=metadata):
+        from pokezero.own_moves import pressure_species
+        for check in protocol.diagnostic_inputs(public,detached,lines=lines,metadata=metadata,
+                                                pressure_species=pressure_species(source.original)):
             c.rows.append({**check,'details':{k:v for k,v in check.items() if k not in ('kind','status','fatal')}})
     return dict(checks=c.rows,all_refusals=sorted({r['kind']for r in c.rows if r['status']=='TRIGGERED' and r.get('fatal',True)}),
                 not_evaluable=sorted({r['kind']for r in c.rows if r['status']=='NOT_EVALUABLE'}),coverage_claim=False)

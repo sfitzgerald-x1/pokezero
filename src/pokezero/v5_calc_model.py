@@ -51,14 +51,27 @@ CALC_PREFIX, CLASS_PREFIX = 'c.', 'k.'     # the calculator's vocabulary-row tab
 RUNG_DEFAULT = dict(M=10, R=2, E=None, ko3_scope='all', setup='ko12', approximations=())
 
 
-def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None):
+def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None, set_source=None, dex=None):
     """(tables, calculator declaration, meta) from a V2 runtime document's category vocabulary and Showdown dex and
-    workstream P's K1 class-table payload (the source is one build argument: a refresh rebuilds all three)."""
+    workstream P's K1 class-table payload (the source is one build argument: a refresh rebuilds all three).
+
+    The K1 payload must be built on the run's set source: the champion contract's source for an undeclared run, the
+    lineage's source, prior and class tables for a declared one (``set_source``). The declaration is unchanged."""
     from . import damage_calc as dc, v5_calc as v5, v5_calc_classes as vcl, v5_worker as worker
     from .dex import load_showdown_dex_cached
     dc.check_layout()
+    check_k1_source(k1, set_source)
+    if set_source is not None:
+        # A declared run compiles the K1 class tables only after their CONTENT is checked against the registered lineage
+        # (its digest recomputed, its source and prior compared), and compiles from the checked copy, not the object given.
+        from .set_source import check_k1_tables
+        k1 = check_k1_tables(set_source, k1, context='v5 calculator')
     vocabulary = worker._record(runtime_document['category_vocabulary'])
-    dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
+    if dex is None:
+        if set_source is not None:   # a declared calculator compiles with the verified checkout's dex only
+            raise ValueError("v5 calculator: a declared set source's calculator needs the verified mechanics checkout's dex "
+                             '(pokezero.declared_binding.admit_calculator)')
+        dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
     tables, meta = dc.build_tables(vocabulary['tokens'], dex, rows=model_config.category_vocab_size)
     if meta['V'] != model_config.category_vocab_size:
         raise ValueError('v5 calculator tables must cover exactly the model category vocabulary')
@@ -74,25 +87,43 @@ def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=No
         # the declared law's item-held column, carried as an array length so a traced consumer reads it statically
         merged[v5.LAW_HELD_KEY] = np.zeros(v5.HELD_ITEM_COLUMN + 1, np.int32)
     declared = dict(version=v5.VERSION, rung=rung, normalisation_sha256=v5.normalisation_sha256(),
-                    tables_sha256=vcl.tables_sha256(merged), k1=k1_declaration(k1, set_posterior_law=set_posterior_law),
+                    tables_sha256=vcl.tables_sha256(merged), k1=k1_declaration(k1, set_posterior_law=set_posterior_law, set_source=set_source),
                     source=dict(showdown=runtime_document['showdown'].get('commit')))
     return merged, json.loads(json.dumps(declared)), {k: v for k, v in meta.items() if k != 'text'}
 
 
-def k1_declaration(k1, *, set_posterior_law=None):
+def check_k1_source(k1, set_source=None):
+    """Refuse a K1 class-table payload built on another set source than the run's (its lanes are that source's variant
+    order): the champion contract's source when undeclared; the lineage's source, prior and table digest when declared."""
+    from . import set_source as declared_source
+    name = declared_source.check(set_source, context='v5 calculator')
+    prior_sha256, source_hash = declared_source.law_inputs(name)
+    if type(k1) is not dict or k1.get('source_hash') != source_hash:
+        raise ValueError(f"v5 calculator: the K1 class tables were built on source {k1.get('source_hash') if type(k1) is dict else None!r}, "
+                         f"not on set source '{declared_source.describe(name)}' ({source_hash})")
+    if name is not None and (k1.get('prior_sha256') != prior_sha256
+                             or k1.get('sha256') != declared_source.lineage(name).k1_tables_sha256):
+        raise ValueError(f"v5 calculator: the K1 class tables are not set source '{name}''s lineage tables")
+
+
+def k1_declaration(k1, *, set_posterior_law=None, set_source=None):
     """The calculator declaration's ``k1`` entry for a K1 class-table payload under a law (build's, and what a consumer such as
     the search server derives from the K1 payload it serves to compare an archive's): the payload's own sha256, prior,
     source hash and class sizes, the law version, and when the law is declared its hash and held-item column."""
     from . import v5_calc as v5
     from .posterior_law_flag import check as check_law
+    if set_source is not None:
+        # A declared run's K1 identity is emitted only from tables whose content was checked against its lineage.
+        from .set_source import check_k1_tables
+        k1 = check_k1_tables(set_source, k1, context='K1 declaration')
     out = dict(sha256=k1.get('sha256'), prior_sha256=k1.get('prior_sha256'), source_hash=k1.get('source_hash'),
                declared=k1.get('declared'), law=check_law(set_posterior_law))
     if set_posterior_law is not None:   # the law's hash and held column beside its version (absent when off)
         from .posterior_law_flag import run_declaration
-        from .set_posterior_tables import K1_PRIOR_SHA256
-        if k1.get('prior_sha256') != K1_PRIOR_SHA256:
+        from .set_source import law_inputs
+        if k1.get('prior_sha256') != law_inputs(set_source)[0]:
             raise ValueError('K1 class tables were built on a different prior than the declared law reads')
-        out['law_sha256'] = run_declaration(set_posterior_law)[1]
+        out['law_sha256'] = run_declaration(set_posterior_law, set_source)[1]
         out['held_column'] = v5.HELD_ITEM_COLUMN
     return json.loads(json.dumps(out))
 
@@ -538,7 +569,7 @@ def feature_chunks(categorical_ids, numeric_features, torch_tables, rung, *, chu
 _JAX = {}
 
 
-def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None):
+def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None, binding=None):
     """feature_chunks() computed by the JAX calculator the actor runs (jitted ``features_of``, one program per chunk
     size): each chunk of the Torch store's rows goes to JAX through DLPack (the last chunk padded with earlier rows) and
     its outputs come back the same way. ``tables`` are the run's numpy tables (cached on the device per process)."""
@@ -546,7 +577,18 @@ def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk
     import jax.numpy as jnp
     import torch
     from . import damage_calc as dc
-    key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
+    if binding is None:   # undeclared: exactly as before
+        key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
+    else:
+        # A declared run: the device copy is keyed by the run's calculator commitment (never by an object's id), its
+        # tables are checked against that commitment before the copy is made, and no rung override is accepted.
+        commitment, layer = binding
+        if rung is not None:
+            raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
+        key = ('declared', commitment, chunk)
+        if key not in _JAX:
+            from .declared_binding import check_calculator
+            check_calculator(tables, layer, commitment, context='v5 calculator device tables')
     if key not in _JAX:
         device_tables = {k: jnp.asarray(np.ascontiguousarray(v)) for k, v in tables.items()}
         ops = dc.JaxOps()
@@ -681,7 +723,7 @@ def store_bytes(store):
 
 
 def add_store_features(store, torch_tables, rung, *, chunk=256, graphed=False, packed=False, stats=None,
-                       backend='torch', numpy_tables=None):
+                       backend='torch', numpy_tables=None, binding=None):
     """Attach the layer's inputs to a V2 row store (in place); returns seconds spent. ``packed`` stores the cell blocks
     compacted (``store.v5_calc_packed``; the trainer rebuilds each batch's dense tensors, bitwise the dense store's).
     ``backend='jax'`` computes them with the JAX calculator the actor runs (``numpy_tables``: the run's tables),
@@ -690,8 +732,11 @@ def add_store_features(store, torch_tables, rung, *, chunk=256, graphed=False, p
     import torch
     begin = time.perf_counter()
     c, x = store.tensors['categorical_ids'], store.tensors['numeric_features']
+    if binding is not None and rung is not None:
+        raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
     if backend == 'jax':
-        chunks = lambda: jax_feature_chunks(c, x, numpy_tables, rung, chunk=chunk, stats=stats)
+        chunks = lambda: jax_feature_chunks(c, x, numpy_tables, rung, chunk=chunk, stats=stats,
+                                            **({} if binding is None else dict(binding=binding)))
     elif backend == 'torch':
         chunks = lambda: feature_chunks(c, x, torch_tables, rung, chunk=chunk, graphed=graphed, stats=stats)
     else:

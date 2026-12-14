@@ -66,6 +66,8 @@ class Node:
 
 class Search(OriginalSearch):
     def __init__(self,*args,rung,owning_config,rollout_max_requests=1024,constructor_worlds=None,**kwargs):
+        from .mechanics_guard import refuse_regression_fixture_world
+        refuse_regression_fixture_world(*args, owning_config, *kwargs.values(), context='phase_d_ladder_search.Search')
         if rung not in RUNGS or type(rollout_max_requests)is not int or rollout_max_requests<=0:
             raise ValueError('declared champion rung and finite rollout cap required')
         # Original initialization loads exactly one actual9375 archive/catalog.
@@ -77,7 +79,8 @@ class Search(OriginalSearch):
         self.owning_config=owning_config;self.rollout_max_requests=rollout_max_requests
         self.constructor=ProtocolConstructor(catalog=self.catalog,source=self.source,metadata=self.metadata,
             owning_config=owning_config,count=self.count,seed=self.seed,rung=self.rung,
-            saved_root_admission=self.saved_root_admission,functions=self.functions,seen=self.seen,sessions=self.sessions)
+            saved_root_admission=self.saved_root_admission,functions=self.functions,seen=self.seen,sessions=self.sessions,
+            actor_contract=self.actor_contract)
         def step(s,p,a,c):
             result=transition.step_with_public(s,a,self.engine_tables,p,
                 belief_tables=self.observation_tables.belief,chance_inputs=c)

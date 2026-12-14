@@ -19,7 +19,7 @@ from typing import Collection, TYPE_CHECKING, Any, Mapping, Optional, Sequence, 
 if TYPE_CHECKING:
     from .category_vocab import CategoryVocabulary
 
-from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief
+from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief, SimulatorRevisionError, sleep_refund_at_departure
 from .bridge_error_sites import safe_bridge_error_origin, safe_bridge_error_reason, safe_bridge_error_sites
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
 from .dex import load_showdown_dex_cached, normalize_id
@@ -102,6 +102,35 @@ def _git_ref_value(git_dir: Path, common_dir: Path, ref: str) -> Optional[str]:
                 return None
             found = name
     return found
+
+
+def _reference_sleep_refund_at_departure(revision: Any) -> bool:
+    """The sleep-refund rule a reference sleep reconstruction meets at ``revision`` (one lookup)."""
+
+    return sleep_refund_at_departure(revision)
+
+
+def _require_reference_sleep_revisions(server_revision: Any, source_revision: Any) -> None:
+    """Admit the historical reference sleep reconstructions only where their refund rule holds.
+
+    The Rest bridge (scripts/battle_bridge_reference_rest.mjs), the joint sleep bridge
+    (scripts/battle_bridge_reference_sleep.mjs) and its sampler (mcts_eval/reference_sleep.py)
+    restore a benched sleeper with its trailing Sleep Talk/Snore run still stored, to be refunded
+    when it next enters: the f76228a1 rule. At 24c80eef the refund happens at departure, so a server
+    or source world on that rule would keep a refund it never pays. Both revisions must be named and
+    must refund at re-entry; anything else refuses by name.
+    """
+
+    for role, revision in (("server", server_revision), ("source world", source_revision)):
+        try:
+            departs = _reference_sleep_refund_at_departure(revision)
+        except SimulatorRevisionError:
+            departs = True
+        if departs:
+            raise LocalShowdownError(
+                "REFERENCE_SLEEP_REFUND_AT_REENTRY_ONLY: reference sleep reconstruction replays the "
+                f"refund at re-entry and refuses the {role} simulator revision {revision!r}."
+            )
 
 
 def checkout_simulator_revision(root: Path | str) -> Optional[str]:
@@ -440,6 +469,77 @@ class LocalShowdownConfig:
 
 
 @dataclass(frozen=True)
+class DeclaredSourceConfig(LocalShowdownConfig):
+    """A LocalShowdownConfig whose belief set source is a DECLARED set source (``pokezero.set_source``), for the Python
+    reader of a declared run. ``set_source`` names the pin; ``set_source_tables`` is exactly what
+    ``set_source.load(set_source, set_source_root=..., mechanics_root=...)`` returned. ``showdown_root`` stays the
+    mechanics checkout (dex and simulator); the belief set source is never loaded from it or from any cache.
+
+    A CARRIER, not a record: a frozen dataclass can still be changed in place, and the source it carries holds plain
+    mutable mappings. Nothing it carries is trusted after construction: every consumer re-validates it
+    (``_belief_source_of``, which the env calls when it is built) against the lineage record retrieved by name: the
+    exact types of the carrier, its world and its source, the source hash, the payload digest recomputed from the
+    source's content (never memoised, never read from the source), and the category vocabulary's identity.
+    Construction runs the same check. Configs of any other type load the cached default source of their checkout,
+    exactly as before.
+
+    ``set_source_tables`` is left out of equality and hashing: equal configs name the same lineage, and each consumer
+    verifies the content it is about to read."""
+    set_source: Any = None
+    set_source_tables: Any = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        _declared_belief_source(self)
+
+
+def _declared_belief_source(config: Any):
+    """The belief set source a DeclaredSourceConfig carries, after checking it against the lineage record retrieved by
+    name; refuses (``set_source.SetSourceError``) on any difference. Fields are read only after the receiver's exact
+    type is checked, and every part's exact type before any of its fields."""
+    from .category_vocab import CategoryVocabulary
+    from .live_protocol_actor import _vocab_sha
+    from .randbat import Gen3RandbatSource, RandbatSourceMetadata
+    from .search_tables import WorldTables
+    from .set_source import SetSourceError, SetSourceTables, lineage, source_payload_sha256
+    if type(config) is not DeclaredSourceConfig:
+        raise SetSourceError('declared set source: the config must be exactly a DeclaredSourceConfig')
+    record = lineage(config.set_source)   # by name: None, 'pinned', a str-like or an unregistered pin is refused
+    refusal = f"declared set source '{record.pin}'"
+    if config.set_belief_source is not True:
+        raise SetSourceError(f'{refusal}: the config must enable the belief set source (set_belief_source=True)')
+    tables = config.set_source_tables
+    if type(tables) is not SetSourceTables:
+        raise SetSourceError(f'{refusal}: the config must carry exactly the tables set_source.load returned')
+    world = tables.world
+    if type(world) is not WorldTables:
+        raise SetSourceError(f'{refusal}: the carried tables hold no search-table world')
+    source = world.source
+    if type(source) is not Gen3RandbatSource:
+        raise SetSourceError(f'{refusal}: the carried world holds no randbat source')
+    metadata = source.metadata
+    if type(metadata) is not RandbatSourceMetadata:
+        raise SetSourceError(f'{refusal}: the carried source has no randbat source metadata')
+    if type(metadata.source_hash) is not str or metadata.source_hash != record.source_hash:
+        raise SetSourceError(f"{refusal}: the carried source's hash is not the lineage's")
+    if source_payload_sha256(source) != record.source_payload_sha256:
+        raise SetSourceError(f"{refusal}: the carried source's content (its payload digest, recomputed) is not the lineage's")
+    vocabulary = config.category_vocab
+    if (type(vocabulary) is not CategoryVocabulary or _vocab_sha(vocabulary) != record.category_vocabulary_sha256
+            or vocabulary.size != record.category_vocab_size):
+        raise SetSourceError(f"{refusal}: the config's category vocabulary is not the lineage's")
+    return source
+
+
+def _belief_source_of(config: Any):
+    """The belief set source an env of ``config`` reads, or None when the config disables it. For a DeclaredSourceConfig,
+    its carried source, re-validated here at its use (a subclass is refused, never read as an ordinary config). For
+    every other config, exactly as before: the cached default source of its Showdown checkout, when enabled."""
+    if any(base is DeclaredSourceConfig for base in type(config).__mro__):
+        return _declared_belief_source(config)
+    return load_gen3_randbat_source_cached(config.resolved_showdown_root()) if config.belief_set_source_enabled() else None
+
+
+@dataclass(frozen=True)
 class SnapshotAnnotationCache:
     """Incremental annotation state paired with a restorable local snapshot.
 
@@ -575,20 +675,18 @@ class LocalShowdownEnv:
         # Persistent incremental state: the parser + belief engine are fed each new protocol line
         # / event exactly once (see _sync_incremental_state), so observations cost O(state) instead
         # of re-parsing and re-ingesting the whole accumulated log every call (O(n^2) per battle).
+        # The revision of the simulator this env drives; the belief ledger and the parser replay its wire.
+        self._simulator_revision = checkout_simulator_revision(self.config.resolved_showdown_root())
         self._parser = _ReplayParser(
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         # Shared, immutable candidate-set source (built once per process, cached). None when the
         # belief set source is disabled, in which case only protocol-revealed facts populate.
-        self._belief_set_source = (
-            load_gen3_randbat_source_cached(self.config.resolved_showdown_root())
-            if self.config.belief_set_source_enabled()
-            else None
-        )
-        # The revision of the simulator this env drives; the belief ledger replays its wire.
-        self._simulator_revision = checkout_simulator_revision(self.config.resolved_showdown_root())
+        # A DeclaredSourceConfig's source instead, re-validated against its lineage here (_belief_source_of).
+        self._belief_set_source = _belief_source_of(self.config)
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
@@ -717,6 +815,7 @@ class LocalShowdownEnv:
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
@@ -878,6 +977,8 @@ class LocalShowdownEnv:
 
         if not isinstance(reference_rest_sleep, bool):
             raise LocalShowdownError("Reference Rest opt-in must be boolean.")
+        if reference_rest_sleep or reference_joint_sleep is not None:
+            _require_reference_sleep_revisions(self._simulator_revision, state.belief_engine.simulator_revision)
         if reference_trace is not None and (type(reference_trace) is not list or reference_joint_sleep is None):
             raise LocalShowdownError("Reference Trace requires the opt-in joint sampler certificate.")
         if reference_joint_sleep is not None:
@@ -981,6 +1082,7 @@ class LocalShowdownEnv:
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         synthetic_parser.feed(synthetic_lines)
         _seed_scenario_parser_state(synthetic_parser, state)
@@ -1963,7 +2065,7 @@ class LocalShowdownEnv:
         env's line log (the protocol stream with ``player``'s requests; another seat's requests are ignored) and its
         latest request. Attached to the player state by ``_state_for_player`` when the masks have self_moves; public so
         a measurement can attach it to a state encoded under other masks."""
-        from .own_moves import own_move_states
+        from .own_moves import own_move_states, pressure_species
 
         request = self._latest_requests.get(player)
         if request is None:
@@ -1974,7 +2076,10 @@ class LocalShowdownEnv:
             info = dex.move_info(key)
             return info.max_pp if info is not None else 0
 
+        # The always-Pressure species of this env's own checkout's sets (the belief's source when it has one).
+        source = self._belief_set_source or load_gen3_randbat_source_cached(self.config.resolved_showdown_root())
         return own_move_states(tuple(self._lines), request, maximum_pp=maximum,
+                               pressure_species=pressure_species(source),
                                simulator_revision=self._simulator_revision)
 
     def tier2_residuals_active(self) -> bool:
@@ -2496,6 +2601,7 @@ def _public_materialization_payload(
             rows,
             belief_snapshot.side(player),
             blockers,
+            knocked_off=state.belief_engine.knocked_off_keys(),
         )
         _apply_traced_ability_materialization_state(rows, replay.traced_ability.get(player))
         _apply_rest_sleep_provenance(rows, replay, player)
@@ -2879,6 +2985,8 @@ def _apply_public_item_materialization_state(
     rows: list[dict[str, Any]],
     beliefs: Sequence[RevealedPokemonBelief],
     blockers: set[str],
+    *,
+    knocked_off: frozenset[str] = frozenset(),
 ) -> None:
     """Attach only protocol-confirmed live item state to direct-world rows.
 
@@ -2912,6 +3020,10 @@ def _apply_public_item_materialization_state(
             blockers.add(f"item-state-unconfirmed:{species}")
             continue
         matching_rows[0]["currentItem"] = current_item
+        if belief.key in knocked_off:
+            # A knocked-off holder of a received item (possible only where the world's simulator lets it receive one):
+            # the materialized Pokemon keeps the mark, so the simulator itself decides the item's fate at re-entry.
+            matching_rows[0]["itemKnockedOff"] = True
 
 
 def _mark_legacy_rest_refund_pending(row: dict[str, Any]) -> None:

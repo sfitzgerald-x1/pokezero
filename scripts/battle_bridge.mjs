@@ -1265,7 +1265,7 @@ function applyPublicState(snapshot, publicState, referenceRestSleep = false, joi
         serializedSide.pokemon,
       );
       if (row.currentItem !== undefined) {
-        applyKnownCurrentItem(serializedSide.pokemon[index], row.currentItem, sideId, row.species);
+        applyKnownCurrentItem(serializedSide.pokemon[index], row.currentItem, sideId, row.species, row.itemKnockedOff);
       }
       serializedSide.pokemon[index].lastMove = null;
       serializedSide.pokemon[index].lastMoveUsed = null;
@@ -1819,7 +1819,7 @@ function applyKnownMoveState(pokemon, moves) {
   }
 }
 
-function applyKnownCurrentItem(pokemon, rawItem, sideId, species) {
+function applyKnownCurrentItem(pokemon, rawItem, sideId, species, knockedOff) {
   if (typeof rawItem !== "string" || !rawItem.trim()) {
     throw new Error(`Materialize received an invalid current item for ${sideId} ${species}.`);
   }
@@ -1837,7 +1837,12 @@ function applyKnownCurrentItem(pokemon, rawItem, sideId, species) {
   };
   pokemon.lastItem = "";
   pokemon.usedItemThisTurn = false;
-  pokemon.itemKnockedOff = false;
+  // The knocked-off mark travels with the item: a knocked-off holder of a received item keeps it, and the simulator
+  // applies its own revision's rule at the holder's next switch-in. The bridge decides nothing here.
+  if (knockedOff !== undefined && typeof knockedOff !== "boolean") {
+    throw new Error(`Materialize received an invalid knocked-off mark for ${sideId} ${species}.`);
+  }
+  pokemon.itemKnockedOff = knockedOff === true;
 }
 
 function applySelfActiveRequestState(pokemon, state) {

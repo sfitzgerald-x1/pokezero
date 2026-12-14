@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
+from types import MappingProxyType
 import warnings
 from typing import Any, Mapping, Sequence
 
@@ -403,6 +404,7 @@ def battle_spec_from_payload(
     transformed_slots: Mapping[str, str] | None = None,
     rng: Any | None = None,
     construction_observer: Any | None = None,
+    simulator_revision: str | None = None,
 ) -> EngineWorld:
     """Pure construction: public materialization payload + sampled teams -> spec.
 
@@ -524,6 +526,8 @@ def battle_spec_from_payload(
         self_active_request_moves, str
     ):
         self_active_request_moves = None
+    # The world's Truant rule, read once (``simulator_revision``: the simulator that wrote the stream).
+    replay_rules = _world_replay_rules(simulator_revision)
     for slot in _PLAYER_SLOTS:
         side_payload = sides_payload.get(slot)
         if not isinstance(side_payload, Mapping):
@@ -561,6 +565,7 @@ def battle_spec_from_payload(
             },
             must_recharge=slot in (recharging_slots or ()),
             truant_loafs=slot in (truant_slots or ()),
+            replay_rules=replay_rules,
             transformed_active=slot in (transformed_slots or {}),
             self_active_request_moves=(
                 self_active_request_moves if is_self_slot else None
@@ -601,7 +606,7 @@ def battle_spec_from_payload(
         _require_world_reproduces_trap(built_sides, dex=dex, self_player=self_player)
 
     weather, weather_turns = _weather_fields(payload)
-    built_sides = _apply_forecast_types(built_sides, weather=weather)
+    built_sides = _apply_forecast_types(built_sides, weather=weather, payload=payload)
     # LAST of the three retype arms, deliberately. Precedence, from sim source:
     #
     #   * `_apply_transform` (above) mirrors Transform, which copies the donor's types.
@@ -616,11 +621,9 @@ def battle_spec_from_payload(
     # mutate `pokemon.types` in event order; applying the observation last reproduces that
     # without having to model the ordering.
     #
-    # Only the `type:` form is consumed. `forme:` (Castform Forecast) is deliberately left
-    # to `_apply_forecast_types`: that arm already derives the same answer from the same
-    # public weather, and Forecast is `onUpdate`, so it cannot lag the observation. Handling
-    # it here too would give Castform two writers that must agree -- the shape that made the
-    # encoder-vocabulary bug survive for months.
+    # Only the `type:` form is consumed here. `forme:` (Castform Forecast) is read by
+    # `_apply_forecast_types`, the one writer of Castform's type: it uses the observed forme
+    # when there is one and derives from public weather only when there is none.
     built_sides = _apply_live_typechange(built_sides, payload)
     spec = BattleSpec(
         side_one=built_sides["p1"],
@@ -1003,23 +1006,49 @@ def _require_world_reproduces_trap(
     )
 
 
+def _world_replay_rules(simulator_revision: Any) -> Any:
+    """The world's replay-rule record from the registry; None when no revision was given."""
+    if simulator_revision is None:
+        return None
+    from .replay_rules import described_rules
+
+    return described_rules(simulator_revision)
+
+
 def _truant_volatile_decision(
-    side_payload: Mapping[str, Any], truant_loafs: bool
+    side_payload: Mapping[str, Any],
+    truant_loafs: bool,
+    *,
+    holder: bool = False,
+    replay_rules: Any = None,
+    slot: str = "",
 ) -> bool:
-    """Whether this side's active mon carries the TRUANT (loafing) volatile.
+    """Whether this side's active mon carries the engine's one TRUANT (loafing) volatile.
 
     The PAYLOAD wins whenever it is a bool. The parser tracks the sim's own free-running
     toggle; `truant_loafs` is the caller-side "acted last round -> loafs now" proxy that this
     replaces, so a payload `False` must OVERRIDE a proxy `True` rather than OR with it.
 
-    `None` means no phase assertion: no holder, a truncated prefix, or a full-prefix Trace
-    acquisition whose residual event-queue membership is not public-derivable. It falls back
-    to the legacy proxy; this preserves previous behaviour but is not a fail-closed
-    materialization block.
+    A known phase is one state the engine's single volatile can carry: the parser knows a
+    phase only once the world's clock and its before-move check agree (see
+    ``showdown._ReplayParser._truant_unsynced``).
+
+    `None` means no phase assertion: no holder, a truncated prefix, or a Trace acquisition
+    the public lines do not phase. For a Truant holder, the world's ``truant_state``
+    (``replay_rules``, its registry record) decides. ``clock_and_volatile``: the world may hold a clock and a
+    volatile that differ, which one volatile cannot carry, so the world refuses
+    (``truant_phase_unknown``). Otherwise (``clock_only``, or no revision given) the legacy
+    proxy, as before; it is not a fail-closed materialization block.
     """
     phase = side_payload.get("truantPhase")
     if isinstance(phase, bool):
         return phase
+    if holder and replay_rules is not None and replay_rules.truant_state == "clock_and_volatile":
+        raise EngineWorldUnsupported(
+            "truant_phase_unknown",
+            f"side {slot!r}: Truant holder with no public phase; one volatile cannot carry "
+            "a clock and a before-move volatile that may differ",
+        )
     return bool(truant_loafs)
 
 
@@ -1050,12 +1079,26 @@ def _apply_live_typechange(
     return result
 
 
-def _apply_forecast_types(sides: Mapping[str, SideSpec], *, weather: str) -> dict[str, SideSpec]:
+_CASTFORM_FORME_TYPES = MappingProxyType({
+    "castformrainy": "Water",
+    "castformsunny": "Fire",
+    "castformsnowy": "Ice",
+})
+
+
+def _apply_forecast_types(
+    sides: Mapping[str, SideSpec], *, weather: str, payload: Mapping[str, Any] | None = None
+) -> dict[str, SideSpec]:
     """Latch Castform's current type into the engine root state.
 
-    Apply public weather to untransformed Castform so root and leaf agree.
-    Transformed holders retain their copied types. Forecast does not update
-    them when weather changes inside a searched line.
+    An untransformed active Castform takes the type of the forme the protocol last showed it in
+    (``|-formechange|``, carried as ``liveTypeOverride: "forme:<Forme>"``). Only when no forme
+    was observed is its type derived from public weather, Normal under a live Air Lock or Cloud
+    Nine. The observation wins because the derivation is not the same rule on every simulator
+    revision: after a double faint into weather, a December Castform can keep its Rainy or
+    Sunny forme beside an Air Lock that has just entered, where April's reverts it. Transformed
+    holders retain their copied types. Forecast does not update them when weather changes inside
+    a searched line.
     """
 
     result = dict(sides)
@@ -1075,8 +1118,16 @@ def _apply_forecast_types(sides: Mapping[str, SideSpec], *, weather: str) -> dic
         mon = side.pokemon[side.active_index]
         if mon.pre_transform is not None or mon.id != "castform" or mon.ability != "forecast":
             continue
+        live_type = forecast_type
+        raw = ((payload or {}).get("sides") or {}).get(slot, {}) or {}
+        raw = raw.get("liveTypeOverride") if isinstance(raw, Mapping) else None
+        if raw and str(raw).startswith("forme:"):
+            forme = normalize_id(str(raw).split(":", 1)[1])
+            if forme not in _CASTFORM_FORME_TYPES:
+                raise ValueError(f"unrecognised observed Castform forme {raw!r}")
+            live_type = _CASTFORM_FORME_TYPES[forme]
         party = list(side.pokemon)
-        party[side.active_index] = replace(mon, types=(forecast_type,))
+        party[side.active_index] = replace(mon, types=(live_type,))
         result[slot] = replace(side, pokemon=tuple(party))
     return result
 
@@ -1186,6 +1237,7 @@ def world_battle_spec(
         transformed_slots=transformed_slots,
         rng=rng,
         **({"construction_observer":construction_observer} if construction_observer is not None else {}),
+        simulator_revision=getattr(getattr(state, "belief_engine", None), "simulator_revision", None),
     )
 
 
@@ -1273,6 +1325,7 @@ def _build_side_spec(
     current_item_overrides: Mapping[str, str] | None = None,
     must_recharge: bool = False,
     truant_loafs: bool = False,
+    replay_rules: Any = None,
     baton_passing: bool = False,
     opponent_committed_pending: bool = False,
     transformed_active: bool = False,
@@ -1501,7 +1554,13 @@ def _build_side_spec(
     # `None` means no phase assertion (no holder, a truncated prefix, or a full-prefix Trace
     # acquisition whose residual event-queue membership is ambiguous). It falls back to the
     # caller's legacy proxy; this is intentionally compatible, not fail-closed.
-    if _truant_volatile_decision(side_payload, truant_loafs):
+    if _truant_volatile_decision(
+        side_payload,
+        truant_loafs,
+        holder=normalize_id(str(party[active_index].ability or "")) == "truant",
+        replay_rules=replay_rules,
+        slot=slot,
+    ):
         volatiles = volatiles + ["truant"]
         supported = supported | {"truant"}
     unsupported = sorted(set(volatiles) - supported)

@@ -179,18 +179,8 @@ LEFT_OUT = {
 # from a full run): any other value at that key, on either side, stays an open diff, so an entry never hides a further
 # change of the same field. A 'b2_refusal' entry is pinned to the refusal's kind and error code instead.
 ALLOWLIST = {}
-# OPEN BUG (reported to the coordinator): a sleeping Sleep Talk user that then hits itself in confusion. Gen 3 prints
-# |cant|X|slp even for a sleep-usable move (data/mods/gen3/conditions.ts slp onBeforeMove), then confusion's
-# onBeforeMove self-hit stops the move. B2 counts the cant line as a decision opportunity (public_tendency.apply:
-# decision = ... | (cant & ~recharge), gpu_engine/public_tendency.py:199-202); the device's before_move counts one only
-# when ~result.can_act & ~result.confusion_self_hit (gpu_engine/engine_device_public_hooks.py before_move, `opportunity(c,
-# side,use&~result.can_act&~result.confusion_self_hit)`), so the self-hit suppresses the cant's opportunity.
-_SLEEP_TALK_SELF_HIT = 'OPEN BUG: cant(slp) then a confusion self-hit; B2 counts the cant as an opportunity, the device does not'
-for _case in ('selfhit=99,paralysis=0', 'selfhit=99,paralysis=99'):
-    for _step in range(3, 9):
-        ALLOWLIST[('confusion_status', _case, _step, '1:opportunities')] = _SLEEP_TALK_SELF_HIT
-    for _step in range(3, 6):
-        ALLOWLIST[('confusion_status', _case, _step, '1:opportunity_turn')] = _SLEEP_TALK_SELF_HIT
+# Fixed (history): a sleeping Sleep Talk user that then hits itself in confusion; the |cant|X|slp line counts as a
+# decision opportunity and a stall break on the device as in B2 (engine_device_public_hooks.before_move), 18 entries retired.
 # Fixed (history): OPEN BUG C, Encore's residual -end (engine_device_public_hooks.derived_volatiles), 24 entries retired.
 # Fixed (history): OPEN BUG D, a fainted active's kept stages (engine_device_trackers._observe), 13 entries retired.
 # Fixed (history): OPEN BUG E, Flash Fire's -start (engine_device_public_hooks.derived_volatiles), 2 entries retired.

@@ -359,31 +359,67 @@ def gate(base, head, *, simulator_root, repo=None, leg1=None):
                   folder_trees={side: folder_trees(repo, trees[side]) for side in SIDES},
                   submodules={side: submodules(listings[side]) for side in SIDES}, simulator=simulator)
     check_report(report, manifest)
-    return dict(code=0 if report['identical'] else 3, report=report, origins=origins)
+    from gpu_engine import table_gate_fixture as fixture
+    try:
+        revs = {side: fixture.tree_mechanics_revision(repo, commits[side]['commit']) for side in SIDES}
+        envelope = fixture.wrap_regression_report(
+            report,
+            profile=fixture.PROFILE_TABLES,
+            measurement='tables',
+            base_mechanics_revision=revs['base'],
+            head_mechanics_revision=revs['head'],
+            payload_schema=REPORT_SCHEMA,
+        )
+    except fixture.RegressionFixtureError as refusal:
+        raise Refused(str(refusal)) from refusal
+    return dict(code=0 if report['identical'] else 3, report=report, envelope=envelope.to_dict(), origins=origins)
 
 
 def check_stored(report, *, repo=None, manifest=None, simulator_root=None):
     """What a later consumer of a STORED gate report must call before reading any of it (the full-gate job's record is
-    one). Validates everything a consumer may read:
+    one). Requires the separately validated ``RegressionReceiptEnvelope`` (missing or altered purpose, qualification,
+    profile, or input revision refuses), then validates everything a consumer may read:
 
     - the commit ids, admitted as the command admits them (commit_identity: canonical length, a commit, resolving to
       itself) in the object database of ``repo``;
-    - both trees (each side on its own), their top-level folder trees and their submodule commits, re-derived from those
-      commits;
+    - both trees (each side on its own), their top-level folder trees, their submodule commits, and each side's
+      engine mechanics revision, re-derived from those commits;
     - the simulator commit's form, and with ``simulator_root`` its value;
     - under the head commit's committed leaf manifest (or ``manifest``): every leaf measured and nothing else, its shape
       at the manifest's rank and dimensions, its bytes those of its manifest dtype and shape, the per-family, total and
       K1 totals, the differing leaves, the located examples, and no field beyond these (check_report).
 
     Returns the trees. The report carries no decision."""
+    from gpu_engine import table_gate_fixture as fixture
     repo = REPOSITORY if repo is None else repo
     if not isinstance(report, dict):
         raise Refused('a stored gate report must be a JSON object')
+    try:
+        envelope = fixture.read_regression_envelope(
+            report,
+            expected_profile=fixture.PROFILE_TABLES,
+            expected_measurement='tables',
+            expected_payload_schema=REPORT_SCHEMA,
+        )
+    except fixture.RegressionFixtureError as refusal:
+        raise Refused(str(refusal)) from refusal
+    report = envelope.payload()
     commits = report.get('commits')
     if not (isinstance(commits, dict) and set(commits) == set(SIDES)):
         raise Refused('the stored report names no commits (commits: base and head)')
     derived = {side: commit_identity(repo, commits[side])['tree'] for side in SIDES}
     same_trees(report.get('trees'), derived, 'the stored report')
+    for side in SIDES:
+        try:
+            expected_rev = fixture.tree_mechanics_revision(repo, commits[side])
+        except fixture.RegressionFixtureError as refusal:
+            raise Refused(str(refusal)) from refusal
+        recorded_rev = envelope.base_mechanics_revision if side == 'base' else envelope.head_mechanics_revision
+        if recorded_rev != expected_rev:
+            raise Refused(
+                f'{side}: the stored envelope names engine mechanics revision {recorded_rev!r}, '
+                f'the {side} commit\'s revision is {expected_rev}'
+            )
     for name, derive in (('folder_trees', lambda tree: folder_trees(repo, tree)),
                          ('submodules', lambda tree: submodules(tree_listing(repo, tree)))):
         stored = report.get(name)
@@ -451,18 +487,25 @@ def main(argv=None):
 
 
 def _main(argv):
-    from gpu_engine import table_gate_tables as tt
+    from gpu_engine import table_gate_fixture as fixture, table_gate_tables as tt
     args = _Parser.make().parse_args(argv)
     out = Path(args.json) if args.json else None
     if out is not None and (out.exists() or out.is_symlink()):
         raise Refused(f'{out}: exists; the report is created exclusively and never replaced')
     result = gate(args.base, args.head, simulator_root=args.simulator_root)
-    report, code = result['report'], result['code']
+    report, envelope_doc, code = result['report'], result['envelope'], result['code']
     if code not in (0, 3) or report['identical'] is not (code == 0):
         raise Refused(f'internal: exit {code!r} for identical={report["identical"]!r}')
-    text = json.dumps(report, indent=1, sort_keys=True) + '\n'
+    envelope = fixture.read_regression_envelope(
+        envelope_doc,
+        expected_profile=fixture.PROFILE_TABLES,
+        expected_measurement='tables',
+        expected_payload_schema=REPORT_SCHEMA,
+    )
+    text = json.dumps(envelope_doc, indent=1, sort_keys=True) + '\n'
     # Every output that can fail is written and flushed BEFORE the report exists: a failure here (a closed pipe at the
     # final print, a failed flush) exits 2 with no report created.
+    print(fixture.human_summary_header(envelope))
     print(tt.text(report))
     print(f"simulator commit {report['simulator']['commit']}")
     if result['origins'] is not None:

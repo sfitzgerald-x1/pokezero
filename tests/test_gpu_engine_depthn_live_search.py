@@ -761,6 +761,7 @@ class ReplyPriorTests(unittest.TestCase):
         Out = namedtuple('Out', 'policy_logits');champion = self.evaluator
         class Negated:
             identity = ('champion', 'cd' * 32, 'bfloat16')
+            meta = champion.meta
             def __call__(self, params, inputs):return Out(-champion(params, inputs).policy_logits)
         calls, real = [], live.decide
         def recording(blocks, root_logits, root_legal):calls.append((blocks, tuple(root_legal)));return real(blocks, root_logits, root_legal)
@@ -915,6 +916,7 @@ class NoiseGatedTests(unittest.TestCase):
         Out = namedtuple('Out', 'policy_logits');champion = self.evaluator
         class Negated:
             identity = ('champion', 'cd' * 32, 'bfloat16')
+            meta = champion.meta
             def __call__(self, params, inputs):return Out(-champion(params, inputs).policy_logits)
         reqs = [request(f'r{i}', 0, stream=60 + i) for i in range(4)]
         rows, calls = self.recorded(self.search(reply=ReplyPrior(self.executor, Negated(), PARAMS[0]), root_operator=live.NOISE_GATED_K2), reqs)

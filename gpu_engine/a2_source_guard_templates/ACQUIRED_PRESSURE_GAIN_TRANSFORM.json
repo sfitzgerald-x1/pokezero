@@ -1,0 +1,2339 @@
+{
+ "boundaries": [
+  {
+   "line": 21,
+   "request": {
+    "active": [
+     {
+      "moves": [
+       {
+        "disabled": false,
+        "id": "thunderbolt",
+        "maxpp": 24,
+        "move": "Thunderbolt",
+        "pp": 24,
+        "target": "normal"
+       },
+       {
+        "disabled": false,
+        "id": "drillpeck",
+        "maxpp": 32,
+        "move": "Drill Peck",
+        "pp": 32,
+        "target": "any"
+       },
+       {
+        "disabled": false,
+        "id": "thunderwave",
+        "maxpp": 32,
+        "move": "Thunder Wave",
+        "pp": 32,
+        "target": "normal"
+       },
+       {
+        "disabled": false,
+        "id": "agility",
+        "maxpp": 48,
+        "move": "Agility",
+        "pp": 48,
+        "target": "self"
+       }
+      ]
+     }
+    ],
+    "side": {
+     "id": "p1",
+     "name": "Us",
+     "pokemon": [
+      {
+       "active": true,
+       "baseAbility": "pressure",
+       "condition": "275/275",
+       "details": "Zapdos, L80",
+       "ident": "p1: Ours",
+       "item": "leftovers",
+       "moves": [
+        "thunderbolt",
+        "drillpeck",
+        "thunderwave",
+        "agility"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 190,
+        "def": 182,
+        "spa": 246,
+        "spd": 190,
+        "spe": 206
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "179/179",
+       "details": "Rattata, L80",
+       "ident": "p1: Filler1",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 136,
+        "def": 102,
+        "spa": 86,
+        "spd": 102,
+        "spe": 161
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "195/195",
+       "details": "Pidgey, L80",
+       "ident": "p1: Filler2",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 118,
+        "def": 110,
+        "spa": 102,
+        "spd": 102,
+        "spe": 136
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "187/187",
+       "details": "Sentret, L80",
+       "ident": "p1: Filler3",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 120,
+        "def": 101,
+        "spa": 102,
+        "spd": 118,
+        "spe": 78
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "192/192",
+       "details": "Zigzagoon, L80",
+       "ident": "p1: Filler4",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 94,
+        "def": 112,
+        "spa": 94,
+        "spd": 112,
+        "spe": 142
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "187/187",
+       "details": "Poochyena, L80",
+       "ident": "p1: Filler5",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 134,
+        "def": 102,
+        "spa": 94,
+        "spd": 94,
+        "spe": 102
+       }
+      }
+     ]
+    }
+   },
+   "truth": {
+    "p1": {
+     "Filler1": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler2": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler3": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler4": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler5": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Ours": {
+      "ability": "pressure",
+      "active": true,
+      "base": {
+       "agility": [
+        48,
+        48
+       ],
+       "drillpeck": [
+        32,
+        32
+       ],
+       "thunderbolt": [
+        24,
+        24
+       ],
+       "thunderwave": [
+        32,
+        32
+       ]
+      },
+      "current": {
+       "agility": [
+        48,
+        48
+       ],
+       "drillpeck": [
+        32,
+        32
+       ],
+       "thunderbolt": [
+        24,
+        24
+       ],
+       "thunderwave": [
+        32,
+        32
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     }
+    },
+    "p2_active": {
+     "ability": "limber",
+     "fainted": false,
+     "name": "Foe",
+     "transformed": false
+    }
+   }
+  },
+  {
+   "line": 29,
+   "request": {
+    "active": [
+     {
+      "moves": [
+       {
+        "disabled": false,
+        "id": "thunderbolt",
+        "maxpp": 24,
+        "move": "Thunderbolt",
+        "pp": 23,
+        "target": "normal"
+       },
+       {
+        "disabled": false,
+        "id": "drillpeck",
+        "maxpp": 32,
+        "move": "Drill Peck",
+        "pp": 32,
+        "target": "any"
+       },
+       {
+        "disabled": false,
+        "id": "thunderwave",
+        "maxpp": 32,
+        "move": "Thunder Wave",
+        "pp": 32,
+        "target": "normal"
+       },
+       {
+        "disabled": false,
+        "id": "agility",
+        "maxpp": 48,
+        "move": "Agility",
+        "pp": 48,
+        "target": "self"
+       }
+      ]
+     }
+    ],
+    "side": {
+     "id": "p1",
+     "name": "Us",
+     "pokemon": [
+      {
+       "active": true,
+       "baseAbility": "pressure",
+       "condition": "275/275",
+       "details": "Zapdos, L80",
+       "ident": "p1: Ours",
+       "item": "leftovers",
+       "moves": [
+        "thunderbolt",
+        "drillpeck",
+        "thunderwave",
+        "agility"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 190,
+        "def": 182,
+        "spa": 246,
+        "spd": 190,
+        "spe": 206
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "179/179",
+       "details": "Rattata, L80",
+       "ident": "p1: Filler1",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 136,
+        "def": 102,
+        "spa": 86,
+        "spd": 102,
+        "spe": 161
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "195/195",
+       "details": "Pidgey, L80",
+       "ident": "p1: Filler2",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 118,
+        "def": 110,
+        "spa": 102,
+        "spd": 102,
+        "spe": 136
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "187/187",
+       "details": "Sentret, L80",
+       "ident": "p1: Filler3",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 120,
+        "def": 101,
+        "spa": 102,
+        "spd": 118,
+        "spe": 78
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "192/192",
+       "details": "Zigzagoon, L80",
+       "ident": "p1: Filler4",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 94,
+        "def": 112,
+        "spa": 94,
+        "spd": 112,
+        "spe": 142
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "187/187",
+       "details": "Poochyena, L80",
+       "ident": "p1: Filler5",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 134,
+        "def": 102,
+        "spa": 94,
+        "spd": 94,
+        "spe": 102
+       }
+      }
+     ]
+    }
+   },
+   "truth": {
+    "p1": {
+     "Filler1": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler2": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler3": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler4": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler5": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Ours": {
+      "ability": "pressure",
+      "active": true,
+      "base": {
+       "agility": [
+        48,
+        48
+       ],
+       "drillpeck": [
+        32,
+        32
+       ],
+       "thunderbolt": [
+        23,
+        24
+       ],
+       "thunderwave": [
+        32,
+        32
+       ]
+      },
+      "current": {
+       "agility": [
+        48,
+        48
+       ],
+       "drillpeck": [
+        32,
+        32
+       ],
+       "thunderbolt": [
+        23,
+        24
+       ],
+       "thunderwave": [
+        32,
+        32
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     }
+    },
+    "p2_active": {
+     "ability": "pressure",
+     "fainted": false,
+     "name": "Foe",
+     "transformed": true
+    }
+   }
+  },
+  {
+   "line": 40,
+   "request": {
+    "forceSwitch": [
+     true
+    ],
+    "noCancel": true,
+    "side": {
+     "id": "p1",
+     "name": "Us",
+     "pokemon": [
+      {
+       "active": true,
+       "baseAbility": "pressure",
+       "condition": "0 fnt",
+       "details": "Zapdos, L80",
+       "ident": "p1: Ours",
+       "item": "leftovers",
+       "moves": [
+        "thunderbolt",
+        "drillpeck",
+        "thunderwave",
+        "agility"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 190,
+        "def": 182,
+        "spa": 246,
+        "spd": 190,
+        "spe": 206
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "179/179",
+       "details": "Rattata, L80",
+       "ident": "p1: Filler1",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 136,
+        "def": 102,
+        "spa": 86,
+        "spd": 102,
+        "spe": 161
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "195/195",
+       "details": "Pidgey, L80",
+       "ident": "p1: Filler2",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 118,
+        "def": 110,
+        "spa": 102,
+        "spd": 102,
+        "spe": 136
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "187/187",
+       "details": "Sentret, L80",
+       "ident": "p1: Filler3",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 120,
+        "def": 101,
+        "spa": 102,
+        "spd": 118,
+        "spe": 78
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "192/192",
+       "details": "Zigzagoon, L80",
+       "ident": "p1: Filler4",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 94,
+        "def": 112,
+        "spa": 94,
+        "spd": 112,
+        "spe": 142
+       }
+      },
+      {
+       "active": false,
+       "baseAbility": "keeneye",
+       "condition": "187/187",
+       "details": "Poochyena, L80",
+       "ident": "p1: Filler5",
+       "item": "leftovers",
+       "moves": [
+        "tackle",
+        "growl",
+        "leer",
+        "scratch"
+       ],
+       "pokeball": "pokeball",
+       "stats": {
+        "atk": 134,
+        "def": 102,
+        "spa": 94,
+        "spd": 94,
+        "spe": 102
+       }
+      }
+     ]
+    }
+   },
+   "truth": {
+    "p1": {
+     "Filler1": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler2": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler3": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler4": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Filler5": {
+      "ability": "keeneye",
+      "active": false,
+      "base": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "current": {
+       "growl": [
+        64,
+        64
+       ],
+       "leer": [
+        48,
+        48
+       ],
+       "scratch": [
+        56,
+        56
+       ],
+       "tackle": [
+        56,
+        56
+       ]
+      },
+      "fainted": false,
+      "transformed": false
+     },
+     "Ours": {
+      "ability": "pressure",
+      "active": false,
+      "base": {
+       "agility": [
+        48,
+        48
+       ],
+       "drillpeck": [
+        32,
+        32
+       ],
+       "thunderbolt": [
+        21,
+        24
+       ],
+       "thunderwave": [
+        32,
+        32
+       ]
+      },
+      "current": {
+       "agility": [
+        48,
+        48
+       ],
+       "drillpeck": [
+        32,
+        32
+       ],
+       "thunderbolt": [
+        21,
+        24
+       ],
+       "thunderwave": [
+        32,
+        32
+       ]
+      },
+      "fainted": true,
+      "transformed": false
+     }
+    },
+    "p2_active": {
+     "ability": "pressure",
+     "fainted": false,
+     "name": "Foe",
+     "transformed": true
+    }
+   }
+  }
+ ],
+ "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+ "driver_sha256": "3a94e5fcf3cc18e50411b6b8518b0ce7c887c4868825c569ca602220bfa8f70f",
+ "executable": {
+  "dist_files": 540,
+  "dist_sha256": "3410be6f6d1db71f813fc07194f61048eea0785abbe434058d7700a79a48a789",
+  "head": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+ },
+ "family": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+ "final_truth": {
+  "p1": {
+   "Filler1": {
+    "ability": "keeneye",
+    "active": false,
+    "base": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "current": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "fainted": false,
+    "transformed": false
+   },
+   "Filler2": {
+    "ability": "keeneye",
+    "active": false,
+    "base": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "current": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "fainted": false,
+    "transformed": false
+   },
+   "Filler3": {
+    "ability": "keeneye",
+    "active": false,
+    "base": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "current": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "fainted": false,
+    "transformed": false
+   },
+   "Filler4": {
+    "ability": "keeneye",
+    "active": false,
+    "base": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "current": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "fainted": false,
+    "transformed": false
+   },
+   "Filler5": {
+    "ability": "keeneye",
+    "active": false,
+    "base": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "current": {
+     "growl": [
+      64,
+      64
+     ],
+     "leer": [
+      48,
+      48
+     ],
+     "scratch": [
+      56,
+      56
+     ],
+     "tackle": [
+      56,
+      56
+     ]
+    },
+    "fainted": false,
+    "transformed": false
+   },
+   "Ours": {
+    "ability": "pressure",
+    "active": false,
+    "base": {
+     "agility": [
+      48,
+      48
+     ],
+     "drillpeck": [
+      32,
+      32
+     ],
+     "thunderbolt": [
+      21,
+      24
+     ],
+     "thunderwave": [
+      32,
+      32
+     ]
+    },
+    "current": {
+     "agility": [
+      48,
+      48
+     ],
+     "drillpeck": [
+      32,
+      32
+     ],
+     "thunderbolt": [
+      21,
+      24
+     ],
+     "thunderwave": [
+      32,
+      32
+     ]
+    },
+    "fainted": true,
+    "transformed": false
+   }
+  },
+  "p2_active": {
+   "ability": "pressure",
+   "fainted": false,
+   "name": "Foe",
+   "transformed": true
+  }
+ },
+ "format": "gen3randombattle",
+ "lines": [
+  "|gametype|singles",
+  "|player|p1|Us||",
+  "|player|p2|Them||",
+  "|gen|3",
+  "|tier|[Gen 3] Random Battle",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Beat Up Nicknames Mod: Beat Up will not reveal any party members",
+  "|rule|Endless Battle Clause: Forcing endless battles is banned",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|rule|Switch Priority Clause Mod: Faster Pokemon switch first",
+  "|rule|Species Clause: Limit one of each Pokemon",
+  "|rule|OHKO Clause: OHKO moves are banned",
+  "|rule|Evasion Items Clause: Evasion items are banned",
+  "|rule|Evasion Moves Clause: Evasion moves are banned",
+  "|teamsize|p1|6",
+  "|teamsize|p2|6",
+  "|start",
+  "|switch|p1a: Ours|Zapdos, L80|275/275",
+  "|switch|p2a: Foe|Ditto, L80|100/100",
+  "|-ability|p1a: Ours|Pressure|[silent]",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Thunderbolt\",\"id\":\"thunderbolt\",\"pp\":24,\"maxpp\":24,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Drill Peck\",\"id\":\"drillpeck\",\"pp\":32,\"maxpp\":32,\"target\":\"any\",\"disabled\":false},{\"move\":\"Thunder Wave\",\"id\":\"thunderwave\",\"pp\":32,\"maxpp\":32,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Agility\",\"id\":\"agility\",\"pp\":48,\"maxpp\":48,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"Us\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Ours\",\"details\":\"Zapdos, L80\",\"condition\":\"275/275\",\"active\":true,\"stats\":{\"atk\":190,\"def\":182,\"spa\":246,\"spd\":190,\"spe\":206},\"moves\":[\"thunderbolt\",\"drillpeck\",\"thunderwave\",\"agility\"],\"baseAbility\":\"pressure\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler1\",\"details\":\"Rattata, L80\",\"condition\":\"179/179\",\"active\":false,\"stats\":{\"atk\":136,\"def\":102,\"spa\":86,\"spd\":102,\"spe\":161},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler2\",\"details\":\"Pidgey, L80\",\"condition\":\"195/195\",\"active\":false,\"stats\":{\"atk\":118,\"def\":110,\"spa\":102,\"spd\":102,\"spe\":136},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler3\",\"details\":\"Sentret, L80\",\"condition\":\"187/187\",\"active\":false,\"stats\":{\"atk\":120,\"def\":101,\"spa\":102,\"spd\":118,\"spe\":78},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler4\",\"details\":\"Zigzagoon, L80\",\"condition\":\"192/192\",\"active\":false,\"stats\":{\"atk\":94,\"def\":112,\"spa\":94,\"spd\":112,\"spe\":142},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler5\",\"details\":\"Poochyena, L80\",\"condition\":\"187/187\",\"active\":false,\"stats\":{\"atk\":134,\"def\":102,\"spa\":94,\"spd\":94,\"spe\":102},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"}]}}",
+  "|move|p1a: Ours|Thunderbolt|p2a: Foe",
+  "|-damage|p2a: Foe|89/100",
+  "|move|p2a: Foe|Transform|p1a: Ours",
+  "|-transform|p2a: Foe|p1a: Ours",
+  "|-heal|p2a: Foe|96/100|[from] item: Leftovers",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Thunderbolt\",\"id\":\"thunderbolt\",\"pp\":23,\"maxpp\":24,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Drill Peck\",\"id\":\"drillpeck\",\"pp\":32,\"maxpp\":32,\"target\":\"any\",\"disabled\":false},{\"move\":\"Thunder Wave\",\"id\":\"thunderwave\",\"pp\":32,\"maxpp\":32,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Agility\",\"id\":\"agility\",\"pp\":48,\"maxpp\":48,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"Us\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Ours\",\"details\":\"Zapdos, L80\",\"condition\":\"275/275\",\"active\":true,\"stats\":{\"atk\":190,\"def\":182,\"spa\":246,\"spd\":190,\"spe\":206},\"moves\":[\"thunderbolt\",\"drillpeck\",\"thunderwave\",\"agility\"],\"baseAbility\":\"pressure\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler1\",\"details\":\"Rattata, L80\",\"condition\":\"179/179\",\"active\":false,\"stats\":{\"atk\":136,\"def\":102,\"spa\":86,\"spd\":102,\"spe\":161},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler2\",\"details\":\"Pidgey, L80\",\"condition\":\"195/195\",\"active\":false,\"stats\":{\"atk\":118,\"def\":110,\"spa\":102,\"spd\":102,\"spe\":136},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler3\",\"details\":\"Sentret, L80\",\"condition\":\"187/187\",\"active\":false,\"stats\":{\"atk\":120,\"def\":101,\"spa\":102,\"spd\":118,\"spe\":78},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler4\",\"details\":\"Zigzagoon, L80\",\"condition\":\"192/192\",\"active\":false,\"stats\":{\"atk\":94,\"def\":112,\"spa\":94,\"spd\":112,\"spe\":142},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler5\",\"details\":\"Poochyena, L80\",\"condition\":\"187/187\",\"active\":false,\"stats\":{\"atk\":134,\"def\":102,\"spa\":94,\"spd\":94,\"spe\":102},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"}]}}",
+  "|move|p1a: Ours|Thunderbolt|p2a: Foe",
+  "|-damage|p2a: Foe|39/100",
+  "|-status|p2a: Foe|par",
+  "|move|p2a: Foe|Agility|p2a: Foe",
+  "|-boost|p2a: Foe|spe|2",
+  "|-heal|p1a: Ours|18/275 psn|[from] item: Leftovers",
+  "|-damage|p1a: Ours|0 fnt|[from] psn",
+  "|faint|p1a: Ours",
+  "|-heal|p2a: Foe|45/100 par|[from] item: Leftovers",
+  "|upkeep",
+  "|request|{\"forceSwitch\":[true],\"side\":{\"name\":\"Us\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Ours\",\"details\":\"Zapdos, L80\",\"condition\":\"0 fnt\",\"active\":true,\"stats\":{\"atk\":190,\"def\":182,\"spa\":246,\"spd\":190,\"spe\":206},\"moves\":[\"thunderbolt\",\"drillpeck\",\"thunderwave\",\"agility\"],\"baseAbility\":\"pressure\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler1\",\"details\":\"Rattata, L80\",\"condition\":\"179/179\",\"active\":false,\"stats\":{\"atk\":136,\"def\":102,\"spa\":86,\"spd\":102,\"spe\":161},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler2\",\"details\":\"Pidgey, L80\",\"condition\":\"195/195\",\"active\":false,\"stats\":{\"atk\":118,\"def\":110,\"spa\":102,\"spd\":102,\"spe\":136},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler3\",\"details\":\"Sentret, L80\",\"condition\":\"187/187\",\"active\":false,\"stats\":{\"atk\":120,\"def\":101,\"spa\":102,\"spd\":118,\"spe\":78},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler4\",\"details\":\"Zigzagoon, L80\",\"condition\":\"192/192\",\"active\":false,\"stats\":{\"atk\":94,\"def\":112,\"spa\":94,\"spd\":112,\"spe\":142},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"},{\"ident\":\"p1: Filler5\",\"details\":\"Poochyena, L80\",\"condition\":\"187/187\",\"active\":false,\"stats\":{\"atk\":134,\"def\":102,\"spa\":94,\"spd\":94,\"spe\":102},\"moves\":[\"tackle\",\"growl\",\"leer\",\"scratch\"],\"baseAbility\":\"keeneye\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"}]},\"noCancel\":true}"
+ ],
+ "mechanics_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+ "moves": {
+  "agility": {
+   "category": "Status",
+   "flags": [
+    "metronome",
+    "snatch"
+   ],
+   "name": "Agility",
+   "pp": 30,
+   "target": "self"
+  },
+  "drillpeck": {
+   "category": "Physical",
+   "flags": [
+    "contact",
+    "distance",
+    "metronome",
+    "mirror",
+    "protect"
+   ],
+   "name": "Drill Peck",
+   "pp": 20,
+   "target": "any"
+  },
+  "growl": {
+   "category": "Status",
+   "flags": [
+    "metronome",
+    "mirror",
+    "protect",
+    "reflectable",
+    "sound"
+   ],
+   "name": "Growl",
+   "pp": 40,
+   "target": "allAdjacentFoes"
+  },
+  "leer": {
+   "category": "Status",
+   "flags": [
+    "metronome",
+    "mirror",
+    "protect",
+    "reflectable"
+   ],
+   "name": "Leer",
+   "pp": 30,
+   "target": "allAdjacentFoes"
+  },
+  "scratch": {
+   "category": "Physical",
+   "flags": [
+    "contact",
+    "metronome",
+    "mirror",
+    "protect"
+   ],
+   "name": "Scratch",
+   "pp": 35,
+   "target": "normal"
+  },
+  "tackle": {
+   "category": "Physical",
+   "flags": [
+    "contact",
+    "metronome",
+    "mirror",
+    "protect"
+   ],
+   "name": "Tackle",
+   "pp": 35,
+   "target": "normal"
+  },
+  "thunderbolt": {
+   "category": "Special",
+   "flags": [
+    "metronome",
+    "mirror",
+    "protect"
+   ],
+   "name": "Thunderbolt",
+   "pp": 15,
+   "target": "normal"
+  },
+  "thunderwave": {
+   "category": "Status",
+   "flags": [
+    "metronome",
+    "mirror",
+    "protect",
+    "reflectable"
+   ],
+   "name": "Thunder Wave",
+   "pp": 20,
+   "target": "normal"
+  },
+  "transform": {
+   "category": "Status",
+   "flags": [
+    "bypasssub",
+    "failencore",
+    "metronome"
+   ],
+   "name": "Transform",
+   "pp": 10,
+   "target": "normal"
+  }
+ },
+ "node": {
+  "path": "/shared/v2p/held-runner/node/node-v22.22.2-linux-x64/bin/node",
+  "sha256": "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90",
+  "version": "v22.22.2"
+ },
+ "note": null,
+ "require": [
+  "^\\|move\\|p1a:\\ Ours\\|Thunderbolt\\|",
+  "^\\|\\-transform\\|p2a:\\ Foe",
+  "^\\|turn\\|2",
+  "^\\|move\\|p1a:\\ Ours\\|Thunderbolt\\|",
+  "^\\|faint\\|p1a:\\ Ours"
+ ],
+ "roles": {
+  "ACQUIRE": {
+   "flags": [
+    "bypasssub",
+    "failencore",
+    "metronome"
+   ],
+   "holder": "FOE",
+   "id": "transform",
+   "name": "Transform",
+   "slot": 0,
+   "target": "normal"
+  },
+  "FILLER1": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Filler1",
+   "side": "p1",
+   "species": "Rattata"
+  },
+  "FILLER2": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Filler2",
+   "side": "p1",
+   "species": "Pidgey"
+  },
+  "FILLER3": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Filler3",
+   "side": "p1",
+   "species": "Sentret"
+  },
+  "FILLER4": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Filler4",
+   "side": "p1",
+   "species": "Zigzagoon"
+  },
+  "FILLER5": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Filler5",
+   "side": "p1",
+   "species": "Poochyena"
+  },
+  "FOE": {
+   "ability": "limber",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "transform"
+   ],
+   "nickname": "Foe",
+   "side": "p2",
+   "species": "Ditto"
+  },
+  "FOE2": {
+   "ability": "pickup",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Foe2",
+   "side": "p2",
+   "species": "Linoone"
+  },
+  "FOE3": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Foe3",
+   "side": "p2",
+   "species": "Spinda"
+  },
+  "FOE4": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Foe4",
+   "side": "p2",
+   "species": "Wurmple"
+  },
+  "FOE5": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Foe5",
+   "side": "p2",
+   "species": "Taillow"
+  },
+  "FOE6": {
+   "ability": "keeneye",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "tackle",
+    "growl",
+    "leer",
+    "scratch"
+   ],
+   "nickname": "Foe6",
+   "side": "p2",
+   "species": "Nincada"
+  },
+  "MOVE": {
+   "flags": [
+    "metronome",
+    "mirror",
+    "protect"
+   ],
+   "holder": "OURS",
+   "id": "thunderbolt",
+   "name": "Thunderbolt",
+   "slot": 0,
+   "target": "normal"
+  },
+  "OURS": {
+   "ability": "pressure",
+   "item": "leftovers",
+   "level": 80,
+   "moves": [
+    "thunderbolt",
+    "drillpeck",
+    "thunderwave",
+    "agility"
+   ],
+   "nickname": "Ours",
+   "side": "p1",
+   "species": "Zapdos"
+  }
+ },
+ "schema": "pokezero.a2.source_guard_template.v1",
+ "seed": [
+  1,
+  10794,
+  4951,
+  3054
+ ],
+ "seeds_tried": 1,
+ "steps": [
+  {
+   "before": {
+    "p1": {
+     "stats": {
+      "spe": 999
+     }
+    },
+    "p2": {
+     "stats": {
+      "def": 999,
+      "spd": 999,
+      "spe": 1
+     }
+    }
+   },
+   "p1": "move 1",
+   "p2": "move 1"
+  },
+  {
+   "before": {
+    "p1": {
+     "hp": 1,
+     "status": "psn"
+    }
+   },
+   "p1": "move 1",
+   "p2": "move 4"
+  }
+ ],
+ "teams": {
+  "p1": [
+   {
+    "ability": "pressure",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "thunderbolt",
+     "drillpeck",
+     "thunderwave",
+     "agility"
+    ],
+    "name": "Ours",
+    "nature": "Hardy",
+    "species": "Zapdos"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Filler1",
+    "nature": "Hardy",
+    "species": "Rattata"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Filler2",
+    "nature": "Hardy",
+    "species": "Pidgey"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Filler3",
+    "nature": "Hardy",
+    "species": "Sentret"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Filler4",
+    "nature": "Hardy",
+    "species": "Zigzagoon"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Filler5",
+    "nature": "Hardy",
+    "species": "Poochyena"
+   }
+  ],
+  "p2": [
+   {
+    "ability": "limber",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "transform"
+    ],
+    "name": "Foe",
+    "nature": "Hardy",
+    "species": "Ditto"
+   },
+   {
+    "ability": "pickup",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Foe2",
+    "nature": "Hardy",
+    "species": "Linoone"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Foe3",
+    "nature": "Hardy",
+    "species": "Spinda"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Foe4",
+    "nature": "Hardy",
+    "species": "Wurmple"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Foe5",
+    "nature": "Hardy",
+    "species": "Taillow"
+   },
+   {
+    "ability": "keeneye",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "gender": "N",
+    "item": "leftovers",
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "level": 80,
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "name": "Foe6",
+    "nature": "Hardy",
+    "species": "Nincada"
+   }
+  ]
+ }
+}

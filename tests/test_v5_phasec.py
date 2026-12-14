@@ -108,9 +108,17 @@ class PhaseCPreparationTests(unittest.TestCase):
 
     def test_backend_wires_original_provider_only_for_D_without_running_it(self):
         from gpu_engine import v5_selfplay,v5_depth1_provider
-        prepared=object();pool=object();parser=object();contract=object();sentinel=object()
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision,set_source
+        meta=dict(source_commit_label=ENGINE_MECHANICS_REVISION)
+        set_source.write_declaration(meta,'sets-24c80eef')
+        mechanics_revision.write_declaration(meta,ENGINE_MECHANICS_REVISION)
+        prepared=type('PreparedStub',(),{'metadata_json':json.dumps(meta)})()
+        pool=object();parser=object()
+        contract=ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
+        sentinel=object()
         for arm in ('A','B','D'):
-            config=plan(arm)
+            config=replace(plan(arm),set_source='sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
             with patch.object(v5_selfplay,'EngineBackend',return_value=sentinel) as backend,patch.object(v5_depth1_provider,'Provider') as provider:
                 self.assertIs(phase.build_backend(config,prepared,pool,public_config=parser,actor_contract=contract),sentinel)
                 if arm=='D':
@@ -119,7 +127,8 @@ class PhaseCPreparationTests(unittest.TestCase):
                     self.assertIs(backend.call_args.kwargs['teacher'],provider.return_value)
                 else:
                     provider.assert_not_called();self.assertIsNone(backend.call_args.kwargs['teacher'])
-        with self.assertRaises(phase.runs.MissingDependency):phase.build_backend(plan('D'),prepared,pool)
+        with self.assertRaises(phase.runs.MissingDependency):
+            phase.build_backend(replace(plan('D'),set_source='sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION),prepared,pool)
 
     def test_four_suspended_single_gpu_manifests_share_node_not_seeds_or_argv_defaults(self):
         doc=phase.preparation(profile(),vocabulary(),category_vocabulary=category())

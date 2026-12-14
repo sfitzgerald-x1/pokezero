@@ -1,4 +1,5 @@
 """Public constructor regressions from the five retained real decisions."""
+from test_own_moves import APRIL_PRESSURE_SPECIES
 import copy
 import hashlib
 import json
@@ -29,19 +30,19 @@ class ConstructorWallsTests(unittest.TestCase):
         request = data['request']
         packet = _packet(request['own_request_line'], request['owner'])
         carry = data['own_pp_carry']
-        self.assertEqual(own_pp_carry(request['lines'], packet, carry['maximum_pp']), carry['rows'])
+        self.assertEqual(own_pp_carry(request['lines'], packet, carry['maximum_pp'], pressure_species=APRIL_PRESSURE_SPECIES), carry['rows'])
         lines = list(request['lines'])
         at = lines.index('|faint|p2a: Pelipper')
         lines.insert(at, '|move|p2a: Pelipper|Surf|p1a: Nosepass')
         with self.assertRaisesRegex(ValueError, 'OWN_PP_LAST_ACTIVE_REQUEST_UNAVAILABLE'):
-            own_pp_carry(lines, packet, carry['maximum_pp'])
+            own_pp_carry(lines, packet, carry['maximum_pp'], pressure_species=APRIL_PRESSURE_SPECIES)
 
     def test_departed_ditto_recovers_paid_base_slots(self):
         data = fixture('ditto_transform')
         request = data['request']
         packet = _packet(request['own_request_line'], request['owner'])
         carry = data['own_pp_carry']
-        rows = own_pp_carry(request['lines'], packet, carry['maximum_pp'])
+        rows = own_pp_carry(request['lines'], packet, carry['maximum_pp'], pressure_species=APRIL_PRESSURE_SPECIES)
         self.assertEqual(rows, carry['rows'])
         ditto = next(i for i, row in enumerate(packet['side']['pokemon']) if row['ident'].endswith(': Ditto'))
         self.assertEqual(rows[ditto], [15, 0, 0, 0])
