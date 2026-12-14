@@ -1252,6 +1252,21 @@ def witness_catalog_source(scenarios, showdown, showdown_root):
 WITNESS_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses')
 
 
+GENDER_CODE = {'N': 0, 'M': 1, 'F': 2}
+
+
+def drawn_genders(authored, battle):
+    """The engine gender leaf for a witness: each member's authored gender, and where none is authored (-1) the gender
+    the simulator drew at start (the serialized battle, by the driver's stable pzIndex), as the bridge path seeds the
+    engine with the simulator's genders (fidelity.initialize_comparison_genders). A public fact: the wire shows it."""
+    out = []
+    for s, side in enumerate(battle['sides']):
+        drawn = {int(p['pzIndex']): GENDER_CODE.get(p.get('gender') or 'N', 0) for p in side['pokemon']}
+        row = list(authored[s]) if authored is not None else [-1] * 6
+        out.append([drawn[i] if row[i] == -1 else row[i] for i in range(6)])
+    return out
+
+
 def witness_key(group, scenario, case):
     """The witness case key: '<dir>/<scenario>/<case_id>' (dir: the scenario's directory basename; some scenario
     names occur in two directories with different content)."""
@@ -1305,6 +1320,7 @@ class WitnessWorker:
         tie = EP.step_inputs(scenario, case, 0)[1]['initial_tie']
         started = self.showdown.ask(cmd='start', format=scenario['format'], seed=scenario['seed'], cases=1,
                                     sets=prepared['sets'], initial_ties=[tie], device=True, a2=True)
+        engine.explicit_genders = drawn_genders(prepared.get('genders'), started['battles'][0])
         raw = engine._raw(prepared['rows'])
         initialized = jax.block_until_ready(self.init(raw, j.asarray([tie], j.int32)))
         b = 1

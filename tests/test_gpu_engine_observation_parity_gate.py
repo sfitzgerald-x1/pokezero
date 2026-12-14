@@ -347,5 +347,15 @@ class PercentHpDisplayTests(unittest.TestCase):
         self.assertNotEqual(traces[True][1], traces[False][1])   # the HP display does differ
 
 
+class DrawnGenderTests(unittest.TestCase):
+    def test_authored_kept_unauthored_from_the_simulator_by_stable_index(self):
+        battle = {'sides': [
+            {'pokemon': [dict(pzIndex=i, gender=g) for i, g in reversed(list(enumerate('NMFNMF')))]},
+            {'pokemon': [dict(pzIndex=i, gender=g) for i, g in enumerate(['F', '', 'M', 'N', 'F', 'M'])]}]}
+        authored = [[-1, 2, -1, -1, -1, -1], [-1] * 6]
+        self.assertEqual(G.drawn_genders(authored, battle), [[0, 2, 2, 0, 1, 2], [2, 0, 1, 0, 2, 1]])
+        self.assertEqual(G.drawn_genders(None, battle)[0], [0, 1, 2, 0, 1, 2])
+
+
 if __name__ == '__main__':
     unittest.main()
