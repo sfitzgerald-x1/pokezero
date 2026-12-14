@@ -18,7 +18,8 @@ class _Vocab(NamedTuple):
 
 
 def _vocab(tokens=('pikachu', 'raichu', 'thunderbolt', 'surf'), aliases=None):
-    return dict(tokens=list(tokens), oov_buckets=16, aliases=dict(aliases or {'pikachucosplay': 'pikachu'}))
+    return dict(tokens=list(tokens), oov_buckets=16,
+                aliases=dict({'pikachucosplay': 'pikachu'} if aliases is None else aliases))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -132,7 +133,7 @@ class CanonicalDigestTests(unittest.TestCase):
         self.assertEqual(paths['w/catalog/species'], dict(path='w/catalog/species', kind='array', dtype='<i4',
                                                          shape=[3, 4], count=None))
         self.assertEqual(paths['w/vocabulary/tokens/[]']['kind'], 'str')
-        self.assertEqual(paths['w/vocabulary/tokens/[]#'], dict(path='w/vocabulary/tokens/[]', kind='sequence',
+        self.assertEqual(paths['w/vocabulary/tokens/[]#'], dict(path='w/vocabulary/tokens/[]#', kind='sequence',
                                                                dtype=None, shape=None, count=4))
         self.assertEqual(paths['w/tail']['kind'], 'null')
         self.assertEqual(paths['w/prior/gengar/[]']['kind'], 'fraction')
@@ -202,6 +203,13 @@ class LowerTests(unittest.TestCase):
         loop.b = loop
         self.assertEqual(D.lower(loop)['b'], {'__cycle__': 0})
         D.digest('loop', D.lower(loop))
+
+    def test_object_and_structured_arrays(self):
+        a = D.lower(np.array([1, 'a', None], dtype=object))
+        self.assertEqual(a['items'], [1, 'a', None])
+        self.assertNotEqual(D.digest('o', a), D.digest('o', D.lower(np.array([1, 'b', None], dtype=object))))
+        s = np.zeros(2, dtype=[('x', '<i4'), ('y', '<f4')])
+        D.digest('s', D.lower(s))
 
     def test_sets_of_records(self):
         a = D.lower({_Vocab(('a',), 1, ()), _Vocab(('b',), 1, ())})
