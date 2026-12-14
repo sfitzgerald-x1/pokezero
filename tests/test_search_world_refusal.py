@@ -283,6 +283,14 @@ class _CrateImportTrap:
         return module
 
 
+def _policy_scope(policy):
+    # The class and module globals the collector's policy was actually built from (a test's own import of the module
+    # can be a different module object once an earlier test's sys.modules patch is undone).
+    import inspect
+    cls = type(policy)
+    return cls, inspect.unwrap(cls.select_action_with_context).__globals__
+
+
 def _context(revision):
     return types.SimpleNamespace(public_materialization_state=types.SimpleNamespace(
         belief_engine=types.SimpleNamespace(simulator_revision=revision)))
@@ -340,7 +348,7 @@ class RealCallerTests(unittest.TestCase):
         import random
         from pokezero import engine_search
         policy = self.collector(self.december)   # its sets carry no declared pin; its world's revision does
-        with patch.object(engine_search.EngineMctsPolicy, '_search', side_effect=AssertionError('searched')):
+        with patch.object(_policy_scope(policy)[0], '_search', side_effect=AssertionError('searched')):
             with self.assertRaises(sw.DeclaredWorldSearchRefused):
                 policy.select_action_with_context(_context(DECEMBER), rng=random.Random(0))
         self.assertEqual(self.trap.used, [])
@@ -349,7 +357,7 @@ class RealCallerTests(unittest.TestCase):
         import random
         from pokezero import engine_search
         policy = self.collector(self.april)
-        with patch.object(engine_search.EngineMctsPolicy, '_search', side_effect=AssertionError('searched')):
+        with patch.object(_policy_scope(policy)[0], '_search', side_effect=AssertionError('searched')):
             with self.assertRaises(sw.DeclaredWorldSearchRefused):
                 policy.select_action_with_context(_context(DECEMBER), rng=random.Random(0))
         self.assertEqual(self.trap.used, [])
@@ -358,8 +366,9 @@ class RealCallerTests(unittest.TestCase):
         import random
         from pokezero import engine_search
         policy = self.collector(self.april)
-        with patch.object(engine_search, 'require_undeclared', lambda *a, **k: None), \
-                patch.object(engine_search.EngineMctsPolicy, '_search', side_effect=AssertionError('searched')):
+        cls, scope = _policy_scope(policy)
+        with patch.dict(scope, {'require_undeclared': lambda *a, **k: None}), \
+                patch.object(cls, '_search', side_effect=AssertionError('searched')):
             with self.assertRaisesRegex(AssertionError, 'searched'):
                 policy.select_action_with_context(_context(DECEMBER), rng=random.Random(0))
 
@@ -371,7 +380,8 @@ class RealCallerTests(unittest.TestCase):
         seen = []
         rng = random.Random(0)
         context = _context(APRIL)
-        with patch.object(engine_search.EngineMctsPolicy, '_search', lambda self, c, *, rng: seen.append((c, rng)) or 'decision'):
+        cls, _ = _policy_scope(policy)
+        with patch.object(cls, '_search', lambda self, c, *, rng: seen.append((c, rng)) or 'decision'):
             self.assertEqual(policy.select_action_with_context(context, rng=rng), 'decision')
         self.assertEqual(seen, [(context, rng)])
         self.assertIsNone(sw.require_undeclared('t', simulator_revision=APRIL, set_source=policy._set_source))
