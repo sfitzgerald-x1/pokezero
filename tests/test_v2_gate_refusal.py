@@ -858,7 +858,7 @@ class CoordinatorMainTests(unittest.TestCase):
 
     def test_admission_refuses_before_any_child_and_leaves_the_evidence_as_it_was(self):
         reserved = json.dumps(dict(codes={'0': 79, '1': 1}, attempt='coord-r1', world_size=2, wall_seconds=3.0,
-                                   gate_refusal=dict(refused=True, complete=False))).encode()
+                                   gate_refusal=dict(refused=True, complete=False), coordinator_exit=79)).encode()
         earlier = reserved.replace(b'coord-r1', b'coord-r0')
         cases = {
             'a reserved exit without a receipt, same Job re-admitted': ('rank-exit.json', reserved),
