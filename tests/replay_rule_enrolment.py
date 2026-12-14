@@ -841,6 +841,16 @@ HAND = {
     ('white_herb_entry_drop', 'src/pokezero/v5_calc.py'): ('unrelated match', "use_bases (line 45) and repeated_use_ko apply White Herb to a repeated move's own drops; not the entry drop"),
     ('white_herb_entry_drop', 'src/pokezero/v5_calc_classes.py'): ('unrelated match', 'calculator tables mark White Herb holders (lines 61-133) for repeated-use drops; not the entry drop'),
     ('white_herb_entry_drop', 'src/pokezero/v5_calc_reference.py'): ('unrelated match', "ko_case (line 70) models White Herb on a repeated move's drops; not the entry drop"),
+    ('pressure_extra_pp', 'gpu_engine/phase_d_live_worlds.py'): ('wire fold, no rule of its own', "from_b2 passes the world source's always-Pressure species (own_moves.pressure_species) to own_pp_carry; no PP rule of its own"),
+    ('pressure_extra_pp', 'gpu_engine/phase_d_protocol_constructor.py'): ('wire fold, no rule of its own', "passes the world source's always-Pressure species (own_moves.pressure_species) to _carried_root; no PP rule of its own"),
+    ('pressure_extra_pp', 'gpu_engine/phase_d_guard_diagnostic.py'): ('off-model audit', "the guard diagnostic hands the world source's always-Pressure species to own_pp_carry and diagnostic_inputs; a diagnostic"),
+    ('pressure_extra_pp', 'src/pokezero/recorded_encoder_runner.py'): ('wire fold, no rule of its own', "builds OwnMoveHistory with the catalog source's always-Pressure species (own_moves.pressure_species); no PP rule of its own"),
+    ('pursuit_faint_order', 'gpu_engine/phase_d_constructor_rules.py'): ('unrelated match', "own_pp_carry charges a [from] Pursuit intercept as the user's own Pursuit use; a PP charge, not the faint order"),
+    ('pursuit_faint_order', 'src/pokezero/own_moves.py'): ('unrelated match', "the own PP history charges a [from] Pursuit intercept as the user's own Pursuit use; a PP charge, not the faint order"),
+    ('revision', 'gpu_engine/constructor_worlds.py'): ('identity', "carries the world's revision in CarryTables (an unregistered one refuses) and hands it to belief.replay_rules_of; no branch on it"),
+    ('revision', 'gpu_engine/phase_d_constructor_rules.py'): ('identity', 'own_pp_carry refuses a missing revision (OWN_PP_SIMULATOR_REVISION_REQUIRED) and hands it to belief.replay_rules_of; no branch on it'),
+    ('revision', 'gpu_engine/phase_d_protocol_world.py'): ('identity', "Encore's count refuses a missing revision and hands it to belief.replay_rules_of; the own PP carry passes it on; no branch on it"),
+    ('revision', 'src/pokezero/own_moves.py'): ('identity', 'the own PP history validates its revision, refuses a missing one through replay_rules_of, and branches only on the registry record'),
 }
 
 REQUIRED_PRESENT = {
