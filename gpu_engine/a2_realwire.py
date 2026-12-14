@@ -475,13 +475,11 @@ def _own_pp(manifest):
 
 
 def _file_sha(*names):
-    from .a2_digest import leaves_digest
+    """a2_digest.digest over the named source files' bytes (a missing file is recorded as None)."""
+    from .a2_digest import digest
     root = Path(__file__).resolve().parents[1]
-    blobs = {}
-    for name in names:
-        path = root / name
-        blobs[name] = np.frombuffer(path.read_bytes(), dtype=np.uint8) if path.exists() else np.zeros(0, np.uint8)
-    return leaves_digest(blobs)
+    return digest('source_files', {name: ((root / name).read_bytes() if (root / name).exists() else None)
+                                   for name in names})
 
 
 def replay_receipt(online_dir, offline_dir, header):
@@ -500,7 +498,8 @@ def replay_receipt(online_dir, offline_dir, header):
             return [json.loads(line) for line in f if line.strip()]
 
     def digest_lines(items):
-        return hashlib.sha256(''.join(R.canonical_line(x) for x in items).encode()).hexdigest()
+        from .a2_digest import json_digest
+        return json_digest(list(items))
 
     on_rows, off_rows = rows_of(online_dir), rows_of(offline_dir)
     on_facts, off_facts = facts_of(online_dir), facts_of(offline_dir)
