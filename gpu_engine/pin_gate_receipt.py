@@ -1,9 +1,12 @@
 """Closed receipt schema and verdict evaluator for the random-play pin-move gate.
 
-Pure stdlib only (no jax/numpy/pokezero imports). Owned by lane N5 (adapted from N7's
-closed schema at e5537642 and extended with the Captain's 23:31Z self-contained verdict rules:
-unreachable-cause declarations backed by a sha256-verified census, separate named mismatch
-lists for random play and directed scenarios with unobserved-entry enforcement).
+Pure stdlib only (no jax/numpy/pokezero imports). The receipt never carries a verdict a reader
+trusts: make_receipt derives it with evaluate_verdict, and every reader re-derives it from the
+per-pair and per-case evidence and refuses a receipt whose stored verdict differs. A cause is
+exempt from the trigger minimum only through a row of the pinned unreachable table, looked up by
+the cause's name and backed by a sha256-pinned census whose own conclusion is checked. Every
+mismatch count must be accounted for by observed divergence records, and every record must be
+named individually (random play per pair, directed scenarios per case and seed).
 """
 from __future__ import annotations
 
@@ -15,9 +18,11 @@ from pathlib import Path
 import re
 from types import MappingProxyType
 
-SCHEMA = 'pokezero.pin_gate_receipt.v1'
+SCHEMA = 'pokezero.pin_gate_receipt.v2'
 UNREACHABLE_SCHEMA = 'pokezero.pin_gate_unreachable.v1'
-DECLARED_MISMATCHES_SCHEMA = 'pokezero.pin_gate_declared_mismatches.v1'
+DECLARED_MISMATCHES_SCHEMA = 'pokezero.pin_gate_declared_mismatches.v2'
+SEED_LENGTH = 4
+_REPO_ROOT = Path(__file__).resolve().parents[1]
 MIN_TRIGGERS = 20
 REGISTERED_CONSTRUCTOR_RANGE = (3508000000, 3508020000)
 
@@ -49,6 +54,18 @@ def exact_bool(value):
 
 def exact_str(value):
     return type(value) is str
+
+
+def exact_seed(value, container=list):
+    """A directed scenario's Showdown seed: exactly SEED_LENGTH exact non-negative integers."""
+    return (type(value) is container and len(value) == SEED_LENGTH
+            and all(type(x) is int and x >= 0 for x in value))
+
+
+def directed_key(scenario, case, seed, step, field):
+    """The identity of one directed observation, and of the waiver that names it: one case of one scenario at
+    one seed, never a key shared across cases or seeds."""
+    return (scenario, case, tuple(seed), step, field)
 
 
 def exact_hex(value, lengths=(64,)):
@@ -126,10 +143,15 @@ DeclaredRandomMismatch = _immutable_record(
     'DeclaredRandomMismatch', ('pair', 'step', 'field', 'reason', 'optional', 'optional_reason')
 )
 DeclaredDirectedMismatch = _immutable_record(
-    'DeclaredDirectedMismatch', ('scenario', 'step', 'field', 'reason', 'optional', 'optional_reason')
+    'DeclaredDirectedMismatch',
+    ('scenario', 'case', 'seed', 'step', 'field', 'reason', 'optional', 'optional_reason'),
 )
 DeclaredMismatches = _immutable_record(
     'DeclaredMismatches', ('schema', 'random_mismatches', 'directed_mismatches')
+)
+PinnedUnreachable = _immutable_record(
+    'PinnedUnreachable',
+    ('cause', 'reason', 'census_path', 'census_sha256', 'showdown_commit', 'census_predicate'),
 )
 
 # Fixed, enumerated list of the ten April -> December (24c80eef) root causes.
@@ -164,13 +186,19 @@ CAUSE_KEYS = frozenset(('random_triggers', 'directed_triggers', 'mismatches', 'c
 ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first'))
 UNREACHABLE_FILE_KEYS = frozenset(('schema', 'causes'))
 UNREACHABLE_ENTRY_KEYS = frozenset(('cause', 'reason', 'census_path', 'census_sha256'))
-FIRST_DIVERGENCE_KEYS = frozenset(('pair', 'step', 'field'))
-DIRECTED_DIVERGENCE_KEYS = frozenset(('scenario', 'step', 'field'))
-VERDICT_KEYS = frozenset(('passed', 'failures'))
+FIRST_DIVERGENCE_KEYS = frozenset(('pair', 'step', 'field', 'cause'))
+DIRECTED_DIVERGENCE_KEYS = frozenset(('scenario', 'case', 'seed', 'check', 'step', 'field'))
+VERDICT_KEYS = frozenset((
+    'passed', 'failures',
+    'waived_random_observations', 'random_waiver_keys',
+    'waived_directed_observations', 'directed_waiver_keys',
+))
 
 DECLARED_FILE_KEYS = frozenset(('schema', 'random_mismatches', 'directed_mismatches'))
 DECLARED_RANDOM_KEYS = frozenset(('pair', 'step', 'field', 'reason', 'optional', 'optional_reason'))
-DECLARED_DIRECTED_KEYS = frozenset(('scenario', 'step', 'field', 'reason', 'optional', 'optional_reason'))
+DECLARED_DIRECTED_KEYS = frozenset(
+    ('scenario', 'case', 'seed', 'step', 'field', 'reason', 'optional', 'optional_reason')
+)
 
 SCHEMA_REGISTRY = MappingProxyType({
     'receipt': SCHEMA,
@@ -210,7 +238,9 @@ def validate_cause_spec(value, loc='CauseSpec'):
     return value
 
 
-def validate_unreachable_cause(value, loc='UnreachableCause', *, repo_root: Path | None = None):
+def validate_unreachable_cause(value, loc='UnreachableCause'):
+    """Shape and value checks of one declaration. Whether the declaration is admitted is decided only by
+    check_unreachable_declaration against the pinned table."""
     _checked_record(value, UnreachableCause, (str, str, str, str), loc)
     if value.cause not in CAUSE_ID_SET:
         raise Refused(f'{loc}.cause: unknown cause {value.cause!r}')
@@ -220,19 +250,147 @@ def validate_unreachable_cause(value, loc='UnreachableCause', *, repo_root: Path
         raise Refused(f'{loc}.census_path: must be a non-empty stripped string')
     if not exact_hex(value.census_sha256, (64,)):
         raise Refused(f'{loc}.census_sha256: must be 64-char lowercase hex')
-    if repo_root is not None:
-        cpath = Path(value.census_path)
-        if not cpath.is_absolute():
-            cpath = Path(repo_root) / cpath
-        if not cpath.is_file():
-            raise Refused(f'{loc}: census file not found at {cpath}')
-        actual_sha = file_sha256(cpath)
-        if actual_sha != value.census_sha256:
-            raise Refused(f'{loc}: census sha256 {actual_sha} != declared {value.census_sha256}')
-        census_doc = json.loads(cpath.read_text(encoding='utf-8'))
-        if census_doc.get('conclusion') != 'NO_SET_CARRIES_GRUDGE' or census_doc.get('grudge_sets') != 0:
-            raise Refused(f'{loc}: census {cpath} does not prove zero sets for {value.cause!r}')
     return value
+
+
+def validate_pinned_unreachable(value, loc='PinnedUnreachable'):
+    _checked_record(value, PinnedUnreachable, (str, str, str, str, str, str), loc)
+    if value.cause not in CAUSE_ID_SET:
+        raise Refused(f'{loc}.cause: unknown cause {value.cause!r}')
+    for name in ('reason', 'census_path', 'census_predicate'):
+        if not nonempty_str(getattr(value, name), stripped=True):
+            raise Refused(f'{loc}.{name}: must be a non-empty stripped string')
+    if not exact_hex(value.census_sha256, (64,)):
+        raise Refused(f'{loc}.census_sha256: must be 64-char lowercase hex')
+    if not exact_hex(value.showdown_commit, (40,)):
+        raise Refused(f'{loc}.showdown_commit: must be a 40-char lowercase hex commit')
+    return value
+
+
+def _require(condition, loc, message):
+    if not condition:
+        raise Refused(f'{loc}: {message}')
+
+
+def _grudge_census_proves_unreachable(doc, pinned, loc):
+    """The Grudge census's own conclusion, read with exact keys and exact primitive types (bool is not int, 0.0
+    is not 0): the census was taken at the pinned Showdown revision and found no set carrying Grudge."""
+    check_exact_keys(doc, GRUDGE_CENSUS_KEYS, loc)
+    _require(type(doc['schema']) is str and doc['schema'] == GRUDGE_CENSUS_SCHEMA, loc, 'schema is not the Grudge census schema')
+    _require(type(doc['showdown_commit']) is str and doc['showdown_commit'] == pinned.showdown_commit, loc,
+             'census was not taken at the pinned Showdown revision')
+    _require(type(doc['conclusion']) is str and doc['conclusion'] == 'NO_SET_CARRIES_GRUDGE', loc,
+             'census conclusion is not NO_SET_CARRIES_GRUDGE')
+    for key in ('grudge_sets', 'grudge_mentions_in_teams_js', 'grudge_mentions_in_teams_ts'):
+        _require(type(doc[key]) is int and doc[key] == 0, loc, f'{key} must be exact integer 0')
+    _require(type(doc['grudge_hits']) is list and doc['grudge_hits'] == [], loc, 'grudge_hits must be an empty list')
+    for key in ('species_count', 'roles_count', 'movepool_slots_count', 'unique_moves_count'):
+        _require(exact_pos_int(doc[key]), loc, f'{key} must be a positive integer')
+    moves = doc['unique_moves']
+    _require(type(moves) is list and all(type(m) is str for m in moves) and len(moves) == doc['unique_moves_count'],
+             loc, 'unique_moves must be a list of strings matching unique_moves_count')
+    _require('grudge' not in moves, loc, 'unique_moves contains grudge')
+    files = doc['generator_files']
+    check_exact_keys(files, GRUDGE_GENERATOR_FILE_KEYS, f'{loc}.generator_files')
+    for name in sorted(GRUDGE_GENERATOR_FILE_KEYS):
+        entry = files[name]
+        check_exact_keys(entry, GENERATOR_FILE_ENTRY_KEYS, f'{loc}.generator_files.{name}')
+        _require(nonempty_str(entry['path'], stripped=True) and exact_hex(entry['sha256'], (64,)), loc,
+                 f'generator_files.{name} must hold a path and a 64-hex sha256')
+    variants = doc['variant_port_check']
+    check_exact_keys(variants, GRUDGE_VARIANT_KEYS, f'{loc}.variant_port_check')
+    _require(type(variants['checked']) is bool and variants['checked'] is True, loc, 'variant_port_check.checked must be true')
+    _require(type(variants['grudge_variants']) is int and variants['grudge_variants'] == 0, loc,
+             'variant_port_check.grudge_variants must be exact integer 0')
+    _require(type(variants['grudge_variant_hits']) is list and variants['grudge_variant_hits'] == [], loc,
+             'variant_port_check.grudge_variant_hits must be an empty list')
+    _require(exact_pos_int(variants['total_variants']), loc, 'variant_port_check.total_variants must be a positive integer')
+    _require(type(variants['species_count']) is int and variants['species_count'] == doc['species_count'], loc,
+             'variant_port_check.species_count disagrees with species_count')
+    _require(nonempty_str(variants['pin'], stripped=True) and nonempty_str(variants['source_hash'], stripped=True), loc,
+             'variant_port_check.pin and source_hash must be non-empty strings')
+
+
+SHOWDOWN_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+GRUDGE_CENSUS_SCHEMA = 'pokezero.grudge_census.v1'
+GRUDGE_CENSUS_KEYS = frozenset((
+    'schema', 'showdown_commit', 'conclusion', 'grudge_sets', 'grudge_hits', 'grudge_mentions_in_teams_js',
+    'grudge_mentions_in_teams_ts', 'species_count', 'roles_count', 'movepool_slots_count', 'unique_moves',
+    'unique_moves_count', 'generator_files', 'variant_port_check',
+))
+GRUDGE_GENERATOR_FILE_KEYS = frozenset(('sets_json', 'teams_js', 'teams_ts'))
+GENERATOR_FILE_ENTRY_KEYS = frozenset(('path', 'sha256'))
+GRUDGE_VARIANT_KEYS = frozenset((
+    'checked', 'grudge_variant_hits', 'grudge_variants', 'pin', 'source_hash', 'species_count', 'total_variants',
+))
+
+# Census conclusion predicates, by name. A pinned row names the predicate for its own cause.
+CENSUS_PREDICATES = MappingProxyType({
+    'grudge_census_v1': _grudge_census_proves_unreachable,
+})
+
+# The pinned unreachable table: the only causes that may be exempt from the trigger minimum, each bound to its census
+# (path and sha256 of the census bytes), the Showdown revision the census was taken at, and the census predicate for
+# that cause. A declaration is admitted only when it names a cause in this table and equals its row in every field.
+PINNED_UNREACHABLE = MappingProxyType({
+    'grudge_recoil_ko': PinnedUnreachable(
+        cause='grudge_recoil_ko',
+        reason=(
+            'No Gen 3 random-battle set in December Showdown (24c80eef) carries Grudge across all 220 species, '
+            '396 roles, 2,022 movepool slots, and 1,586 enumerated variants; teams.ts and dist/teams.js contain '
+            'zero references to Grudge.'
+        ),
+        census_path='gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json',
+        census_sha256='b4aad96345e47d86a232db36445b3b16c20cfa10d5e75a6c60c28e72010ae78c',
+        showdown_commit=SHOWDOWN_REVISION,
+        census_predicate='grudge_census_v1',
+    ),
+})
+
+
+def _load_json_document(path: Path, loc):
+    def _no_constant(name):
+        raise Refused(f'{loc}: non-finite constant {name} is not admitted')
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'), parse_constant=_no_constant)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise Refused(f'{loc}: cannot read JSON document: {error}') from error
+    reject_nonfinite_tree(data, loc)
+    return data
+
+
+def census_proves_unreachable(cause, document, loc='census'):
+    """Apply the pinned row's census predicate for ``cause`` to an already-parsed census document."""
+    pinned = PINNED_UNREACHABLE.get(cause) if type(cause) is str else None
+    if pinned is None:
+        raise Refused(f'{loc}: no pinned unreachable row for cause {cause!r}')
+    validate_pinned_unreachable(pinned, f'{loc}: pinned row')
+    CENSUS_PREDICATES[pinned.census_predicate](document, pinned, loc)
+    return pinned
+
+
+def check_unreachable_declaration(value, loc='UnreachableCause', *, showdown_commit=None):
+    """Admit one unreachable declaration only through the pinned table, looked up by the cause's name: the
+    declaration must equal the pinned row in every field, the census bytes at the pinned path must hash to the
+    pinned sha256, the census's own conclusion for that cause must hold, and (when given) the receipt's Showdown
+    revision must be the pinned one. Returns the pinned row."""
+    validate_unreachable_cause(value, loc)
+    pinned = PINNED_UNREACHABLE.get(value.cause)
+    if pinned is None:
+        raise Refused(f'{loc}: cause {value.cause!r} has no row in the pinned unreachable table')
+    validate_pinned_unreachable(pinned, f'{loc}: pinned row')
+    declared = (value.cause, value.reason, value.census_path, value.census_sha256)
+    if declared != (pinned.cause, pinned.reason, pinned.census_path, pinned.census_sha256):
+        raise Refused(f'{loc}: declaration for {value.cause!r} differs from its pinned row')
+    census = _REPO_ROOT / pinned.census_path
+    if not census.is_file():
+        raise Refused(f'{loc}: pinned census for {pinned.cause!r} is missing')
+    if file_sha256(census) != pinned.census_sha256:
+        raise Refused(f'{loc}: census bytes for {pinned.cause!r} do not match the pinned sha256')
+    CENSUS_PREDICATES[pinned.census_predicate](_load_json_document(census, f'{loc}: census'), pinned, f'{loc}: census')
+    if showdown_commit is not None and showdown_commit != pinned.showdown_commit:
+        raise Refused(f'{loc}: {pinned.cause!r} is pinned unreachable only at Showdown {pinned.showdown_commit}')
+    return pinned
 
 
 def validate_declared_random_mismatch(value, loc='DeclaredRandomMismatch'):
@@ -252,9 +410,13 @@ def validate_declared_random_mismatch(value, loc='DeclaredRandomMismatch'):
 
 
 def validate_declared_directed_mismatch(value, loc='DeclaredDirectedMismatch'):
-    _checked_record(value, DeclaredDirectedMismatch, (str, int, str, str, bool, str), loc)
+    _checked_record(value, DeclaredDirectedMismatch, (str, str, tuple, int, str, str, bool, str), loc)
     if not nonempty_str(value.scenario, stripped=True, no_wildcards=True):
         raise Refused(f'{loc}.scenario: must be an exact non-empty string with no wildcards')
+    if not nonempty_str(value.case, stripped=True, no_wildcards=True):
+        raise Refused(f'{loc}.case: must be an exact non-empty string with no wildcards')
+    if not exact_seed(value.seed, tuple):
+        raise Refused(f'{loc}.seed: must be {SEED_LENGTH} non-negative integers')
     if value.step < 0:
         raise Refused(f'{loc}.step: must be a non-negative integer')
     if not nonempty_str(value.field, stripped=True, no_wildcards=True):
@@ -283,7 +445,7 @@ def validate_declared_mismatches(value, loc='DeclaredMismatches'):
     seen_dir = set()
     for idx, item in enumerate(value.directed_mismatches):
         validate_declared_directed_mismatch(item, f'{loc}.directed_mismatches[{idx}]')
-        key = (item.scenario, item.step, item.field)
+        key = directed_key(item.scenario, item.case, item.seed, item.step, item.field)
         if key in seen_dir:
             raise Refused(f'{loc}.directed_mismatches[{idx}]: duplicate entry {key!r}')
         seen_dir.add(key)
@@ -307,6 +469,7 @@ UnreachableCause._validator = staticmethod(validate_unreachable_cause)
 DeclaredRandomMismatch._validator = staticmethod(validate_declared_random_mismatch)
 DeclaredDirectedMismatch._validator = staticmethod(validate_declared_directed_mismatch)
 DeclaredMismatches._validator = staticmethod(validate_declared_mismatches)
+PinnedUnreachable._validator = staticmethod(validate_pinned_unreachable)
 
 
 def check_exact_keys(mapping, expected, loc):
@@ -370,137 +533,105 @@ def validate_registered_range(registered_range, loc='registered_range'):
     return lo, hi
 
 
-def _validate_unreachable_entries(entries, loc, *, repo_root: Path | None = None) -> tuple:
+def _validate_unreachable_entries(entries, loc, *, showdown_commit=None) -> tuple:
+    """Admit a list of unreachable declarations through the pinned table; returns the pinned rows."""
     if type(entries) not in (list, tuple):
         raise Refused(f'{loc}: must be a list or tuple')
     seen = set()
-    validated = []
+    pinned_rows = []
     for idx, raw_item in enumerate(entries):
         iloc = f'{loc}[{idx}]'
         if type(raw_item) is UnreachableCause:
-            rec = validate_unreachable_cause(raw_item, iloc, repo_root=repo_root)
+            rec = raw_item
         elif type(raw_item) is dict:
             check_exact_keys(raw_item, UNREACHABLE_ENTRY_KEYS, iloc)
-            rec = validate_unreachable_cause(
-                UnreachableCause(
-                    cause=raw_item['cause'],
-                    reason=raw_item['reason'],
-                    census_path=raw_item['census_path'],
-                    census_sha256=raw_item['census_sha256'],
-                ),
-                iloc,
-                repo_root=repo_root,
+            rec = UnreachableCause(
+                cause=raw_item['cause'],
+                reason=raw_item['reason'],
+                census_path=raw_item['census_path'],
+                census_sha256=raw_item['census_sha256'],
             )
         else:
             raise Refused(f'{iloc}: expected UnreachableCause or dict, got {type(raw_item).__name__}')
-        if rec.cause in seen:
-            raise Refused(f'{iloc}: duplicate unreachable cause {rec.cause!r}')
-        seen.add(rec.cause)
-        validated.append(rec)
-    return tuple(validated)
+        pinned = check_unreachable_declaration(rec, iloc, showdown_commit=showdown_commit)
+        if pinned.cause in seen:
+            raise Refused(f'{iloc}: duplicate unreachable cause {pinned.cause!r}')
+        seen.add(pinned.cause)
+        pinned_rows.append(pinned)
+    return tuple(pinned_rows)
 
 
-def load_unreachable_declarations(path: Path, *, repo_root: Path | None = None) -> tuple:
-    """Load and strictly validate a committed unreachable-causes file into immutable records."""
-    data = json.loads(Path(path).read_text(encoding='utf-8'))
-    reject_nonfinite_tree(data, str(path))
+def load_unreachable_declarations(path: Path) -> tuple:
+    """Load a committed unreachable-causes file; every entry must equal its row in the pinned table."""
+    data = _load_json_document(path, str(path))
     check_exact_keys(data, UNREACHABLE_FILE_KEYS, str(path))
     if data['schema'] != UNREACHABLE_SCHEMA:
         raise Refused(f'{path}: schema must be {UNREACHABLE_SCHEMA!r}')
-    return _validate_unreachable_entries(data['causes'], f'{path}: causes', repo_root=repo_root)
+    _validate_unreachable_entries(data['causes'], f'{path}: causes')
+    return tuple(UnreachableCause(c['cause'], c['reason'], c['census_path'], c['census_sha256']) for c in data['causes'])
+
+
+def _check_optional(item, iloc):
+    if not exact_bool(item['optional']):
+        raise Refused(f'{iloc}: optional must be bool')
+    if not exact_str(item['optional_reason']):
+        raise Refused(f'{iloc}: optional_reason must be a string')
+
+
+def declared_mismatches_from_json(data, loc='declared_mismatches'):
+    """Strictly convert a JSON named-mismatches document into immutable records (exact keys and primitive types)."""
+    check_exact_keys(data, DECLARED_FILE_KEYS, loc)
+    if type(data['schema']) is not str or data['schema'] != DECLARED_MISMATCHES_SCHEMA:
+        raise Refused(f'{loc}: schema must be {DECLARED_MISMATCHES_SCHEMA!r}')
+    if type(data['random_mismatches']) is not list or type(data['directed_mismatches']) is not list:
+        raise Refused(f'{loc}: random_mismatches and directed_mismatches must be lists')
+    random_list = []
+    for idx, item in enumerate(data['random_mismatches']):
+        iloc = f'{loc}: random_mismatches[{idx}]'
+        check_exact_keys(item, DECLARED_RANDOM_KEYS, iloc)
+        if not exact_nonneg_int(item['pair']) or not exact_nonneg_int(item['step']):
+            raise Refused(f'{iloc}: pair and step must be non-negative integers')
+        _check_optional(item, iloc)
+        random_list.append(validate_declared_random_mismatch(DeclaredRandomMismatch(
+            item['pair'], item['step'], item['field'], item['reason'], item['optional'], item['optional_reason'],
+        ), iloc))
+    directed_list = []
+    for idx, item in enumerate(data['directed_mismatches']):
+        iloc = f'{loc}: directed_mismatches[{idx}]'
+        check_exact_keys(item, DECLARED_DIRECTED_KEYS, iloc)
+        if not exact_seed(item['seed'], list):
+            raise Refused(f'{iloc}: seed must be a list of {SEED_LENGTH} non-negative integers')
+        if not exact_nonneg_int(item['step']):
+            raise Refused(f'{iloc}: step must be a non-negative integer')
+        _check_optional(item, iloc)
+        directed_list.append(validate_declared_directed_mismatch(DeclaredDirectedMismatch(
+            item['scenario'], item['case'], tuple(item['seed']), item['step'], item['field'], item['reason'],
+            item['optional'], item['optional_reason'],
+        ), iloc))
+    return validate_declared_mismatches(DeclaredMismatches(
+        schema=DECLARED_MISMATCHES_SCHEMA,
+        random_mismatches=tuple(random_list),
+        directed_mismatches=tuple(directed_list),
+    ), loc)
 
 
 def load_declared_mismatches(path: Path):
     """Load and strictly validate a committed named-mismatches file into immutable records."""
-    data = json.loads(Path(path).read_text(encoding='utf-8'))
-    reject_nonfinite_tree(data, str(path))
-    check_exact_keys(data, DECLARED_FILE_KEYS, str(path))
-    if data['schema'] != DECLARED_MISMATCHES_SCHEMA:
-        raise Refused(f'{path}: schema must be {DECLARED_MISMATCHES_SCHEMA!r}')
-
-    if not isinstance(data['random_mismatches'], list) or not isinstance(data['directed_mismatches'], list):
-        raise Refused(f'{path}: random_mismatches and directed_mismatches must be lists')
-
-    seen_rand = set()
-    random_list = []
-    for idx, item in enumerate(data['random_mismatches']):
-        iloc = f'{path}: random_mismatches[{idx}]'
-        check_exact_keys(item, DECLARED_RANDOM_KEYS, iloc)
-        if not exact_nonneg_int(item['pair']) or not exact_nonneg_int(item['step']):
-            raise Refused(f'{iloc}: pair and step must be non-negative integers')
-        if not nonempty_str(item['field'], stripped=True, no_wildcards=True):
-            raise Refused(f'{iloc}: field must be an exact non-empty string with no wildcards')
-        if not nonempty_str(item['reason'], stripped=True):
-            raise Refused(f'{iloc}: reason must be a non-empty stripped string')
-        if not exact_bool(item['optional']):
-            raise Refused(f'{iloc}: optional must be bool')
-        if item['optional']:
-            if not nonempty_str(item['optional_reason'], stripped=True):
-                raise Refused(f'{iloc}: optional=true requires non-empty optional_reason')
-        elif item['optional_reason'] != '':
-            raise Refused(f'{iloc}: optional=false requires empty optional_reason')
-        key = (item['pair'], item['step'], item['field'])
-        if key in seen_rand:
-            raise Refused(f'{iloc}: duplicate random mismatch entry {key!r}')
-        seen_rand.add(key)
-        random_list.append(DeclaredRandomMismatch(
-            pair=item['pair'],
-            step=item['step'],
-            field=item['field'],
-            reason=item['reason'],
-            optional=item['optional'],
-            optional_reason=item['optional_reason'],
-        ))
-
-    seen_dir = set()
-    directed_list = []
-    for idx, item in enumerate(data['directed_mismatches']):
-        iloc = f'{path}: directed_mismatches[{idx}]'
-        check_exact_keys(item, DECLARED_DIRECTED_KEYS, iloc)
-        if not nonempty_str(item['scenario'], stripped=True, no_wildcards=True):
-            raise Refused(f'{iloc}: scenario must be an exact non-empty string with no wildcards')
-        if not exact_nonneg_int(item['step']):
-            raise Refused(f'{iloc}: step must be a non-negative integer')
-        if not nonempty_str(item['field'], stripped=True, no_wildcards=True):
-            raise Refused(f'{iloc}: field must be an exact non-empty string with no wildcards')
-        if not nonempty_str(item['reason'], stripped=True):
-            raise Refused(f'{iloc}: reason must be a non-empty stripped string')
-        if not exact_bool(item['optional']):
-            raise Refused(f'{iloc}: optional must be bool')
-        if item['optional']:
-            if not nonempty_str(item['optional_reason'], stripped=True):
-                raise Refused(f'{iloc}: optional=true requires non-empty optional_reason')
-        elif item['optional_reason'] != '':
-            raise Refused(f'{iloc}: optional=false requires empty optional_reason')
-        key = (item['scenario'], item['step'], item['field'])
-        if key in seen_dir:
-            raise Refused(f'{iloc}: duplicate directed mismatch entry {key!r}')
-        seen_dir.add(key)
-        directed_list.append(DeclaredDirectedMismatch(
-            scenario=item['scenario'],
-            step=item['step'],
-            field=item['field'],
-            reason=item['reason'],
-            optional=item['optional'],
-            optional_reason=item['optional_reason'],
-        ))
-
-    return DeclaredMismatches(
-        schema=DECLARED_MISMATCHES_SCHEMA,
-        random_mismatches=tuple(random_list),
-        directed_mismatches=tuple(directed_list),
-    )
+    return declared_mismatches_from_json(_load_json_document(path, str(path)), str(path))
 
 
-def validate_receipt(
-    data,
-    *,
-    expected_pairs,
-    registered_range=REGISTERED_CONSTRUCTOR_RANGE,
-    source='random-play receipt',
-    repo_root: Path | None = None,
-):
-    """Validate a closed pokezero.pin_gate_receipt.v1 receipt and return (random_obs, directed_obs)."""
+def _declared_record(declared_mismatches):
+    if declared_mismatches is None:
+        return DeclaredMismatches(DECLARED_MISMATCHES_SCHEMA, (), ())
+    if type(declared_mismatches) is DeclaredMismatches:
+        return validate_declared_mismatches(declared_mismatches, 'declared_mismatches')
+    if type(declared_mismatches) is dict:
+        return declared_mismatches_from_json(declared_mismatches, 'declared_mismatches')
+    raise Refused(f'declared_mismatches: expected DeclaredMismatches or dict, got {type(declared_mismatches).__name__}')
+
+
+def _validate_evidence(data, *, expected_pairs, registered_range, source):
+    """Validate everything in a receipt except its stored verdict; return the evidence the verdict is derived from."""
     reject_nonfinite_tree(data, source)
     if not exact_pos_int(expected_pairs):
         raise Refused(f'{source}: expected_pairs must be a positive integer')
@@ -585,79 +716,177 @@ def validate_receipt(
     if oc['p1_first'] + oc['p2_first'] != eq['random_triggers'] + eq['directed_triggers']:
         raise Refused(f'{source}: equal_speed_order_counts sum disagrees with equal_speed_switch_in total triggers')
 
-    _validate_unreachable_entries(data['unreachable_causes'], f'{source}: unreachable_causes', repo_root=repo_root)
+    unreachable = _validate_unreachable_entries(
+        data['unreachable_causes'], f'{source}: unreachable_causes', showdown_commit=data['showdown_commit'],
+    )
 
     add_checks = data['additional_directed_checks']
-    if not isinstance(add_checks, dict):
+    if type(add_checks) is not dict:
         raise Refused(f'{source}: additional_directed_checks must be a JSON object')
     for gname, gval in add_checks.items():
-        if not nonempty_str(gname, stripped=True):
+        if not nonempty_str(gname, stripped=True, no_wildcards=True) or gname in CAUSE_ID_SET:
             raise Refused(f'{source}: additional_directed_checks has invalid group key {gname!r}')
         gloc = f'{source}: additional_directed_checks.{gname}'
         check_exact_keys(gval, ADDITIONAL_CHECK_KEYS, gloc)
-        for k in ADDITIONAL_CHECK_KEYS:
+        for k in sorted(ADDITIONAL_CHECK_KEYS):
             if not exact_nonneg_int(gval[k]):
                 raise Refused(f'{gloc}.{k}: must be a non-negative integer')
 
     entries = data['first_divergences']
-    if not isinstance(entries, list):
+    if type(entries) is not list:
         raise Refused(f'{source}: first_divergences must be a list')
     random_obs = []
     seen_pair_field = set()
-    pair_step = {}
+    pair_identity = {}
     for index, item in enumerate(entries):
         loc = f'{source}: first_divergences[{index}]'
         check_exact_keys(item, FIRST_DIVERGENCE_KEYS, loc)
-        pair, step, field = item['pair'], item['step'], item['field']
+        pair, step, field, cause = item['pair'], item['step'], item['field'], item['cause']
         if not exact_nonneg_int(pair) or not (first_game <= pair < first_game + games):
             raise Refused(f'{loc}: pair {pair!r} is outside roster [{first_game}, {first_game + games})')
         if not exact_nonneg_int(step):
             raise Refused(f'{loc}: step must be a non-negative integer')
         if not nonempty_str(field, stripped=True, no_wildcards=True):
             raise Refused(f'{loc}: field must be a non-empty exact field string')
+        if cause is not None and not (type(cause) is str and cause in CAUSE_ID_SET):
+            raise Refused(f'{loc}: cause must be null or one of the registered causes')
         if (pair, field) in seen_pair_field:
             raise Refused(f'{loc}: duplicate first_divergence for pair={pair}, field={field!r}')
         seen_pair_field.add((pair, field))
-        if pair in pair_step and pair_step[pair] != step:
-            raise Refused(f'{loc}: pair {pair} has conflicting first-divergence steps ({pair_step[pair]} vs {step})')
-        pair_step[pair] = step
-        random_obs.append((pair, step, field))
-    if len(pair_step) != mismatches:
-        raise Refused(f'{source}: distinct diverging pairs ({len(pair_step)}) != mismatches ({mismatches})')
+        if pair in pair_identity and pair_identity[pair] != (step, cause):
+            raise Refused(f'{loc}: pair {pair} has conflicting first-divergence step or cause')
+        pair_identity[pair] = (step, cause)
+        random_obs.append((pair, step, field, cause))
+    if len(pair_identity) != mismatches:
+        raise Refused(f'{source}: distinct diverging pairs ({len(pair_identity)}) != mismatches ({mismatches})')
 
     d_entries = data['directed_first_divergences']
-    if not isinstance(d_entries, list):
+    if type(d_entries) is not list:
         raise Refused(f'{source}: directed_first_divergences must be a list')
     directed_obs = []
     seen_dir = set()
+    case_identity = {}
     for index, item in enumerate(d_entries):
         loc = f'{source}: directed_first_divergences[{index}]'
         check_exact_keys(item, DIRECTED_DIVERGENCE_KEYS, loc)
-        scenario, step, field = item['scenario'], item['step'], item['field']
+        scenario, case, seed = item['scenario'], item['case'], item['seed']
+        check, step, field = item['check'], item['step'], item['field']
         if not nonempty_str(scenario, stripped=True, no_wildcards=True):
             raise Refused(f'{loc}: scenario must be a non-empty exact string')
+        if not nonempty_str(case, stripped=True, no_wildcards=True):
+            raise Refused(f'{loc}: case must be a non-empty exact string')
+        if not exact_seed(seed, list):
+            raise Refused(f'{loc}: seed must be a list of {SEED_LENGTH} non-negative integers')
+        if not (type(check) is str and (check in CAUSE_ID_SET or check in add_checks)):
+            raise Refused(f'{loc}: check must name a registered cause or an additional directed check group')
         if not exact_nonneg_int(step):
             raise Refused(f'{loc}: step must be a non-negative integer')
         if not nonempty_str(field, stripped=True, no_wildcards=True):
             raise Refused(f'{loc}: field must be a non-empty exact field string')
-        key = (scenario, step, field)
-        if key in seen_dir:
-            raise Refused(f'{loc}: duplicate directed_first_divergence {key!r}')
-        seen_dir.add(key)
-        directed_obs.append(key)
+        identity = (scenario, case, tuple(seed), step, field)
+        if identity in seen_dir:
+            raise Refused(f'{loc}: duplicate directed observation {identity!r}')
+        seen_dir.add(identity)
+        unit = (scenario, case, tuple(seed))
+        if unit in case_identity and case_identity[unit] != (step, check):
+            raise Refused(f'{loc}: case {unit!r} has conflicting first-divergence step or check')
+        case_identity[unit] = (step, check)
+        directed_obs.append((scenario, case, tuple(seed), check, step, field))
 
-    verdict = data['verdict']
-    check_exact_keys(verdict, VERDICT_KEYS, f'{source}: verdict')
-    if not exact_bool(verdict['passed']):
-        raise Refused(f'{source}: verdict.passed must be bool')
-    if not isinstance(verdict['failures'], list) or not all(nonempty_str(x, stripped=True) for x in verdict['failures']):
-        raise Refused(f'{source}: verdict.failures must be a list of non-empty strings')
-    if verdict['passed'] and verdict['failures']:
-        raise Refused(f'{source}: verdict.passed=true cannot have non-empty failures')
-    if not verdict['passed'] and not verdict['failures']:
-        raise Refused(f'{source}: verdict.passed=false must list failure reasons')
+    return dict(
+        random_obs=random_obs,
+        directed_obs=directed_obs,
+        unreachable=unreachable,
+        causes=causes,
+        additional_checks=add_checks,
+        pair_causes={pair: cause for pair, (_, cause) in pair_identity.items()},
+        case_checks={unit: check for unit, (_, check) in case_identity.items()},
+    )
 
-    return random_obs, directed_obs
+
+def _derive_verdict(evidence, *, unreachable_declarations, declared_mismatches) -> dict:
+    failures: list[str] = []
+
+    receipt_unreachable = {row.cause: row for row in evidence['unreachable']}
+    caller_unreachable = {row.cause: row for row in _validate_unreachable_entries(
+        unreachable_declarations, 'unreachable_declarations')}
+    if set(caller_unreachable) != set(receipt_unreachable):
+        failures.append(
+            f'unreachable_causes mismatch: receipt={sorted(receipt_unreachable)} vs declared={sorted(caller_unreachable)}'
+        )
+
+    causes = evidence['causes']
+    for cid in CAUSE_IDS:
+        c = causes[cid]
+        total_tr = c['random_triggers'] + c['directed_triggers']
+        if cid in receipt_unreachable and cid in caller_unreachable:
+            if c['random_triggers'] > 0:
+                failures.append(
+                    f'unreachable cause {cid!r} observed in random play ({c["random_triggers"]} triggers): '
+                    'declaration refuted'
+                )
+        elif total_tr < MIN_TRIGGERS:
+            failures.append(f'cause {cid!r} has only {total_tr} total triggers (minimum {MIN_TRIGGERS} required)')
+
+    # Every mismatch count is accounted for by observed divergence records: one diverging pair or one diverging
+    # directed case (scenario, case, seed) per counted mismatch, attributed to the same cause or check group.
+    observed = {}
+    for cause in evidence['pair_causes'].values():
+        if cause is not None:
+            observed[cause] = observed.get(cause, 0) + 1
+    for check in evidence['case_checks'].values():
+        observed[check] = observed.get(check, 0) + 1
+    add_checks = evidence['additional_checks']
+    accounting = [(f'cause {cid!r}', causes[cid]['mismatches'], observed.get(cid, 0)) for cid in CAUSE_IDS]
+    accounting += [(f'directed check {g!r}', add_checks[g]['mismatches'], observed.get(g, 0)) for g in sorted(add_checks)]
+    random_obs, directed_obs = evidence['random_obs'], evidence['directed_obs']
+    for label, reported, seen in accounting:
+        if reported != seen:
+            failures.append(f'{label} reports {reported} mismatches but {seen} observed divergence records account for them')
+
+    dm_rec = _declared_record(declared_mismatches)
+    rand_declared = {(e.pair, e.step, e.field): e for e in dm_rec.random_mismatches}
+    dir_declared = {directed_key(e.scenario, e.case, e.seed, e.step, e.field): e for e in dm_rec.directed_mismatches}
+
+    waived_random = 0
+    rand_seen = set()
+    for pair, step, field, _cause in random_obs:
+        key = (pair, step, field)
+        rand_seen.add(key)
+        if key in rand_declared:
+            waived_random += 1
+        else:
+            failures.append(f'unnamed random-play mismatch: pair={pair} step={step} field={field}')
+    for key, entry in sorted(rand_declared.items()):
+        if key not in rand_seen and not entry.optional:
+            failures.append(f'unobserved named random-play mismatch: pair={key[0]} step={key[1]} field={key[2]}')
+
+    waived_directed = 0
+    dir_seen = set()
+    for scenario, case, seed, _check, step, field in directed_obs:
+        key = directed_key(scenario, case, seed, step, field)
+        dir_seen.add(key)
+        if key in dir_declared:
+            waived_directed += 1
+        else:
+            failures.append(
+                f'unnamed directed mismatch: scenario={scenario} case={case} seed={list(seed)} step={step} field={field}'
+            )
+    for key, entry in sorted(dir_declared.items()):
+        if key not in dir_seen and not entry.optional:
+            failures.append(
+                f'unobserved named directed mismatch: scenario={entry.scenario} case={entry.case} '
+                f'seed={list(entry.seed)} step={entry.step} field={entry.field}'
+            )
+
+    return dict(
+        passed=(len(failures) == 0),
+        failures=failures,
+        waived_random_observations=waived_random,
+        random_waiver_keys=len(rand_declared),
+        waived_directed_observations=waived_directed,
+        directed_waiver_keys=len(dir_declared),
+    )
 
 
 def evaluate_verdict(
@@ -667,91 +896,50 @@ def evaluate_verdict(
     registered_range=REGISTERED_CONSTRUCTOR_RANGE,
     unreachable_declarations=(),
     declared_mismatches=None,
-    repo_root: Path | None = None,
+    source='random-play receipt',
 ) -> dict:
-    """Evaluate the Captain's 23:31Z acceptance rules on a validated receipt."""
-    random_obs, directed_obs = validate_receipt(
-        receipt,
+    """Derive the gate verdict from a receipt's per-pair and per-case evidence (never from its stored verdict)."""
+    evidence = _validate_evidence(receipt, expected_pairs=expected_pairs, registered_range=registered_range, source=source)
+    return _derive_verdict(
+        evidence, unreachable_declarations=unreachable_declarations, declared_mismatches=declared_mismatches,
+    )
+
+
+def _check_stored_verdict(verdict, source):
+    check_exact_keys(verdict, VERDICT_KEYS, f'{source}: verdict')
+    if not exact_bool(verdict['passed']):
+        raise Refused(f'{source}: verdict.passed must be bool')
+    if type(verdict['failures']) is not list or not all(nonempty_str(x) for x in verdict['failures']):
+        raise Refused(f'{source}: verdict.failures must be a list of non-empty strings')
+    for key in ('waived_random_observations', 'random_waiver_keys', 'waived_directed_observations', 'directed_waiver_keys'):
+        if not exact_nonneg_int(verdict[key]):
+            raise Refused(f'{source}: verdict.{key} must be a non-negative integer')
+
+
+def validate_receipt(
+    data,
+    *,
+    expected_pairs,
+    registered_range=REGISTERED_CONSTRUCTOR_RANGE,
+    unreachable_declarations=(),
+    declared_mismatches=None,
+    source='random-play receipt',
+):
+    """Validate a closed pokezero.pin_gate_receipt.v2 receipt: re-derive its verdict from the evidence with
+    evaluate_verdict and refuse it when the stored verdict differs in any field. Returns the derived verdict."""
+    derived = evaluate_verdict(
+        data,
         expected_pairs=expected_pairs,
         registered_range=registered_range,
-        repo_root=repo_root,
+        unreachable_declarations=unreachable_declarations,
+        declared_mismatches=declared_mismatches,
+        source=source,
     )
-    failures: list[str] = []
-
-    validated_unreach = _validate_unreachable_entries(
-        unreachable_declarations, 'unreachable_declarations', repo_root=repo_root
-    )
-    unreachable_by_cause = {u.cause: u for u in validated_unreach}
-    receipt_unreach = {u['cause']: u for u in receipt['unreachable_causes']}
-    if set(unreachable_by_cause) != set(receipt_unreach):
-        failures.append(
-            f'unreachable_causes mismatch: receipt={sorted(receipt_unreach)} vs declared={sorted(unreachable_by_cause)}'
-        )
-
-    causes = receipt['causes']
-    for cid in CAUSE_IDS:
-        c = causes[cid]
-        total_tr = c['random_triggers'] + c['directed_triggers']
-        if cid in unreachable_by_cause:
-            if c['random_triggers'] > 0:
-                failures.append(
-                    f'unreachable cause {cid!r} observed in random play ({c["random_triggers"]} triggers): '
-                    'declaration refuted'
-                )
-        else:
-            if total_tr < MIN_TRIGGERS:
-                failures.append(
-                    f'cause {cid!r} has only {total_tr} total triggers (minimum {MIN_TRIGGERS} required)'
-                )
-
-    if declared_mismatches is None:
-        dm_rec = DeclaredMismatches(DECLARED_MISMATCHES_SCHEMA, (), ())
-    elif type(declared_mismatches) is DeclaredMismatches:
-        dm_rec = validate_declared_mismatches(declared_mismatches, 'declared_mismatches')
-    elif type(declared_mismatches) is dict:
-        check_exact_keys(declared_mismatches, DECLARED_FILE_KEYS, 'declared_mismatches')
-        dm_rec = validate_declared_mismatches(DeclaredMismatches(
-            schema=declared_mismatches['schema'],
-            random_mismatches=tuple(
-                e if type(e) is DeclaredRandomMismatch else DeclaredRandomMismatch(
-                    e['pair'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']
-                )
-                for e in declared_mismatches['random_mismatches']
-            ),
-            directed_mismatches=tuple(
-                e if type(e) is DeclaredDirectedMismatch else DeclaredDirectedMismatch(
-                    e['scenario'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']
-                )
-                for e in declared_mismatches['directed_mismatches']
-            ),
-        ), 'declared_mismatches')
-    else:
-        raise Refused(f'declared_mismatches: expected DeclaredMismatches or dict, got {type(declared_mismatches).__name__}')
-
-    rand_declared = {(e.pair, e.step, e.field): e for e in dm_rec.random_mismatches}
-    dir_declared = {(e.scenario, e.step, e.field): e for e in dm_rec.directed_mismatches}
-
-    rand_obs_set = set(random_obs)
-    dir_obs_set = set(directed_obs)
-
-    for key in sorted(rand_obs_set - set(rand_declared)):
-        failures.append(f'unnamed random-play mismatch: pair={key[0]} step={key[1]} field={key[2]}')
-    for key, entry in sorted(rand_declared.items()):
-        if key not in rand_obs_set and not entry.optional:
-            failures.append(f'unobserved named random-play mismatch: pair={key[0]} step={key[1]} field={key[2]}')
-
-    for key in sorted(dir_obs_set - set(dir_declared)):
-        failures.append(f'unnamed directed mismatch: scenario={key[0]} step={key[1]} field={key[2]}')
-    for key, entry in sorted(dir_declared.items()):
-        if key not in dir_obs_set and not entry.optional:
-            failures.append(f'unobserved named directed mismatch: scenario={key[0]} step={key[1]} field={key[2]}')
-
-    # Guard: a cause mismatch count without corresponding observed divergences is refused.
-    cause_mm_sum = sum(causes[cid]['mismatches'] for cid in CAUSE_IDS)
-    if cause_mm_sum > 0 and not rand_obs_set and not dir_obs_set:
-        failures.append(f'causes report {cause_mm_sum} mismatches but no random or directed divergences were recorded')
-
-    return dict(passed=(len(failures) == 0), failures=failures)
+    stored = data['verdict']
+    _check_stored_verdict(stored, source)
+    if stored != derived:
+        raise Refused(f'{source}: stored verdict differs from the verdict derived from its evidence')
+    return derived
 
 
 def make_receipt(
@@ -773,9 +961,9 @@ def make_receipt(
     additional_directed_checks=None,
     declared_mismatches=None,
     registered_range=None,
-    repo_root: Path | None = None,
 ):
-    """Build, evaluate verdict, and strictly validate a closed pokezero.pin_gate_receipt.v1 receipt."""
+    """Build a closed pokezero.pin_gate_receipt.v2 receipt. The verdict is derived here from the evidence with
+    evaluate_verdict; no caller supplies it. The finished receipt is validated as any reader would."""
     sc = dict(status_counts)
     matched = sum(v for k, v in sc.items() if exact_nonneg_int(v) and is_matched_status(k))
     mismatches = sum(v for k, v in sc.items() if exact_nonneg_int(v) and not is_matched_status(k))
@@ -790,9 +978,8 @@ def make_receipt(
         norm_causes[cid] = dict(random_triggers=rt, directed_triggers=dt, mismatches=mm, checked=chk)
     cr = list(constructor_range)
     reg = list(cr if registered_range is None else registered_range)
-    unreach_list = [u._asdict() if isinstance(u, UnreachableCause) else dict(u) for u in unreachable_causes]
+    unreach_list = [u._asdict() if type(u) is UnreachableCause else dict(u) for u in unreachable_causes]
 
-    # Preliminary receipt with placeholder verdict to validate structure, then compute true verdict.
     receipt = dict(
         schema=SCHEMA,
         source_commit=source_commit,
@@ -816,16 +1003,20 @@ def make_receipt(
         },
         first_divergences=[dict(item) for item in first_divergences],
         directed_first_divergences=[dict(item) for item in directed_first_divergences],
-        verdict=dict(passed=True, failures=[]),
+        verdict=None,
     )
-    verdict = evaluate_verdict(
+    receipt['verdict'] = evaluate_verdict(
         receipt,
         expected_pairs=games,
         registered_range=reg,
         unreachable_declarations=unreach_list,
         declared_mismatches=declared_mismatches,
-        repo_root=repo_root,
     )
-    receipt['verdict'] = verdict
-    validate_receipt(receipt, expected_pairs=games, registered_range=reg, repo_root=repo_root)
+    validate_receipt(
+        receipt,
+        expected_pairs=games,
+        registered_range=reg,
+        unreachable_declarations=unreach_list,
+        declared_mismatches=declared_mismatches,
+    )
     return receipt

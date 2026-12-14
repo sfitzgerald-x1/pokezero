@@ -12,7 +12,7 @@ serialized battle state, and chance audit — never from engine code:
   8. equal_speed_switch_in             Equal-Speed switch-ins (counting each order taken)
   9. grudge_recoil_ko                  Grudge on a recoil KO (census-exempt: 0 December sets)
 
-Receipt schema: pokezero.pin_gate_receipt.v1. Any cause with fewer than 20 total triggers is
+Closed receipt schema: pokezero.pin_gate_receipt.v2. Any cause with fewer than 20 total triggers is
 marked NOT CHECKED.
 """
 from __future__ import annotations
@@ -1359,9 +1359,8 @@ def build_closed_receipt(
     unreachable_causes: list[dict] = (),
     declared_mismatches: dict | None = None,
     registered_range: list[int] | tuple[int, int] | None = None,
-    repo_root: Path | None = None,
 ) -> dict:
-    """Build and evaluate the closed pokezero.pin_gate_receipt.v1 receipt via pin_gate_receipt."""
+    """Build the closed receipt via pin_gate_receipt.make_receipt, which derives its verdict."""
     rand_tr = random_play.get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = random_play.get('mismatches_by_cause') or empty_trigger_counts()
@@ -1411,7 +1410,6 @@ def build_closed_receipt(
         additional_directed_checks=(directed_scenarios or {}).get('additional_directed_checks') or {},
         declared_mismatches=declared_mismatches,
         registered_range=registered_range,
-        repo_root=repo_root,
     )
 
 
@@ -1430,7 +1428,7 @@ def build_receipt(
     grudge_census_sha256: str | None = None,
     min_triggers: int = MIN_TRIGGERS,
 ) -> dict:
-    """Assemble the pokezero.pin_gate_receipt.v1 JSON document."""
+    """Assemble the detailed gate report (not the closed receipt)."""
     rand_tr = (random_play or {}).get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = (random_play or {}).get('mismatches_by_cause') or empty_trigger_counts()
@@ -1486,7 +1484,7 @@ def build_receipt(
             entry['role_counts_directed'] = dict((directed_scenarios or {}).get('role_counts') or {})
         if cid in EXEMPT_BY_CENSUS:
             entry['exemption'] = (
-                'Ruled not implemented (Captain 22:14Z); 0 sets carry Grudge in December generator census'
+                'Not implemented; 0 sets carry Grudge in the December generator census'
             )
         causes_table[cid] = entry
 
@@ -1681,7 +1679,7 @@ def main(argv=None):
             full_state=not args.no_full_state,
         )
 
-    unreachable_decls = pgr.load_unreachable_declarations(args.unreachable_file, repo_root=ROOT)
+    unreachable_decls = pgr.load_unreachable_declarations(args.unreachable_file)
     declared_mismatches = pgr.load_declared_mismatches(args.declared_mismatches)
 
     detail = build_receipt(
@@ -1712,7 +1710,6 @@ def main(argv=None):
             unreachable_causes=unreachable_decls,
             declared_mismatches=declared_mismatches,
             registered_range=args.registered_range,
-            repo_root=ROOT,
         )
         (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2, sort_keys=True) + '\n', encoding='utf-8')
         passed = bool(closed['verdict']['passed'])
