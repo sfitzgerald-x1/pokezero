@@ -405,6 +405,46 @@ def verify_node_children(node_identity, roots):
     return NODE_CHILDREN['record']
 
 
+LAWDEP_FILE = 'A2-P-LAWDEP-CELLS.7a830c8f.json'
+LAWDEP_SHA256_PREFIX = '7a830c8f'
+_LAWDEP = dict(active=False, cells=None, record=None)
+
+
+def load_lawdep(recipe):
+    """The registered P law-dependent cell list, applied to P/W on law-3 runs only: (role, kind, column) cells, each
+    on every token of its role. Its file sha256 must match the registration. Off-law runs apply no law exclusion."""
+    if recipe.get('set_posterior_law') != 3:
+        _LAWDEP.update(active=False, cells=None, record=None)
+        return None
+    path = Path(__file__).resolve().parent / 'a2_registration' / LAWDEP_FILE
+    blob = path.read_bytes()
+    sha = hashlib.sha256(blob).hexdigest()
+    if not sha.startswith(LAWDEP_SHA256_PREFIX):
+        raise SystemExit('REFUSE_LAWDEP: the law-dependent cell list differs from its registration')
+    doc = json.loads(blob)
+    cells = set()
+    for c in doc['cells']:
+        lo, hi = c['columns']
+        for column in range(lo, hi + 1):
+            cells.add((c['role'], c['kind'], column))
+    if len(cells) != doc['count']:
+        raise SystemExit(f'REFUSE_LAWDEP: {len(cells)} cells, the list registers {doc["count"]}')
+    record = sorted([dict(role=r, kind=k, column=col) for r, k, col in cells], key=lambda x: (x['role'], x['kind'], x['column']))
+    _LAWDEP.update(active=True, cells=cells, record=dict(file=LAWDEP_FILE, sha256=sha, count=len(cells), cells=record))
+    return _LAWDEP['record']
+
+
+def lawdep_skips(diff):
+    """True if a P/W difference is on a registered law-dependent cell (law-3 runs only)."""
+    if not _LAWDEP['active'] or diff.get('token') is None or diff.get('column') is None:
+        return False
+    from .a2_facts import OPP_TOKENS, OWN_TOKENS
+    token = int(diff['token'])
+    role = 'opponent' if token in OPP_TOKENS else 'own' if token in OWN_TOKENS else 'field' if token == 0 else None
+    kind = {'numeric_features': 'numeric', 'categorical_ids': 'categorical'}.get(diff.get('field'))
+    return (role, kind, int(diff['column'])) in _LAWDEP['cells']
+
+
 def note_unit(units, key, unit_row, rows):
     """Count one replayed unit and check its row accounting: 2 rows per decided request step + 2 terminal rows."""
     units['done'] += 1
@@ -2068,7 +2108,10 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
             # set-source skips are registered separately).
             from .a2_python_view import compare_PW
             pw = compare_PW(p_view, w[0])
-            row['pw'] = dict(n_diffs=len(pw), first_diffs=pw[:64])
+            skipped = [d for d in pw if lawdep_skips(d)]
+            pw = [d for d in pw if not lawdep_skips(d)]
+            row['pw'] = dict(n_diffs=len(pw), first_diffs=pw[:64], law_skipped=len(skipped))
+            row['pw_law_skip_applied'] = _LAWDEP['active']
         for reader, view in (('D', None if (dev is None or item['pending'] is None)
                               else item['pending']['observations'][seat]),
                              ('W', None if (w is None or w[0] is None) else w[0]), ('P', p_view)):
@@ -2789,6 +2832,7 @@ def main(argv=None):
     if a.registered_root and str(Path(a.registered_root).resolve()) != root:
         raise SystemExit(f'REFUSE_DEX_ROOT: the run reads {root}, not the registered checkout {a.registered_root}')
     recipe = load_recipe(a.recipe)
+    load_lawdep(recipe)
     NODE_CHILDREN.update(identity=node_identity, roots=(a.showdown_root, recipe.get('set_source_root')))
     applicability_sha = _file_sha(a.applicability)
     if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
@@ -3148,7 +3192,9 @@ def main(argv=None):
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             w_constructed=run_constructed or None,
             p_runtime=p_runtime_record(out, p_factory, p_lifecycle),
-            pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
+            pw_skipped_cells=[],
+            pw_law_skip_applied=_LAWDEP['active'],
+            pw_law_skipped_cells=None if not _LAWDEP['active'] else _LAWDEP['record'],   # P/W skips apply only to custom-set witnesses once P is integrated
             first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
             coverage_file='coverage.json',
             roster_name=a.run_name, applicability_sha256=applicability_sha,

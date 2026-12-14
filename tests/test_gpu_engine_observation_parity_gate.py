@@ -623,5 +623,24 @@ class WitnessSetsOutsideTests(unittest.TestCase):
         self.assertEqual(G.witness_sets_outside(scenarios, source), [('x', 'mew')])
 
 
+class LawDependentCellsTests(unittest.TestCase):
+    """The registered 51-cell P law-dependent list applies to P/W on law-3 runs only."""
+
+    def test_law3_only(self):
+        saved = dict(G._LAWDEP)
+        try:
+            rec = G.load_lawdep(dict(set_posterior_law=3))
+            self.assertEqual(rec['count'], 51)
+            self.assertTrue(rec['sha256'].startswith('7a830c8f'))
+            self.assertTrue(G.lawdep_skips(dict(field='numeric_features', token=7, column=43)))
+            self.assertFalse(G.lawdep_skips(dict(field='numeric_features', token=7, column=26)))   # WAKE_KNOWN stays
+            self.assertFalse(G.lawdep_skips(dict(field='numeric_features', token=7, column=120)))  # ITEM_HELD stays
+            self.assertFalse(G.lawdep_skips(dict(field='numeric_features', token=1, column=43)))   # own token
+            self.assertIsNone(G.load_lawdep(dict(set_posterior_law=None)))
+            self.assertFalse(G.lawdep_skips(dict(field='numeric_features', token=7, column=43)))
+        finally:
+            G._LAWDEP.clear(); G._LAWDEP.update(saved)
+
+
 if __name__ == '__main__':
     unittest.main()
