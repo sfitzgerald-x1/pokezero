@@ -56,8 +56,8 @@ def main(argv=None) -> int:
     out = Path(args.out_dir)
     if not out.is_dir():
         parser.error(f'--out-dir must be an existing folder: {out}')
-    tables = set_source.load(args.name, set_source_root=args.set_source_root, mechanics_root=args.mechanics_root,
-                             k1_tables=True)
+    tables = set_source.checked_tables(set_source.load(args.name, set_source_root=args.set_source_root,
+                                                       mechanics_root=args.mechanics_root, k1_tables=True))
     written = {
         'k1-tables.json': _write(out / 'k1-tables.json', dict(tables.k1_tables)),
         'category-vocabulary.json': _write(out / 'category-vocabulary.json', set_source.vocabulary_document(tables)),

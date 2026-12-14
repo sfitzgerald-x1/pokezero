@@ -17,6 +17,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import MappingProxyType
 from unittest import mock
 
 from pokezero import randbat_vocab, set_source
@@ -27,6 +28,22 @@ DEC_ROOT = os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
 DEC = 'sets-24c80eef'
 # #2085 (S1 r3) records this payload digest for the default rule-port entry (set_versions.APRIL.payload_sha256).
 APRIL_PAYLOAD_SHA256 = '9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28'
+
+
+# The December record's values, written out here (measured by separate CPU jobs before the record existed; PR 1's receipt).
+DECEMBER_RECORD = {
+    'lineage': 'randbat-24c80eef-1', 'pin': 'sets-24c80eef',
+    'pin_sha256': '67c4578deb682c708afa5e95975a766d2e57594c6c8bb203d7c122be3af10321',
+    'source_hash': 'c77b19b6990ed2e5',
+    'source_rows_sha256': 'b0149a82118d14cefd5f0d6635b7bf994302efd82773a7f7f10347793c68781c',
+    'source_payload_sha256': '1e84efa24e93c7c1635eaf73805ad194ecb21dd419be197df6942987c3719633',
+    'k1_prior_sha256': '50831535aea4028b7323da4fe8c2de1e3d4b795f30b9a434e70ac3763a05183a',
+    'k1_tables_sha256': 'ab16846c8328d76aedaa1f13e34b2932ec4234e9fbc9ef9d0772fb88a96fc8ea',
+    'category_vocabulary_sha256': '0c91474a53d5e5dfa8c2fcd9591ec920ca9b4390cf9c7729a457fa23b604c1f3',
+    'category_vocabulary_binding': 'd3eac3f21516f4ad6b860a0bff341e0eab3009c60a292bb40bfd65ab1cebcf91',
+    'category_vocab_size': 917,
+    'label_vocabulary_sha256': 'b655b3972b2c35b4f6c9d56e2c408f9f425a46f7f89396dfe04392f441043730',
+}
 
 
 class DeclarationTests(unittest.TestCase):
@@ -96,7 +113,7 @@ class DeclarationTests(unittest.TestCase):
     def test_an_existing_declaration_of_another_pin_or_a_malformed_one_is_not_overwritten(self):
         other = set_source.LINEAGES[DEC]._replace(pin='sets-00000000')
         registry = {DEC: set_source.LINEAGES[DEC], 'sets-00000000': other}
-        with mock.patch.object(set_source, 'LINEAGES', registry):
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType(registry)):
             document = set_source.write_declaration({}, 'sets-00000000')
             with self.assertRaises(SetSourceError) as caught:
                 set_source.write_declaration(document, DEC)
@@ -174,22 +191,61 @@ class ImmutableRecordTests(unittest.TestCase):
         @dataclasses_free_record
         class Mutable:
             pass
+        from collections import UserString
+        good = tuple(self.record)
+        class Sub(set_source.SetSourceLineage):
+            pass
         cases = {
             'another type': Mutable(**self.record._asdict()),
+            'a subclass instance': tuple.__new__(Sub, good),
+            'a plain tuple of the right length': good,
+            'an over-long exact instance': tuple.__new__(set_source.SetSourceLineage, (*good, 'extra')),
+            'a shortened exact instance': tuple.__new__(set_source.SetSourceLineage, good[:-1]),
+            'a str-like in a str field': self.record._replace(source_hash=UserString(self.record.source_hash)),
             'a bool size': self.record._replace(category_vocab_size=True),
             'a str size': self.record._replace(category_vocab_size='917'),
             'another pin': self.record._replace(pin='sets-00000000'),
         }
         for label, entry in cases.items():
-            with self.subTest(label=label), mock.patch.object(set_source, 'LINEAGES', {DEC: entry}):
+            with self.subTest(label=label), mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: entry})):
+                with self.assertRaises(Exception) as caught:   # any exception, then checked: a refusal, not a crash
+                    set_source.lineage(DEC)
+                self.assertIsInstance(caught.exception, SetSourceError)
+                self.assertIn('is not an intact record of its pin', str(caught.exception))
+
+    def test_item_assignment_and_an_omitted_field_fail(self):
+        with self.assertRaises(TypeError):
+            self.record[0] = 'x'
+        fields = dict(DECEMBER_RECORD)
+        fields.pop('label_vocabulary_sha256')
+        with self.assertRaises(TypeError):
+            set_source.SetSourceLineage(**fields)
+
+    def test_the_december_record_is_the_values_written_out_here(self):
+        self.assertEqual(dict(self.record._asdict()), DECEMBER_RECORD)
+        self.assertEqual(self.record._fields, tuple(DECEMBER_RECORD))
+
+    def test_a_registry_that_is_not_a_read_only_mapping_of_names_is_refused(self):
+        for label, registry in (('a plain dict', {DEC: self.record}), ('a non-str key', MappingProxyType({DEC: self.record, 3: self.record}))):
+            with self.subTest(label=label), mock.patch.object(set_source, 'LINEAGES', registry):
                 with self.assertRaises(SetSourceError) as caught:
                     set_source.lineage(DEC)
-                self.assertIn('is not an intact record of its pin', str(caught.exception))
+                self.assertIn('the lineage registry is not a read-only mapping of pin names', str(caught.exception))
+
+    def test_a_record_handed_to_registered_pin_is_checked_first(self):
+        good = tuple(self.record)
+        for label, record in (('over-long', tuple.__new__(set_source.SetSourceLineage, (*good, 'x'))),
+                              ('shortened', tuple.__new__(set_source.SetSourceLineage, good[:-1])), ('plain tuple', good)):
+            with self.subTest(label=label):
+                with self.assertRaises(Exception) as caught:   # any exception, then checked: a refusal, not a crash
+                    set_source.registered_pin(record)
+                self.assertIsInstance(caught.exception, SetSourceError)
+                self.assertIn('the lineage record is not an intact record', str(caught.exception))
 
     def test_the_bank_generator_is_derived_only_from_a_pin_matching_the_record(self):
         for field in ('pin_sha256', 'source_hash'):
             changed = self.record._replace(**{field: '0' * len(getattr(self.record, field))})
-            with self.subTest(field=field), mock.patch.object(set_source, 'LINEAGES', {DEC: changed}):
+            with self.subTest(field=field), mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: changed})):
                 with self.assertRaises(SetSourceError) as caught:
                     set_source.set_generator(DEC)
                 self.assertIn('the search-table pin is not the one its lineage records', str(caught.exception))
@@ -201,6 +257,80 @@ def dataclasses_free_record(cls):
         self.__dict__.update(values)
     cls.__init__ = __init__
     return cls
+
+
+class TablesCarrierTests(unittest.TestCase):
+    """SetSourceTables is a transient carrier: vocabulary_document (and the writer) re-validate every part against the
+    registered record retrieved independently, so a caller-modified carrier never acquires the registered declaration.
+    The lineages below are built from DECEMBER_RECORD, the values written out in this file."""
+    def setUp(self):
+        with mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
+                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+            self.vocabulary = set_source.category_vocabulary('/sets', '/mechanics')
+        tokens_sha, binding, size = set_source.vocabulary_identities(self.vocabulary)
+        # A synthetic registered record whose vocabulary identities are the stand-in vocabulary's (everything else as
+        # December's), so the positive path needs no checkout.
+        self.record = set_source.SetSourceLineage(**dict(DECEMBER_RECORD, category_vocabulary_sha256=tokens_sha,
+                                                         category_vocabulary_binding=binding, category_vocab_size=size))
+        self.registry = mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: self.record}))
+        self.registry.start()
+        self.addCleanup(self.registry.stop)
+
+    def tables(self, **changes):
+        from types import SimpleNamespace as NS
+        parts = dict(lineage=self.record, world=NS(source=NS(metadata=NS(source_hash=DECEMBER_RECORD['source_hash']))),
+                     generator_weights=None, category_vocabulary=self.vocabulary,
+                     label_vocabulary=NS(sha256=DECEMBER_RECORD['label_vocabulary_sha256']),
+                     k1_tables={'sha256': DECEMBER_RECORD['k1_tables_sha256']})
+        parts.update(changes)
+        return set_source.SetSourceTables(**parts)
+
+    def refused(self, tables, message):
+        with self.assertRaises(Exception) as caught:   # any exception, then checked: a refusal, not a crash
+            set_source.vocabulary_document(tables)
+        self.assertIsInstance(caught.exception, SetSourceError)
+        self.assertIn(message, str(caught.exception))
+
+    def test_the_intact_carrier_gives_the_registered_document(self):
+        document = set_source.vocabulary_document(self.tables())
+        self.assertEqual(document['source_hash'], DECEMBER_RECORD['source_hash'])
+        self.assertEqual(document['category_vocab_sha256'], self.record.category_vocabulary_sha256)
+        self.assertEqual(set_source.read_declaration(document), (DEC, self.record.sha256))
+        self.assertEqual(document['tokens'], list(self.vocabulary.tokens))
+
+    def test_a_13_field_lineage_with_a_mutable_extra_is_refused(self):
+        lineage = tuple.__new__(set_source.SetSourceLineage, (*self.record, ['mutable']))
+        self.refused(self.tables(lineage=lineage), 'the tables carry a lineage record that is not intact')
+
+    def test_an_11_field_lineage_missing_the_label_digest_is_refused(self):
+        lineage = tuple.__new__(set_source.SetSourceLineage, tuple(self.record)[:-1])
+        self.refused(self.tables(lineage=lineage), 'the tables carry a lineage record that is not intact')
+
+    def test_a_replaced_lineage_cannot_carry_the_registered_declaration(self):
+        import dataclasses
+        tables = dataclasses.replace(self.tables(), lineage=self.record._replace(source_hash='f5a5265143d423af'))
+        self.refused(tables, f"set source '{DEC}': the tables carry another lineage than the registered one")
+
+    def test_every_other_part_is_rechecked_at_serialisation(self):
+        from pokezero.category_vocab import copy_category_vocabulary
+        from types import SimpleNamespace as NS
+        drifted = copy_category_vocabulary(self.vocabulary)
+        drifted._index['belief:possible_move:surf'] = drifted._index['belief:possible_move:psybeam']
+        other = copy_category_vocabulary(self.vocabulary, aliases={'species:x': 'species:pikachu'})
+        cases = {
+            'a drifted vocabulary lookup': (dict(category_vocabulary=drifted), "lookup is not the one its rows and aliases define"),
+            'another vocabulary': (dict(category_vocabulary=other), "the tables' category vocabulary is not the lineage's"),
+            'another label vocabulary': (dict(label_vocabulary=NS(sha256='0' * 64)), "the tables' label vocabulary is not the lineage's"),
+            'another source': (dict(world=NS(source=NS(metadata=NS(source_hash='f5a5265143d423af')))), "the tables' source is not the lineage's"),
+            'other K1 tables': (dict(k1_tables={'sha256': '0' * 64}), "the tables' K1 class tables are not the lineage's"),
+        }
+        for label, (changes, message) in cases.items():
+            with self.subTest(label=label):
+                self.refused(self.tables(**changes), message)
+        with self.subTest(label='not a SetSourceTables'):
+            self.refused(NS(**{f: getattr(self.tables(), f) for f in ('lineage', 'world', 'generator_weights',
+                                                                       'category_vocabulary', 'label_vocabulary', 'k1_tables')}),
+                         'tables must be exactly a SetSourceTables built by load')
 
 
 class FreshLoadTests(unittest.TestCase):
@@ -580,7 +710,7 @@ class DecemberLineageTests(unittest.TestCase):
         for field in ('source_rows_sha256', 'source_payload_sha256', 'category_vocabulary_sha256',
                       'category_vocabulary_binding', 'label_vocabulary_sha256', 'k1_tables_sha256'):
             changed = record._replace(**{field: '0' * 64})
-            with self.subTest(field=field), mock.patch.object(set_source, 'LINEAGES', {DEC: changed}), \
+            with self.subTest(field=field), mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: changed})), \
                     mock.patch.object(set_source, 'measure', return_value=built):
                 with self.assertRaises(SetSourceError) as caught:
                     set_source.load(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
