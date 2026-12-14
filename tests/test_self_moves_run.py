@@ -78,7 +78,7 @@ class DeviceRuntimeTests(unittest.TestCase):
         source = replace(f.source, metadata=replace(f.source.metadata, source_hash=record.source_hash))
         captured = {}
 
-        def prepare(catalog, source, pool, *, source_commit):
+        def prepare(catalog, source, pool, *, source_commit, mechanics_revision=None):
             captured.update(catalog=catalog, tables=encoder.compile_tables(f.metadata, catalog=catalog))
             return 'prepared'
         inputs = SimpleNamespace(

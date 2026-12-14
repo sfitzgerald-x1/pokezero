@@ -30,25 +30,30 @@ class TeacherCollectionTests(unittest.TestCase):
     def setup(self,stack):
         import hashlib
         from types import MappingProxyType
+        import jax.numpy as j
         from gpu_engine import public_belief,v4_encoder
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import mechanics_revision,set_source
         from pokezero.v5_phasec import category_binding
+        obs_fx=self.f.fixture.f
+        orig_cat=obs_fx.catalog
+        raw_hash=orig_cat.source.source_hash
+        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
+        if hex16!=raw_hash:
+            orig_src=obs_fx.fixture.public.source
+            rebound_src=replace(orig_src,metadata=replace(orig_src.metadata,source_hash=hex16))
+            rebound_cat=v4_encoder.compile_encoder(public_belief.compile_source(rebound_src),orig_cat.dex,
+                orig_cat.vocabulary,checkpoint_sha256=orig_cat.checkpoint_sha256,feature_masks=orig_cat.masks.__dict__)
+            rebound_adapter=obs_fx.make_adapter(rebound_cat,rebound_src)
+            rebound_encoded={owner:v4_encoder.encode(obs_fx.state,
+                v4_encoder.parse_own_requests(rebound_cat,[obs_fx.fixture.request(owner)],owner_sides=[owner]),
+                rebound_cat,observer_sides=j.asarray([owner],j.int32)) for owner in (0,1)}
+            stack.enter_context(patch.object(obs_fx,'catalog',rebound_cat))
+            stack.enter_context(patch.object(obs_fx,'adapter',rebound_adapter))
+            stack.enter_context(patch.object(obs_fx,'encoded',rebound_encoded))
         session,old,ledger,calls,indices,history=self.f.setup(stack)
         config=replace(old.config,arm='D')
         runtime=s.base.driver._checked(session.prepared);catalog=runtime['catalog']
-        raw_hash=catalog.source.source_hash
-        hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
-        if hex16!=raw_hash:
-            orig_src=self.f.fixture.f.fixture.public.source
-            rebound_src=replace(orig_src,metadata=replace(orig_src.metadata,source_hash=hex16))
-            catalog=v4_encoder.compile_encoder(public_belief.compile_source(rebound_src),catalog.dex,
-                catalog.vocabulary,checkpoint_sha256=catalog.checkpoint_sha256,feature_masks=catalog.masks.__dict__)
-            runtime['catalog']=catalog
-            stack.enter_context(patch.object(self.f.fixture.f,'catalog',catalog))
-            rebound_census=c.source_variant_census(rebound_src)
-            config=replace(config,label_vocabulary=replace(config.label_vocabulary,
-                source_binding_sha256=rebound_census['source_rows_sha256']))
         masks=dict(catalog.masks.__dict__)
         learner_meta={'weights_archive_sha256':'a'*64}
         set_source.write_declaration(learner_meta,'sets-24c80eef')
