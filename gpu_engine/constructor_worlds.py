@@ -411,8 +411,9 @@ def copied_charges(fact,simulator_revision):
     simulator revision charges the caller, one per pressured Sleep Talk call on Sleep Talk's slot (fact.pressured_calls). The
     revision is read only when there is such a call."""
     uses=dict(fact.copied_uses)
-    if fact.pressured_calls and _sleep_talk_charges_caller(simulator_revision):
-        for caller,n in fact.pressured_calls:uses[caller]=uses.get(caller,0)+n
+    if not fact.pressured_calls:return uses
+    paid=int(_sleep_talk_charges_caller(simulator_revision))   # the rule as a count: no branch on the revision
+    for caller,n in fact.pressured_calls:uses[caller]=uses.get(caller,0)+n*paid
     return uses
 
 

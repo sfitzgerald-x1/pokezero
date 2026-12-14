@@ -26,6 +26,7 @@ from .belief import (
     _CALLER_MOVES,
     _NEVER_PRESSURED_POOL_MOVES,
     _called_move_source,
+    SimulatorRevisionError,
     _registered_simulator_revision,
     replay_rules_of,
 )
@@ -309,11 +310,13 @@ class OwnMoveHistory:
                         and abilities.foe_has_pressure()):
                     # A foe-targeted move called by Sleep Talk into public Pressure: whether Sleep Talk pays Pressure's
                     # extra PP depends on the simulator revision: the registry's pressure_extra_pp for it.
-                    if self.simulator_revision is None:
+                    try:
+                        caller_pays = replay_rules_of(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
+                                                      ).pressure_extra_pp == "charged_to_pp_bearing_caller"
+                    except SimulatorRevisionError:   # no revision named: the team's PP refuses rather than guess
                         self.pp_reason = "OWN_PP_SIMULATOR_REVISION_REQUIRED"
                         return
-                    if replay_rules_of(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
-                                       ).pressure_extra_pp == "charged_to_pp_bearing_caller":
+                    if caller_pays:
                         if active.get(owner) != identity or "sleeptalk" not in value:
                             ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
                             continue
