@@ -280,7 +280,7 @@ NODE_CHILDREN = dict(checked=False, record=None)
 # The hazard field cells the reviewer requires on every counted decision (token 0 numeric 117 / 118), with activation.
 HAZARD_CELLS = {'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118}
 HAZARD = dict(compared=0, readers={r: {name: 0 for name in HAZARD_CELLS} for r in ('D', 'W', 'P')},
-              p_compared=0, first_difference=None, discriminating={})
+              p_compared=0, first_difference=None, discriminating={}, disc_decisions=0, disc_dw=0)
 
 
 def discriminating_levitate(battle, seat, history):
@@ -322,6 +322,11 @@ def note_hazard(row, views, diffs_dw):
     difference on either cell (first_diffs compares both exactly on every compared row)."""
     HAZARD['compared'] += 1
     disc = row.get('discriminating') or {}
+    disc_cols = [c for c in HAZARD_CELLS.values() if disc.get(c) or disc.get(str(c))]
+    if disc_cols:
+        HAZARD['disc_decisions'] += 1
+        HAZARD['disc_dw'] += int(any(d.get('field') == 'numeric_features' and d.get('token') == 0
+                                     and d.get('column') in disc_cols for d in diffs_dw))
     for name, column in HAZARD_CELLS.items():
         if not disc.get(column) and not disc.get(str(column)):
             continue
@@ -3128,7 +3133,8 @@ def main(argv=None):
             hazard_activation=dict(cells=HAZARD_CELLS, compared_decisions=HAZARD['compared'],
                                    p_compared_decisions=HAZARD['p_compared'], nonzero=HAZARD['readers'],
                                    first_difference=HAZARD['first_difference'],
-                                   discriminating=HAZARD['discriminating']), p_constructed=_P_CONSTRUCTED['record'],
+                                   discriminating=dict(decisions=HAZARD['disc_decisions'], dw_differences=HAZARD['disc_dw'],
+                                                       cells=HAZARD['discriminating'])), p_constructed=_P_CONSTRUCTED['record'],
             dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
