@@ -300,6 +300,33 @@ class TorchSettingsTests(unittest.TestCase):
         outcome, = quietly([mods('failing')], runner.torch_global_state)
         self.assertEqual((outcome.errors, outcome.changed), (1, {}))
 
+    def test_the_per_test_decorator_restores_after_each_ending_and_a_failing_set_up(self):
+        mods = _Modules(self, decorated=self.CHANGE_ALL + """
+        import unittest, torch
+        from _torch_state import restore_after_each_test
+        START = (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
+                 torch.is_deterministic_algorithms_warn_only_enabled(), torch.backends.mkldnn.enabled, torch.get_default_dtype())
+        def now():
+            return (torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(),
+                    torch.is_deterministic_algorithms_warn_only_enabled(), torch.backends.mkldnn.enabled, torch.get_default_dtype())
+        @restore_after_each_test
+        class A(unittest.TestCase):
+            def test_1_fails(self): change_all(); self.fail('x')
+            def test_2_errors(self): change_all(); raise RuntimeError('x')
+            def test_3_skips(self): change_all(); self.skipTest('x')
+            def test_4_receives_the_start(self): self.assertEqual(now(), START)
+        @restore_after_each_test
+        class B(unittest.TestCase):
+            def setUp(self): change_all(); raise RuntimeError('set-up fails after changing')
+            def test_x(self): pass
+        class C(unittest.TestCase):
+            def test_receives_the_start(self): self.assertEqual(now(), START)
+        """)
+        outcome, = quietly([mods('decorated')], runner.torch_global_state)
+        # test_1 fails, test_2 and B's set-up error, test_3 skips; test_4 and C pass only if every ending was restored.
+        self.assertEqual(outcome[1:5], (6, 1, 2, 1))
+        self.assertEqual(outcome.changed, {})
+
     def test_a_changed_checked_setting_is_refused_not_reset(self):
         other = 'high' if torch.get_float32_matmul_precision() != 'high' else 'medium'
         mods = _Modules(self, drift=f"""
