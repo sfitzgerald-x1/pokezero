@@ -116,11 +116,21 @@ class RealServingConstructorsTests(unittest.TestCase):
         cls.live = live
 
     def contract(self, revision, catalog):
+        """The fixture catalog's contract for `revision`. A declarable mechanics revision is declared the way serving
+        declares it (ActorContract.for_set_source(None, revision), where the tree has that declaration); the champion's
+        revision is the champion contract's own. The fixture's checkpoint, vocabulary, source and model then replace
+        the champion's bindings, as callers do."""
+        from dataclasses import replace
         from pokezero import v5_contract
         live = self.live
-        return live.ActorContract(catalog.checkpoint_sha256, live._vocab_sha(catalog.vocabulary), catalog.source.source_hash,
-                                  v5_contract._sha(self.config.metadata()), tuple((k, self.masks[k]) for k in live.MASK_NAMES),
-                                  revision, categorical_vocab_size=catalog.vocabulary.size)
+        if revision != live.ActorContract.champion().showdown_revision and hasattr(live.ActorContract, 'for_set_source'):
+            base = live.ActorContract.for_set_source(None, revision)
+        else:
+            base = replace(live.ActorContract.champion(), showdown_revision=revision)
+        return replace(base, checkpoint_sha256=catalog.checkpoint_sha256, category_vocab_sha256=live._vocab_sha(catalog.vocabulary),
+                       belief_set_source_hash=catalog.source.source_hash, model_config_sha256=v5_contract._sha(self.config.metadata()),
+                       feature_masks=tuple((k, self.masks[k]) for k in live.MASK_NAMES),
+                       categorical_vocab_size=catalog.vocabulary.size)
 
     def factory(self, contract, catalog):
         import jax
