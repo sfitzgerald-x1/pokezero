@@ -25,6 +25,7 @@ import numpy as np
 
 from pokezero import posterior_law_flag as flag
 from pokezero.set_posterior_tables import K1_PRIOR_SHA256
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 def _catalog(law, source_hash='5' * 16):
@@ -159,7 +160,7 @@ class LiveLawSeam(unittest.TestCase):
     def test_law_archive_needs_a_law_factory(self):
         from gpu_engine import v4_encoder
         plain = v4_encoder.compile_encoder(self.law.base.source, self.law.base.inputdex, self.law.base.vocab,
-            checkpoint_sha256='a' * 64, feature_masks=dict(self.law.base.masks))
+            checkpoint_sha256='a' * 64, feature_masks=dict(self.law.base.masks), simulator_revision=ENGINE_MECHANICS_REVISION)
         with self.jax.default_matmul_precision('highest'):
             with self.assertRaisesRegex(ValueError, 'declaration'):
                 self.make_factory(self.metadata, catalog=plain, contract=replace(self.contract, set_posterior_law=None))

@@ -17,6 +17,7 @@ from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wi
 from gpu_engine import engine_source_frame_witness as witness
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='afc80dc70525b7eb8723233015ce6495614bef08'
 
 class HealBellTests(unittest.TestCase):
@@ -41,7 +42,7 @@ class HealBellTests(unittest.TestCase):
   labels=set(f.catalog.vocabulary.tokens)
   for name in ('rest','sleeptalk','wish','healbell','surf'):labels|={'move:'+name,'belief:possible_move:'+name}
   labels|={'ability:soundproof','belief:possible_ability:soundproof'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):
    if row is not None:row.setdefault('flags',{})['failencore']=flag

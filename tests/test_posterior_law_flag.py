@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 from _showdown_root import requires_showdown
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 HAS_JAX = importlib.util.find_spec('jax') is not None
 HAS_TORCH = importlib.util.find_spec('torch') is not None
@@ -152,7 +153,7 @@ class DeviceRuntimeTests(unittest.TestCase):
         champion = ActorContract.champion()
         captured = {}
 
-        def compile_encoder(source, dex, vocabulary, *, checkpoint_sha256, feature_masks):
+        def compile_encoder(source, dex, vocabulary, *, simulator_revision, checkpoint_sha256, feature_masks):
             captured.update(feature_masks)
             raise _Stop()
         source = SimpleNamespace(metadata=SimpleNamespace(source_hash=champion.belief_set_source_hash))
@@ -191,7 +192,7 @@ class EncoderBindingTests(unittest.TestCase):
         masks = dict(CHAMPION_CONTRACT['feature_masks'])
         compiled = public_belief.compile_source(f['source'])
         catalogs = {name: v4_encoder.compile_encoder(compiled, f['dex'], f['vocab'], checkpoint_sha256='a' * 64,
-                                                     feature_masks=value)
+                                                     feature_masks=value, simulator_revision=ENGINE_MECHANICS_REVISION)
                     for name, value in (('absent', masks), ('none', dict(masks, set_posterior_law=None)),
                                         ('law3', dict(masks, set_posterior_law=3)), ('law2', dict(masks, set_posterior_law=2)))}
         binding = {k: np.asarray(v.binding) for k, v in catalogs.items()}

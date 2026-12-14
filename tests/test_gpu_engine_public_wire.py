@@ -1,6 +1,7 @@
 """Public encounter producer composed with the actual typed device consumers."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
@@ -16,7 +17,7 @@ class PublicWireTests(unittest.TestCase):
         moves = dict(cls.dex.moves)
         moves['batonpass'] = MoveInfo('batonpass', 'Baton Pass', 'Normal', 'Status', 'Status',
             0, 100, 0, False, False, False, None, {}, 'self', False, pp=40)
-        cls.catalog = cls.p.compile_moves(cls.host, ShowdownDex(moves, {}, {}), cls.vocab)
+        cls.catalog = cls.p.compile_moves(cls.host, ShowdownDex(moves, {}, {}), cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.context_tables = cls.c.compile_context(cls.host, cls.abilities, cls.catalog)
         from gpu_engine.public_team import compile_species
         cls.species_catalog=compile_species(cls.host,cls.dex,cls.vocab,cls.abilities,
@@ -179,7 +180,7 @@ class PublicWireTests(unittest.TestCase):
         changed_abilities=self.a.compile_abilities(self.host,self.vocab,ability_names=('Aaa','Pressure','Trace'))
         with self.assertRaises(ValueError):self.wire.project_line(state,'|',**dict(self.kwargs,abilities=changed_abilities))
         from pokezero.dex import ShowdownDex
-        changed_moves=self.p.compile_moves(self.host,ShowdownDex({}, {}, {}),self.vocab)
+        changed_moves=self.p.compile_moves(self.host,ShowdownDex({}, {}, {}),self.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         with self.assertRaises(ValueError):self.wire.project_line(state,'|',**dict(self.kwargs,moves=changed_moves))
 
 

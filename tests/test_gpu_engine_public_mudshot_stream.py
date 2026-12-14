@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -23,7 +24,7 @@ class MudShotStreamTests(unittest.TestCase):
         labels={'move:mudshot','belief:possible_move:mudshot','move_effect:lower_foe_spe','ability:shielddust','belief:possible_ability:shielddust',
             'belief:possible_item:choiceband','belief:possible_item:leftovers'}
         vocab=CategoryVocabulary(tuple(sorted(set(f.vocab.tokens)|labels)))
-        f.catalog=f.e.compile_encoder(source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks)
+        f.catalog=f.e.compile_encoder(source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         f.source,f.vocab=source,vocab;f.public=SimpleNamespace(source=raw)
         cls.f,cls.j,cls.jax=f,f.j,f.jax
         step=f.jax.jit(lambda s,c:f.e.fold_chunk(s,c,f.catalog))

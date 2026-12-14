@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 from _showdown_root import requires_showdown
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class PlanDeclarationTests(unittest.TestCase):
@@ -182,7 +183,7 @@ class ServingEndpointTests(unittest.TestCase):
         from gpu_engine import v4_encoder
         f = self.f
         return v4_encoder.compile_encoder(f.catalog.source, f.catalog.dex, f.catalog.vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+            checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(), simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def loading(self, meta, *, model_sha256, category_sha256, archive_sha256, size):
         """Patches under which load_factory reaches a real Factory: the archive load returns `meta` and a config whose

@@ -17,6 +17,7 @@ from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3Ra
 from pokezero.category_vocab import CategoryVocabulary
 import test_gpu_engine_pressure_entry_owning as fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class TraceOwningEventTests(unittest.TestCase):
  @classmethod
@@ -28,7 +29,7 @@ class TraceOwningEventTests(unittest.TestCase):
       ('Surf',),'Sturdy' if name=='absol' else 'Trace','Leftovers'),)) for name in ('snorlax','absol','gardevoir')}
   source=public_belief.compile_source(Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-trace'),variants))
   vocabulary=CategoryVocabulary(tuple(sorted(set(original.vocabulary.tokens)|{'ability:sturdy','belief:possible_ability:sturdy'})))
-  cls.catalog=v4.compile_encoder(source,original.dex,vocabulary,checkpoint_sha256='a'*64,feature_masks=fixture.encoder_fixture.V4EncoderTests.masks)
+  cls.catalog=v4.compile_encoder(source,original.dex,vocabulary,checkpoint_sha256='a'*64,feature_masks=fixture.encoder_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=entry.from_metadata(cls.metadata);cls.engine=cls.f.engine._replace(entry=cls.table)
   cls.producer=events.compile_catalog(cls.metadata,cls.engine,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixture.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))

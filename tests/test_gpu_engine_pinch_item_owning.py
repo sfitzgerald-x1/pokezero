@@ -16,6 +16,7 @@ from gpu_engine import transition as tr,items,public_belief,v4_encoder as v4,pub
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_protect_owning as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class PinchItemOwningTests(unittest.TestCase):
  @classmethod
@@ -27,7 +28,7 @@ class PinchItemOwningTests(unittest.TestCase):
   variants={n:Gen3RandbatSpeciesUniverse(n,80,tuple(Gen3RandbatVariant('pinch-'+n+'-'+item,'authored',n,'authored',80,f.names,'Pressure',item)for item in ('Leftovers','Liechi Berry','Petaya Berry','Salac Berry')))for n in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-pinch-source'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'belief:possible_item:'+n for n in cls.berries}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),f.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),f.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=f.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
   cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=f.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)

@@ -21,6 +21,7 @@ from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_m
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class ProtectOwningTests(unittest.TestCase):
  @classmethod
@@ -37,7 +38,7 @@ class ProtectOwningTests(unittest.TestCase):
   cls.dex=ShowdownDex(moves,cls.f.dex.species,cls.f.dex.type_chart)
   variants={name:Gen3RandbatSpeciesUniverse(name,80,(Gen3RandbatVariant('protect-'+name,'authored',name,'authored',80,cls.names,'Pressure','Leftovers'),))for name in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-protect-source'),variants)
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
   cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)

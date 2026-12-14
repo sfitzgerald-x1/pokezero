@@ -18,6 +18,7 @@ from gpu_engine import transition,public_belief,v4_encoder as v4,public_wire,eng
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_thunder_wave_substitute_failure as fixture
 import test_gpu_engine_thunder_wave_ground_immunity as ground_fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='de4180168925e163cb87d3220d58975086f8e96f'
 class ThunderLimberTests(unittest.TestCase):
  @classmethod
@@ -28,7 +29,7 @@ class ThunderLimberTests(unittest.TestCase):
   variants={name:Gen3RandbatSpeciesUniverse(name,80,tuple(Gen3RandbatVariant('limber-'+name+str(i),'unit',name,'unit',80,cls.names,a,'Leftovers')for i,a in enumerate(('Pressure','Limber'))))for name in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-original-thunder-limber'),variants)
   labels=set(cls.catalog.vocabulary.tokens)|{'ability:limber','belief:possible_ability:limber'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
   cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.thunder=cb.compile_thunder_wave(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.legacy=cb.compile_thunder_wave(engine_catalog=cls.producer,metadata=cls.metadata)

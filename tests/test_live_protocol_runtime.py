@@ -173,6 +173,10 @@ class FactoryTests(unittest.TestCase):
                     backend.ingest(('|tie',))
                 actors.append(actor)
             self.assertEqual(compiled.call_count, 1)
+            # The fold's PP ledger is bound to the contract's simulator revision (the checkout _require_source
+            # pins), never to a default: the April champion's April world keeps April's Sleep Talk + Pressure count.
+            self.assertEqual(compiled.call_args.kwargs['simulator_revision'], contract.showdown_revision)
+            self.assertEqual(tuple(actors[0]._backend.catalog.moves.device.pressure_rule), (contract.showdown_revision,))
             adapters = [actor._backend.adapter for actor in actors]
             self.assertEqual(len({id(adapter) for adapter in adapters}), 4)
             self.assertEqual(len({id(adapter.host) for adapter in adapters}), 4)

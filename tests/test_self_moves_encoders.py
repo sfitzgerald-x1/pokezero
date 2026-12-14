@@ -20,6 +20,7 @@ import unittest
 from unittest import mock
 
 from _showdown_root import requires_showdown, showdown_root_str
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 SHOWDOWN = requires_showdown('the self-moves fixture compiles its dex and source from a pokemon-showdown checkout')
 
@@ -295,7 +296,7 @@ class B2SelfMovesTests(unittest.TestCase):
         compiled = public_belief.compile_source(f['source'])
         with mock.patch.dict(os.environ, {'OBS_SELF_MOVES': ''}):
             cls.catalogs = {on: v4_encoder.compile_encoder(compiled, f['dex'], f['vocab'], checkpoint_sha256='a' * 64,
-                feature_masks=dict(masks, self_moves=True) if on else masks) for on in (False, True)}
+                feature_masks=dict(masks, self_moves=True) if on else masks, simulator_revision=ENGINE_MECHANICS_REVISION) for on in (False, True)}
 
     def adapter(self, on, *, spite=False):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter

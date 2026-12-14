@@ -685,9 +685,10 @@ def main(argv=None):
     measured = json.loads(raw); values=json.loads(args.vocabulary.read_text())
     vocabulary=CategoryVocabulary(tuple(values['tokens']), values['oov_buckets'], values['aliases'])
     masks=CHAMPION_CONTRACT['feature_masks']
+    from .public_moves import checkout_simulator_revision
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(load_gen3_randbat_source_cached(args.showdown_root)),
         load_showdown_dex_cached(args.showdown_root), vocabulary,
-        checkpoint_sha256=values['checkpoint_sha256'], feature_masks=masks)
+        simulator_revision=checkout_simulator_revision(args.showdown_root),checkpoint_sha256=values['checkpoint_sha256'], feature_masks=masks)
     config=champion_env_config(showdown_root=args.showdown_root,node=args.node,vocabulary=vocabulary,masks=masks)
     pool=source_provenance.load_constructor_pool(args.team_pool)
     ivs=original.load_original_ivs(args.team_pool,pool,expected_pool_sha256=measured['pool_receipt']['pool_sha256'])

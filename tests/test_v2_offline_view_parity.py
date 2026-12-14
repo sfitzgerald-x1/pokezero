@@ -24,6 +24,7 @@ import numpy as np
 
 from scripts import v2_offline_view_parity as parity
 from _showdown_root import requires_showdown
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 SHOWDOWN = requires_showdown('the synthetic fixture compiles its catalog from a pokemon-showdown checkout')
 
@@ -61,7 +62,7 @@ def fixture():
     for a in ('pressure', 'insomnia'):labels |= {'ability:' + a, 'belief:possible_ability:' + a}
     for i in ('leftovers', 'chestoberry'):labels |= {'item:' + i, 'belief:possible_item:' + i}
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), ShowdownDex(moves, species, dex.type_chart),
-        CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=base.masks.__dict__)
+        CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=base.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
     types = ['_none'] + sorted({t.lower() for v in species.values() for t in v.types})
     metadata = dict(vocabulary=dict(species=['_none', *species], types=types, abilities=['_none', 'insomnia', 'pressure'],
         items=['_none', 'chestoberry', 'leftovers'], moves=['_none', *MOVES, 'struggle']),

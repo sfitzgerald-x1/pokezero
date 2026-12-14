@@ -125,7 +125,7 @@ def take_declaration(metadata,*,contract,catalog):
     if type(declared) is not bool:raise ValueError('v5 archive self_moves must be a bool')
     if contract.self_moves==declared and bool(getattr(catalog.masks,'self_moves',False))==declared:return contract,catalog
     contract=replace(contract,self_moves=declared)
-    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,checkpoint_sha256=catalog.checkpoint_sha256,
+    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,simulator_revision=catalog.moves.device.pressure_rule.simulator_revision,checkpoint_sha256=catalog.checkpoint_sha256,
         feature_masks=contract.encoder_masks())
     return contract,catalog
 

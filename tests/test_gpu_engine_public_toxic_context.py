@@ -1,6 +1,7 @@
 """Toxic state consumes each raw transaction once with the other public ledgers."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -15,7 +16,7 @@ class PublicToxicContextTests(unittest.TestCase):
         cls.vocab=CategoryVocabulary(tuple(dict.fromkeys((*cls.vocab.tokens,'type:normal','type:water','type:grass'))))
         configure_truant(cls)
         cls.tx=public_toxic;cls.toxic_tables=public_toxic.compile_toxic(cls.species_catalog,cls.vocab)
-        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab)
+        cls.catalog=cls.p.compile_moves(cls.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.item_catalog=cls.items.compile_items(cls.host,cls.vocab,item_names=('Mystery Orb',))
         cls.field_catalog=cls.f.compile_field(cls.vocab);cls.damage_tables=public_damage.compile_damage(cls.vocab)
         cls.type_catalog=public_types.compile_types(cls.species_catalog,cls.dex,cls.vocab)

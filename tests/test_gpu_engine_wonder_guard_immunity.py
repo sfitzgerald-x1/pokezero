@@ -15,6 +15,7 @@ from gpu_engine import engine_leftovers_callbacks as leftovers,engine_full_v4_ev
 from gpu_engine import public_belief,v4_encoder as v4,public_wire,public_inputs as inputs,transition,absorption
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class WonderGuardImmunityTests(unittest.TestCase):
  @classmethod
@@ -27,7 +28,7 @@ class WonderGuardImmunityTests(unittest.TestCase):
       for i,abi in enumerate(('Pressure','Wonder Guard'))))for name in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-wonder-guard-type-immunity'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'ability:wonderguard','belief:possible_ability:wonderguard','species:shedinja'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,
       exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False))
   rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
