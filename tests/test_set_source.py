@@ -965,6 +965,16 @@ class VocabularyBuilderTests(unittest.TestCase):
             set_source.checked_lookup(extended)
         self.assertIn('must be a plain base CategoryVocabulary', str(caught.exception))
         self.assertIs(type(vocabulary), CategoryVocabulary)
+        # A hostile extension (its comparison raises) is refused by type, before anything compares it.
+        class Hostile(tuple):
+            def __eq__(self, other): raise RuntimeError('compared')
+            def __ne__(self, other): raise RuntimeError('compared')
+            __hash__ = tuple.__hash__
+        hostile = copy_category_vocabulary(vocabulary)
+        object.__setattr__(hostile, 'extension', Hostile())
+        with self.assertRaises(SetSourceError) as caught:
+            set_source.checked_lookup(hostile)
+        self.assertIn('must be a plain base CategoryVocabulary', str(caught.exception))
 
     def test_nothing_else_passes_a_set_list_root_to_the_vocabulary_helpers(self):
         repo = Path(__file__).resolve().parents[1]

@@ -476,7 +476,8 @@ def checked_lookup(vocabulary: Any):
     """``vocabulary`` after checking it is a plain, unextended ``CategoryVocabulary`` whose live lookup (what
     ``encode`` reads), spare-row offset and drift record are exactly those its rows and aliases define."""
     from .category_vocab import CategoryVocabulary
-    if type(vocabulary) is not CategoryVocabulary or vocabulary.extension != () or type(vocabulary.tokens) is not tuple:
+    if (type(vocabulary) is not CategoryVocabulary or type(vocabulary.extension) is not tuple
+            or vocabulary.extension != () or type(vocabulary.tokens) is not tuple):
         raise _refuse('set source: a declared category vocabulary must be a plain base CategoryVocabulary')
     try:
         index, offset, observed = vocabulary._index, vocabulary._oov_offset, vocabulary._observed_oov
