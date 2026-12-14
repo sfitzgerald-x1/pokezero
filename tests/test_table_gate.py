@@ -2492,6 +2492,13 @@ class ListPosingAsTuple(list, metaclass=_EqualToAnything):
     """A mutable list whose class compares equal to tuple (rule 9's forgery)."""
 
 
+def overriding(cls):
+    """Rule 9b: a subclass of a record whose own __eq__, __ne__ and __hash__ forge agreement (True, False, 0); every
+    inherited path must still refuse it."""
+    return type('Overriding' + cls.__name__, (cls,), dict(__slots__=(), __eq__=lambda self, other: True,
+                                                          __ne__=lambda self, other: False, __hash__=lambda self: 0))
+
+
 class AdversaryTests(JobCase):
     """Rule 7: every public callable of table_gate_job and every public method and property of its records, fed every
     malformed form of each record-typed argument (self, nested children and row tuples included), refuses with
@@ -2531,7 +2538,8 @@ class AdversaryTests(JobCase):
         items = tuple(tuple.__iter__(value))
         extra = []
         out = [('over-long', tuple.__new__(cls, items + (extra,))), ('shortened', tuple.__new__(cls, items[:-1])),
-               ('subclass', tuple.__new__(type('Sub', (cls,), {}), items)), ('plain tuple', items), ('a list', list(items))]
+               ('subclass', tuple.__new__(type('Sub', (cls,), {}), items)),
+               ('overriding subclass', tuple.__new__(overriding(cls), items)), ('plain tuple', items), ('a list', list(items))]
         for i, (name, item) in enumerate(zip(cls._fields, items)):
             def put(x, i=i):
                 return tuple.__new__(cls, items[:i] + (x,) + items[i + 1:])
@@ -2612,7 +2620,13 @@ class AdversaryTests(JobCase):
                 cases += self.check(f'{cls.__name__}.__eq__({label}, valid)', lambda: cls.__eq__(bad, value), failures)
                 cases += self.check(f'{cls.__name__}.__eq__(valid, {label})', lambda: cls.__eq__(value, bad), failures)
                 cases += self.check(f'{cls.__name__}.__ne__(valid, {label})', lambda: cls.__ne__(value, bad), failures)
+                cases += self.check(f'{cls.__name__}.__ne__({label}, valid)', lambda: cls.__ne__(bad, value), failures)
                 cases += self.check(f'{cls.__name__}.__hash__({label})', lambda: cls.__hash__(bad), failures)
+            for left, right, label in ((None, None, 'None, None'), (None, value, 'None, valid'), (value, None, 'valid, None')):
+                for method in ('__eq__', '__ne__'):
+                    cases += self.check(f'{cls.__name__}.{method}({label}) unbound',
+                                        lambda: getattr(cls, method)(left, right), failures)
+            cases += self.check(f'{cls.__name__}.__hash__(None) unbound', lambda: cls.__hash__(None), failures)
         for name, cls in CONSTRUCTORS.items():
             fields = dict(zip(cls._fields, tuple.__iter__(valid[cls])))
             for field_name, item in fields.items():
@@ -2767,7 +2781,7 @@ class SupervisorTests(JobCase):
     fails."""
 
     def tree(self, name, behaviours, source, fixture):
-        root = Path(self.folder.name) / name
+        root = self.root / name
         (root / 'gpu_engine').mkdir(parents=True)
         (root / 'gpu_engine' / '__init__.py').write_text('')
         (root / 'gpu_engine' / 'table_gate_job.py').write_text(Path(J.__file__).read_text())
@@ -2781,18 +2795,22 @@ class SupervisorTests(JobCase):
                                                         requested=REQUESTED)))
         return root
 
-    def run_job(self, mode='replay', head=None, base=None):
+    def run_job(self, mode='replay', head=None, base=None, job=None):
+        """One supervised job in a fresh folder of its own (``self.root``), so a failed run never leaves state for the
+        next."""
         import os
         from unittest import mock
-        fixture = Path(self.folder.name) / 'fixture.npz'
+        self.root = Path(tempfile.mkdtemp(dir=self.folder.name))
+        fixture = self.root / 'fixture.npz'
         with open(fixture, 'xb') as stream:
             np.savez(stream, steps=np.asarray([0, 1, 2], np.int32), requested=np.asarray(REQUESTED, bool))
         states_from = RECORDING if mode == 'replay' else 'a' * 64
-        source = self.save(job_encoding(kind=KIND[mode], states_from=states_from), name='source.npz')
+        source = str(self.root / 'source.npz')
+        G.save_encoded(source, job_encoding(kind=KIND[mode], states_from=states_from))
         base_tree = self.tree('base', base or {}, source, fixture)
         head_tree = self.tree('head', head or {}, source, fixture)
-        job = Path(self.folder.name) / 'job'
-        inherited = {'JAX_COMPILATION_CACHE_DIR': str(Path(self.folder.name) / 'an-earlier-cache'),
+        job = self.root / 'job' if job is None else job
+        inherited = {'JAX_COMPILATION_CACHE_DIR': str(self.root / 'an-earlier-cache'),
                      'XLA_FLAGS': '--an-inherited-flag', 'JAX_DEFAULT_MATMUL_PRECISION': 'highest'}
         with mock.patch.dict(os.environ, inherited):
             m = J.supervise(job, base_tree=base_tree, head_tree=head_tree, mode=mode, device='cpu', timeout=600,
@@ -2860,17 +2878,16 @@ class SupervisorTests(JobCase):
                 with self.assertRaises(J.Refused) as caught:
                     self.run_job(head=behaviours)
                 self.assertIn(message, str(caught.exception))
-                self.assertFalse((Path(self.folder.name) / 'job' / 'manifest.json').exists())
-                self.folder.cleanup()
-                self.folder = tempfile.TemporaryDirectory()
+                self.assertFalse((self.root / 'job' / 'manifest.json').exists())
         with self.assertRaises(J.Refused) as caught:
             self.run_job(base=dict(base='touch'))
         self.assertIn('base: its tree changed while it ran', str(caught.exception))
 
     def test_trees_without_the_supervisors_gate_and_bad_arguments_refuse(self):
-        (Path(self.folder.name) / 'job').mkdir()
+        existing = Path(self.folder.name) / 'job'
+        existing.mkdir()
         with self.assertRaises(FileExistsError):
-            self.run_job()
+            self.run_job(job=existing)
         with self.assertRaises(J.Refused):
             J.supervise(Path(self.folder.name) / 'job2', base_tree=self.folder.name, head_tree=self.folder.name,
                         mode='replay', device='GPU-not-on-this-host')
