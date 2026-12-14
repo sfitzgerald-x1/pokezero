@@ -192,6 +192,8 @@ class WrappedStartupVocabulary(unittest.TestCase):
                     expected_metadata_sha256=hashlib.sha256(mp.read_bytes()).hexdigest(),
                     set_source=DEC_SET_SOURCE,mechanics_revision=ENGINE_MECHANICS_REVISION)
                 with patch('subprocess.check_output',side_effect=[contract.showdown_revision+'\n','']),\
+                        patch('pokezero.local_showdown.checkout_simulator_revision',
+                              return_value=contract.showdown_revision),\
                         patch.object(randbat,'load_gen3_randbat_source_cached',autospec=True,return_value=source),\
                         patch.object(dex,'load_showdown_dex_cached',autospec=True,return_value=object()),\
                         patch.object(public_belief,'compile_source',autospec=True,return_value=object()),\

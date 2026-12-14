@@ -60,8 +60,9 @@ class ProviderTests(unittest.TestCase):
         # without changing either side's original IV/EV recipe or source axis.
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import mechanics_revision,set_source
-        f=self.f;root,start,history,static=f.fixture(own_level=79,all_own_levels=all_own_levels)
-        stack.enter_context(f.lineage_patch())
+        f=self.f
+        stack.enter_context(f.lineage_patch())   # active while the shared fixture builds its public root, too
+        root,start,history,static=f.fixture(own_level=79,all_own_levels=all_own_levels)
         stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no Native/simulator')))
         stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=f.source))
         stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=f.catalog.dex))

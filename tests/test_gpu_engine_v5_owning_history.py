@@ -177,6 +177,9 @@ class OwningHistoryTests(unittest.TestCase):
             self.checked(stack,session,record_s,runtime)
             stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no simulator')))
             stack.enter_context(patch('subprocess.run',side_effect=AssertionError('no runtime')))
+            # The authored root has no git process; it stands at the contract's revision.
+            stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
+                                      return_value=contract.showdown_revision))
             stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=source))
             stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=self.catalog.dex))
             history=h.capture(session,row=0,owner=0)

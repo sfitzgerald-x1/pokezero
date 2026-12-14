@@ -144,6 +144,7 @@ def python_state(*, spite=False, self_moves=True, stop=None):
     from pokezero.own_moves import own_move_states, pressure_species
     f = fixture()
     lines, final = history(spite=spite, stop=stop)
+    # The fixture's dex and wire are the default (champion) simulator's, so its replay is bound to that revision.
     state = s.normalize_for_player(s.parse_showdown_replay(list(lines), battle_id='self-moves-fixture'), player_id='p1',
         configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'], simulator_revision=APRIL)
     if self_moves:
