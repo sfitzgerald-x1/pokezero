@@ -187,14 +187,16 @@ def move_classes(signature: Mapping) -> list[str]:
         out.append('pressure:target')
     else:
         out.append(f'pressure:none({target})')
-    if 'nonGhostTarget' in facts:
+    if 'nonGhostTarget' in facts or ('onModifyMove' in signature['handlers'] and 'retarget' in found):
         out.append('target:dynamic')
     if flags.get('charge'):
         out.append('request:charge')
     self_vol = (facts.get('self') or {}).get('volatileStatus') if isinstance(facts.get('self'), dict) else None
     if self_vol == 'mustrecharge':
         out.append('request:recharge')
-    if 'lock_move' in found and not flags.get('charge') and self_vol != 'mustrecharge':
+    lockers = 'condition.onLockMove' in signature['handlers'] or any(
+        row and 'onLockMove' in row['handlers'] for row in signature['volatiles'].values())
+    if lockers and not flags.get('charge') and self_vol != 'mustrecharge':
         out.append('request:locked')
     if facts.get('forceSwitch'):
         out.append('exit:force')
@@ -214,8 +216,8 @@ def move_classes(signature: Mapping) -> list[str]:
         out.append('interrupt:faint')
     if facts.get('recoil') or facts.get('hasCrashDamage'):
         out.append('interrupt:recoil')
-    if 'random_move' in found:
-        out.append('random')
+    if 'random_move' in found and 'use_move' in found:
+        out.append('caller:random')
     if not signature['handlers'] and len(out) == 1:
         out.append('plain')
     return out
