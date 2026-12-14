@@ -415,6 +415,113 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "Perish replacement",
+   "firing_step": 4
+  },
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "third-Pokemon cleanup",
+   "firing_step": 5
+  }
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "perishsong"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "perishsong"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "INTERRUPT_RESIDUAL_POISON/PERISHSONG",
+   "context": "perishsong",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 1,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 6,
+   "side": 0,
+   "physical": 1,
+   "move": "seismictoss"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 6,
+   "side": 0,
+   "physical": 1,
+   "move": "seismictoss"
+  }
  ]
 }

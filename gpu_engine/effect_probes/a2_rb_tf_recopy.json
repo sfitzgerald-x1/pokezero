@@ -402,5 +402,159 @@
  ],
  "a2_semantic_keys": [
   "OWN_TRANSFORM_PP_CLAMP_REVERT"
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "OWN_TRANSFORM_ONCE",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "OWN_TRANSFORM_RECOPY",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "pressure",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "pressure",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 1,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 1,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 1,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 1,
+   "move": "protect"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 1,
+   "move": "protect"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 1,
+   "move": "protect"
+  },
+  {
+   "branch": "REENTRY",
+   "context": "pressure",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  }
  ]
 }

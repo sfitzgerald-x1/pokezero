@@ -446,7 +446,28 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "repeated hazard-KO replacement chain",
+   "firing_step": 8
+  },
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "source return, ordinary, holder seat 1",
+   "firing_step": 9
+  },
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "non-immobilising draw control",
+   "case_id": "cant=1",
+   "firing_step": 10
+  },
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "immobilisation consequence",
+   "case_id": "cant=0",
+   "firing_step": 10
+  }
  ],
  "a2_guard_keys": [
   {
@@ -490,12 +511,28 @@
    "move": "spikes"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
    "branch": "MOVE_COST_TARGET",
    "context": "plain",
    "firing_step": 4,
    "side": 1,
    "physical": 0,
    "move": "drillpeck"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "surf"
   },
   {
    "branch": "MOVE_COST_TARGET",
@@ -544,6 +581,14 @@
    "side": 0,
    "physical": 1,
    "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 10,
+   "side": 0,
+   "physical": 1,
+   "move": "softboiled"
   },
   {
    "branch": "MOVE_COST_SELF",

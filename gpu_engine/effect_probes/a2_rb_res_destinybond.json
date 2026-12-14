@@ -401,5 +401,127 @@
    "venusaur-1-variant-2"
   ]
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "MOVE_COST_MUSTPRESSURE",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "sludgebomb"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "sludgebomb"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "destinybond"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "destinybond"
+  },
+  {
+   "branch": "INTERRUPT_RECOIL/DESTINYBOND",
+   "context": "destinybond",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 6,
+   "side": 1,
+   "physical": 1,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 6,
+   "side": 1,
+   "physical": 1,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 6,
+   "side": 0,
+   "physical": 1,
+   "move": "surf"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 6,
+   "side": 0,
+   "physical": 1,
+   "move": "surf"
+  }
+ ]
 }

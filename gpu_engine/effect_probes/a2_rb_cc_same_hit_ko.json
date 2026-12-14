@@ -407,7 +407,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "source faint: same-hit Cute Charm KO",
+   "firing_step": 2
+  }
  ],
  "a2_guard_keys": [
   {
@@ -457,6 +461,14 @@
    "side": 0,
    "physical": 0,
    "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 3,
+   "move": "surf"
   },
   {
    "branch": "MOVE_COST_TARGET",

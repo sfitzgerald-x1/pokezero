@@ -401,5 +401,103 @@
    "venusaur-1-variant-2"
   ]
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "meanlook"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "meanlook"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "CURSE_NONGHOST",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "perishsong"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "perishsong"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 1,
+   "move": "softboiled"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 1,
+   "move": "softboiled"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 1,
+   "move": "softboiled"
+  },
+  {
+   "branch": "INTERRUPT_RESIDUAL_POISON/PERISHSONG",
+   "context": "perishsong",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 1,
+   "move": null
+  }
+ ]
 }

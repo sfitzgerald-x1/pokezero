@@ -413,5 +413,111 @@
    "venusaur-1-variant-2"
   ]
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "rockslide"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "rockslide"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "seismictoss"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "seismictoss"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 2,
+   "move": "wrap"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 2,
+   "move": "wrap"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 2,
+   "move": "encore"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 2,
+   "move": "encore"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 6,
+   "side": 1,
+   "physical": 2,
+   "move": "rest"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 6,
+   "side": 1,
+   "physical": 2,
+   "move": "rest"
+  },
+  {
+   "branch": "INTERRUPT_RESIDUAL_POISON/WRAP",
+   "context": "wrap",
+   "firing_step": 7,
+   "side": 0,
+   "physical": 0,
+   "move": "rockslide"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 7,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 7,
+   "side": 1,
+   "physical": 2,
+   "move": null
+  }
+ ]
 }

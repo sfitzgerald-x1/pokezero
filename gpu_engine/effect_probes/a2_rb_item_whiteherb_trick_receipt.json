@@ -391,5 +391,87 @@
  ],
  "a2_semantic_keys": [
   "ITEM_WHITEHERB_TRICK_RECEIPT"
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "trick"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "pressure",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "trick"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 1,
+   "move": "icebeam"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 1,
+   "move": "icebeam"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "return"
+  },
+  {
+   "branch": "MOVE_COST_RETURN",
+   "context": "pressure",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "return"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "shadowball"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "pressure",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "shadowball"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  }
  ]
 }

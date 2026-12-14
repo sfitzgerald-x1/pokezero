@@ -395,5 +395,111 @@
  ],
  "a2_semantic_keys": [
   "ITEM_KNOCKOFF_STRIP_DRAGIN"
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "knockoff"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "knockoff"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "trick"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "trick"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "surf"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "surf"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 1,
+   "move": "whirlwind"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 1,
+   "move": "whirlwind"
+  },
+  {
+   "branch": "DRAG_ORDINARY",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 1,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 1,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "return"
+  },
+  {
+   "branch": "MOVE_COST_RETURN",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "return"
+  }
  ]
 }

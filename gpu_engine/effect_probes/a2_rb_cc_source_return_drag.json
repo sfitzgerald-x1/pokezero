@@ -420,7 +420,23 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "source return, drag, holder seat 1",
+   "firing_step": 4
+  },
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "non-immobilising draw control",
+   "case_id": "cant=1",
+   "firing_step": 5
+  },
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "immobilisation consequence",
+   "case_id": "cant=0",
+   "firing_step": 5
+  }
  ],
  "a2_guard_keys": [
   {
@@ -464,12 +480,28 @@
    "move": "spikes"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
    "branch": "MOVE_COST_TARGET",
    "context": "plain",
    "firing_step": 2,
    "side": 1,
    "physical": 0,
    "move": "drillpeck"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "whirlwind"
   },
   {
    "branch": "MOVE_COST_TARGET",

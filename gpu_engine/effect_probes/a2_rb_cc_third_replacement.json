@@ -408,7 +408,16 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "third-replacement negative",
+   "firing_step": 4
+  },
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "third-Pokemon cleanup",
+   "firing_step": 4
+  }
  ],
  "a2_guard_keys": [
   {
@@ -452,6 +461,14 @@
    "move": "spikes"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
    "branch": "MOVE_COST_TARGET",
    "context": "plain",
    "firing_step": 2,
@@ -474,6 +491,14 @@
    "side": 1,
    "physical": 0,
    "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 2,
+   "move": "seismictoss"
   },
   {
    "branch": "MOVE_COST_TARGET",

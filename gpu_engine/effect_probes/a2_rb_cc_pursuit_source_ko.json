@@ -410,7 +410,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "delayed cleanup: Pursuit",
+   "firing_step": 3
+  }
  ],
  "a2_guard_keys": [
   {
@@ -454,12 +458,28 @@
    "move": "pursuit"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "toxic"
+  },
+  {
    "branch": "MOVE_COST_TARGET",
    "context": "plain",
    "firing_step": 2,
    "side": 1,
    "physical": 0,
    "move": "toxic"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "rockslide"
   },
   {
    "branch": "MOVE_COST_TARGET",
@@ -478,12 +498,28 @@
    "move": "pursuit"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 3,
+   "move": "surf"
+  },
+  {
    "branch": "MOVE_COST_TARGET",
    "context": "plain",
    "firing_step": 4,
    "side": 1,
    "physical": 3,
    "move": "surf"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "earthquake"
   },
   {
    "branch": "MOVE_COST_TARGET",

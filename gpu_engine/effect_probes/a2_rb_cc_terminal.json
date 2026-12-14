@@ -440,6 +440,260 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "delayed cleanup: terminal",
+   "firing_step": 13
+  }
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "explosion"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "explosion"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "explosion"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "explosion"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "explosion"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": "explosion"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 1,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 2,
+   "move": "explosion"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 2,
+   "move": "explosion"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 2,
+   "move": "explosion"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 2,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 7,
+   "side": 1,
+   "physical": 3,
+   "move": "explosion"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 7,
+   "side": 1,
+   "physical": 3,
+   "move": "explosion"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 7,
+   "side": 1,
+   "physical": 3,
+   "move": "explosion"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 7,
+   "side": 1,
+   "physical": 3,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 9,
+   "side": 1,
+   "physical": 4,
+   "move": "explosion"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 9,
+   "side": 1,
+   "physical": 4,
+   "move": "explosion"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 9,
+   "side": 1,
+   "physical": 4,
+   "move": "explosion"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 9,
+   "side": 1,
+   "physical": 4,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 11,
+   "side": 1,
+   "physical": 5,
+   "move": "softboiled"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 11,
+   "side": 1,
+   "physical": 5,
+   "move": "softboiled"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 11,
+   "side": 1,
+   "physical": 5,
+   "move": "softboiled"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 12,
+   "side": 1,
+   "physical": 5,
+   "move": "return"
+  },
+  {
+   "branch": "MOVE_COST_RETURN",
+   "context": "plain",
+   "firing_step": 12,
+   "side": 1,
+   "physical": 5,
+   "move": "return"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 12,
+   "side": 0,
+   "physical": 2,
+   "move": "crosschop"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 12,
+   "side": 0,
+   "physical": 2,
+   "move": "crosschop"
+  }
  ]
 }

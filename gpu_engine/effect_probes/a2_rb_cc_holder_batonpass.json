@@ -399,7 +399,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "holder Baton Pass",
+   "firing_step": 2
+  }
  ],
  "a2_guard_keys": [
   {
@@ -435,6 +439,14 @@
    "move": "seismictoss"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "batonpass"
+  },
+  {
    "branch": "SELF_EXIT_BATONPASS",
    "context": "plain",
    "firing_step": 2,
@@ -443,12 +455,28 @@
    "move": "batonpass"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "protect"
+  },
+  {
    "branch": "MOVE_COST_SELF",
    "context": "plain",
    "firing_step": 4,
    "side": 1,
    "physical": 0,
    "move": "protect"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 1,
+   "move": "crosschop"
   },
   {
    "branch": "MOVE_COST_TARGET",

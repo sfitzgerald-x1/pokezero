@@ -403,5 +403,111 @@
  ],
  "a2_semantic_keys": [
   "OWN_TRANSFORM_PP_CLAMP_REVERT"
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "OWN_TRANSFORM_ONCE",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "CURSE_NONGHOST",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "CURSE_NONGHOST",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "bodyslam"
+  },
+  {
+   "branch": "REENTRY",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  }
  ]
 }

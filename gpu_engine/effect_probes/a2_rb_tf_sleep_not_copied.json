@@ -403,5 +403,127 @@
  ],
  "a2_semantic_keys": [
   "TRANSFORM_NOT_COPIED_SLEEP_TURNS"
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "psychic"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "pressure",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "psychic"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "OWN_TRANSFORM_ONCE",
+   "context": "pressure",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "transform"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "pressure",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "pressure",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "pressure",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  }
  ]
 }

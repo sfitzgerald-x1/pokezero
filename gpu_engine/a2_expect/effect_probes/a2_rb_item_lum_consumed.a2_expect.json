@@ -1,0 +1,348 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_item_lum_consumed",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "salamence-1-variant-1",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6",
+   "snorlax-1-variant-1",
+   "metagross-2-variant-4"
+  ],
+  [
+   "zapdos-2-variant-7",
+   "skarmory-2-variant-2",
+   "machamp-1-variant-2",
+   "blissey-1-variant-1",
+   "sableye-1-variant-1",
+   "granbull-3-variant-7"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "lumberry",
+   "citation": "step 1: |-enditem|p1a: Salamence|Lum Berry|[eat] ; data/items.ts:3557-3577 (Lum Berry: eaten at once to cure a status), sim/pokemon.ts:1791-1833 (eatItem: the item is gone, itemKnockedOff untouched)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

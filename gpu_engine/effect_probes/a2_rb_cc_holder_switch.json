@@ -404,7 +404,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "holder switch-out",
+   "firing_step": 2
+  }
  ],
  "a2_guard_keys": [
   {
@@ -440,12 +444,28 @@
    "move": "drillpeck"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "wish"
+  },
+  {
    "branch": "MOVE_COST_SELF",
    "context": "plain",
    "firing_step": 2,
    "side": 1,
    "physical": 0,
    "move": "wish"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "protect"
   },
   {
    "branch": "MOVE_COST_SELF",

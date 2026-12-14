@@ -419,7 +419,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "A1_CUTECHARM_SOURCE"
+  {
+   "id": "A1_CUTECHARM_SOURCE",
+   "obligation": "end-of-turn replacement",
+   "firing_step": 5
+  }
  ],
  "a2_guard_keys": [
   {
@@ -463,12 +467,28 @@
    "move": "toxic"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
    "branch": "MOVE_COST_TARGET",
    "context": "plain",
    "firing_step": 2,
    "side": 1,
    "physical": 0,
    "move": "drillpeck"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
   },
   {
    "branch": "MOVE_COST_MUSTPRESSURE",
@@ -501,6 +521,14 @@
    "side": 1,
    "physical": 0,
    "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 7,
+   "side": 0,
+   "physical": 3,
+   "move": "surf"
   },
   {
    "branch": "MOVE_COST_TARGET",
