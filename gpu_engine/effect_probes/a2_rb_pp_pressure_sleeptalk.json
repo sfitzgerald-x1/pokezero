@@ -388,9 +388,5 @@
    "context": "pressure"
   }
  ],
- "a2_semantic_keys": [],
- "a2_status": {
-  "legality": "pending",
-  "simulator_exact": "pending"
- }
+ "a2_semantic_keys": []
 }
