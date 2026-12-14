@@ -414,6 +414,12 @@ def main(argv=None):
                    help='development only: run although the readers are not bound to the recipe set source (B fails)')
     a = p.parse_args(argv)
     import jax
+    # Every Showdown root variable names the run's registered December checkout, for this process and every child:
+    # a path-keyed cache or an environment default can never select another checkout (the pod's default
+    # POKEZERO_SHOWDOWN_ROOT is the April checkout).
+    root_env = {name: os.environ.get(name) for name in ('POKEZERO_SHOWDOWN_ROOT', 'POKEZERO_ENGINE_SHOWDOWN_ROOT')}
+    for name in root_env:
+        os.environ[name] = a.showdown_root
     jax.config.update('jax_enable_x64', False)
     jax.config.update('jax_default_matmul_precision', 'highest')
     if a.execution == 'eager':
@@ -518,6 +524,18 @@ def main(argv=None):
         if dataclasses.is_dataclass(value):
             return {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
         return dict(vars(value))
+    # The dex root P actually reads: its env's resolved Showdown root, which must be the run's registered checkout.
+    from pokezero.local_showdown import checkout_simulator_revision as _rev
+    p_root = None if probe.backend is None else str(probe.backend.env.config.resolved_showdown_root())
+    dex_root = dict(p_resolved_root=p_root, p_head=None if p_root is None else _rev(p_root),
+                    expected_root=str(Path(a.showdown_root).resolve()), environment_before=root_env,
+                    instrumentation='env.config.resolved_showdown_root (until the Python view records its dex root)')
+    dex_root['ok'] = p_root == dex_root['expected_root'] and dex_root['p_head'] == reg.SHOWDOWN_REVISION
+    if not dex_root['ok']:
+        print('REFUSE_DEX_ROOT ' + json.dumps(dex_root), file=sys.stderr)
+        (out / 'run.json').write_text(json.dumps(dict(schema=reg.SCHEMA_RUN, kind=reg.DIAGNOSTIC, real_wire=True,
+            refusal=dict(name='REFUSE_DEX_ROOT', record=dex_root), games=[]), indent=1, sort_keys=True))
+        return 6
     reader_masks = dict(W=_masks(readers.catalog.masks),
                         P=None if probe.backend is None else _masks(probe.backend.env.config.feature_masks),
                         contract=dict(readers.contract.encoder_masks(), self_moves=readers.contract.self_moves,
@@ -559,6 +577,7 @@ def main(argv=None):
                                            set_source_root=readers.recipe.get('set_source_root'),
                                            mechanics_root=a.showdown_root),
                   showdown_revision=revision, format_id=reg.FORMAT_ID, recipe=recipe, node=node_identity,
+                  dex_root=dex_root,
                   belief_set_source_hash=readers.contract.belief_set_source_hash,
                   contract_showdown_revision=getattr(readers.contract, 'showdown_revision', None),
                   catalog_simulator_revision=readers.catalog.moves.device.pressure_rule.simulator_revision,
