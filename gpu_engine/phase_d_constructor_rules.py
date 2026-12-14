@@ -132,13 +132,15 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
                     and abilities.foe_has_pressure()):
                 # Sleep Talk pays Pressure's extra PP for its called foe-targeted move where the registry says the caller pays.
                 if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
-                if replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk").pressure_extra_pp=='pp_bearing_caller':
+                if replay_rules_of(simulator_revision,
+                        needed_for="Pressure's PP charge on Sleep Talk").pressure_extra_pp=='pp_bearing_caller':
                     if active.get(owner)!=identity or 'sleeptalk' not in value:
                         ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
                     value['sleeptalk']=max(0,value['sleeptalk']-1)
                 continue
             if move=='struggle' or caller in _CALLER_MOVES|{'sleeptalk','lockedmove'}:continue
-            if caller is not None:
+            # A Pursuit hitting a switching foe (`[from] Pursuit`) is the Pokemon's own paid Pursuit use, Pressure included.
+            if caller is not None and not (caller=='pursuit' and move=='pursuit'):
                 ledger[identity]='OWN_PP_MOVE_COST_UNAVAILABLE';continue
             if active.get(owner)!=identity or move not in value:
                 ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue

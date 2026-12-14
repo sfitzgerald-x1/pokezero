@@ -1,7 +1,9 @@
 // Plays short Gen 3 custom-game battles on one Showdown checkout and prints each side's channel and requests.
 // The full log keeps |split| blocks; the reader takes each side's channel from it.
 // Usage: node replay_rule_part1_battles.cjs <showdown root> <scenario> <count>
-// Scenarios: sleep_talk_pressure, encore_target_acted, encore_target_queued. Every battle uses a fresh default seed.
+// Scenarios: sleep_talk_pressure, encore_target_acted, encore_target_queued, retransform_switch, retransform_faint.
+// Every battle uses a fresh default seed. Each recorded request also carries the simulator's own state of p1's team
+// (`internal`: each member's move slots and base move slots), for checks no request can show.
 'use strict';
 const path = require('node:path');
 const {Battle} = require(path.join(process.argv[2], 'dist/sim/battle.js'));
@@ -19,7 +21,7 @@ const SCENARIOS = {
       mon('Blissey', 'Natural Cure', ['Splash']), mon('Wobbuffet', 'Shadow Tag', ['Splash']),
       mon('Lapras', 'Water Absorb', ['Splash']), mon('Lanturn', 'Volt Absorb', ['Splash'])],
     p2: [mon('Dusclops', 'Pressure', ['Spore', 'Roar', 'Splash'])],
-    turns: [['move 2', 'move 1'], ['move 1', 'move 2'], ['switch 2', 'move 3']],
+    turns: [['move 2', 'move 1'], ['move 1', 'move 2'], ['switch Snorlax', 'move 3']],
   },
   // The target (p2 Jolteon) moves first, then p1 Clefable's Encore starts: the target had already acted.
   encore_target_acted: {
@@ -33,7 +35,28 @@ const SCENARIOS = {
     p2: [mon('Clefable', 'Magic Guard', ['Splash'])],
     turns: [['move 2', 'move 1'], ['move 1', 'move 1'], ...Array(11).fill(['move 2', 'move 1'])],
   },
+  // p1 Ditto Transforms into p2's untransformed Ditto (Splash, Transform), then uses the COPIED Transform on it again,
+  // uses a copied Splash, switches out and back in: its request on return shows its real Transform PP.
+  retransform_switch: {
+    p1: [mon('Ditto', 'Limber', ['Transform']), mon('Chansey', 'Natural Cure', ['Splash']),
+      mon('Blissey', 'Natural Cure', ['Splash']), mon('Wobbuffet', 'Shadow Tag', ['Splash']),
+      mon('Lapras', 'Water Absorb', ['Splash']), mon('Lanturn', 'Volt Absorb', ['Splash'])],
+    p2: [mon('Ditto', 'Limber', ['Splash', 'Transform'])],
+    turns: [['move 1', 'move 1'], ['move 2', 'move 1'], ['move 1', 'move 1'], ['switch 2', 'move 1'], ['switch 2', 'move 1']],
+  },
+  // As above to the copied Splash, then p2 brings in Snorlax, whose Explosion makes the transformed Ditto faint.
+  retransform_faint: {
+    p1: [mon('Ditto', 'Limber', ['Transform']), mon('Chansey', 'Natural Cure', ['Splash']),
+      mon('Blissey', 'Natural Cure', ['Splash']), mon('Wobbuffet', 'Shadow Tag', ['Splash']),
+      mon('Lapras', 'Water Absorb', ['Splash']), mon('Lanturn', 'Volt Absorb', ['Splash'])],
+    p2: [mon('Ditto', 'Limber', ['Splash', 'Transform']), mon('Snorlax', 'Thick Fat', ['Explosion'])],
+    turns: [['move 1', 'move 1'], ['move 2', 'move 1'], ['move 1', 'switch 2'], ['move 1', 'move 1']],
+  },
 };
+
+const internal = battle => battle.p1.pokemon.map(p => ({species: p.species.name, transformed: !!p.transformed, fainted: !!p.fainted,
+  moveSlots: p.moveSlots.map(m => ({id: m.id, pp: m.pp, maxpp: m.maxpp})),
+  baseMoveSlots: p.baseMoveSlots.map(m => ({id: m.id, pp: m.pp, maxpp: m.maxpp}))}));
 
 const spec = SCENARIOS[scenario];
 if (!spec || !(count > 0)) throw new Error(`unknown scenario ${scenario} or count ${process.argv[4]}`);
@@ -47,7 +70,8 @@ for (let n = 0; n < count; n++) {
   const record = () => {
     for (const side of ['p1', 'p2']) {
       const request = battle[side].activeRequest;
-      if (request && !request.wait) requests[side].push({at: battle.log.length, request: JSON.parse(JSON.stringify(request))});
+      if (request && !request.wait) requests[side].push({at: battle.log.length, request: JSON.parse(JSON.stringify(request)),
+        internal: side === 'p1' ? internal(battle) : undefined});
     }
   };
   record();
