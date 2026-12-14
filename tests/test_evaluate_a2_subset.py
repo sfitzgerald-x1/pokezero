@@ -1074,7 +1074,7 @@ class EvaluatorTests(unittest.TestCase):
         def q(m):
             def both(fx):fx.runs['clean']['meta']['qualifying'] = True;m(fx)
             return both
-        self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check=consumed(complete=False))), 'REFUSE_CONSUMED_CHECK')
+        self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check=consumed(complete=False))), 'REFUSE_CONSUMED_INCOMPLETE')
         self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check=consumed(development_only=True))), 'development_only')
         def short(fx):fx.runs['clean']['meta']['consumed_check']['segments']['bridge']['checked_count'] = 29
         self.assert_refuses(q(short), 'checked 29')
@@ -1083,6 +1083,7 @@ class EvaluatorTests(unittest.TestCase):
         def no_seg(fx):fx.runs['clean']['meta']['consumed_check']['segments'].pop('bridge')
         self.assert_refuses(q(no_seg), 'no bridge segment')
         self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].pop('consumed_check'))   # TRIAL: labelled
+        self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check='NOT_RUN')), 'NOT_RUN')
 
     def test_law3_runs_need_the_prior_commit(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3), 'aea3a15f3')
