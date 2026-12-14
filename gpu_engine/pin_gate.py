@@ -1579,7 +1579,8 @@ def run_directed_scenarios(
     otherwise its status is DIRECTED_TRIGGER_NOT_OBSERVED, a harness error. Equal-Speed ties are counted from
     Showdown's chance audit, as random play counts them. Each diverging case is recorded individually (scenario,
     case, seed) and every mismatch count is reconciled with those records. Every case also leaves one case record
-    (scenario, case, seed, cause or check group, final status, the detector's triggers and its equal-Speed orders):
+    (scenario, case, seed, cause or check group, final status, the detector's triggers and its equal-Speed orders,
+    drag entry ties split by order):
     the witnessed verdict counts a directed hit only from these records.
     """
     from gpu_engine import effect_probe as probe
@@ -1652,7 +1653,7 @@ def run_directed_scenarios(
 
             detected_cases: list[dict] = []
             for index, rec in enumerate(cases):
-                case_orders = empty_order_counts()
+                case_orders = dict(empty_order_counts(), drag_p1_first=0, drag_p2_first=0)
                 if initial_by_case[index] in (0, 1):
                     case_orders['p1_first' if initial_by_case[index] == 0 else 'p2_first'] += 1
                 st = rec.get('status')
@@ -1707,6 +1708,8 @@ def run_directed_scenarios(
                         if role == 'drag_entry_tie':
                             order_counts['phazing_drag_ties'] += 1
                         case_orders['p1_first' if raw == 0 else 'p2_first'] += 1
+                        if role == 'drag_entry_tie':
+                            case_orders['drag_p1_first' if raw == 0 else 'drag_p2_first'] += 1
                         triggers['equal_speed_switch_in'] += 1
                         eq_ties_in_scenario += 1
                 case_records.append(dict(

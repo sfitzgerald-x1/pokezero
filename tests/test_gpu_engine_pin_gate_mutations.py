@@ -111,6 +111,15 @@ ROWS = (
      '        if settings[key] != value:\n',
      '        if False:\n',
      TW + 'test_mode_and_caps_are_registered_and_bound'),
+    ('witnessed verdict does not require drag ties in both orders', W,
+     "REQUIRED_TIE_ORDERS = ('p1_first', 'p2_first', 'ordinary_p1_first', 'ordinary_p2_first', 'drag_p1_first',\n"
+     "                       'drag_p2_first')\n",
+     "REQUIRED_TIE_ORDERS = ('p1_first', 'p2_first', 'ordinary_p1_first', 'ordinary_p2_first')\n",
+     TW + 'test_drag_ties_required_in_both_orders'),
+    ('witnessed verdict counts unobserved random firings toward a directed-only floor', W,
+     "        q = dirx['triggers'][c] + (rand['observed_firings'][c] if rule == 'observed' else 0)\n",
+     "        q = dirx['triggers'][c] + rand['triggers'][c]\n",
+     TW + 'test_a_directed_only_cause_needs_twenty_observed_directed_cases'),
 )
 
 _MUTATION_TEXT = r'''

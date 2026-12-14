@@ -39,7 +39,7 @@ def make_row(game, *, status='MATCHED_TERMINAL', ties=(1, 1), drag=(0, 0), obser
         firings.append(dict(cause='equal_speed_switch_in', step=2, count=eq, observed=bool(fields), fields=fields))
     for c, n in (extra or {}).items():
         triggers[c] += n
-        fields = [gate.CONSEQUENTIAL_FIELDS[c][0]] if observed else []
+        fields = [gate.CONSEQUENTIAL_FIELDS[c][0]] if observed and gate.CONSEQUENTIAL_FIELDS[c] else []
         firings.append(dict(cause=c, step=5, count=n, observed=bool(fields), fields=fields))
     return dict(
         game_id=game, status=status, ordinary_turns=40, request_steps=48, attributed_cause=cause,
@@ -51,12 +51,13 @@ def make_row(game, *, status='MATCHED_TERMINAL', ties=(1, 1), drag=(0, 0), obser
     )
 
 
-def make_case(scenario, i, *, cause=None, check=None, status='EXACT', detected=True, orders=(0, 0)):
+def make_case(scenario, i, *, cause=None, check=None, status='EXACT', detected=True, orders=(0, 0), drag=(0, 0)):
     det = {c: 0 for c in gate.CAUSE_IDS}
     if cause is not None and cause != 'equal_speed_switch_in' and detected:
         det[cause] = 1
     return dict(scenario=scenario, case=f'k={i}', seed=[1, 2, 3, i], cause=cause, check=check, status=status,
-                detected=det, orders=dict(gate.empty_order_counts(), p1_first=orders[0], p2_first=orders[1]))
+                detected=det, orders=dict(gate.empty_order_counts(), p1_first=orders[0], p2_first=orders[1],
+                                          drag_p1_first=drag[0], drag_p2_first=drag[1]))
 
 
 def directed_totals(records, divergences=()):
@@ -67,22 +68,25 @@ def directed_totals(records, divergences=()):
     status = {}
     for r in records:
         status[r['status']] = status.get(r['status'], 0) + 1
-        for k, v in r['orders'].items():
-            orders[k] += v
-            triggers['equal_speed_switch_in'] += v
+        for k in orders:
+            orders[k] += r['orders'][k]
+        triggers['equal_speed_switch_in'] += r['orders']['p1_first'] + r['orders']['p2_first']
         if r['cause'] not in (None, 'equal_speed_switch_in'):
             triggers[r['cause']] += 1
         if r['status'] in gate.DIRECTED_MISMATCH_STATUSES and r['cause'] is not None:
             mm[r['cause']] += 1
     return dict(case_records=list(records), directed_first_divergences=list(divergences), triggers=triggers,
                 mismatches_by_cause=mm, order_counts=orders, status_counts=status, total_cases=len(records),
-                harness_errors=0, skips=0, additional_directed_checks={})
+                harness_errors=sum(r['status'] in gate.DIRECTED_HARNESS_ERROR_STATUSES for r in records), skips=0,
+                additional_directed_checks={})
 
 
 def clean_directed():
     records = [make_case(f'pin_{c}', i, cause=c) for c in DIRECTED_CAUSES for i in range(24)]
     records += [make_case('pin_eqspeed', i, cause='equal_speed_switch_in', orders=(i % 2, 1 - i % 2))
                 for i in range(8)]
+    records += [make_case('pin_drag', 0, cause='equal_speed_switch_in', orders=(1, 0), drag=(1, 0)),
+                make_case('pin_drag', 1, cause='equal_speed_switch_in', orders=(0, 1), drag=(0, 1))]
     return directed_totals(records)
 
 
@@ -160,8 +164,10 @@ class WitnessedVerdictTests(WitnessCase):
         self.assertRegex(b['directed_records_sha256'], r'^[0-9a-f]{64}$')
         ev = verdict['evidence']
         self.assertEqual(ev['matched'], GAMES)
-        self.assertEqual(ev['causes']['equal_speed_switch_in']['qualifying_hits'], 2 * GAMES + 8)
-        self.assertEqual(ev['equal_speed_ties']['p1_first'], GAMES + 4)
+        self.assertEqual(ev['causes']['equal_speed_switch_in']['qualifying_hits'], 2 * GAMES + 8 + 2)
+        self.assertEqual(ev['equal_speed_ties']['p1_first'], GAMES + 4 + 1)
+        self.assertEqual((ev['equal_speed_ties']['drag_p1_first'], ev['equal_speed_ties']['drag_p2_first']), (1, 1))
+        self.assertEqual(ev['causes']['knock_off_then_trick']['floor_rule'], 'observed')
         self.assertEqual(verdict['roster'], dict(first_game=0, games=GAMES, constructor_range=RANGE))
         self.assertEqual(verdict['settings'], witness.REGISTERED_SETTINGS)
         # The reader re-derives the same document from the same evidence.
@@ -333,6 +339,56 @@ class WitnessedVerdictTests(WitnessCase):
         self.assertEqual(ties['ordinary_p2_first'], 0)
         self.assertIn('equal-Speed order ordinary_p2_first never observed', verdict['failures'])
 
+    def test_drag_ties_required_in_both_orders(self):
+        base = [r for r in clean_directed()['case_records'] if r['scenario'] != 'pin_drag']
+        rows = self.clean_rows()
+        verdict = self.run_witness(self.write_rows(rows), directed_totals(base))
+        self.assertIs(verdict['passed'], False)
+        self.assertIn('equal-Speed order drag_p1_first never observed', verdict['failures'])
+        self.assertIn('equal-Speed order drag_p2_first never observed', verdict['failures'])
+        # A random drag tie the comparator observed supplies its order; an unobserved one does not.
+        rows[0] = make_row(0, drag=(1, 0))
+        rows[1] = make_row(1, drag=(0, 1), observed=False)
+        verdict = self.run_witness(self.write_rows(rows), directed_totals(base))
+        self.assertNotIn('equal-Speed order drag_p1_first never observed', verdict['failures'])
+        self.assertEqual(verdict['failures'], ['equal-Speed order drag_p2_first never observed'])
+        self.assertEqual(verdict['evidence']['random_order_counts']['drag_p2_first'], 1)
+        # A directed drag-tie case supplies the missing order the same way a directed case supplies a hit.
+        drag2 = make_case('pin_drag', 1, cause='equal_speed_switch_in', orders=(0, 1), drag=(0, 1))
+        verdict = self.run_witness(self.write_rows(rows), directed_totals(base + [drag2]))
+        self.assertIs(verdict['passed'], True, verdict['failures'])
+        self.assertEqual(verdict['evidence']['equal_speed_ties']['drag_p2_first'], 1)
+        # A drag-tie case that ended in a harness error supplies nothing.
+        verdict = self.run_witness(self.write_rows(rows), directed_totals(base + [dict(drag2, status='UNRESOLVED')]))
+        self.assertIn('equal-Speed order drag_p2_first never observed', verdict['failures'])
+        # A case record whose drag ties exceed its order refuses.
+        with self.assertRaisesRegex(witness.WitnessRefused, 'drag ties exceed'):
+            self.run_witness(self.write_rows(rows), directed_totals(base + [dict(drag2, orders=dict(
+                drag2['orders'], p2_first=0))]))
+
+    def test_a_directed_only_cause_needs_twenty_observed_directed_cases(self):
+        self.assertEqual(witness.floor_rule('truant_two_state'), 'directed_only')
+        self.assertEqual(witness.floor_rule('knock_off_then_trick'), 'observed')
+        with patch.object(gate, 'CONSEQUENTIAL_FIELDS', dict(gate.CONSEQUENTIAL_FIELDS, unnamed_cause=())):
+            with self.assertRaisesRegex(witness.WitnessRefused, 'no named floor rule'):
+                witness.floor_rule('unnamed_cause')
+        with patch.object(gate, 'CAUSE_IDS', gate.CAUSE_IDS + ('truant_two_state',)):
+            rows = [make_row(g, extra={'truant_two_state': 5}) for g in range(GAMES)]
+            path = self.write_rows(rows)
+            base = clean_directed()['case_records']
+            nineteen = [make_case('pin_truant', i, cause='truant_two_state') for i in range(19)]
+            verdict = self.run_witness(path, directed_totals(base + nineteen))
+            truant = verdict['evidence']['causes']['truant_two_state']
+            self.assertEqual((truant['floor_rule'], truant['random_triggers'], truant['random_observed_firings'],
+                              truant['qualifying_hits']), ('directed_only', 5 * GAMES, 0, 19))
+            self.assertIs(verdict['passed'], False)
+            self.assertEqual(len(verdict['failures']), 1, verdict['failures'])
+            self.assertTrue(verdict['failures'][0].startswith(
+                "cause 'truant_two_state' has only 19 observed directed cases (minimum 20;"), verdict['failures'])
+            twenty = nineteen + [make_case('pin_truant', 19, cause='truant_two_state')]
+            verdict = self.run_witness(path, directed_totals(base + twenty))
+            self.assertIs(verdict['passed'], True, verdict['failures'])
+
     def test_mode_and_caps_are_registered_and_bound(self):
         path = self.write_rows(self.clean_rows())
         for key, value in (('request_cap', 600), ('full_state', False), ('turn_cap', 100)):
@@ -492,6 +548,8 @@ class DirectedCaseRecordTests(unittest.TestCase):
             b = _battle([_mon('Jolteon')], [_mon('Raikou')])
             step = _detector_step(1, b, b, [])
             step['coupled'] = [('entry_tie', 0, raw), ('run_switch_tie', 0, raw)]
+            if i == 3:
+                step['coupled'].append(('drag_entry_tie', 1, 1))
             return dict(case_id=f'k={i}', status='EXACT', initial_diffs=[], initial_detector=dict(battle=b, log=[]),
                         steps=[step], initial_audit=[])
 
@@ -512,17 +570,16 @@ class DirectedCaseRecordTests(unittest.TestCase):
                              side_effect=lambda sc, *a, **k: dict(results=results[sc['move']], status_counts={})):
             out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
         self.assertEqual(len(out['case_records']), 7)
-        self.assertEqual([r['orders'] for r in out['case_records'][:4]],
-                         [dict(gate.empty_order_counts(), p1_first=2, p2_first=0),
-                          dict(gate.empty_order_counts(), p1_first=0, p2_first=2),
-                          dict(gate.empty_order_counts(), p1_first=1, p2_first=1),
-                          dict(gate.empty_order_counts(), p1_first=1, p2_first=1)])
+        def o(p1, p2, d2=0):
+            return dict(gate.empty_order_counts(), p1_first=p1, p2_first=p2, drag_p1_first=0, drag_p2_first=d2)
+        self.assertEqual([r['orders'] for r in out['case_records'][:4]], [o(2, 0), o(0, 2), o(1, 1), o(1, 2, 1)])
         self.assertEqual(out['case_records'][5]['status'], gate.DIRECTED_TRIGGER_NOT_OBSERVED)
         dirx = witness.aggregate_directed(out)
-        self.assertEqual(dirx['triggers']['equal_speed_switch_in'], 8)
+        self.assertEqual(dirx['triggers']['equal_speed_switch_in'], 9)
+        self.assertEqual(dirx['observed_order_counts']['drag_p2_first'], 1)
         self.assertEqual(dirx['triggers']['white_herb_intimidate'], 2)
         self.assertEqual(dirx['triggers'], out['triggers'])
-        self.assertEqual(dirx['order_counts'], out['order_counts'])
+        self.assertEqual({k: dirx['order_counts'][k] for k in out['order_counts']}, out['order_counts'])
         self.assertEqual(dirx['harness_errors'], out['harness_errors'])
         witness.check_stored_directed(dict(out, pool_sha256='d' * 64), dirx, dict(pool_sha256='d' * 64))
 

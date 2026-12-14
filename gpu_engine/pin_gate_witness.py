@@ -23,8 +23,12 @@ constructor range from the pool's own seeds.
 
 The verdict is then derived by one function (``derive_witnessed_verdict``) from that recomputed evidence: >= 20
 qualifying hits per reachable cause (random firings the comparator observed plus directed cases that observed their
-cause), the pinned unreachable table applied by cause name, both equal-Speed orders observed, the registered
-comparison mode and caps, and every divergence named. ``witness_outputs`` renders the JSON document, the Markdown and
+cause; for a cause in ``DIRECTED_ONLY_CAUSES``, directed cases alone), the pinned unreachable table applied by cause
+name, every equal-Speed order observed (``REQUIRED_TIE_ORDERS``: p1_first and p2_first over all ties, over ordinary
+ties and over drag ties), the registered comparison mode and caps, and every divergence named. An order counts as
+observed from a random pair whose equal-Speed firings the comparator all observed, and from a directed case record
+without a harness error: a directed drag-tie case supplies its drag order the same way a directed case supplies a
+hit. ``witness_outputs`` renders the JSON document, the Markdown and
 the exit status from that one verdict; no other code path renders or returns a pass.
 """
 from __future__ import annotations
@@ -49,6 +53,17 @@ DRAG_ORDER_KEYS = ('drag_p1_first', 'drag_p2_first')
 REGISTERED_SETTINGS = dict(format_id=PG.SLEEP_CLAUSE_FORMAT, full_state=True, turn_cap=200, request_cap=1000)
 SETTINGS_KEYS = frozenset(REGISTERED_SETTINGS)
 STORED_LABELS = frozenset(('random_play', 'receipt'))
+# Every equal-Speed order a qualifying run must observe: both seats first, over all ties, over ordinary (non-drag)
+# ties and over drag (phazing) entry ties.
+REQUIRED_TIE_ORDERS = ('p1_first', 'p2_first', 'ordinary_p1_first', 'ordinary_p2_first', 'drag_p1_first',
+                       'drag_p2_first')
+# Causes whose consequence the comparator never compares: their random firings are never observed, so their floor
+# is met by observed directed cases alone (the directed case is the bound witness of the consequence). Named by
+# cause; a registered cause with no consequential field and no entry here refuses.
+DIRECTED_ONLY_CAUSES = {
+    'truant_two_state': ("Truant's two-state volatile is not a compared field; at least 20 observed directed cases "
+                         'are its witness'),
+}
 VERDICT_KEYS = frozenset(('schema', 'passed', 'failures', 'bindings', 'roster', 'settings', 'evidence'))
 BINDING_KEYS = frozenset((
     'rows_file', 'rows_sha256', 'directed_records_sha256', 'source_commit', 'source_basis', 'source_sha256',
@@ -370,12 +385,14 @@ def _check_case_record(i, rec, causes, order_keys):
     od = rec['orders']
     if type(od) is not dict or set(od) != set(order_keys) or not all(_int(v) for v in od.values()):
         _refuse(f'{loc}: orders must map exactly {list(order_keys)} to non-negative ints')
+    if od['drag_p1_first'] > od['p1_first'] or od['drag_p2_first'] > od['p2_first']:
+        _refuse(f'{loc}: drag ties exceed the equal-Speed ties of their order')
 
 
 def aggregate_directed(directed) -> dict:
     """Every directed total, recomputed from the per-case records; divergence records reconciled case by case."""
     causes = frozenset(PG.CAUSE_IDS)
-    order_keys = tuple(PG.empty_order_counts())
+    order_keys = row_order_keys()
     if directed is None:
         records, divs = [], []
     else:
@@ -389,6 +406,7 @@ def aggregate_directed(directed) -> dict:
     triggers = Counter({c: 0 for c in PG.CAUSE_IDS})
     mm = Counter({c: 0 for c in PG.CAUSE_IDS})
     orders = Counter({k: 0 for k in order_keys})
+    observed_orders = Counter({k: 0 for k in order_keys})
     status = Counter()
     groups: dict = {}
     harness = 0
@@ -403,7 +421,7 @@ def aggregate_directed(directed) -> dict:
         st, cause, check = rec['status'], rec['cause'], rec['check']
         status[st] += 1
         orders.update(rec['orders'])
-        triggers['equal_speed_switch_in'] += sum(rec['orders'].values())
+        triggers['equal_speed_switch_in'] += rec['orders']['p1_first'] + rec['orders']['p2_first']
         if check is not None:
             g = groups.setdefault(check, dict(scenarios=set(), cases=0, triggers=0, mismatches=0))
             g['scenarios'].add(rec['scenario'])
@@ -411,6 +429,7 @@ def aggregate_directed(directed) -> dict:
         if st in PG.DIRECTED_HARNESS_ERROR_STATUSES:
             harness += 1
             continue
+        observed_orders.update(rec['orders'])
         if cause is not None and cause != 'equal_speed_switch_in':
             if not rec['detected'][cause]:
                 _refuse(f'directed case {unit!r}: counted for {cause} but the detector never observed {cause}')
@@ -449,6 +468,7 @@ def aggregate_directed(directed) -> dict:
     return dict(
         total_cases=len(records), status_counts=dict(status), harness_errors=harness,
         triggers=dict(triggers), mismatches_by_cause=dict(mm), order_counts=dict(orders),
+        observed_order_counts=dict(observed_orders),
         additional_directed_checks={g: dict(v, scenarios=len(v['scenarios'])) for g, v in sorted(groups.items())},
         first_divergences=[dict(d) for d in divs], records_sha256=digest,
     )
@@ -584,6 +604,16 @@ def _unreachable(showdown_commit):
     return exempt, failures
 
 
+def floor_rule(cause) -> str:
+    """How a cause meets the trigger floor, stated by name: 'observed' (random firings the comparator observed plus
+    observed directed cases) or 'directed_only' (observed directed cases alone)."""
+    if cause in DIRECTED_ONLY_CAUSES:
+        return 'directed_only'
+    if not PG.CONSEQUENTIAL_FIELDS.get(cause):
+        _refuse(f'cause {cause!r} has no consequential field the comparator checks and no named floor rule')
+    return 'observed'
+
+
 def derive_witnessed_verdict(*, rand, dirx, settings, bindings, declared) -> dict:
     """The one function a qualifying verdict comes from. Inputs are recomputed evidence only."""
     failures = []
@@ -603,26 +633,31 @@ def derive_witnessed_verdict(*, rand, dirx, settings, bindings, declared) -> dic
 
     causes = {}
     for c in PG.CAUSE_IDS:
-        q = rand['observed_firings'][c] + dirx['triggers'][c]
+        rule = floor_rule(c)
+        q = dirx['triggers'][c] + (rand['observed_firings'][c] if rule == 'observed' else 0)
         causes[c] = dict(random_triggers=rand['triggers'][c], random_observed_firings=rand['observed_firings'][c],
-                         directed_triggers=dirx['triggers'][c], qualifying_hits=q, exempt=c in exempt,
+                         directed_triggers=dirx['triggers'][c], floor_rule=rule, qualifying_hits=q,
+                         exempt=c in exempt,
                          random_mismatches=rand['mismatches_by_cause'][c],
                          directed_mismatches=dirx['mismatches_by_cause'][c])
         if c in exempt:
             if rand['triggers'][c]:
                 failures.append(f'unreachable cause {c!r} fired {rand["triggers"][c]} times in random play: '
                                 'declaration refuted')
+        elif q < pgr.MIN_TRIGGERS and rule == 'directed_only':
+            failures.append(f'cause {c!r} has only {q} observed directed cases (minimum {pgr.MIN_TRIGGERS}; '
+                            f'{DIRECTED_ONLY_CAUSES[c]})')
         elif q < pgr.MIN_TRIGGERS:
             failures.append(f'cause {c!r} has only {q} qualifying hits (minimum {pgr.MIN_TRIGGERS})')
 
-    ro, do = rand['observed_order_counts'], dirx['order_counts']
-    ties = dict(
-        p1_first=ro['p1_first'] + do['p1_first'], p2_first=ro['p2_first'] + do['p2_first'],
-        ordinary_p1_first=ro['p1_first'] - ro['drag_p1_first'] + do['p1_first'],
-        ordinary_p2_first=ro['p2_first'] - ro['drag_p2_first'] + do['p2_first'],
-        drag_p1_first=ro['drag_p1_first'], drag_p2_first=ro['drag_p2_first'],
-    )
-    for k in ('p1_first', 'p2_first', 'ordinary_p1_first', 'ordinary_p2_first'):
+    ro, do = rand['observed_order_counts'], dirx['observed_order_counts']
+    ties = {}
+    for side in ('p1_first', 'p2_first'):
+        drag = 'drag_' + side
+        ties[side] = ro[side] + do[side]
+        ties['ordinary_' + side] = ro[side] - ro[drag] + do[side] - do[drag]
+        ties[drag] = ro[drag] + do[drag]
+    for k in REQUIRED_TIE_ORDERS:
         if ties[k] == 0:
             failures.append(f'equal-Speed order {k} never observed')
 
@@ -658,7 +693,8 @@ def derive_witnessed_verdict(*, rand, dirx, settings, bindings, declared) -> dic
         status_counts=rand['status_counts'], matched=rand['matched'], mismatches=rand['nonmatched'],
         harness_errors=rand['harness_errors'], unattributed_mismatches=rand['unattributed_mismatches'],
         rows_with_unresolved_roles=rand['rows_with_unresolved_roles'], causes=causes,
-        random_order_counts=rand['order_counts'], random_observed_order_counts=ro, directed_order_counts=do,
+        random_order_counts=rand['order_counts'], random_observed_order_counts=ro,
+        directed_order_counts=dirx['order_counts'], directed_observed_order_counts=do,
         equal_speed_ties=ties, directed_cases=dirx['total_cases'], directed_status_counts=dirx['status_counts'],
         directed_harness_errors=dirx['harness_errors'], additional_directed_checks=dirx['additional_directed_checks'],
         waived_random_observations=waived_r, random_waiver_keys=len(rand_declared),
