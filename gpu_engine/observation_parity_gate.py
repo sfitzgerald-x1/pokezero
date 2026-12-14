@@ -1184,7 +1184,38 @@ def _tensor_digest(arrays):
 
 
 _TIMING = {'out': None}
-_MANIFEST = {'m': None}   # the loaded readout manifest (--manifest), for the unregistered-writer check
+_MANIFEST = {'m': None}
+
+
+def _citations(manifest, case, step):
+    """The manifest's cited cells at (case, step): its citation index '<case>|<step>' as a list of
+    (reader, token, kind, column). Entries may be dicts {reader, token, kind, column} or strings
+    '<reader>:<token>:<kind>:<column>'. A manifest without a citation index cites nothing."""
+    index = (getattr(manifest, 'document', None) or {}).get('citations') or {}
+    out = []
+    for entry in index.get(f'{case}|{step}', ()):
+        seat = None
+        if isinstance(entry, str):
+            reader, token, kind, column = entry.split(':')
+        else:
+            reader, token, kind, column = entry['reader'], entry['token'], entry['kind'], entry['column']
+            seat = entry.get('seat', entry.get('observer'))
+        out.append((reader, int(token), kind, int(column), None if seat is None else int(seat)))
+    return out
+
+
+def cited_cells(manifest, case, step, views, seat=None):
+    """{reader: {'<token>:<kind>:<column>': value}} for the cited cells of the readers whose view exists here (a
+    citation naming an observer seat applies to that seat's row only)."""
+    out = {}
+    for reader, token, kind, column, cited_seat in _citations(manifest, case, step):
+        view = views.get(reader)
+        if view is None or (cited_seat is not None and seat is not None and cited_seat != seat):
+            continue
+        field = 'numeric_features' if kind == 'numeric' else 'categorical_ids'
+        value = np.asarray(view[field])[token, column]
+        out.setdefault(reader, {})[f'{token}:{kind}:{column}'] = float(value) if kind == 'numeric' else int(value)
+    return out   # the loaded readout manifest (--manifest), for the unregistered-writer check
 
 
 def _timing(record):
@@ -1274,6 +1305,11 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                 found['W'] = _MANIFEST['m'].violations('W', np.asarray(w[0]['numeric_features']).tolist(),
                                                        np.asarray(w[0]['categorical_ids']).tolist())
             row['unregistered_writers'] = {k: [list(x) for x in v] for k, v in found.items()}
+            cited = cited_cells(_MANIFEST['m'], observer.case, item['index'], dict(
+                D=None if (dev is None or item['pending'] is None) else item['pending']['observations'][seat],
+                W=None if (w is None or w[0] is None) else w[0]), seat=seat)
+            if cited:
+                row['cited_cells'] = cited
         if cls == 'COMPARED' and dev is not None and w is not None and w[0] is not None:
             d_view_ = item['pending']['observations'][seat]
             diffs_dw, n = first_diffs(d_view_, w[0])
