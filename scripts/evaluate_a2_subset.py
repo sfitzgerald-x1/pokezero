@@ -149,6 +149,10 @@ SIDE_FIELD = {'sleep_clause_holder': 0, 'sleep_clause_victims': 1}
 # weights and prior lanes against the authored value (AUTHORED_LAW_ULPS, once registered); D and W agree exactly.
 BELIEF_FIELD = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
                 'law_posterior')
+# Two separate conflict quantities, never compared with each other: belief_conflicts is the belief engine's PIN conflict
+# count; law_posterior.conflict is the LAW's own sticky conflict bit, the set-posterior tail's column 131 (a2_facts reads
+# it from that column). An authored law_posterior.conflict is compared only with that bit, so a law conflict with no pin
+# conflict (the law-3 conflict witness) is a pass, and only belief_conflicts can trip the clean-run no-conflict check.
 # The authored-against-reader tolerance on law_posterior's WEIGHT lanes 0..63 only (registered in extension 5): the
 # evaluator refuses to judge an authored law_posterior fact unless --plan hashes to REGISTERED_PLAN_SHA256. Prior lanes
 # 64..127, support, zero lanes and the discrete outputs are exact, and D against W is always exact.
@@ -542,10 +546,16 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                             if a['expected'].get('pp.remaining') != value:
                                 v.fail(run.name, 'authored', f'{where} {move}: anchor expected {a["expected"].get("pp.remaining")!r}, authored {value!r}')
             elif field in BELIEF_FIELD:
-                if universe is None:raise Refuse(f'{where}: belief facts need --belief-universe')
+                # Each declared-universe witness runs in its OWN run, which names its universe file by sha256
+                # (run.json belief_universe_sha256); the run's witnesses must be exactly that file's bound scenarios.
+                if not universe:raise Refuse(f'{where}: belief facts need --belief-universe')
+                declared = run.meta.get('belief_universe_sha256')
+                if declared not in universe:
+                    v.fail(run.name, 'authored', f'{where}: the run declares no given belief universe ({declared!r})');continue
                 scenarios = {scenario_of(c) for (src, c) in cases if src == 'witness'}
-                if scenarios != universe:
-                    v.fail(run.name, 'authored', f'{where}: the run\'s witnesses {sorted(scenarios)} are not exactly the belief universe')
+                if scenarios != universe[declared]:
+                    v.fail(run.name, 'authored', f'{where}: the run\'s witnesses {sorted(scenarios)} are not exactly its belief '
+                           f'universe {sorted(universe[declared])}')
                     continue
                 if field == 'law_posterior' and plan_sha256 not in REGISTERED_PLAN_SHA256:
                     raise Refuse(f'{where}: the authored law_posterior tolerance (AUTHORED_LAW_ULPS) is not registered')
@@ -1040,11 +1050,11 @@ def evaluate(args):
     absent = [h for h in REQUIRED_PLAN_SECTIONS if not any(x.startswith(h) for x in headers)]
     if absent:raise Refuse(f'--plan lacks registered sections {absent}')
     plan_sha256 = hashlib.sha256(plan.read_bytes()).hexdigest()
-    universe = None
-    if args.belief_universe:
-        doc = read_json(args.belief_universe)
-        if not isinstance(doc, dict) or not isinstance(doc.get('scenarios'), list):raise Refuse('--belief-universe: no scenarios list')
-        universe = set(doc['scenarios'])
+    universe = {}   # {sha256 of the universe file: its bound scenarios}
+    for path in args.belief_universe or ():
+        doc = read_json(path)
+        if not isinstance(doc, dict) or not isinstance(doc.get('scenarios'), list):raise Refuse(f'--belief-universe {path}: no scenarios list')
+        universe[hashlib.sha256(Path(path).read_bytes()).hexdigest()] = set(doc['scenarios'])
     module = capabilities = manifest_obj = None;own_pp_readers = ();inputs = {}
     if args.manifest and args.manifest_module:
         manifest_obj = load_applicability(args.manifest_module, 'load')[0].load(args.manifest)
@@ -1120,7 +1130,9 @@ def main(argv=None):
     ap.add_argument('--nseat-expected', help='the seat control\'s frozen expected ownership differences on the pre-fix tree')
     ap.add_argument('--plan', required=True, help='an archived frozen copy of the acceptance plan (registration/); it must hold '
                     'every section the evaluator relies on, and its sha256 gates the authored law_posterior tolerance')
-    ap.add_argument('--belief-universe', help='a2_belief_universe.json: the exact witness universe of the belief facts')
+    ap.add_argument('--belief-universe', action='append',
+                    help='a2_belief_universe*.json (repeatable): a declared witness universe of belief facts; each run with '
+                         'belief facts names its file by sha256 in run.json belief_universe_sha256')
     ap.add_argument('--applicability')
     ap.add_argument('--capabilities')
     ap.add_argument('--out')

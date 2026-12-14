@@ -7,6 +7,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -192,6 +193,10 @@ class Fixture:
                 '--manifest', str(self.root / 'mm.json')] + [x for d in dirs for x in ('--run', d)]
 
 
+def canonical_failures(v):
+    return json.dumps(v and v['failures'])
+
+
 class EvaluatorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -369,8 +374,11 @@ class EvaluatorTests(unittest.TestCase):
 
     def run_belief(self, mutate):
         with tempfile.TemporaryDirectory() as d:
-            fx = Fixture(d);mutate(fx);args = fx.write()
-            (Path(d) / 'u.json').write_text(json.dumps({'scenarios': fx.universe}))
+            fx = Fixture(d);mutate(fx)
+            u = Path(d) / 'u.json';u.write_text(json.dumps({'scenarios': fx.universe}))
+            if getattr(fx, 'declare_universe', True):
+                for run in fx.runs.values():run['meta']['belief_universe_sha256'] = hashlib.sha256(u.read_bytes()).hexdigest()
+            args = fx.write()
             out = Path(d) / 'v.json'
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 rc = ev.main(args + ['--belief-universe', str(Path(d) / 'u.json'), '--out', str(out)])
@@ -385,6 +393,34 @@ class EvaluatorTests(unittest.TestCase):
     def test_belief_facts_outside_their_universe_fail(self):
         rc, v = self.run_belief(lambda fx: self.belief(fx, 'visible_pin', {'active': False, 'lanes': None}, universe_ok=False))
         self.assertEqual(rc, 1)
+
+    def test_a_run_must_declare_its_belief_universe(self):
+        def m(fx):self.belief(fx, 'belief_conflicts', 0);fx.declare_universe = False
+        rc, v = self.run_belief(m)
+        self.assertEqual(rc, 1);self.assertIn('declares no given belief universe', canonical_failures(v))
+
+    def test_law_conflict_bit_is_judged_apart_from_pin_conflicts(self):
+        law = {'token': 23, 'support': [0, 1], 'weights': {'0': 0.5, '1': 0.5}, 'prior': {'64': 0.5, '65': 0.5},
+               'prior_valid_count': 2, 'support_count': 2, 'reason': 0, 'conflict': 1}
+        reader = dict(law, conflict=True, weights=[0.5, 0.5] + [0.0] * 62, prior=[0.5, 0.5] + [0.0] * 62)
+        def m(fx):
+            self.belief(fx, 'law_posterior', law, reader_value=reader)
+            fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0, family='belief',
+                                           field='belief_conflicts', value=0, citation='c'))
+            for r in ev.READERS:
+                for run in ('clean', 'companion'):fx.runs[run]['facts'][1]['facts'][r][1]['opponent'][0]['belief_conflicts'] = 0
+        class Any:
+            def __contains__(self, x):return True
+        from unittest import mock
+        registered = mock.patch.object(ev, 'REGISTERED_PLAN_SHA256', Any())   # the fixture's plan stands in for the registered copy
+        with registered:rc, v = self.run_belief(m)
+        self.assertEqual(rc, 0, v and v['failures'])            # law conflict 1 with no pin conflict passes
+        def off(fx):
+            m(fx)
+            for r in ev.READERS:fx.runs['clean']['facts'][1]['facts'][r][1]['opponent'][0]['law_posterior'] = dict(reader, conflict=False)
+        with registered:rc, v = self.run_belief(off)
+        self.assertEqual(rc, 1, v)                               # a reader whose law bit is clear fails
+        self.assertIn('law_posterior', canonical_failures(v))
 
     def test_belief_facts_need_the_universe(self):
         self.assert_refuses(lambda fx: (self.belief(fx, 'belief_conflicts', 0)), 'belief-universe')
