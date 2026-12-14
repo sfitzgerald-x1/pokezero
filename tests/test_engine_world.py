@@ -1708,6 +1708,41 @@ class ForecastRootTypeTests(unittest.TestCase):
                     ("Normal",),
                 )
 
+    def test_observed_forme_wins_over_weather_derivation(self) -> None:
+        # After a double faint into weather a December Castform can stay Rainy beside an Air Lock
+        # that has just entered; the observed forme, not the derivation, is its type.
+        castform = self._mon("castform", "forecast", ("Normal",))
+        suppressor = self._mon("rayquaza", "airlock", ("Dragon", "Flying"))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((suppressor,))}
+        for forme, expected in (("Castform-Rainy", "Water"), ("Castform-Sunny", "Fire"), ("Castform-Snowy", "Ice")):
+            with self.subTest(forme=forme):
+                payload = {"sides": {"p1": {"liveTypeOverride": f"forme:{forme}"}, "p2": {}}}
+                built = _apply_forecast_types(sides, weather="rain", payload=payload)
+                self.assertEqual(built["p1"].pokemon[0].types, (expected,))
+        # No observed forme: derived from the weather, Normal under the suppressor (April's revert).
+        self.assertEqual(
+            _apply_forecast_types(sides, weather="rain", payload={"sides": {"p1": {}, "p2": {}}})["p1"].pokemon[0].types,
+            ("Normal",),
+        )
+
+    def test_without_an_observed_forme_the_derivation_is_unchanged(self) -> None:
+        castform = self._mon("castform", "forecast", ("Normal",))
+        other = self._mon("snorlax", "immunity", ("Normal",))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((other,))}
+        for payload in (None, {"sides": {}}, {"sides": {"p1": {"liveTypeOverride": None}}},
+                        {"sides": {"p1": {"liveTypeOverride": "type:Fire"}}}):
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    _apply_forecast_types(sides, weather="rain", payload=payload)["p1"].pokemon[0].types, ("Water",)
+                )
+
+    def test_unrecognised_observed_forme_refuses(self) -> None:
+        castform = self._mon("castform", "forecast", ("Normal",))
+        other = self._mon("snorlax", "immunity", ("Normal",))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((other,))}
+        with self.assertRaisesRegex(ValueError, "Castform forme"):
+            _apply_forecast_types(sides, weather="rain", payload={"sides": {"p1": {"liveTypeOverride": "forme:Castform-Sandy"}}})
+
 
 class BatonPassBoundaryTests(unittest.TestCase):
     def setUp(self) -> None:
