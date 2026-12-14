@@ -60,6 +60,96 @@ class ScenarioRevealPressureTests(unittest.TestCase):
         self.assertTrue(reveals and abilities)
         self.assertLess(max(reveals), min(abilities))
 
+def row_s(species, ability, moves, status=''):
+    out = row(species, ability, moves)
+    out['status'] = {'id': status}
+    if status:
+        out['details'] = f'{species}, L80'
+    return out
+
+
+# A second scenario with no Pressure anywhere, statuses and several members, for the April identity check.
+STATE_PLAIN = {
+    'turn': 5,
+    'field': {'weather': ''},
+    'sides': {
+        'p1': {'activeSlot': 1, 'sideConditions': {}, 'activeVolatiles': [], 'pokemon': [
+            row_s('Starmie', 'Natural Cure', [('surf', 20, 24), ('recover', 16, 16)], status='par'),
+            row_s('Snorlax', 'Immunity', [('bodyslam', 23, 24), ('sleeptalk', 16, 16), ('rest', 15, 16)], status='slp')]},
+        'p2': {'activeSlot': 0, 'sideConditions': {}, 'activeVolatiles': [], 'pokemon': [
+            row_s('Gengar', 'Levitate', [('thunderbolt', 24, 24), ('icepunch', 22, 24)]),
+            row_s('Blissey', 'Natural Cure', [('softboiled', 16, 16), ('seismictoss', 30, 32)], status='tox')]},
+    },
+}
+
+
+def previous_order(lines):
+    """The lines as the builder emitted them before the reorder: each member's -ability line straight after its first
+    switch-in, and no trailing (switch, -ability) block."""
+    lines = list(lines)
+    first = next(i for i, line in enumerate(lines) if line.startswith('|-ability|'))
+    block, rest = lines[first - 1:], lines[:first - 1]
+    pairs, tail = [], []
+    i = 0
+    while i < len(block) and block[i].startswith('|switch|') and i + 1 < len(block) and block[i + 1].startswith('|-ability|'):
+        pairs.append(block[i + 1]);i += 2
+    tail = block[i:]
+    out, seen = [], set()
+    for line in rest:
+        out.append(line)
+        if line.startswith('|switch|'):
+            ident = line.split('|')[2]
+            if ident not in seen:
+                seen.add(ident)
+                out += [p for p in pairs if p.split('|')[2] == ident]
+    return tuple(out + tail)
+
+
+class AprilIdentityTests(unittest.TestCase):
+    """Under the April rule, and with no revision given, the folded belief of a scenario with no Pressure is
+    byte-identical before and after the reorder. Only the order of the fabricated lines differs, and callers clear
+    those before encoding history. With a Pressure holder public on the other side, the old order also charged the
+    plain reveal lines Pressure's extra, at April too. That over-charge is gone (see the PP test above)."""
+
+    def fold(self, lines, revision):
+        lines = [line for line in lines if not line.startswith('|request|')]
+        engine = PublicBattleBeliefEngine.from_events([_public_event_from_line(l) for l in lines],
+                                                      simulator_revision=revision)
+        return engine
+
+    def dump(self, engine):
+        return repr(dict(engine.snapshot().sides)).encode()
+
+    def uses(self, engine, species):
+        return dict(next(b for b in engine.snapshot().sides['p2'] if b.species == species).move_uses)
+
+    def test_the_april_belief_without_pressure_is_unchanged_by_the_reorder(self):
+        requests = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
+        new = scenario_public_protocol_lines(STATE_PLAIN, requests)
+        old = previous_order(new)
+        self.assertNotEqual(old, new)
+        self.assertEqual(sorted(set(old)), sorted(set(new)))
+        for revision in (APRIL, None):
+            with self.subTest(revision=revision and revision[:8]):
+                self.assertEqual(self.dump(self.fold(old, revision)), self.dump(self.fold(new, revision)))
+
+    def test_with_public_pressure_the_old_order_over_charged_at_april(self):
+        requests = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
+        new = scenario_public_protocol_lines(STATE, requests)
+        old, new_uses = self.uses(self.fold(previous_order(new), APRIL), 'Snorlax'), self.uses(self.fold(new, APRIL), 'Snorlax')
+        self.assertEqual(new_uses.get('earthquake', 0), 2)          # the state's 16 - 14
+        self.assertEqual(old.get('earthquake', 0), 4)               # each plain reveal line paid Pressure's extra
+
+    def test_without_a_revision_the_old_order_refused_a_pressure_reveal(self):
+        """With no revision, a reveal into public Pressure needs one (the rule differs by revision), so the old order
+        refused the whole fold; the new order needs none."""
+        from pokezero.belief import SimulatorRevisionError
+        requests = {player: {'side': {'id': player}, 'wait': True} for player in ('p1', 'p2')}
+        new = scenario_public_protocol_lines(STATE, requests)
+        with self.assertRaises(SimulatorRevisionError):
+            self.fold(previous_order(new), None)
+        self.fold(new, None)
+
 
 if __name__ == '__main__':
     unittest.main()
