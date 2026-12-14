@@ -439,7 +439,7 @@ class AdversaryTests(unittest.TestCase):
         'SetSourceTables': 'eq=False: object identity (nothing compares carriers)',
     }
     # The record's and the carrier's own public attributes besides their fields; tuple's count/index read no identity.
-    RECORD_METHODS = {'identity': 'validates self first', 'sha256': 'validates self first (through identity)',
+    RECORD_METHODS = {'identity': 'validates self first', 'sha256': 'validates self first (through SetSourceLineage.identity, by name)',
                       'count': "tuple's own; reads no identity", 'index': "tuple's own; reads no identity"}
     # (callable, generator) pairs that need not refuse, and why.
     ALLOWED = {('identity', 'substituted'): 'a well-formed record with other values is a different record, not a '
@@ -613,7 +613,7 @@ class AdversaryTests(unittest.TestCase):
                 self.assert_refused(f'{label}: hash', lambda: hash(bad))
 
     # Rule 9b: every method and property of the record, called through every receiver a caller could hand it.
-    RECORD_METHODS = {'identity': lambda r: set_source.SetSourceLineage.identity(r),
+    RECEIVER_CALLS = {'identity': lambda r: set_source.SetSourceLineage.identity(r),
                       'sha256': lambda r: set_source.SetSourceLineage.sha256.fget(r),
                       '__eq__ (receiver)': lambda r: set_source.SetSourceLineage.__eq__(r, set_source.LINEAGES[DEC]),
                       '__ne__ (receiver)': lambda r: set_source.SetSourceLineage.__ne__(r, set_source.LINEAGES[DEC]),
@@ -625,7 +625,7 @@ class AdversaryTests(unittest.TestCase):
         good = set_source.LINEAGES[DEC]
         for label, receiver in (('a plain tuple of the fields', tuple(good)), ('None', None),
                                 ('a list of the fields', list(good))):
-            for method, call in self.RECORD_METHODS.items():
+            for method, call in self.RECEIVER_CALLS.items():
                 if method.endswith('(operand)') and label != 'a plain tuple of the fields':
                     continue   # a non-tuple operand compares unequal by design (below)
                 self.assert_refused(f'{method} <- {label}', lambda: call(receiver))
@@ -659,7 +659,7 @@ class AdversaryTests(unittest.TestCase):
         malformed = Lying(**dict(DECEMBER_RECORD, category_vocab_size=-1))
         lookalike = Lying(**DECEMBER_RECORD)   # every field registered, but not the record's own class
         for label, record in (('a malformed subclass', malformed), ('a well-formed subclass', lookalike)):
-            for method, call in self.RECORD_METHODS.items():
+            for method, call in self.RECEIVER_CALLS.items():
                 self.assert_refused(f'{method} <- {label}', lambda: call(record))
             self.assert_refused(f'inherited sha256 <- {label}', lambda: record.sha256)
             self.assert_refused(f'inherited != <- {label}', lambda: record != good)
