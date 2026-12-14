@@ -2,7 +2,9 @@
 """Check the hand-authored December witness expectations and write the registry coverage table (stdlib only).
 
 Inputs are the authored expectation files `<scenario>[.<case_id>].a2_expect.json` (schema pokezero.a2.expect.v1) that
-sit beside their witness scenarios under gpu_engine/effect_probes and gpu_engine/pin_gate_scenarios. Each fact is one
+sit beside their witness scenarios (gpu_engine/pin_gate_scenarios, gpu_engine/a2_witnesses), or, for scenarios in
+gpu_engine/effect_probes, under gpu_engine/a2_expect/effect_probes (effect_probe.py loads every JSON file in
+gpu_engine/effect_probes as a scenario, so no expectation may sit there). Each fact is one
 expected public value at one request boundary:
 
     {step, seat_observer, side, physical, family, field, value, citation}
@@ -53,7 +55,10 @@ SCHEMA = 'pokezero.a2.expect.v1'
 COVERAGE_SCHEMA = 'pokezero.a2.registry_coverage.v1'
 SIMULATOR = '24c80eef'
 SCENARIO_SCHEMA = 'pokezero.effect_probe.scenario.v1'
-EXPECT_DIRS = ('gpu_engine/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
+EXPECT_DIRS = ('gpu_engine/a2_expect/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
+# Expectations for the scenarios of a directory effect_probe.py scans as scenarios live under gpu_engine/a2_expect/<dir>.
+EXPECT_HOME = 'gpu_engine/a2_expect'
+FORBIDDEN_EXPECT_DIRS = ('gpu_engine/effect_probes',)
 FIELDS_SOURCE = 'gpu_engine/effect_probe_device.py'
 KEYS = ('schema', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by')
 FACT_KEYS = ('step', 'seat_observer', 'side', 'physical', 'family', 'field', 'value', 'citation')
@@ -182,34 +187,34 @@ GAP_REASONS = {
 # operation on its value; `physical` swaps two physical slots on one side; `seat` swaps the two seats (side and
 # observer). Each must be detected as a value disagreement in the family's facts.
 CONTROLS = (
-    dict(family='herb', case='gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json',
+    dict(family='herb', case='gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json',
          anchor=dict(field='boosts', op='add', key='atk', by=-1, why='White Herb restore dropped (drag-in)'),
          physical=dict(side=1, a=0, b=1), seat=True),
-    dict(family='encore', case='gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json',
+    dict(family='encore', case='gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json',
          anchor=dict(field='encore_turns', op='add', by=1, why='off-by-one elapsed count'),
          physical=dict(side=1, a=0, b=1), seat=True),
-    dict(family='weather', case='gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json',
+    dict(family='weather', case='gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json',
          anchor=dict(field='weather', op='map', table={'sunnyday': 'raindance'}, why='first entrant\'s weather kept'),
          physical=dict(side=0, a=0, b=1), seat=True),
     dict(family='forecast',
-         case='gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json',
+         case='gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json',
          anchor=dict(field='CATEGORY_PRIMARY', op='map', table={'castformrainy': 'castform'},
                      why='forme read from the base species'),
          physical=dict(side=1, a=0, b=1), seat=True),
-    dict(family='spikes', case='gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json',
+    dict(family='spikes', case='gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json',
          anchor=dict(field='spikes', op='add', key=1, by=-1, why='layer count off by one'),
          physical=dict(side=1, a=0, b=2), seat=True),
-    dict(family='order', case='gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json',
+    dict(family='order', case='gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json',
          anchor=dict(field='turns_active', op='add', by=1, why='arrival counted as an active turn'),
          physical=dict(side=0, a=0, b=2), seat=True),
     dict(family='pursuit',
-         case='gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json',
+         case='gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json',
          anchor=dict(field='active_slot', op='map', table={5: 4}, why='chosen switch dropped after the Pursuit KO'),
          physical=dict(side=0, a=4, b=5), seat=True),
-    dict(family='truant', case='gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json',
+    dict(family='truant', case='gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json',
          anchor=dict(field='truant_loaf', op='not', why='Truant phase inverted'),
          physical=dict(side=0, a=0, b=1), seat=True),
-    dict(family='attract', case='gpu_engine/effect_probes/attract_source_baton.a2_expect.json',
+    dict(family='attract', case='gpu_engine/a2_expect/effect_probes/attract_source_baton.a2_expect.json',
          anchor=dict(field='volatiles', op='map', table={(): ('attract',)}, why='relation kept after the source left'),
          physical=dict(side=1, a=0, b=1), seat=True),
     dict(family='belief', case='gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json',
@@ -218,7 +223,7 @@ CONTROLS = (
     dict(family='truant', case='gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json',
          anchor=dict(field='truant_loaf', op='not', why='the after-upkeep flip not suppressed'),
          physical=dict(side=0, a=0, b=1), seat=True),
-    dict(family='transform', case='gpu_engine/effect_probes/transform_switch.a2_expect.json',
+    dict(family='transform', case='gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json',
          anchor=dict(field='transformed', op='not', why='copy kept across the switch-out'),
          physical=dict(side=0, a=0, b=1), seat=True),
 )
@@ -254,10 +259,19 @@ def toid(name):
     return re.sub(r'[^a-z0-9]', '', name.lower())
 
 
+def scenario_dir(path):
+    """The directory holding the scenario of an expectation file: gpu_engine/<dir> for gpu_engine/a2_expect/<dir>/,
+    else the file's own directory."""
+    home = ROOT / EXPECT_HOME
+    if path.parent.parent == home:
+        return ROOT / 'gpu_engine' / path.parent.name
+    return path.parent
+
+
 def load_scenario_for(path, doc):
-    sc_path = path.parent / f"{doc['scenario']}.json"
+    sc_path = scenario_dir(path) / f"{doc['scenario']}.json"
     if not sc_path.exists():
-        raise CheckError(f'{path.name}: scenario file {sc_path.name} not found beside it')
+        raise CheckError(f'{path.name}: scenario file {sc_path.name} not found in {sc_path.parent.name}')
     scenario = json.loads(sc_path.read_text())
     if scenario.get('schema') != SCENARIO_SCHEMA or scenario.get('move') != doc['scenario']:
         raise CheckError(f'{path.name}: {sc_path.name} is not the scenario {doc["scenario"]!r}')
@@ -589,6 +603,9 @@ def main(argv=None):
     files = [p.resolve() for p in args.files] or discover()
     cache = {}
     errors, docs = [], []
+    for d in FORBIDDEN_EXPECT_DIRS:                   # effect_probe.py loads every JSON file there as a scenario
+        for stray in sorted((ROOT / d).glob('*.a2_expect.json')) + sorted((ROOT / d).glob('*.a2_control.json')):
+            errors.append(f'{d}/{stray.name}: expectation files must not sit in {d}; move it under {EXPECT_HOME}')
     for path in files:
         try:
             doc = validate_file(path, scopes, args.source, cache)

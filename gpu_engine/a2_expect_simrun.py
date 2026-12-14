@@ -31,7 +31,13 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECT_DIRS = ('gpu_engine/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
+EXPECT_DIRS = ('gpu_engine/a2_expect/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
+EXPECT_HOME = ROOT / 'gpu_engine/a2_expect'
+
+
+def scenario_dir(path):
+    """gpu_engine/<dir> for an expectation under gpu_engine/a2_expect/<dir>/, else the expectation's own directory."""
+    return ROOT / 'gpu_engine' / path.parent.name if path.parent.parent == EXPECT_HOME else path.parent
 TAPE_SCHEMA = 'pokezero.gpu_chance_tape.v6'
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 # The probe's neutral tape and bounds (gpu_engine/effect_probe.py): the same tape both engines receive.
@@ -633,13 +639,14 @@ def main(argv=None):
     todo = [(p, json.loads(p.read_text())) for p in files]
     for extra in args.extra:
         name, case_id = extra.split(':', 1)
-        for d in EXPECT_DIRS:
+        for d in ('gpu_engine/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses'):
             if (ROOT / d / f'{name}.json').exists():
                 todo.append((ROOT / d / f'{name}.a2_trace', dict(scenario=name, case_id=case_id, facts=[])))
     for path, doc in todo:
-        scenario = json.loads((path.parent / f"{doc['scenario']}.json").read_text())
+        sdir = scenario_dir(path)
+        scenario = json.loads((sdir / f"{doc['scenario']}.json").read_text())
         assignment = dict(enumerate_cases(scenario))[doc['case_id']]
-        key = f"{path.parent.name}/{doc['scenario']}/{doc['case_id']}"
+        key = f"{sdir.name}/{doc['scenario']}/{doc['case_id']}"
         try:
             case = run_case(sd, scenario, doc['case_id'], assignment)
         except Exception as exc:                       # a case that cannot run is reported, never skipped

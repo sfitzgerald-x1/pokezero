@@ -431,7 +431,7 @@
    "authored": [
     {
      "case": "attract_source_baton/base",
-     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_source_baton.a2_expect.json",
      "steps": [
       3
      ],
@@ -441,7 +441,7 @@
     },
     {
      "case": "confusion_status/selfhit=0,paralysis=0",
-     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -451,7 +451,7 @@
     },
     {
      "case": "knockoff/roll=0",
-     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/knockoff.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -461,7 +461,7 @@
     },
     {
      "case": "perishsong_meanlook/base",
-     "file": "gpu_engine/effect_probes/perishsong_meanlook.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/perishsong_meanlook.a2_expect.json",
      "steps": [
       1
      ],
@@ -471,7 +471,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       2
      ],
@@ -481,7 +481,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       12
      ],
@@ -492,7 +492,7 @@
     },
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       7
      ],
@@ -502,7 +502,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -512,7 +512,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -522,7 +522,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -532,7 +532,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -542,7 +542,7 @@
     },
     {
      "case": "pin_n1_forecast_df_cloudnine_sun/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
      "steps": [
       3
      ],
@@ -552,7 +552,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -562,7 +562,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -572,7 +572,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       3
      ],
@@ -582,7 +582,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -592,7 +592,7 @@
     },
     {
      "case": "pin_n1_wh_drag_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
      "steps": [
       1
      ],
@@ -602,7 +602,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -612,7 +612,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -622,7 +622,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -632,7 +632,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
      "steps": [
       1
      ],
@@ -642,7 +642,7 @@
     },
     {
      "case": "protect/stall_roll=0",
-     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/protect.stall_roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -652,7 +652,7 @@
     },
     {
      "case": "toxic/accuracy=0",
-     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/toxic.accuracy=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -662,7 +662,7 @@
     },
     {
      "case": "transform_switch/base",
-     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json",
      "steps": [
       3
      ],
@@ -672,7 +672,7 @@
     },
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -682,7 +682,7 @@
     },
     {
      "case": "wrap/duration=0,accuracy=0",
-     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -772,7 +772,7 @@
    "authored": [
     {
      "case": "attract_source_baton/base",
-     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_source_baton.a2_expect.json",
      "steps": [
       3
      ],
@@ -782,7 +782,7 @@
     },
     {
      "case": "confusion_status/selfhit=0,paralysis=0",
-     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -792,7 +792,7 @@
     },
     {
      "case": "knockoff/roll=0",
-     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/knockoff.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -802,7 +802,7 @@
     },
     {
      "case": "perishsong_meanlook/base",
-     "file": "gpu_engine/effect_probes/perishsong_meanlook.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/perishsong_meanlook.a2_expect.json",
      "steps": [
       1
      ],
@@ -812,7 +812,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       2
      ],
@@ -822,7 +822,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       12
      ],
@@ -832,7 +832,7 @@
     },
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       7
      ],
@@ -842,7 +842,7 @@
     },
     {
      "case": "pin_n1_forecast_df_cloudnine_sun/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
      "steps": [
       3
      ],
@@ -852,7 +852,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -862,7 +862,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -872,7 +872,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -882,7 +882,7 @@
     },
     {
      "case": "pin_n1_wh_drag_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
      "steps": [
       1
      ],
@@ -892,7 +892,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -902,7 +902,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -912,7 +912,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -922,7 +922,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
      "steps": [
       1
      ],
@@ -932,7 +932,7 @@
     },
     {
      "case": "protect/stall_roll=0",
-     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/protect.stall_roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -942,7 +942,7 @@
     },
     {
      "case": "toxic/accuracy=0",
-     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/toxic.accuracy=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -952,7 +952,7 @@
     },
     {
      "case": "transform_basic/base",
-     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_basic.a2_expect.json",
      "steps": [
       1,
       2,
@@ -964,7 +964,7 @@
     },
     {
      "case": "transform_boosts/base",
-     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_boosts.a2_expect.json",
      "steps": [
       3
      ],
@@ -974,7 +974,7 @@
     },
     {
      "case": "transform_levitate_ghost/base",
-     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_levitate_ghost.a2_expect.json",
      "steps": [
       1,
       2
@@ -985,7 +985,7 @@
     },
     {
      "case": "transform_switch/base",
-     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json",
      "steps": [
       1,
       2,
@@ -998,7 +998,7 @@
     },
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1008,7 +1008,7 @@
     },
     {
      "case": "wrap/duration=0,accuracy=0",
-     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1121,7 +1121,7 @@
    "authored": [
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       12
      ],
@@ -1131,7 +1131,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
      "steps": [
       12
      ],
@@ -1141,7 +1141,7 @@
     },
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       6
      ],
@@ -1151,7 +1151,7 @@
     },
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       2
      ],
@@ -1161,7 +1161,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       2,
       3
@@ -1173,7 +1173,7 @@
     },
     {
      "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
      "steps": [
       3
      ],
@@ -1183,7 +1183,7 @@
     },
     {
      "case": "pin_n1_weather_df_sand_vs_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
      "steps": [
       1
      ],
@@ -1193,7 +1193,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       1
      ],
@@ -1243,7 +1243,7 @@
    "authored": [
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       4
      ],
@@ -1253,7 +1253,7 @@
     },
     {
      "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
      "steps": [
       4
      ],
@@ -1273,7 +1273,7 @@
    "authored": [
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1283,7 +1283,7 @@
     },
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
      "steps": [
       1
      ],
@@ -1293,7 +1293,7 @@
     },
     {
      "case": "toxic/accuracy=0",
-     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/toxic.accuracy=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1313,7 +1313,7 @@
    "authored": [
     {
      "case": "knockoff/roll=0",
-     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/knockoff.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1323,7 +1323,7 @@
     },
     {
      "case": "pin_n1_wh_baton_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
      "steps": [
       2
      ],
@@ -1333,7 +1333,7 @@
     },
     {
      "case": "pin_n1_wh_drag_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
      "steps": [
       0,
       1
@@ -1344,7 +1344,7 @@
     },
     {
      "case": "pin_n1_wh_intimidate_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
      "steps": [
       1
      ],
@@ -1354,7 +1354,7 @@
     },
     {
      "case": "pin_n1_wh_lead_trace_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
      "steps": [
       0
      ],
@@ -1364,7 +1364,7 @@
     },
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1397,7 +1397,7 @@
    "authored": [
     {
      "case": "knockoff/roll=0",
-     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/knockoff.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1407,7 +1407,7 @@
     },
     {
      "case": "pin_n1_wh_baton_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
      "steps": [
       1,
       2
@@ -1418,7 +1418,7 @@
     },
     {
      "case": "pin_n1_wh_drag_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
      "steps": [
       0,
       1
@@ -1429,7 +1429,7 @@
     },
     {
      "case": "pin_n1_wh_intimidate_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
      "steps": [
       1
      ],
@@ -1439,7 +1439,7 @@
     },
     {
      "case": "pin_n1_wh_lead_trace_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
      "steps": [
       0
      ],
@@ -1472,7 +1472,7 @@
    "authored": [
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1492,7 +1492,7 @@
    "authored": [
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1525,7 +1525,7 @@
    "authored": [
     {
      "case": "pin_n11_truant_first_trace/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
      "steps": [
       2
      ],
@@ -1535,7 +1535,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       0
      ],
@@ -1545,7 +1545,7 @@
     },
     {
      "case": "pin_n11_truant_slaking_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
      "steps": [
       5
      ],
@@ -1555,7 +1555,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -1565,7 +1565,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -1575,7 +1575,7 @@
     },
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       6,
       7
@@ -1586,7 +1586,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -1596,7 +1596,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       0
      ],
@@ -1606,7 +1606,7 @@
     },
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       3
      ],
@@ -1616,7 +1616,7 @@
     },
     {
      "case": "pin_n1_forecast_df_cloudnine_sun/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
      "steps": [
       3
      ],
@@ -1626,7 +1626,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       4
      ],
@@ -1636,7 +1636,7 @@
     },
     {
      "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
      "steps": [
       3,
       4
@@ -1647,7 +1647,7 @@
     },
     {
      "case": "pin_n1_weather_df_sand_vs_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
      "steps": [
       2
      ],
@@ -1657,7 +1657,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -1667,7 +1667,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -1677,7 +1677,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
      "steps": [
       0
      ],
@@ -1687,7 +1687,7 @@
     },
     {
      "case": "pin_n1_wh_baton_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
      "steps": [
       2
      ],
@@ -1697,7 +1697,7 @@
     },
     {
      "case": "pin_n1_wh_drag_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
      "steps": [
       1
      ],
@@ -1707,7 +1707,7 @@
     },
     {
      "case": "pin_n1_wh_intimidate_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
      "steps": [
       1
      ],
@@ -1717,7 +1717,7 @@
     },
     {
      "case": "pin_n1_wh_lead_trace_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
      "steps": [
       0
      ],
@@ -1787,7 +1787,7 @@
    "authored": [
     {
      "case": "pin_n11_truant_first_trace/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
      "steps": [
       2
      ],
@@ -1797,7 +1797,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       0,
       2,
@@ -1809,7 +1809,7 @@
     },
     {
      "case": "pin_n1_wh_lead_trace_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
      "steps": [
       0
      ],
@@ -1839,7 +1839,7 @@
    "authored": [
     {
      "case": "pin_n11_truant_first_trace/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
      "steps": [
       2
      ],
@@ -1849,7 +1849,7 @@
     },
     {
      "case": "pin_n11_truant_slaking_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
      "steps": [
       5
      ],
@@ -1859,7 +1859,7 @@
     },
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       3
      ],
@@ -1869,7 +1869,7 @@
     },
     {
      "case": "pin_n1_wh_lead_trace_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
      "steps": [
       0
      ],
@@ -1889,7 +1889,7 @@
    "authored": [
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       3
      ],
@@ -1899,7 +1899,7 @@
     },
     {
      "case": "pin_n1_forecast_df_cloudnine_sun/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
      "steps": [
       3
      ],
@@ -1909,7 +1909,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       0,
       1,
@@ -1924,7 +1924,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       0,
       1,
@@ -1939,7 +1939,7 @@
     },
     {
      "case": "transform_basic/base",
-     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_basic.a2_expect.json",
      "steps": [
       1,
       2,
@@ -1951,7 +1951,7 @@
     },
     {
      "case": "transform_boosts/base",
-     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_boosts.a2_expect.json",
      "steps": [
       3
      ],
@@ -1961,7 +1961,7 @@
     },
     {
      "case": "transform_levitate_ghost/base",
-     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_levitate_ghost.a2_expect.json",
      "steps": [
       0,
       1,
@@ -1973,7 +1973,7 @@
     },
     {
      "case": "transform_switch/base",
-     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json",
      "steps": [
       1,
       2,
@@ -1998,7 +1998,7 @@
    "authored": [
     {
      "case": "transform_basic/base",
-     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_basic.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2011,7 +2011,7 @@
     },
     {
      "case": "transform_boosts/base",
-     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_boosts.a2_expect.json",
      "steps": [
       3
      ],
@@ -2021,7 +2021,7 @@
     },
     {
      "case": "transform_encore_next_turn/base",
-     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_encore_next_turn.a2_expect.json",
      "steps": [
       1
      ],
@@ -2031,7 +2031,7 @@
     },
     {
      "case": "transform_levitate_ghost/base",
-     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_levitate_ghost.a2_expect.json",
      "steps": [
       1,
       2
@@ -2042,7 +2042,7 @@
     },
     {
      "case": "transform_switch/base",
-     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json",
      "steps": [
       1,
       2,
@@ -2066,7 +2066,7 @@
    "authored": [
     {
      "case": "transform_basic/base",
-     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_basic.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2079,7 +2079,7 @@
     },
     {
      "case": "transform_boosts/base",
-     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_boosts.a2_expect.json",
      "steps": [
       3
      ],
@@ -2089,7 +2089,7 @@
     },
     {
      "case": "transform_encore_next_turn/base",
-     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_encore_next_turn.a2_expect.json",
      "steps": [
       1
      ],
@@ -2099,7 +2099,7 @@
     },
     {
      "case": "transform_levitate_ghost/base",
-     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_levitate_ghost.a2_expect.json",
      "steps": [
       1,
       2
@@ -2110,7 +2110,7 @@
     },
     {
      "case": "transform_switch/base",
-     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json",
      "steps": [
       1,
       2,
@@ -2359,7 +2359,7 @@
    "authored": [
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -2369,7 +2369,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -2379,7 +2379,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       1,
       2
@@ -2390,7 +2390,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       1,
       2
@@ -2401,7 +2401,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -2411,7 +2411,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -2477,7 +2477,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -2487,7 +2487,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -2507,7 +2507,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -2517,7 +2517,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -2537,7 +2537,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -2547,7 +2547,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -2567,7 +2567,7 @@
    "authored": [
     {
      "case": "attract_move/cant=0",
-     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=0.a2_expect.json",
      "steps": [
       4
      ],
@@ -2577,7 +2577,7 @@
     },
     {
      "case": "attract_move/cant=1",
-     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=1.a2_expect.json",
      "steps": [
       4
      ],
@@ -2587,7 +2587,7 @@
     },
     {
      "case": "attract_recipient_baton/base",
-     "file": "gpu_engine/effect_probes/attract_recipient_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_recipient_baton.a2_expect.json",
      "steps": [
       3
      ],
@@ -2597,7 +2597,7 @@
     },
     {
      "case": "attract_source_baton/base",
-     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_source_baton.a2_expect.json",
      "steps": [
       3
      ],
@@ -2607,7 +2607,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       2
      ],
@@ -2617,7 +2617,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       12
      ],
@@ -2627,7 +2627,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -2637,7 +2637,7 @@
     },
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       6,
       7
@@ -2648,7 +2648,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -2658,7 +2658,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -2668,7 +2668,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -2678,7 +2678,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -2688,7 +2688,7 @@
     },
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       3
      ],
@@ -2698,7 +2698,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -2708,7 +2708,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -2718,7 +2718,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       4
      ],
@@ -2728,7 +2728,7 @@
     },
     {
      "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
      "steps": [
       3,
       4
@@ -2739,7 +2739,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -2749,7 +2749,7 @@
     },
     {
      "case": "pin_n1_wh_baton_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
      "steps": [
       2
      ],
@@ -2759,7 +2759,7 @@
     },
     {
      "case": "pin_n1_wh_drag_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
      "steps": [
       1
      ],
@@ -2769,7 +2769,7 @@
     },
     {
      "case": "pin_n1_wh_intimidate_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
      "steps": [
       1
      ],
@@ -2779,7 +2779,7 @@
     },
     {
      "case": "transform_levitate_ghost/base",
-     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_levitate_ghost.a2_expect.json",
      "steps": [
       2
      ],
@@ -2789,7 +2789,7 @@
     },
     {
      "case": "transform_switch/base",
-     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json",
      "steps": [
       3,
       4
@@ -2830,7 +2830,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       7
      ],
@@ -2840,7 +2840,7 @@
     },
     {
      "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
      "steps": [
       3,
       4
@@ -2851,7 +2851,7 @@
     },
     {
      "case": "pin_n1_wh_baton_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
      "steps": [
       1,
       2
@@ -2862,7 +2862,7 @@
     },
     {
      "case": "pin_n1_wh_drag_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
      "steps": [
       1
      ],
@@ -2872,7 +2872,7 @@
     },
     {
      "case": "pin_n1_wh_intimidate_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
      "steps": [
       1
      ],
@@ -2882,7 +2882,7 @@
     },
     {
      "case": "pin_n1_wh_lead_trace_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
      "steps": [
       0
      ],
@@ -2892,7 +2892,7 @@
     },
     {
      "case": "transform_boosts/base",
-     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_boosts.a2_expect.json",
      "steps": [
       1,
       2,
@@ -2925,7 +2925,7 @@
    "authored": [
     {
      "case": "attract_move/cant=0",
-     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=0.a2_expect.json",
      "steps": [
       1,
       2,
@@ -2938,7 +2938,7 @@
     },
     {
      "case": "attract_move/cant=1",
-     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=1.a2_expect.json",
      "steps": [
       1,
       2,
@@ -2951,7 +2951,7 @@
     },
     {
      "case": "attract_recipient_baton/base",
-     "file": "gpu_engine/effect_probes/attract_recipient_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_recipient_baton.a2_expect.json",
      "steps": [
       1,
       2,
@@ -2963,7 +2963,7 @@
     },
     {
      "case": "attract_source_baton/base",
-     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_source_baton.a2_expect.json",
      "steps": [
       1,
       2,
@@ -2975,7 +2975,7 @@
     },
     {
      "case": "confusion_status/selfhit=0,paralysis=0",
-     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -2985,7 +2985,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       11
      ],
@@ -2995,7 +2995,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
      "steps": [
       11
      ],
@@ -3005,7 +3005,7 @@
     },
     {
      "case": "pin_n2_encore_faster_queued/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3017,7 +3017,7 @@
     },
     {
      "case": "pin_n2_encore_faster_queued/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3032,7 +3032,7 @@
     },
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3044,7 +3044,7 @@
     },
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3059,7 +3059,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
      "steps": [
       0,
       1,
@@ -3072,7 +3072,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
      "steps": [
       0,
       1,
@@ -3088,7 +3088,7 @@
     },
     {
      "case": "transform_encore_next_turn/base",
-     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_encore_next_turn.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3100,7 +3100,7 @@
     },
     {
      "case": "wrap/duration=0,accuracy=0",
-     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
      "steps": [
       1,
       3
@@ -3148,7 +3148,7 @@
    "authored": [
     {
      "case": "attract_move/cant=0",
-     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -3158,7 +3158,7 @@
     },
     {
      "case": "attract_move/cant=1",
-     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -3178,7 +3178,7 @@
    "authored": [
     {
      "case": "protect/stall_roll=0",
-     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/protect.stall_roll=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -3199,7 +3199,7 @@
    "authored": [
     {
      "case": "perishsong_meanlook/base",
-     "file": "gpu_engine/effect_probes/perishsong_meanlook.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/perishsong_meanlook.a2_expect.json",
      "steps": [
       0,
       1,
@@ -3222,7 +3222,7 @@
    "authored": [
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -3242,7 +3242,7 @@
    "authored": [
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -3262,7 +3262,7 @@
    "authored": [
     {
      "case": "trick/roll=0",
-     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/trick.roll=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -3283,7 +3283,7 @@
    "authored": [
     {
      "case": "confusion_status/selfhit=0,paralysis=0",
-     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
      "steps": [
       0,
       1,
@@ -3305,7 +3305,7 @@
    "authored": [
     {
      "case": "pin_n2_encore_faster_queued/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
      "steps": [
       1,
       2,
@@ -3318,7 +3318,7 @@
     },
     {
      "case": "pin_n2_encore_faster_queued/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
      "steps": [
       1,
       2,
@@ -3334,7 +3334,7 @@
     },
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3346,7 +3346,7 @@
     },
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3361,7 +3361,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
      "steps": [
       0,
       1,
@@ -3374,7 +3374,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
      "steps": [
       0,
       1,
@@ -3390,7 +3390,7 @@
     },
     {
      "case": "transform_encore_next_turn/base",
-     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_encore_next_turn.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3442,7 +3442,7 @@
    "authored": [
     {
      "case": "wrap/duration=0,accuracy=0",
-     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
      "steps": [
       1,
       2,
@@ -3464,7 +3464,7 @@
    "authored": [
     {
      "case": "toxic/accuracy=0",
-     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/toxic.accuracy=0.a2_expect.json",
      "steps": [
       1,
       2,
@@ -3487,7 +3487,7 @@
    "authored": [
     {
      "case": "attract_move/cant=0",
-     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -3497,7 +3497,7 @@
     },
     {
      "case": "attract_move/cant=1",
-     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_move.cant=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -3507,7 +3507,7 @@
     },
     {
      "case": "attract_recipient_baton/base",
-     "file": "gpu_engine/effect_probes/attract_recipient_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_recipient_baton.a2_expect.json",
      "steps": [
       2
      ],
@@ -3517,7 +3517,7 @@
     },
     {
      "case": "attract_source_baton/base",
-     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/attract_source_baton.a2_expect.json",
      "steps": [
       2,
       3
@@ -3528,7 +3528,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       4
      ],
@@ -3538,7 +3538,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       11
      ],
@@ -3548,7 +3548,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -3558,7 +3558,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -3568,7 +3568,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -3578,7 +3578,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -3588,7 +3588,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -3598,7 +3598,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -3608,7 +3608,7 @@
     },
     {
      "case": "pin_n1_wh_baton_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
      "steps": [
       1,
       2
@@ -3619,7 +3619,7 @@
     },
     {
      "case": "pin_n1_wh_intimidate_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
      "steps": [
       1
      ],
@@ -3629,7 +3629,7 @@
     },
     {
      "case": "pin_n2_encore_faster_queued/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -3639,7 +3639,7 @@
     },
     {
      "case": "pin_n2_encore_faster_queued/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
      "steps": [
       2
      ],
@@ -3649,7 +3649,7 @@
     },
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -3659,7 +3659,7 @@
     },
     {
      "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
      "steps": [
       2
      ],
@@ -3669,7 +3669,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -3679,7 +3679,7 @@
     },
     {
      "case": "pin_n2_encore_slower_moved/encore_roll=3",
-     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
      "steps": [
       1
      ],
@@ -3689,7 +3689,7 @@
     },
     {
      "case": "protect/stall_roll=0",
-     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/protect.stall_roll=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -3699,7 +3699,7 @@
     },
     {
      "case": "transform_basic/base",
-     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_basic.a2_expect.json",
      "steps": [
       1,
       2
@@ -3710,7 +3710,7 @@
     },
     {
      "case": "transform_encore_next_turn/base",
-     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/transform_encore_next_turn.a2_expect.json",
      "steps": [
       2
      ],
@@ -3760,7 +3760,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       1
      ],
@@ -3780,7 +3780,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       1
      ],
@@ -3800,7 +3800,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       1
      ],
@@ -3820,7 +3820,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       1
      ],
@@ -3840,7 +3840,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       6,
       7
@@ -3861,7 +3861,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       5,
       6,
@@ -3883,7 +3883,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -3893,7 +3893,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -3913,7 +3913,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -3924,7 +3924,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       0,
       1
@@ -3945,7 +3945,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -3956,7 +3956,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       0,
       1
@@ -3977,7 +3977,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -3988,7 +3988,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       0,
       1
@@ -4009,7 +4009,7 @@
    "authored": [
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -4019,7 +4019,7 @@
     },
     {
      "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
      "steps": [
       1
      ],
@@ -4039,7 +4039,7 @@
    "authored": [
     {
      "case": "protect/stall_roll=0",
-     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/protect.stall_roll=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -4060,7 +4060,7 @@
    "authored": [
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       11,
       12
@@ -4081,7 +4081,7 @@
    "authored": [
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -4091,7 +4091,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -4127,7 +4127,7 @@
    "authored": [
     {
      "case": "pin_n11_truant_first_trace/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
      "steps": [
       2
      ],
@@ -4137,7 +4137,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       0,
       3
@@ -4148,7 +4148,7 @@
     },
     {
      "case": "pin_n11_truant_slaking_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
      "steps": [
       5
      ],
@@ -4178,7 +4178,7 @@
    "authored": [
     {
      "case": "pin_n11_truant_first_trace/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
      "steps": [
       3,
       4
@@ -4189,7 +4189,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       2,
       3,
@@ -4202,7 +4202,7 @@
     },
     {
      "case": "pin_n11_truant_slaking_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
      "steps": [
       5,
       7,
@@ -4261,7 +4261,7 @@
    "authored": [
     {
      "case": "pin_n11_truant_first_trace/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
      "steps": [
       2
      ],
@@ -4271,7 +4271,7 @@
     },
     {
      "case": "pin_n11_truant_repeat_voluntary/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
      "steps": [
       0,
       3
@@ -4282,7 +4282,7 @@
     },
     {
      "case": "pin_n11_truant_slaking_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
      "steps": [
       5
      ],
@@ -4344,7 +4344,7 @@
    "authored": [
     {
      "case": "knockoff/roll=0",
-     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/knockoff.roll=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -4386,7 +4386,7 @@
    "authored": [
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -4396,7 +4396,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -4406,7 +4406,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       4
      ],
@@ -4416,7 +4416,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -4426,7 +4426,7 @@
     },
     {
      "case": "pin_n1_wh_baton_intimidate/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
      "steps": [
       2
      ],
@@ -4436,7 +4436,7 @@
     },
     {
      "case": "pin_n1_wh_intimidate_switch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
      "steps": [
       0,
       1
@@ -4457,7 +4457,7 @@
    "authored": [
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -4467,7 +4467,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -4477,7 +4477,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -4487,7 +4487,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -4497,7 +4497,7 @@
     },
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       1,
       3
@@ -4508,7 +4508,7 @@
     },
     {
      "case": "pin_n1_forecast_df_cloudnine_sun/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
      "steps": [
       1,
       3
@@ -4519,7 +4519,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       3,
       4
@@ -4530,7 +4530,7 @@
     },
     {
      "case": "pin_n1_weather_df_sand_vs_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
      "steps": [
       1,
       2
@@ -4541,7 +4541,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       1,
       2
@@ -4552,7 +4552,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -4562,7 +4562,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
      "steps": [
       0
      ],
@@ -4572,7 +4572,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       1,
       2,
@@ -4586,7 +4586,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       1,
       2,
@@ -4620,7 +4620,7 @@
    "authored": [
     {
      "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
-     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       2,
       3,
@@ -4633,7 +4633,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       1,
       4
@@ -4644,7 +4644,7 @@
     },
     {
      "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
      "steps": [
       1,
       4
@@ -4676,7 +4676,7 @@
    "authored": [
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -4686,7 +4686,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -4696,7 +4696,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -4706,7 +4706,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -4716,7 +4716,7 @@
     },
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       1
      ],
@@ -4726,7 +4726,7 @@
     },
     {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
-     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
       4
      ],
@@ -4736,7 +4736,7 @@
     },
     {
      "case": "pin_n1_weather_df_sand_vs_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
      "steps": [
       2
      ],
@@ -4746,7 +4746,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -4756,7 +4756,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -4766,7 +4766,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
      "steps": [
       0
      ],
@@ -4776,7 +4776,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       1,
       2,
@@ -4789,7 +4789,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       1,
       2,
@@ -4822,7 +4822,7 @@
    "authored": [
     {
      "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -4832,7 +4832,7 @@
     },
     {
      "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
-     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
      "steps": [
       10
      ],
@@ -4842,7 +4842,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -4852,7 +4852,7 @@
     },
     {
      "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
      "steps": [
       2
      ],
@@ -4862,7 +4862,7 @@
     },
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
      "steps": [
       1
      ],
@@ -4872,7 +4872,7 @@
     },
     {
      "case": "pin_n1_weather_df_sand_vs_rain/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
      "steps": [
       2
      ],
@@ -4882,7 +4882,7 @@
     },
     {
      "case": "pin_n1_weather_df_second_wins/base",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
      "steps": [
       2
      ],
@@ -4892,7 +4892,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -4902,7 +4902,7 @@
     },
     {
      "case": "pin_n1_weather_lead_tie/initial_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
      "steps": [
       0
      ],
@@ -4912,7 +4912,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
      "steps": [
       1,
       2,
@@ -4925,7 +4925,7 @@
     },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
-     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "file": "gpu_engine/a2_expect/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       1,
       2,

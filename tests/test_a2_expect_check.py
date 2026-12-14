@@ -19,7 +19,8 @@ _spec.loader.exec_module(check)
 
 SOURCE = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
 SOURCE = Path(SOURCE) if SOURCE and (Path(SOURCE) / 'sim/battle.ts').exists() else None
-SAMPLE = ROOT / 'gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json'
+SAMPLE = ROOT / 'gpu_engine/a2_expect/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json'
+SAMPLE_SCENARIO = ROOT / 'gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.json'
 
 
 def fact(**kw):
@@ -58,6 +59,13 @@ class AuthoredFiles(unittest.TestCase):
         for name in gaps['no_independent_expectation']:
             self.assertIn(name, check.GAP_REASONS, name)
 
+    def test_no_expectation_sits_in_the_effect_probe_scenario_directory(self):
+        # effect_probe.py loads every JSON file in gpu_engine/effect_probes as a scenario
+        stray = [p.name for p in (ROOT / 'gpu_engine/effect_probes').glob('*.a2_*.json')]
+        self.assertEqual(stray, [])
+        self.assertTrue(all(json.loads(p.read_text()).get('schema') == 'pokezero.effect_probe.scenario.v1'
+                            for p in (ROOT / 'gpu_engine/effect_probes').glob('*.json')))
+
     def test_registry_is_read_without_importing_readers(self):
         names = [n for n, _ in self.fields]
         self.assertIn('encore_turns', names)
@@ -69,7 +77,7 @@ class Validation(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        shutil.copy(SAMPLE.with_name('pin_n1_wh_drag_intimidate.json'), self.tmp)
+        shutil.copy(SAMPLE_SCENARIO, self.tmp)
         self.doc = json.loads(SAMPLE.read_text())
         self.scopes = dict(check.registry_fields())
 
