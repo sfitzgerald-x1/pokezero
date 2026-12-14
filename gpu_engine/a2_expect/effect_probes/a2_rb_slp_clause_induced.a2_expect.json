@@ -1,0 +1,2970 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_slp_clause_induced",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "breloom-1-variant-13",
+   "miltank-1-variant-8",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "machamp-1-variant-2",
+   "skarmory-1-variant-1"
+  ],
+  [
+   "snorlax-3-variant-5",
+   "lapras-2-variant-5",
+   "venomoth-1-variant-6",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "machamp-1-variant-2"
+  ]
+ ],
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 23,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 22,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 47,
+    "skyuppercut": 24,
+    "spore": 22,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 46,
+    "skyuppercut": 24,
+    "spore": 22,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 45,
+    "skyuppercut": 24,
+    "spore": 22,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 45,
+    "skyuppercut": 24,
+    "spore": 22,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 45,
+    "skyuppercut": 24,
+    "spore": 22,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "machpunch": 45,
+    "skyuppercut": 24,
+    "spore": 22,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "machpunch": 48,
+    "skyuppercut": 24,
+    "spore": 24,
+    "substitute": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 7,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "protect": 16,
+    "spikes": 32,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at boundary 0 (24c80eef, full PP before any use); sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (maxpp)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": 0,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:11-12 (induced sleep: random duration, never wake-known)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_holder",
+   "value": -1,
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "sleep",
+   "field": "sleep_clause_victims",
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "simulator snapshot status at this boundary and the simulator's own |-status| line for its origin (24c80eef); data/mods/gen3/conditions.ts:11-12 (induced sleep), data/moves.ts:14990-14992 (Rest)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "simulator snapshot statusState.time at this boundary (24c80eef); data/mods/gen3/conditions.ts:25-34"
+  }
+ ]
+}
