@@ -102,6 +102,7 @@ class DigestCoverageTests(unittest.TestCase):
         self.assertEqual(rs.digest(dict(w=torch.arange(6, dtype=torch.float32).reshape(2, 3))), reference)
         variants = {
             'dtype': dict(w=torch.arange(6, dtype=torch.float64).reshape(2, 3)),
+            'dtype only (same bytes and shape)': dict(w=torch.arange(6, dtype=torch.float32).reshape(2, 3).view(torch.int32)),
             'shape': dict(w=torch.arange(6, dtype=torch.float32).reshape(3, 2)),
             'one value': dict(w=torch.tensor([[0., 1., 2.], [3., 4., 5.000001]])),
             'negative zero': dict(w=torch.tensor([[-0., 1., 2.], [3., 4., 5.]])),
@@ -136,6 +137,27 @@ class DigestCoverageTests(unittest.TestCase):
         self.assertEqual(rs.digest(value), rs.digest(value.cuda()))
 
 
+def _first_state(runtime):
+    return next(iter(runtime.optimizer.state.values()))
+
+
+def _swap_equal_shaped_states(runtime):
+    """Exchange the optimizer state of two parameters of equal shape and dtype: same tensors, wrong owners."""
+    by_shape = {}
+    for parameter in runtime.model.parameters():
+        if parameter in runtime.optimizer.state:
+            key = (tuple(parameter.shape), parameter.dtype)
+            if key in by_shape:
+                left, right = by_shape[key], parameter
+                if not all(torch.equal(runtime.optimizer.state[left][k], runtime.optimizer.state[right][k])
+                           for k in runtime.optimizer.state[left] if k != 'step'):
+                    state = runtime.optimizer.state
+                    state[left], state[right] = state[right], state[left]
+                    return
+            by_shape.setdefault(key, parameter)
+    raise AssertionError('no two equal-shaped parameters with different optimizer state')
+
+
 @unittest.skipIf(torch is None, 'torch required')
 class RuntimeRoundTripTests(unittest.TestCase):
     """A real runtime: digests equal across save and load; each field moves when its part of the state moves."""
@@ -167,6 +189,18 @@ class RuntimeRoundTripTests(unittest.TestCase):
                 'counters': lambda rt: setattr(rt, 'steps', rt.steps + 1),
                 'cursor': lambda rt: setattr(rt, 'cursor', dict(rt.cursor, step=rt.cursor['step'] + 1)),
             }
+            optimizer_changes = {
+                'step dtype, equal value': lambda rt: _first_state(rt).update(step=_first_state(rt)['step'].to(torch.float64)),
+                'live group flag': lambda rt: rt.optimizer.param_groups[0].update(
+                    foreach=not rt.optimizer.param_groups[0]['foreach']),
+                'state bound to another parameter': _swap_equal_shaped_states,
+            }
+            for label, change in optimizer_changes.items():
+                with self.subTest(label=label):
+                    other = v2.load_checkpoint(path, enable_v5=True, expected_train_config=train)
+                    change(other)
+                    current = rs.rank_state(other)
+                    self.assertEqual([field for field in FIELDS if current[field] != before[field]], ['optimizer'])
             for name, change in changes.items():
                 with self.subTest(name=name):
                     other = v2.load_checkpoint(path, enable_v5=True, expected_train_config=train)
@@ -174,6 +208,12 @@ class RuntimeRoundTripTests(unittest.TestCase):
                     current = rs.rank_state(other)
                     self.assertEqual([field for field in FIELDS if current[field] != before[field]], [name])
                     refuses(self, lambda: rs.check_restored(current, before), f'committed record: {name}$')
+
+    def test_optimizer_parameters_must_be_named_model_parameters(self):
+        _, runtime, _ = self.runtime()
+        stray = torch.nn.Parameter(torch.zeros(3))
+        runtime.optimizer.param_groups[0]['params'].append(stray)
+        refuses(self, lambda: rs.rank_state(runtime), 'named model parameter')
 
     def test_cost_at_arm_2_shape(self):
         """Measured, not gated: seconds for one rank's digests at 512x6x8/2048 on this host (CPU tensors)."""
@@ -237,6 +277,29 @@ def _commit_and_restore_rank(rank, root):
             next(diverged.model.parameters()).data.view(-1)[0].add_(1.)
         with checks.assertRaisesRegex(ValueError, 'ranks disagree on parameters after the committing synchronisation'):
             v2_fused.committed_rank_state(diverged, distribution)
+        # A rank whose own digesting fails: every rank refuses, naming it, before any record is compared.
+        original = rs.rank_state
+        def failing(rt):
+            if rank == 1:
+                raise ValueError('digest host failure')
+            return original(rt)
+        with patch.object(rs, 'rank_state', side_effect=failing):
+            with checks.assertRaisesRegex(ValueError, 'rank state digest failed on rank 1: ValueError: digest host failure'):
+                v2_fused.committed_rank_state(runtime, distribution)
+        # THE STATED LIMITATION (deliberate): the check compares what each rank presents to the trainer after all
+        # restoration collectives. A rank-local parameter discrepancy that the loader's rank-zero parameter broadcast
+        # overwrites is not detected: rank 2's parameters are perturbed between its local restore and the broadcast,
+        # the broadcast heals them, and the restore check passes on every rank.
+        from pokezero import v2_trainer as trainer_module
+        broadcast = trainer_module._broadcast_parameters
+        def perturbed_broadcast(rt):
+            if rank == 2:
+                next(rt.model.parameters()).data.view(-1)[0].add_(1.)
+            return broadcast(rt)
+        with patch.object(trainer_module, '_broadcast_parameters', side_effect=perturbed_broadcast):
+            healed = v2.load_checkpoint(path, v2_config=config, **options)
+        checks.assertEqual(accepted(lambda: v2_fused.check_restored_rank_state(healed, reports, True, distribution)),
+                           records[rank])
         # A record without rank state, or a branch's first load, refuses on every rank.
         for bad_reports, own in (([dict()], True), ([], True), (reports, False),
                                  ([dict(rank_state=records[:3])], True)):

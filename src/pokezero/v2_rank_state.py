@@ -13,8 +13,10 @@ type-tagged encoding: integers in decimal, floats by their exact hexadecimal for
 key order. The five digests are:
 
 - ``parameters``: ``model.state_dict()``, parameters and buffers, in name order;
-- ``optimizer``: the canonical optimizer state the checkpoint stores (per-parameter state, step counters as CPU float32,
-  and the parameter groups with their hyperparameters);
+- ``optimizer``: the LIVE optimizer, not the checkpoint's compatibility form: for each parameter group, every group
+  attribute except ``params`` (hyperparameters and the implementation flags foreach, fused, capturable, differentiable),
+  then each of the group's parameters in order as its name in ``model.named_parameters()`` with its own state tensors
+  (step counters in their actual dtype, moments) - so a state tensor is bound to the named parameter it belongs to;
 - ``rng``: the runtime's recorded RNG state (``runtime.rng``: Torch CPU and CUDA generator states, Python, NumPy) as the
   trainer last captured it and as the checkpoint stores it for this rank; it is not a read of the live global generators;
 - ``counters``: ``steps``, ``rows``, the declared game ``window``, the batch ``order`` and the LR-start origin;
@@ -79,15 +81,26 @@ def digest(value):
     return hasher.hexdigest()
 
 
+def _live_optimizer(runtime):
+    names = {id(parameter): name for name, parameter in runtime.model.named_parameters()}
+    groups = []
+    for group in runtime.optimizer.param_groups:
+        if any(id(parameter) not in names for parameter in group['params']):
+            raise ValueError('rank state digests need every optimizer parameter to be a named model parameter')
+        groups.append(dict(settings={key: value for key, value in group.items() if key != 'params'},
+                           parameters=[[names[id(parameter)], dict(runtime.optimizer.state.get(parameter, {}))]
+                                       for parameter in group['params']]))
+    return groups
+
+
 def rank_state(runtime):
-    """This rank's five digests, from the live runtime; the checkpoint stores exactly these values."""
-    from .v2_trainer import _canonical_optimizer_state
+    """This rank's five digests, read from the live runtime without changing it."""
     window = runtime.window
     counters = dict(steps=runtime.steps, rows=runtime.rows,
                     window=None if window is None else asdict(window),
                     order=runtime.order, lr_start_origin=runtime.lr_start_origin)
     return dict(parameters=digest(dict(runtime.model.state_dict())),
-                optimizer=digest(_canonical_optimizer_state(runtime.optimizer)),
+                optimizer=digest(_live_optimizer(runtime)),
                 rng=digest(runtime.rng), counters=digest(counters), cursor=digest(runtime.cursor))
 
 

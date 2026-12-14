@@ -950,9 +950,16 @@ def check_cooldown_parent_token_backward(parent):
 def committed_rank_state(runtime, distribution):
     """Every rank's digests at the committing synchronisation; parameters and optimizer state must agree."""
     from pokezero import v2_rank_state
-    state = v2_rank_state.rank_state(runtime)
-    records = [state] if distribution is None else distribution.gather(state)
-    return v2_rank_state.check_agreement(records, 1 if distribution is None else distribution.world_size)
+    try:
+        shared = (v2_rank_state.rank_state(runtime), None)
+    except Exception as error:   # noqa: BLE001 - every rank learns of any rank's failure before anyone proceeds
+        shared = (None, f'{type(error).__name__}: {error}')
+    gathered = [shared] if distribution is None else distribution.gather(shared)
+    for rank, (_, failure) in enumerate(gathered):
+        if failure is not None:
+            raise ValueError(f'rank state digest failed on rank {rank}: {failure}')
+    return v2_rank_state.check_agreement([state for state, _ in gathered],
+                                         1 if distribution is None else distribution.world_size)
 
 
 def check_restored_rank_state(runtime, reports, own_checkpoint, distribution):
