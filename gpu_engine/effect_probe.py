@@ -144,25 +144,36 @@ def _check_value(field, value):
 # Guard-witness state edits (D-only mode).
 #
 # A scenario's "before" maps a script row to edits applied at that row's decision boundary, before its choices, to the
-# simulator battle AND the engine state alike: {"side", "physical"} name the member by its stable team index, and any of
-# "hp" (1..max HP), "status" (one of STATUS; "status_counter" sets a sleep's remaining turns or a toxic stage), "stats"
-# ({stat: value} for atk/def/spa/spd/spe) and "pp" ({move id: remaining PP}). Right after the edits the two states are
+# simulator battle AND the engine state alike: "side" and either "physical" (the stable team index) or "active": true
+# (the side's active at that boundary) name the member, and any of "hp" (1..max HP), "status" (one of STATUS;
+# "status_counter" sets a sleep's remaining turns or a toxic stage), "stats" ({stat: value} for atk/def/spa/spd/spe),
+# "pp" ({move id or "*": remaining PP}) and "volatiles" ({"confusion": remaining turns} and/or {"attract": true}, the
+# source being the opposing active; the member must be its side's active). Right after the edits the two states are
 # compared exactly and the case is refused on any difference. An edit writes state with no protocol line, so the public
 # readers see unexplained state: a run with edits is labelled guard_d_only, and its device-public comparisons stop at
 # the first edit (they are never counted as passes).
 
 GUARD_MODE = 'guard_d_only'
-GUARD_EDIT_KEYS = frozenset({'side', 'physical', 'hp', 'status', 'status_counter', 'stats', 'pp'})
+GUARD_EDIT_KEYS = frozenset({'side', 'physical', 'active', 'hp', 'status', 'status_counter', 'stats', 'pp', 'volatiles'})
 GUARD_STATS = ('atk', 'def', 'spa', 'spd', 'spe')
 
 
 def check_guard_edit(edit, teams, where):
     """Refuse a malformed edit (what can be checked before the battle exists)."""
-    if not isinstance(edit, dict) or not set(edit) <= GUARD_EDIT_KEYS or not set(edit) - {'side', 'physical'}:
-        raise ValueError(f'{where}: an edit names side, physical and at least one of hp, status, stats, pp')
+    if not isinstance(edit, dict) or not set(edit) <= GUARD_EDIT_KEYS or not set(edit) - {'side', 'physical', 'active'}:
+        raise ValueError(f'{where}: an edit names side, the member and at least one of hp, status, stats, pp, volatiles')
     side, physical = edit.get('side'), edit.get('physical')
-    if side not in (0, 1) or not isinstance(physical, int) or not 0 <= physical < 6:
-        raise ValueError(f'{where}: side 0..1 and physical 0..5 required')
+    if side not in (0, 1) or ('physical' in edit) == ('active' in edit):
+        raise ValueError(f'{where}: side 0..1 and exactly one of physical, active required')
+    if 'active' in edit and edit['active'] is not True:raise ValueError(f'{where}: active must be true')
+    if 'physical' in edit and (not isinstance(physical, int) or not 0 <= physical < 6):
+        raise ValueError(f'{where}: physical 0..5 required')
+    if 'volatiles' in edit:
+        v = edit['volatiles']
+        if (not isinstance(v, dict) or not v or not set(v) <= {'confusion', 'attract'}
+                or ('confusion' in v and (not isinstance(v['confusion'], int) or v['confusion'] < 1))
+                or ('attract' in v and v['attract'] is not True)):
+            raise ValueError(f'{where}: volatiles is {{"confusion": turns >= 1, "attract": true}}')
     if 'hp' in edit and (not isinstance(edit['hp'], int) or edit['hp'] < 1):
         raise ValueError(f'{where}: hp must be a positive integer (a faint is never written directly)')
     if 'status' in edit and edit['status'] not in STATUS:raise ValueError(f'{where}: status must be one of {STATUS}')
@@ -175,36 +186,50 @@ def check_guard_edit(edit, teams, where):
                             or not all(isinstance(v, int) and v >= 1 for v in edit['stats'].values())):
         raise ValueError(f'{where}: stats is a non-empty {{stat: positive int}} over {GUARD_STATS}')
     if 'pp' in edit:
-        moves = [re.sub(r'[^a-z0-9]', '', m.lower()) for m in teams[side][physical].get('moves', [])]
-        moves = ['hiddenpower' if m.startswith('hiddenpower') else m for m in moves]
-        if (not isinstance(edit['pp'], dict) or not edit['pp'] or not set(edit['pp']) <= set(moves)
+        members = [teams[side][physical]] if 'physical' in edit else teams[side]
+        known = {'*'}
+        for member in members:
+            moves = [re.sub(r'[^a-z0-9]', '', m.lower()) for m in member.get('moves', [])]
+            known |= {'hiddenpower' if m.startswith('hiddenpower') else m for m in moves}
+        if (not isinstance(edit['pp'], dict) or not edit['pp'] or not set(edit['pp']) <= known
                 or not all(isinstance(v, int) and v >= 0 for v in edit['pp'].values())):
             raise ValueError(f'{where}: pp is a non-empty {{move id of that member: remaining PP >= 0}}')
 
 
 def apply_engine_edits(state, edits, lanes, vocab):
     """The engine state after `edits` on lanes `lanes` (a list of lane indices); the mirror of effect_probe.cjs edit."""
-    import jax.numpy as j
     names = {name: i for i, name in enumerate(vocab['moves'])}
     leaves = {}
     get = lambda name: leaves.get(name, getattr(state, name))
-    rows = j.asarray(np.asarray(lanes, np.int32))
-    for edit in edits:
-        s, p = edit['side'], edit['physical']
-        if 'hp' in edit:
-            leaves['hp'] = get('hp').at[rows, s, p].set(edit['hp'])
-        if 'status' in edit:
-            leaves['status'] = get('status').at[rows, s, p].set(STATUS.index(edit['status']))
-            leaves['status_counter'] = get('status_counter').at[rows, s, p].set(edit.get('status_counter', 0))
-            leaves['sleep_skipped'] = get('sleep_skipped').at[rows, s, p].set(0)
-            leaves['rest_origin'] = get('rest_origin').at[rows, s, p].set(False)
-        for stat, value in edit.get('stats', {}).items():
-            leaves['stats'] = get('stats').at[rows, s, p, 1 + GUARD_STATS.index(stat)].set(value)
-        for move, value in edit.get('pp', {}).items():
-            slots = np.asarray(get('moves'))[lanes[0], s, p]
-            hits = [k for k, m in enumerate(slots) if int(m) == names.get(move, -1)]
-            if len(hits) != 1:raise ValueError(f'guard edit: move {move} is not one slot of side {s} member {p}')
-            leaves['pp'] = get('pp').at[rows, s, p, hits[0]].set(value)
+    active = np.asarray(state.active)
+    for lane in lanes:
+        for edit in edits:
+            s = edit['side']
+            p = int(active[lane, s]) if edit.get('active') else edit['physical']
+            if 'hp' in edit:
+                leaves['hp'] = get('hp').at[lane, s, p].set(edit['hp'])
+            if 'status' in edit:
+                leaves['status'] = get('status').at[lane, s, p].set(STATUS.index(edit['status']))
+                leaves['status_counter'] = get('status_counter').at[lane, s, p].set(edit.get('status_counter', 0))
+                leaves['sleep_skipped'] = get('sleep_skipped').at[lane, s, p].set(0)
+                leaves['rest_origin'] = get('rest_origin').at[lane, s, p].set(False)
+            for stat, value in edit.get('stats', {}).items():
+                leaves['stats'] = get('stats').at[lane, s, p, 1 + GUARD_STATS.index(stat)].set(value)
+            for move, value in edit.get('pp', {}).items():
+                slots = np.asarray(get('moves'))[lane, s, p]
+                hits = ([k for k, m in enumerate(slots) if int(m)] if move == '*'
+                        else [k for k, m in enumerate(slots) if int(m) == names.get(move, -1)])
+                if not hits or (move != '*' and len(hits) != 1):
+                    raise ValueError(f'guard edit: move {move} is not a slot of side {s} member {p}')
+                for k in hits:leaves['pp'] = get('pp').at[lane, s, p, k].set(value)
+            volatiles = edit.get('volatiles', {})
+            if volatiles and p != int(active[lane, s]):raise ValueError('guard edit: volatiles go on the active')
+            if 'confusion' in volatiles:
+                leaves['confusion_counter'] = get('confusion_counter').at[lane, s, p].set(volatiles['confusion'])
+            if volatiles.get('attract'):
+                leaves['volatile'] = get('volatile').at[lane, s, p].set(get('volatile')[lane, s, p] | 128)
+                if 'attract_source' in state._fields:
+                    leaves['attract_source'] = get('attract_source').at[lane, s, p].set(int(active[lane, 1 - s]))
     return state._replace(**leaves)
 
 
@@ -213,7 +238,8 @@ def guard_edit_diffs(view, snapshot, vocab, mask, edits, *, destiny_bond=None, t
     diffs = compare_lane(view, snapshot, vocab, mask=mask, destiny_bond=destiny_bond, transform=transform)
     for edit in edits:
         if 'stats' not in edit:continue
-        s, p = edit['side'], edit['physical']
+        s = edit['side']
+        p = int(view['active'][s]) if edit.get('active') else edit['physical']
         want = snapshot['sides'][s]['mons'][p]['transform']['stats']
         got = [int(x) for x in view['stats'][s, p, 1:]]
         if want != got:diffs.append(dict(field=f'{s}:{p}:stats', showdown=want, engine=got))

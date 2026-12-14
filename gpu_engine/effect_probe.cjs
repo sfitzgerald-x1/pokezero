@@ -61,6 +61,7 @@ function fill(env, set) {
     item:set.item || '', ability:set.ability, evs:{...DEFAULT_EVS, ...(set.evs || {})},
     ivs:{...DEFAULT_IVS, ...(set.ivs || {})}};
   if (set.nature) out.nature = set.nature;
+  if (set.name) out.name = set.name;   // a nickname (the guard fixtures' protocol lines name Ours, Foe, ...)
   if (set.gender) out.gender = set.gender;
   for (const move of out.moves) if (!env.pool.dex.moves.get(move).exists) throw new Error(`unknown move: ${move}`);
   return out;
@@ -282,7 +283,7 @@ function main() {
         try {
           let ppEdited = false;
           for (const e of cmd.edits) {
-            const p = b.sides[e.side].pokemon.find(x => x.pzIndex === e.physical);
+            const p = e.active ? b.sides[e.side].active[0] : b.sides[e.side].pokemon.find(x => x.pzIndex === e.physical);
             if (!p) throw new Error(`GUARD_EDIT: no member ${e.side}:${e.physical}`);
             if (p.fainted || p.hp <= 0) throw new Error(`GUARD_EDIT: member ${e.side}:${e.physical} has fainted`);
             if (e.hp !== undefined) {
@@ -302,11 +303,23 @@ function main() {
             }
             for (const [move, value] of Object.entries(e.pp || {})) {
               if (p.transformed) throw new Error('GUARD_EDIT: PP of a transformed member is not edited');
-              const k = p.baseMoveSlots.findIndex(m => m.id === move);
-              if (k < 0 || value > p.baseMoveSlots[k].maxpp) throw new Error(`GUARD_EDIT: pp ${move}=${value}`);
-              p.baseMoveSlots[k].pp = value;
-              if (p.moveSlots[k] && p.moveSlots[k].id === move) p.moveSlots[k].pp = value;
+              const ks = move === '*' ? p.baseMoveSlots.map((m, k) => k) : [p.baseMoveSlots.findIndex(m => m.id === move)];
+              for (const k of ks) {
+                if (k < 0 || value > p.baseMoveSlots[k].maxpp) throw new Error(`GUARD_EDIT: pp ${move}=${value}`);
+                p.baseMoveSlots[k].pp = value;
+                if (p.moveSlots[k] && p.moveSlots[k].id === p.baseMoveSlots[k].id) p.moveSlots[k].pp = value;
+              }
               ppEdited = true;
+            }
+            const vol = e.volatiles || {};
+            if (Object.keys(vol).length && p !== b.sides[e.side].active[0]) throw new Error('GUARD_EDIT: volatiles go on the active');
+            // Written directly, without addVolatile's start handlers (no duration roll, no gender check, no line).
+            if (vol.confusion !== undefined) {
+              p.volatiles.confusion = b.initEffectState({id:'confusion', target:p, time:vol.confusion});
+            }
+            if (vol.attract) {
+              const source = b.sides[1 - e.side].active[0];
+              p.volatiles.attract = b.initEffectState({id:'attract', target:p, source, sourceSlot:source.getSlot()});
             }
           }
           if (ppEdited && b.requestState === 'move') b.makeRequest();

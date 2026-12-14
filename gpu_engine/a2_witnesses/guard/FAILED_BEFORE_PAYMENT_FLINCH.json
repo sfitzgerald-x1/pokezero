@@ -1,0 +1,518 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "guard_FAILED_BEFORE_PAYMENT_FLINCH",
+ "note": "Source-guard branch FAILED_BEFORE_PAYMENT/FLINCH (flinch), converted from its recorded December fixture: the same teams, choices and state edits, applied identically to the simulator and the engine (guard_d_only). FAILED_BEFORE_PAYMENT, recorded with flinch",
+ "teams": [
+  [
+   {
+    "name": "Ours",
+    "species": "Snorlax",
+    "level": 80,
+    "ability": "thickfat",
+    "item": "",
+    "moves": [
+     "bodyslam",
+     "tackle",
+     "scratch",
+     "headbutt"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Filler1",
+    "species": "Rattata",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Filler2",
+    "species": "Pidgey",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Filler3",
+    "species": "Sentret",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Filler4",
+    "species": "Zigzagoon",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Filler5",
+    "species": "Poochyena",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   }
+  ],
+  [
+   {
+    "name": "Foe",
+    "species": "Hitmontop",
+    "level": 80,
+    "ability": "intimidate",
+    "item": "leftovers",
+    "moves": [
+     "fakeout",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Foe2",
+    "species": "Linoone",
+    "level": 80,
+    "ability": "pickup",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Foe3",
+    "species": "Spinda",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Foe4",
+    "species": "Wurmple",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Foe5",
+    "species": "Taillow",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "name": "Foe6",
+    "species": "Nincada",
+    "level": 80,
+    "ability": "keeneye",
+    "item": "leftovers",
+    "moves": [
+     "tackle",
+     "growl",
+     "leer",
+     "scratch"
+    ],
+    "nature": "Hardy",
+    "evs": {
+     "atk": 84,
+     "def": 84,
+     "hp": 84,
+     "spa": 84,
+     "spd": 84,
+     "spe": 84
+    },
+    "ivs": {
+     "atk": 31,
+     "def": 31,
+     "hp": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "before": {
+  "0": [
+   {
+    "side": 0,
+    "active": true,
+    "hp": 10,
+    "stats": {
+     "spe": 1
+    },
+    "status": "psn"
+   },
+   {
+    "side": 1,
+    "active": true,
+    "stats": {
+     "atk": 1,
+     "def": 999,
+     "spe": 999
+    }
+   }
+  ]
+ },
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "a2_guard": {
+  "branch": "FAILED_BEFORE_PAYMENT/FLINCH",
+  "context": "flinch",
+  "firing_step": 1,
+  "side": 0,
+  "physical": 0,
+  "move": null
+ },
+ "guard_source": {
+  "template": "FAILED_BEFORE_PAYMENT_FLINCH",
+  "schema": "pokezero.a2.source_guard_template.v1",
+  "recorded_seed": [
+   1,
+   10794,
+   4951,
+   3054
+  ],
+  "driver_sha256": "3a94e5fcf3cc18e50411b6b8518b0ce7c887c4868825c569ca602220bfa8f70f",
+  "require": [
+   "^\\|move\\|p2a:\\ Foe\\|Fake\\ Out\\|",
+   "^\\|cant\\|p1a:\\ Ours\\|flinch",
+   "^\\|faint\\|p1a:\\ Ours"
+  ],
+  "recorded_boundaries": 2,
+  "recorded_own_current_pp": [
+   [
+    {
+     "bodyslam": 24,
+     "headbutt": 24,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    }
+   ],
+   [
+    {
+     "bodyslam": 24,
+     "headbutt": 24,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    },
+    {
+     "growl": 64,
+     "leer": 48,
+     "scratch": 56,
+     "tackle": 56
+    }
+   ]
+  ]
+ }
+}
