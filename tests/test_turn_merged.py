@@ -723,6 +723,39 @@ class ConfusionSelfHitMergeTest(unittest.TestCase):
         self.assertEqual(turn.second.status, SUB_BLOCK_NEGATED)
 
 
+class SpikesKnockOutReplacementPairingTest(unittest.TestCase):
+    """A Spikes knock-out inside a simultaneous replacement, on the owner's channel captured from each simulator
+    (tests/fixtures/spikes_ko_replacement, the suspended-request effect probe). The merger pairs a replacement with
+    the other side's next one only when that side was also waiting when it was emitted (the wire's own faint flags),
+    never by adjacency. At f76228a1 both entrants install before the Spikes damage, so Shedinja pairs with Snorlax
+    and Starmie replaces alone. At 24c80eef the queued Snorlax installs only after p1's next choice, so Shedinja
+    replaces alone and Starmie pairs with Snorlax. Both are what each wire shows; the merger has no rule of its own."""
+
+    def _stream(self, revision: str) -> list[str]:
+        import json
+
+        doc = json.loads((Path(__file__).parent / "fixtures" / "spikes_ko_replacement"
+                          / f"pin_n28_spikes_ko_suspended_request.{revision[:8]}.json").read_text())
+        return [*doc["lines"], *doc["continuation"]]
+
+    def _replacement_species(self, lines: list[str]):
+        merged = _assert_bijection(self, lines)
+        out = []
+        for token in merged:
+            if token.phase != PHASE_REPLACEMENT:
+                continue
+            out.append(tuple(sub.actor_species for sub in (token.first, token.second) if sub.status == SUB_BLOCK_ACTION))
+        return out
+
+    def test_april_pairs_the_back_to_back_entrants(self) -> None:
+        self.assertEqual(self._replacement_species(self._stream("f76228a1354b5d0f307ca2d16101294ad3a2308b")),
+                         [("Shedinja", "Snorlax"), ("Starmie",)])
+
+    def test_december_pairs_the_queued_entrant_with_the_next_replacement(self) -> None:
+        self.assertEqual(self._replacement_species(self._stream("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7")),
+                         [("Shedinja",), ("Starmie", "Snorlax")])
+
+
 class FixtureReplayTest(unittest.TestCase):
     def test_p2_seat_replay_merges_and_rebuilds(self) -> None:
         lines = (FIXTURE_ROOT / "p2_seat_replay.txt").read_text().splitlines()
