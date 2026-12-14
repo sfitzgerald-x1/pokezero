@@ -118,12 +118,13 @@ def tracker_leaves(state,catalog,vocabulary,owner,facts,own,running):
                 view[0,side,slot]=running[0,side,slot] if side==owner else _lookup(vocabulary['abilities'],facts['public'].get(who,''))
     used=np.zeros((1,2,4),np.int32);peer=1-owner
     if marked[0,peer].any():
-        from .constructor_worlds import line_facts
+        from .constructor_worlds import line_facts,copied_charges,catalog_simulator_revision
         from .phase_d_live_worlds import _source_move
         fact=line_facts(facts['lines'],owner).transform[peer]
         d=donor_slot(own['species'],_lookup(vocabulary['species'],fact.donor))
         moves=own['transform_moves'] if bool(own['transformed']) and d==int(own['active']) else own['moves'][d]
-        charges=dict(fact.copied_uses)
+        # The world's simulator revision (the catalog's PP ledger) decides Sleep Talk's charge for its pressured calls.
+        charges=copied_charges(fact,catalog_simulator_revision(catalog) if fact.pressured_calls else None)
         used[0,peer]=[charges.get(_source_move(vocabulary['moves'][int(mid)]),0) if mid else 0 for mid in moves]
     return dict(transformed=j.asarray(marked),
         transform_species=j.asarray(_remap(state.context.abilities.transform_species,catalog.species.names,vocabulary['species'])),

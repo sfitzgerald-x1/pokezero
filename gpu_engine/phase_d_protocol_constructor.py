@@ -329,8 +329,19 @@ def vocabulary_from_document(document,contract):
     return vocab
 
 
+class ChampionShowdownRequired(ValueError):
+    """load_inputs' checkout is not the clean champion Showdown (ActorContract.champion().showdown_revision, f76228a1).
+
+    An INTENTIONAL April-only refusal, kept as it is: load_inputs serves the April-trained champion's pinned catalog, so it
+    compiles that catalog at the champion's revision and refuses every other checkout, December's included. The catalog it
+    compiles is April's, and the route's device tables refuse an April catalog by name in turn (engine_device_belief.compile_tables,
+    through constructor_worlds.carry_tables: public_moves.SimulatorRevisionMismatch), so at this revision the route admits
+    neither world. Relaxing either check would replay one revision's lines with the other's rules."""
+
+
 def load_inputs(args):
-    """Same pinned static catalog/source/config for host coverage and GPU search."""
+    """Same pinned static catalog/source/config for host coverage and GPU search. Refuses, by name, a checkout that is not the
+    clean champion Showdown (ChampionShowdownRequired: an intentional April-only refusal)."""
     # Search-side set-table pins: load_inputs serves the default only; load_inputs_separated serves another pin's worlds.
     name=getattr(args,'search_tables',None)
     if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
@@ -345,7 +356,7 @@ def load_inputs(args):
     from gpu_engine import public_belief,v4_encoder,device_public_worlds
     contract=ActorContract.champion();revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
     dirty=subprocess.check_output(['git','-C',args.showdown_root,'status','--porcelain','--untracked-files=no'],text=True)
-    if revision!=contract.showdown_revision or dirty:raise ValueError('original clean pinned Showdown required')
+    if revision!=contract.showdown_revision or dirty:raise ChampionShowdownRequired('original clean pinned Showdown required')
     vocab=vocabulary_from_document(read_bound(args.vocabulary,args.expected_vocabulary_sha256),contract)
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
     source=load_gen3_randbat_source_cached(args.showdown_root)

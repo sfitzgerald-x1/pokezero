@@ -1846,6 +1846,9 @@ _REVISIONLESS_LEDGER_CALLS = {
         "a remote server, which does not report its simulator revision; the operator sets it on the agent",
     ("src/pokezero/online_client.py", "build_agent_remote", "OnlineBattleAgent"):
         "a remote server, which does not report its simulator revision; the operator sets it on the agent",
+    ("gpu_engine/constructor_worlds.py", "_table", "CarryTables"):
+        "the carry tables' layout helper; carry_tables sets its catalog's revision, and tables without one refuse every "
+        "revision-dependent PP rule",
 }
 # Wrappers are found, not listed: every function, method or class in the scanned folders that takes
 # a ``simulator_revision`` with a default (a parameter, or a dataclass field) can build a ledger
