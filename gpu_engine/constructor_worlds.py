@@ -99,7 +99,7 @@ dict keys and leaves two members None). This module turns prepared roots into De
     by the owner's Sleep Talk (a [from] Sleep Talk line, facts.owner_calls) against that silently Pressured peer charges Sleep
     Talk one more where the world's replay rules charge the caller (the registry's pressure_extra_pp): the device move
     hook's caller_move charge and B2's own public rule (public_moves.record_move). The revision is the carry
-    tables' (carry_tables: the constructor's catalog), read through _sleep_talk_charges_caller.
+    tables' (carry_tables: the constructor's catalog), read through _world_rules.
   - a Trace holder's base ability (on the world STATE, both sides): the materializer writes an ACTIVE Trace holder's current
     copy into both ability and base_ability (local_showdown._apply_traced_ability_materialization_state ->
     engine_world._resolved_ability -> v5_hypothetical_state.map_spec), for the owner's own tracer as for the peer's, so that
@@ -362,7 +362,7 @@ class CarryTables:
     ability_names:tuple=()      # metadata['vocabulary']['abilities'] normalized
     item_names:tuple=()         # metadata['vocabulary']['items'] normalized (the engine item ids fill_item_ledger writes)
     # The simulator revision of the world the carry replays (carry_tables: the catalog's move-ledger revision, which
-    # engine_device_belief.compile_tables has admitted); it selects the revision-dependent rules (_sleep_talk_charges_caller,
+    # engine_device_belief.compile_tables has admitted); it selects the revision-dependent rules (_world_rules,
     # knocked_holder_admitted). None: not given; a rule that needs it then refuses or keeps its refusal.
     simulator_revision:object=None
 
@@ -400,12 +400,12 @@ def catalog_simulator_revision(catalog):
     return rules.revision
 
 
-def _sleep_talk_charges_caller(simulator_revision):
-    """Whether Sleep Talk pays Pressure's extra PP for a foe-targeted move it calls, at the world's simulator revision: the replay-rule
-    registry's pressure_extra_pp for it (pokezero.replay_rules; charged_to_pp_bearing_caller charges the caller). The one lookup of that rule in
-    this module. A missing or unregistered revision refuses (SimulatorRevisionError)."""
+def _world_rules(simulator_revision):
+    """The replay-rule registry's record of the world at the carry's simulator revision (belief.replay_rules_of): its
+    pressure_extra_pp says whether Sleep Talk pays Pressure's extra PP for a foe-targeted move it calls
+    (charged_to_pp_bearing_caller). A missing or unregistered revision refuses (SimulatorRevisionError)."""
     from pokezero.belief import replay_rules_of
-    return replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move").pressure_extra_pp=='charged_to_pp_bearing_caller'
+    return replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on a Sleep-Talk-called move")
 
 
 def copied_charges(fact,simulator_revision):
@@ -414,8 +414,9 @@ def copied_charges(fact,simulator_revision):
     revision is read only when there is such a call."""
     uses=dict(fact.copied_uses)
     if not fact.pressured_calls:return uses
-    paid=int(_sleep_talk_charges_caller(simulator_revision))   # the rule as a count: no branch on the revision
-    for caller,n in fact.pressured_calls:uses[caller]=uses.get(caller,0)+n*paid
+    rules=_world_rules(simulator_revision)
+    if rules.pressure_extra_pp=='charged_to_pp_bearing_caller':
+        for caller,n in fact.pressured_calls:uses[caller]=uses.get(caller,0)+n
     return uses
 
 
@@ -617,7 +618,7 @@ class LineFacts:
     blocked_open:int=-1
     # Each owner move line CALLED by Sleep Talk (a [from] Sleep Talk line, the owner's active not transformed, not Struggle), in
     # order: (actor, called move, peer active, alive, its Pressure public), as owner_moves. Lexical: whether Sleep Talk pays
-    # Pressure's extra PP for it is the world's simulator revision's rule (fill_peer_pressure, _sleep_talk_charges_caller).
+    # Pressure's extra PP for it is the world's simulator revision's rule (fill_peer_pressure, _world_rules).
     owner_calls:tuple=()
 
 
@@ -1120,7 +1121,7 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
     revealed Pressure only) charged one. The count starts from `root`'s pp_used (from_b2's, B2's own), so it is the same
     on every pass; unchanged without root or facts, or when a move or member does not join. Each owner move CALLED by Sleep Talk
     (facts.owner_calls) under the same conditions, its called move foe-targeted, costs Sleep Talk's slot one more where the world's
-    replay rules charge the caller (tables.simulator_revision's registry record through _sleep_talk_charges_caller; the device
+    replay rules charge the caller (tables.simulator_revision's registry record through _world_rules; the device
     move hook's caller_move charge, read only when such a call would be charged here)."""
     b=_trackers(public)
     if facts is None or root is None or not(facts.owner_moves or facts.owner_calls)or not tables.pressure:return public
@@ -1151,7 +1152,8 @@ def fill_peer_pressure(state,public,owner,facts,tables,root):
         slot=_name_index(owners,actor)
         if slot is None:continue
         column=_name_index([tables.move_names[int(x)]if 0<int(x)<m else''for x in observed[slot]],'sleeptalk',move=True)
-        if column is not None and _sleep_talk_charges_caller(getattr(tables,'simulator_revision',None)):target[0,owner,slot,column]+=1
+        if column is not None and _world_rules(getattr(tables,'simulator_revision',None)).pressure_extra_pp=='charged_to_pp_bearing_caller':
+            target[0,owner,slot,column]+=1
     current=_host(public.pp_used)
     if np.array_equal(current[0,owner],target[0,owner]):return public
     current=current.copy();current[0,owner]=target[0,owner]

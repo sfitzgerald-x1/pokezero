@@ -139,8 +139,7 @@ def finish(tape,p,state,before,called,usable,roll,*,acts,caller_acts,pressure=No
     caller_cost=j.ones(b,j.int32)
     # Pressure's extra PP for the called move falls on Sleep Talk only where the engine's own rules charge the PP-bearing
     # caller (replay_rules.engine_rules().pressure_extra_pp); otherwise Sleep Talk pays its own 1. The one registry read here.
-    caller_pays=engine_rules().pressure_extra_pp=='charged_to_pp_bearing_caller'
-    if pressure is not None and caller_pays:
+    if pressure is not None and engine_rules().pressure_extra_pp=='charged_to_pp_bearing_caller':
         if type(pressure)is not pp_cost.PressureTable:raise ValueError('original installed Pressure table required')
         foe_at=(rows,1-seat,p.target)
         caller_cost=pp_cost.cost(pressure,called,state.types[at],state.ability[foe_at],state.hp[foe_at])

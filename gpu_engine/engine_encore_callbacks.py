@@ -133,8 +133,7 @@ def begin(tape,state,side,move,context,table,*,eligible,residual=False,secondary
         good &= (roll>=0)&(roll<4)
         # D = 3 + roll; the engine's own rules (replay_rules.engine_rules) say whether onStart adds a turn when the target
         # has no move queued (extra_turn) or not (no_extra_turn). The one registry read in this module.
-        unqueued_turn=engine_rules().encore_without_queued_move=='extra_turn'
-        expected_counter=3+roll+((~queued).astype(j.int32) if unqueued_turn else 0)
+        expected_counter=3+roll+((~queued).astype(j.int32) if engine_rules().encore_without_queued_move=='extra_turn' else 0)
     requested=eligible&((counter>0)if residual else(move==d.move_id)&(d.move_id>0))
     common=good
     no_last=j.zeros(b,bool)

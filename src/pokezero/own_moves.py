@@ -311,12 +311,11 @@ class OwnMoveHistory:
                     # A foe-targeted move called by Sleep Talk into public Pressure: whether Sleep Talk pays Pressure's
                     # extra PP depends on the simulator revision: the registry's pressure_extra_pp for it.
                     try:
-                        caller_pays = replay_rules_of(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk"
-                                                      ).pressure_extra_pp == "charged_to_pp_bearing_caller"
+                        rules = replay_rules_of(self.simulator_revision, needed_for="Pressure's PP charge on Sleep Talk")
                     except SimulatorRevisionError:   # no revision named: the team's PP refuses rather than guess
                         self.pp_reason = "OWN_PP_SIMULATOR_REVISION_REQUIRED"
                         return
-                    if caller_pays:
+                    if rules.pressure_extra_pp == "charged_to_pp_bearing_caller":
                         if active.get(owner) != identity or "sleeptalk" not in value:
                             ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
                             continue

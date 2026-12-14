@@ -2184,7 +2184,6 @@ def scenario_public_protocol_lines(
     # charged_to_pp_bearing_caller), a reveal into a foe whose Pressure is already public charges Sleep Talk a phantom
     # use. Under that rule every member's ability line follows every reveal, so no foe ability is public while they run.
     # Otherwise each ability line follows its member's switch-in, as it always has.
-    abilities_after_reveals = rules is not None and rules.pressure_extra_pp == "charged_to_pp_bearing_caller"
     ability_lines: list[str] = []
     for player in PLAYER_IDS:
         side = sides.get(player)
@@ -2212,7 +2211,7 @@ def scenario_public_protocol_lines(
             ident = f"{player}a: {species}"
             lines.append(f"|switch|{ident}|{details}|{condition}")
             ability = _scenario_protocol_optional_field(row.get("ability"), "ability")
-            if ability and abilities_after_reveals:
+            if ability and rules is not None and rules.pressure_extra_pp == "charged_to_pp_bearing_caller":
                 ability_lines += [f"|switch|{ident}|{details}|{condition}", f"|-ability|{ident}|{ability}"]
             elif ability:
                 lines.append(f"|-ability|{ident}|{ability}")

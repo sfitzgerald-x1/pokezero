@@ -709,8 +709,8 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
     charge=(use&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
     pp=_li.put(t.pp_used,r,(side,slot,at),count+charge)
     # The engine's rules decide who pays Pressure's extra PP for a called move: the one registry read in this hook.
-    caller_pays=engine_rules().pressure_extra_pp=='charged_to_pp_bearing_caller'
-    if caller_move is not None and caller_pays:
+    rules=engine_rules()
+    if caller_move is not None and rules.pressure_extra_pp=='charged_to_pp_bearing_caller':
         caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
         if c.belief_tables is not None and hasattr(c.belief_tables,'public_move'):
             caller_valid=(caller_actual>=0)&(caller_actual<len(c.belief_tables.public_move))
@@ -730,7 +730,7 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         hit=(copied_moves==actual_move[:,None])&(actual_move[:,None]>0)
         paid=(declared&copied_actor&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
         delta=j.where(hit,paid[:,None],0)
-        if caller_move is not None and caller_pays:
+        if caller_move is not None and rules.pressure_extra_pp=='charged_to_pp_bearing_caller':
             caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
             caller_hit=(copied_moves==caller_actual[:,None])&(caller_actual[:,None]>0)
             caller_paid=(declared&copied_actor&~j.asarray(pp_use)&extra).astype(j.int32)

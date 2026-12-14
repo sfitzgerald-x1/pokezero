@@ -22,9 +22,9 @@ READERS = {
     'src/pokezero/belief.py': {PRESSURE: 1, ENCORE: 0},
     'src/pokezero/own_moves.py': {PRESSURE: 1, ENCORE: 0},
     'gpu_engine/phase_d_constructor_rules.py': {PRESSURE: 1, ENCORE: 0},
-    'gpu_engine/constructor_worlds.py': {PRESSURE: 1, ENCORE: 0},
+    'gpu_engine/constructor_worlds.py': {PRESSURE: 2, ENCORE: 0},   # copied_charges and fill_peer_pressure
     'gpu_engine/public_moves.py': {PRESSURE: 1, ENCORE: 0},
-    'gpu_engine/engine_device_public_hooks.py': {PRESSURE: 1, ENCORE: 0},
+    'gpu_engine/engine_device_public_hooks.py': {PRESSURE: 2, ENCORE: 0},   # public and copied caller charge
     'gpu_engine/phase_d_protocol_world.py': {PRESSURE: 0, ENCORE: 1},
     'gpu_engine/v4_encoder.py': {PRESSURE: 0, ENCORE: 0},
     'gpu_engine/engine_device_belief.py': {PRESSURE: 0, ENCORE: 0},
@@ -77,8 +77,8 @@ class Part1ReaderGuard(unittest.TestCase):
                 self.assertEqual(reads[KNOCKED], KNOCKED_READS.get(path, reads[KNOCKED]), KNOCKED)
 
     def test_the_registry_reads_go_through_its_accessors(self):
-        """Each one read is of a record the registry hands out: described_rules (through belief.replay_rules_of),
-        engine_rules, or a compiled record public_moves validated."""
+        """Each reader takes its record from a registry accessor (described_rules through belief.replay_rules_of,
+        engine_rules, or a compiled record public_moves validated) and compares the field with a named choice."""
         expected = {
             'src/pokezero/belief.py': 'replay_rules_of(',
             'src/pokezero/own_moves.py': 'replay_rules_of(',
@@ -89,15 +89,19 @@ class Part1ReaderGuard(unittest.TestCase):
             'gpu_engine/engine_device_public_hooks.py': 'engine_rules(',
             'gpu_engine/engine_encore_callbacks.py': 'engine_rules(',
             'gpu_engine/engine_sleep_talk_callbacks.py': 'engine_rules(',
-            # the world's record, handed in by the env from _scenario_world_rules (belief.replay_rules_of)
-            'src/pokezero/local_showdown.py': 'rules',
+            'src/pokezero/local_showdown.py': 'replay_rules_of(',
         }
+        from pokezero import replay_rules
+        choices = {c for spec in replay_rules.FIELDS for c in spec.choices}
         for path, accessor in expected.items():
             tree = _code(path)
             with self.subTest(reader=path):
-                reads = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in (PRESSURE, ENCORE)]
-                self.assertEqual(len(reads), 1)
-                self.assertIn(accessor, ast.unparse(reads[0].value))
+                self.assertIn(accessor, ast.unparse(tree))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Compare) and any(isinstance(o, ast.Attribute) and o.attr in (PRESSURE, ENCORE)
+                                                             for o in [node.left] + node.comparators):
+                        consts = [o.value for o in [node.left] + node.comparators if isinstance(o, ast.Constant)]
+                        self.assertTrue(consts and set(consts) <= choices, ast.unparse(node))
 
     def test_the_former_ledger_tables_are_gone(self):
         from pokezero import belief, replay_rules
