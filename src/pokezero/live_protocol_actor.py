@@ -584,6 +584,46 @@ class PythonBackend(OwnedProvider):
         _require(self.env._process is None and self.env._battle_token is None, 'unexpected simulator ownership')
 
 
+
+class PythonReferenceBackend(PythonBackend):
+    """A comparison's REFERENCE-ONLY Python view: the production PythonBackend, which alone may encode under a declared
+    set-posterior law (showdown.PythonLawNotThreaded), because its product never reaches a forward pass. It holds the
+    one reference capability and presents it only around its own encode; every actor refuses it by exact type
+    (require_servable_backend), so it cannot serve. It exists only for the observation-parity comparison."""
+    def encode(self, snapshot):
+        from . import showdown
+        token = showdown._LAW_REFERENCE.set((_LAW_REFERENCE_CAPABILITY, self))
+        try:
+            return PythonBackend.encode(self, snapshot)
+        finally:
+            showdown._LAW_REFERENCE.reset(token)
+
+
+def _issue_reference_capability():
+    from .showdown import _issue_law_reference_capability
+    return _issue_law_reference_capability()
+
+
+_LAW_REFERENCE_CAPABILITY = _issue_reference_capability()
+
+
+def require_servable_backend(contract, backend, *, context):
+    """The backend an actor is about to serve with: never the reference-only Python view, and never a Python backend
+    under a declared set-posterior law (showdown.PythonLawNotThreaded: lifted only by threading the law into the
+    Python reader and passing the observation-parity leg with the Python view fully gated)."""
+    from .showdown import PYTHON_LAW_NOT_THREADED, PythonLawNotThreaded, require_python_law_threaded
+    if type(backend) is PythonReferenceBackend:
+        raise PythonLawNotThreaded(f'{PYTHON_LAW_NOT_THREADED}: {context}: a reference-only Python view cannot serve '
+                                   f'an actor')
+    if isinstance(backend, PythonBackend):
+        # Keyed on the contract AND on the masks the backend's env encodes with: either one declaring a law refuses,
+        # so a contract and masks that disagree cannot serve a law-less Python view.
+        ActorContract.require_set_source_fields(contract)
+        require_python_law_threaded(object.__getattribute__(contract, 'set_posterior_law'), context=context)
+        env = getattr(backend, 'env', None)
+        masks = getattr(getattr(env, 'config', None), 'feature_masks', None)
+        require_python_law_threaded(getattr(masks, 'set_posterior_law', None), context=context + ' (encoder masks)')
+
 class JaxBackend(OwnedProvider):
     """Public fold, own requests, and explicit non-feature terminal lifecycle."""
     def __init__(self, contract, *, catalog, battle_id, owner, stream_id, compiled_functions=None):
@@ -751,6 +791,7 @@ class LiveProtocolActor:
         self.status = 'ACTIVE'
         try:
             self._backend = self.backend_factory(self.contract,battle_id=battle_id,owner=owner,stream_id=stream_id)
+            require_servable_backend(self.contract, self._backend, context='LiveProtocolActor')
             self._policy = self.policy_factory(self.contract)
             _require(isinstance(self._backend,OwnedProvider) and isinstance(self._policy,RawPolicy),
                      'owned backend and common raw policy required')

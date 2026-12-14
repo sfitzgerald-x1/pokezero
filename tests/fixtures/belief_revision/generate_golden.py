@@ -70,7 +70,8 @@ def replay(simulator_revision=None, transcript: str = "transcript.txt"):
     from pokezero.belief import PublicBattleBeliefEngine
 
     events = showdown.parse_showdown_replay(transcript_lines(transcript), battle_id="belief-revision-golden").public_events
-    kwargs = {} if simulator_revision is None else {"simulator_revision": simulator_revision}
+    # The keyword only when a revision is given (an older tree takes none); no branch on the revision itself.
+    kwargs = {key: value for key, value in (("simulator_revision", simulator_revision),) if value is not None}
     engine = PublicBattleBeliefEngine(**kwargs)
     for event in events:
         engine.ingest_event(event)

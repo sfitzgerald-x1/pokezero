@@ -27,10 +27,22 @@ def _one(job):
         metadata = json.loads(z['metadata_utf8'].tobytes())
         pool = {k: z[k] for k in z.files if k != 'metadata_utf8'}
     packed, roster = F.reconstruct(pool, metadata, Path(root), node, first_game=pair, games=1)
+    # The gate's own record drops the harness error text; keep it beside the row (diagnostic only).
+    original, errors = F.run_one_game, []
+    def recorded(*a, **k):
+        row, reset = original(*a, **k)
+        if row.get('status') == 'HARNESS_ERROR':
+            errors.append({key: row.get(key) for key in ('error', 'close_error', 'request_steps', 'mismatch_step')})
+        return row, reset
+    F.run_one_game = recorded
     path = Path(out) / f'pair-{pair}.jsonl'
     res = PG._worker_run_slice(dict(worker_id=pair, pool_path=pool_path, showdown=root, node=node, format_id=FORMAT,
                                     lo_offset=pair, hi_offset=pair + 1, first_game=0, turn_cap=200, request_cap=1000,
                                     full_state=True, packed_slice=packed, jsonl_path=str(path)))
+    F.run_one_game = original
+    if errors:
+        (Path(out) / f'pair-{pair}.errors.json').write_text(json.dumps(errors, indent=1, default=str))
+        print(json.dumps(dict(pair=pair, harness_errors=errors), default=str)[:4000], flush=True)
     return pair, dict(res.get('status_counts') or {}), roster.get('original_seed_range')
 
 

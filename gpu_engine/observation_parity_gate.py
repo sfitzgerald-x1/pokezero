@@ -277,6 +277,7 @@ def game_record(key, unit_row, observer, identity):
 
 
 NODE_CHILDREN = dict(checked=False, record=None)
+_P_CONSTRUCTED = dict(record=None, root=None)
 
 
 def verify_node_children(node_identity, roots):
@@ -596,7 +597,18 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                                        census['species_variants'])
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size, category_vocabulary_sha256=category_binding(vocabulary),
                                  label_vocabulary=labels_vocab)
-    engine = transition.tables_from_metadata(metadata)
+    admitted = None
+    if declared_set_tables is not None:
+        # The production builder of operational tables (mechanics_guard.compile_admitted_tables, as
+        # v5_device_backend.prepare calls it): it verifies the December mechanics and the declared belief source,
+        # compiles both tables itself and admits the pair, which RefillCollector requires.
+        from .mechanics_guard import compile_admitted_tables
+        admitted = compile_admitted_tables(metadata, catalog, source=source, declared=recipe['mechanics_revision'],
+                                           context='observation_parity_gate.prepare_readers')
+        engine = admitted[0]
+        constructors['tables'] = _where(compile_admitted_tables)
+    else:
+        engine = transition.tables_from_metadata(metadata)
     law_prior = law_sha = None
     if source is not real:
         from . import device_set_posterior, engine_device_belief
@@ -605,7 +617,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
             law_prior, law_sha = a2_witness_law_prior(source)
             # The SAME object for D (the belief tables' law lanes) and W (the host fold and the v5 tail).
             engine_device_belief.register_law_prior(catalog.source.source_hash, law_prior)
-    tables = encoder.compile_tables(metadata, catalog=catalog)
+    tables = admitted[1] if admitted is not None else encoder.compile_tables(metadata, catalog=catalog)
     adapter = v5_observation.compile_adapter(catalog, model_config=model_config, law_prior=law_prior)
     labels = rollout.compile_labels(metadata, labels_vocab)
     source_sha = hashlib.sha256(json.dumps(dict(public_source_sha256=source.metadata.source_hash,
@@ -1204,6 +1216,7 @@ class PairObserver:
         self.channel_mismatch = []
         self.display_violations = []
         self.log_seen = 0
+        self.physical_species = None
         self.stream_chunks = []                   # captured player-stream chunks per boundary (bridge)
         self.game_inputs = []                     # per step: the actions (and witness chance tapes) the driver used
         self.transcript_checked = bool(getattr(env, 'owner_transcripts', None) is not None)
@@ -1383,7 +1396,16 @@ class PairObserver:
             owner.feed(list(public), step=index)
             if not requested:
                 return None
-            return (owner.view(request, step=index), None)
+            view = owner.view(request, step=index)
+            if _P_CONSTRUCTED['record'] is None:
+                # p_constructed once per run, after the first P view (so the dex and whitelist it consumed are
+                # recorded), from the owner's own environment (gpu_engine/a2_python_constructed.p_constructed).
+                try:
+                    from .a2_python_constructed import p_constructed
+                    _P_CONSTRUCTED['record'] = p_constructed(owner, registered_root=_P_CONSTRUCTED['root'])
+                except Exception as error:
+                    _P_CONSTRUCTED['record'] = dict(error=f'{type(error).__name__}: {error}'[:500])
+            return (view, None)
         except PRefused as refused:
             self.p_refusal[seat] = dict(refused.reason)
             return (None, self.p_refusal[seat])
@@ -1617,6 +1639,55 @@ def refusal_reason(text):
     return text
 
 
+def w_constructed_record(readers, out, kind):
+    """run.json's w_constructed[kind] (gpu_engine/a2_constructed.py); the leaf schema goes to its own file beside
+    run.json, named in the record with its sha256."""
+    from . import a2_constructed
+    record, schema_doc = a2_constructed.split_schema(a2_constructed.w_constructed(readers))
+    name = f'w_constructed.{kind}.schema.json'
+    blob = json.dumps(schema_doc, indent=1, sort_keys=True) + '\n'
+    (Path(out) / name).write_text(blob)
+    record['schema_file'] = dict(path=name, sha256=hashlib.sha256(blob.encode()).hexdigest())
+    return record
+
+
+def open_p_lifecycle(out, p_factory):
+    """With P on, open p_lifecycle.jsonl beside run.json as the Python owner's lifecycle sink (every PythonOwner event:
+    init, feed, request, view, refuse, calls on a refused stream, close; keyed by case, owner and sequence)."""
+    if p_factory is None:
+        return None
+    from . import a2_python_view
+    stream = open(Path(out) / 'p_lifecycle.jsonl', 'w', encoding='utf-8')
+    a2_python_view.LIFECYCLE_SINK['stream'] = stream
+    return stream
+
+
+def p_runtime_record(out, p_factory, p_lifecycle):
+    """run.json's p_runtime: P's runtime identity from this process's import record at the end of the run (module
+    origins and sha256, the P callables' origins; the full list in p_runtime_identity.json) and the lifecycle file."""
+    if p_factory is None:
+        return None
+    from . import a2_python_view, a2_runtime_identity
+    record = {}
+    if p_lifecycle is not None:
+        a2_python_view.LIFECYCLE_SINK['stream'] = None
+        p_lifecycle.close()
+        blob = (Path(out) / 'p_lifecycle.jsonl').read_bytes()
+        record['lifecycle_file'] = dict(path='p_lifecycle.jsonl', sha256=hashlib.sha256(blob).hexdigest(),
+                                        events=blob.count(b'\n'))
+    try:
+        identity = a2_runtime_identity.identity()
+        text = json.dumps(identity, indent=1, sort_keys=True) + '\n'
+        (Path(out) / 'p_runtime_identity.json').write_text(text)
+        record.update(identity_file=dict(path='p_runtime_identity.json', sha256=hashlib.sha256(text.encode()).hexdigest()),
+                      modules_sha256=identity['modules_sha256'], module_count=identity['module_count'],
+                      callables_sha256=identity['callables_sha256'],
+                      callable_errors=sorted(k for k, v in identity['callables'].items() if 'error' in v))
+    except Exception as error:
+        record['identity_error'] = f'{type(error).__name__}: {error}'[:500]
+    return record
+
+
 def _tree_digest(tree):
     from .a2_digest import tree_digest
     return tree_digest(tree)
@@ -1633,7 +1704,14 @@ MASK_FIELDS = ('requested', 'policy_valid', 'trainable', 'semantic_mask', 'hidde
 D_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask')
 
 
-def persist_unit(unit, observer_rows):
+def _terminal_carry(worker):
+    if _PERSIST['dir'] is None or getattr(worker, 'lane', None) is None or worker.lane.carry is None:
+        return None
+    import jax
+    return jax.device_get(worker.lane.carry)
+
+
+def persist_unit(unit, observer_rows, terminal=None):
     """One compressed npz shard per unit (pair or witness case) of the D side as the collector produced it, keyed by
     (step, seat): the D tensors, the five masks, the compacted learner rows, and per step the successor carry's
     leaves; plus a replay index tying each (step, seat) to its boundary record (owner lines and requests) in
@@ -1642,9 +1720,19 @@ def persist_unit(unit, observer_rows):
     if _PERSIST['dir'] is None:
         return None
     arrays, index, carried = {}, [], set()
+    if terminal is not None:
+        # The terminal boundary's carry (no decision follows it), for the terminal rows' replay.
+        for i, leaf in enumerate(jax.tree_util.tree_leaves(terminal)):
+            arrays[f'terminal/carry/{i:05d}'] = np.asarray(leaf)
+        index.append(dict(kind='terminal'))
     for item in observer_rows:
         pending = item['pending']
         if pending is None:
+            # A no-row boundary (no D view at this step): its Stage 1 device facts and kind, so the replay sees
+            # every boundary, not only the decided ones.
+            step, seat = int(item['index']), int(item['seat'])
+            arrays[f'{step}/{seat}/no_row'] = np.asarray(json.dumps(item.get('dev'), sort_keys=True, default=str))
+            index.append(dict(step=step, seat=seat, kind='no_row', boundary=dict(case=item.get('case'), step=step)))
             continue
         step, seat = int(item['index']), int(item['seat'])
         view = pending['observations'][seat]
@@ -2059,8 +2147,12 @@ class BridgeWorker:
                              source_tree=self.source_tree, parity=parity)
         diverged = first_ineligible <= (record['request_steps'] or 0) and reason is not None
         snap = obs.last_snapshot
-        obs.terminal_boundary(record['request_steps'] or 0, None if snap is None else snap.bridge_snapshot.get('battle'),
-                              {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
+        if getattr(obs, 'physical_species', None) is not None:
+            # (A pair whose game never started — e.g. a gate HARNESS_ERROR before the first boundary — has no
+            # physical order and no terminal boundary to record; its rows refuse below.)
+            obs.terminal_boundary(record['request_steps'] or 0,
+                                  None if snap is None else snap.bridge_snapshot.get('battle'),
+                                  {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
         if identity_ok:
             obs.run_hooks(first_ineligible if diverged else (record['request_steps'] or 0) + 1)
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
@@ -2504,6 +2596,7 @@ def main(argv=None):
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
     node_identity = check_node_identity(a.node)
+    _P_CONSTRUCTED['root'] = a.registered_root or a.showdown_root
     # Every process this run spawns (workers, the bridge, the P owner) reads the simulator root from the environment:
     # set every root variable to the run's checkout explicitly, and record the dex root actually consumed.
     root = str(Path(a.showdown_root).resolve())
@@ -2669,6 +2762,8 @@ def main(argv=None):
     units = dict(expected=0, done=0, row_count_mismatches=[], step_limited=[])
     source_hashes = {}
     run_binding, run_constructors = SOURCE_BINDING, {}
+    run_constructed = {}      # w_constructed per reader set ('bridge', 'witness'): what W's constructor produced
+    p_lifecycle = open_p_lifecycle(out, p_factory)     # P's ordered per-stream lifecycle, as it happens
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
@@ -2683,6 +2778,7 @@ def main(argv=None):
                 raise SystemExit(4)
             source_hashes['real'] = readers.source.metadata.source_hash
             run_binding, run_constructors['bridge'] = readers.source_binding, readers.constructors
+            run_constructed['bridge'] = w_constructed_record(readers, out, 'bridge')
             if readers.law_prior is not None or readers.law_prior_sha256 is not None:
                 raise SystemExit('refused: a bridge or slice run uses the real public source and its hash-pinned K1 '
                                  'law prior; the uniform literal prior is for witnesses only')
@@ -2716,7 +2812,8 @@ def main(argv=None):
                             pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
                             band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
                         consumed_unit('bridge', f'pair:{pair}')
-                        shard = persist_unit(f'pair:{pair}', worker.observer.rows)
+                        shard = persist_unit(f'pair:{pair}', worker.observer.rows,
+                                             terminal=_terminal_carry(worker))
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=f'pair:{pair}', **shard), sort_keys=True) + '\n')
                             replay_out.flush()
@@ -2773,6 +2870,7 @@ def main(argv=None):
                     readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
                     source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 run_constructors['witness'] = readers.constructors
+                run_constructed['witness'] = w_constructed_record(readers, out, 'witness')
                 if a.probe_lines:
                     (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
                         readers, json.loads(Path(a.probe_lines).read_text())), indent=1) + '\n')
@@ -2809,7 +2907,8 @@ def main(argv=None):
                             scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
                             teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
                         consumed_unit('witness', case_row['case'])
-                        shard = persist_unit(case_row['case'], worker.observer.rows)
+                        shard = persist_unit(case_row['case'], worker.observer.rows,
+                                             terminal=_terminal_carry(worker))
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=case_row['case'], **shard), sort_keys=True) + '\n')
                             replay_out.flush()
@@ -2841,7 +2940,8 @@ def main(argv=None):
             arch=node_identity['arch'], dex_root_configured=dex_root,
             consumed_check=consumed_final(),
             law_prior_consumed_sha256=consumed_final().get('law_prior_consumed_sha256'),
-            w_p_source='online', process_identity=_PROCESS['identity'], node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
+            w_p_source='online', process_identity=_PROCESS['identity'], p_constructed=_P_CONSTRUCTED['record'],
+            dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
                                                                or {}).items() if v)),
@@ -2852,6 +2952,8 @@ def main(argv=None):
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
+            w_constructed=run_constructed or None,
+            p_runtime=p_runtime_record(out, p_factory, p_lifecycle),
             pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
             first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
             coverage_file='coverage.json',

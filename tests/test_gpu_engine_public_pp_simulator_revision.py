@@ -167,7 +167,7 @@ class PublicPpSimulatorRevisionTests(unittest.TestCase):
     def test_rule_record_is_immutable(self):
         rules = self.catalogs[APRIL].device.rules
         with self.assertRaises(TypeError):
-            rules.pressure_extra_pp = 'pp_bearing_caller'
+            rules.pressure_extra_pp = 'charged_to_pp_bearing_caller'
         with self.assertRaises(TypeError):
             rules._rules = None
         self.assertEqual(rules.revision, APRIL)

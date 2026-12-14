@@ -85,11 +85,12 @@ def main():
         subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.a2_read_records', '/shared/scott/v2p/v2e-3c4a1d136-gpu',
                         '/shared/scott/v2p/v2e-3c4a1d150-gpu'], stdout=log, stderr=subprocess.STDOUT, timeout=300, cwd=SRC)
     print((out / 'earlier_records.txt').read_text()[-30000:], flush=True)
+    print('ENVIRONMENT', json.dumps(dict(node=node_record), default=str), flush=True)
     pre, passed = base.preflight(root, node)
     record('preflight.json', pre)
     print(json.dumps(pre, indent=1, default=str)[-6000:], flush=True)
     # The Potomac half of the consumed-check registration (read-only), merged into the jokla candidate.
-    base_reg = SRC / 'registration.candidate.json'
+    base_reg = SRC / 'gpu_engine' / 'a2_registration' / 'consumed_registration.candidate.json'
     if base_reg.exists() and (SRC / 'gpu_engine' / 'a2_consumed_check.py').exists():
         p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.a2_consumed_check', '--root', str(root), '--node', node,
                             '--cluster', 'potomac', '--base', str(base_reg), '--out', str(out / 'registration.merged.json')],

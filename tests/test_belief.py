@@ -1854,7 +1854,7 @@ class SleepRefundAtDepartureTest(unittest.TestCase):
         from pokezero.belief import sleep_refund_at_departure
 
         # The rule is the replay-rule registry's sleep_skipped_time_refund field; the ledger keeps no table of its own.
-        for revision, refund in ((APRIL_REVISION, "switch_in"), (DECEMBER_REVISION, "switch_out")):
+        for revision, refund in ((APRIL_REVISION, "refund_at_switch_in"), (DECEMBER_REVISION, "refund_at_switch_out")):
             self.assertEqual(replay_rules.described_rules(revision).sleep_skipped_time_refund, refund)
         import importlib.util
 
@@ -2027,11 +2027,67 @@ def _ledger_wrappers(repo_root: Path) -> dict:
     return found
 
 
+def _module_of(relative: str) -> str:
+    """The import name of a scanned file: src/pokezero/x.py -> pokezero.x, gpu_engine/x.py -> gpu_engine.x."""
+    path = relative[:-3] if relative.endswith(".py") else relative
+    if path.startswith("src/"):
+        path = path[len("src/"):]
+    if path.endswith("/__init__"):
+        path = path[: -len("/__init__")]
+    return path.replace("/", ".")
+
+
+def _import_bindings(tree, relative: str) -> tuple[dict, dict]:
+    """(names, modules) a file binds by import: {local name: (module, original name)} and {local name: module}."""
+    import ast
+
+    package = _module_of(relative).rsplit(".", 1)[0] if "." in _module_of(relative) else ""
+    names: dict = {}
+    modules: dict = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parts = package.split(".") if package else []
+                parts = parts[: len(parts) - (node.level - 1)] if node.level > 1 else parts
+                base = ".".join(parts + ([base] if base else []))
+            for alias in node.names:
+                local = alias.asname or alias.name
+                names[local] = (base, alias.name)
+                modules[local] = f"{base}.{alias.name}" if base else alias.name
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                modules[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
+    return names, modules
+
+
+def _resolves_to(func, relative: str, defining: set, names: dict, modules: dict) -> bool:
+    """Whether a call's callee is the wrapper defined in one of `defining` (module plus name), not a namesake."""
+    import ast
+
+    if relative in defining:
+        return True
+    targets = {_module_of(path) for path in defining}
+    if isinstance(func, ast.Name):
+        bound = names.get(func.id)
+        return bound is not None and bound[0] in targets
+    if isinstance(func, ast.Attribute):
+        value, dotted = func.value, []
+        while isinstance(value, ast.Attribute):
+            dotted.insert(0, value.attr)
+            value = value.value
+        if isinstance(value, ast.Name):
+            head = modules.get(value.id, value.id)
+            return ".".join([head] + dotted) in targets
+    return False
+
+
 def _ledger_calls(repo_root: Path):
     import ast
 
     wrappers = _ledger_wrappers(repo_root)
     for relative, tree in _parsed(repo_root):
+        names, modules = _import_bindings(tree, relative)
         parents = {}
         for node in ast.walk(tree):
             for child in ast.iter_child_nodes(node):
@@ -2050,6 +2106,9 @@ def _ledger_calls(repo_root: Path):
                 bases = [base.id if isinstance(base, ast.Name) else base.attr if isinstance(base, ast.Attribute) else None
                          for base in getattr(cursor, "bases", ())]
                 name = next((base for base in bases if base in wrappers), None)
+            elif name in wrappers and name not in _LEDGER_CALLEES_FIXED and not _resolves_to(
+                    func, relative, wrappers[name], names, modules):
+                continue   # a function of the same name defined elsewhere builds no ledger
             if name not in wrappers:
                 continue
             if name == "from_events" and not (
@@ -2263,6 +2322,30 @@ class SimulatorRevisionCallSiteTest(unittest.TestCase):
         self.assertEqual(revisionless, [], "ledger built with simulator_revision=None and no named reason")
         for key in _REVISIONLESS_LEDGER_CALLS:
             self.assertEqual(seen.count(key), 1, f"allow-list entry must match exactly one call: {key}")
+
+    def test_a_namesake_of_a_ledger_builder_is_not_a_ledger_call(self) -> None:
+        """Calls match a builder by module plus name: an unrelated function that shares a builder's name is not
+        flagged, while the builder imported under its own module still is."""
+        import ast
+
+        defining = {"gpu_engine/constructor_worlds.py"}
+        unrelated = ast.parse("def _table(rows):\n    return rows\n\n_table([1])\n")
+        imported = ast.parse("from .constructor_worlds import _table\n_table(rows)\n")
+        attribute = ast.parse("from gpu_engine import constructor_worlds as cw\ncw._table(rows)\n")
+        other_module = ast.parse("from .damage_tables import _table\n_table(rows)\n")
+        cases = ((unrelated, "src/pokezero/damage_calc_extension.py", False),
+                 (imported, "gpu_engine/phase_d_transform.py", True),
+                 (attribute, "tests_free/x.py", True),
+                 (other_module, "src/pokezero/v5_progress_report.py", False))
+        for tree, relative, expected in cases:
+            names, modules = _import_bindings(tree, relative)
+            call = next(node for node in ast.walk(tree) if isinstance(node, ast.Call))
+            with self.subTest(relative=relative):
+                self.assertIs(_resolves_to(call.func, relative, defining, names, modules), expected)
+        repo_root = Path(__file__).resolve().parents[1]
+        flagged = {(relative, name) for relative, _, name, _ in _ledger_calls(repo_root) if name == "_table"}
+        self.assertFalse({("src/pokezero/damage_calc_extension.py", "_table"),
+                          ("src/pokezero/v5_progress_report.py", "_table")} & flagged, flagged)
 
     def test_the_scan_sees_a_call_that_omits_the_revision(self) -> None:
         import ast
