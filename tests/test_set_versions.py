@@ -20,7 +20,6 @@ counts of today's dex), and the census, set counts and per-species sums read fro
 from __future__ import annotations
 
 import copy
-import dataclasses
 from fractions import Fraction
 import hashlib
 import json
@@ -59,7 +58,7 @@ COMPILER_SHA256 = 'd85596c06c7a5d95c39b16b3be706ab825febcdbc3936a2136716d36986ef
 DECEMBER_ENUMERATION_SHA256 = '62b3ec0ee9bbcf11de9539fa9d186b5dee2ccd4409db35e7f90cb57a09acb89a'
 DECEMBER_ROWS_SHA256 = 'b350493034c6d83ecf0d7d7678b2bc542dd430fda38d18eaa70142c6a0af2378'
 DECEMBER_PRIOR_SHA256 = 'e0dbfd278317ca73cffddacbbf4a73de239f7f1326fc1d682ffb22eb6e418041'
-DECEMBER_ENTRY = V.SetVersion(
+DECEMBER_ENTRY = V.set_version(
     index=2, name='24c80eef', origin='enumeration', showdown_commit=DECEMBER_COMMIT, executed_sha256=DECEMBER_EXECUTED,
     sets_sha256=DECEMBER_SETS_SHA256, source_hash=DECEMBER_ENUMERATION_SHA256, rows_sha256=DECEMBER_ROWS_SHA256,
     weights_sha256=DECEMBER_ENUMERATION_SHA256,
@@ -133,14 +132,19 @@ def rehash(payload: dict) -> dict:
     return payload
 
 
-def registry(version) -> V.SetVersionRegistry:
-    return V.SetVersionRegistry((V.APRIL, version))
+def registry(version) -> tuple:
+    return V.set_version_registry((V.APRIL, version))
+
+
+def replaced(version, **changes) -> V.SetVersion:
+    """A validated entry equal to ``version`` but for ``changes`` (built afresh by ``set_version``)."""
+    return V.set_version(**{**{field: getattr(version, field) for field in V.FIELDS}, **changes})
 
 
 class RegistryTests(unittest.TestCase):
     def test_default_registry_holds_april_only(self):
-        self.assertEqual(V.DEFAULT_REGISTRY.versions, (V.APRIL,))
-        self.assertIs(V.DEFAULT_REGISTRY.version(1), V.APRIL)
+        self.assertEqual(V.DEFAULT_REGISTRY, (V.APRIL,))
+        self.assertIs(V.registry_version(V.DEFAULT_REGISTRY, 1), V.APRIL)
         self.assertEqual((V.APRIL.index, V.APRIL.origin, V.APRIL.showdown_commit), (1, 'port', APRIL_COMMIT))
 
     def test_april_entry_equals_todays_recorded_identities(self):
@@ -163,35 +167,35 @@ class RegistryTests(unittest.TestCase):
 
     def test_version_zero_means_no_list(self):
         self.assertEqual(V.NO_LIST, 0)
-        self.assertIsNone(V.DEFAULT_REGISTRY.version(0))
+        self.assertIsNone(V.registry_version(V.DEFAULT_REGISTRY, 0))
         self.assertIsNone(V.build_set_list(V.DEFAULT_REGISTRY, 0))
 
     def test_unknown_version_indices_refuse(self):
         for index in (-1, 2, True, '1', 1.0, None):
             with self.subTest(index=index):
                 with self.assertRaises(Exception) as caught:
-                    V.DEFAULT_REGISTRY.version(index)
+                    V.registry_version(V.DEFAULT_REGISTRY, index)
                 self.assertIn('unknown set-list version', str(caught.exception))
 
     def test_malformed_registries_and_entries_refuse(self):
-        other = dataclasses.replace(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
+        other = replaced(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
         cases = (
-            (lambda: V.SetVersionRegistry((other,)), 'numbered 1..n'),
-            (lambda: V.SetVersionRegistry((V.APRIL, dataclasses.replace(other, name=V.APRIL.name))), 'names are unique'),
-            (lambda: V.SetVersionRegistry(()), 'nonempty tuple'),
-            (lambda: dataclasses.replace(V.APRIL, index=0), '0 means no list'),
-            (lambda: dataclasses.replace(V.APRIL, origin='latest'), 'unknown set-list origin'),
-            (lambda: dataclasses.replace(V.APRIL, showdown_commit='f76228a1'), 'full upstream commit'),
-            (lambda: dataclasses.replace(V.APRIL, prior_sha256='x'), 'prior_sha256'),
-            (lambda: dataclasses.replace(V.APRIL, origin='enumeration', source_hash='a' * 64), 'reads its weights'),
-            (lambda: dataclasses.replace(DECEMBER_ENTRY, payload_sha256='a' * 64), 'read from its enumeration file only'),
-            (lambda: dataclasses.replace(V.APRIL, payload_sha256='x'), 'payload_sha256'),
-            (lambda: dataclasses.replace(V.APRIL, name='F76228A1'), 'a version name is a canonical id'),
-            (lambda: dataclasses.replace(V.APRIL, name='april-1'), 'a version name is a canonical id'),
-            (lambda: dataclasses.replace(V.APRIL, name=''), 'a version name is a canonical id'),
-            (lambda: dataclasses.replace(V.APRIL, source_hash='a' * 64), 'source_hash: a randbat source hash'),
-            (lambda: dataclasses.replace(V.APRIL, source_hash='F5A5265143D423AF'), 'source_hash: a randbat source hash'),
-            (lambda: dataclasses.replace(DECEMBER_ENTRY, source_hash='G' * 64), 'source_hash: a randbat source hash'),
+            (lambda: V.set_version_registry((other,)), 'numbered 1..n'),
+            (lambda: V.set_version_registry((V.APRIL, replaced(other, name=V.APRIL.name))), 'names are unique'),
+            (lambda: V.set_version_registry(()), 'nonempty tuple'),
+            (lambda: replaced(V.APRIL, index=0), '0 means no list'),
+            (lambda: replaced(V.APRIL, origin='latest'), 'unknown set-list origin'),
+            (lambda: replaced(V.APRIL, showdown_commit='f76228a1'), 'full upstream commit'),
+            (lambda: replaced(V.APRIL, prior_sha256='x'), 'prior_sha256'),
+            (lambda: replaced(V.APRIL, origin='enumeration', source_hash='a' * 64), 'reads its weights'),
+            (lambda: replaced(DECEMBER_ENTRY, payload_sha256='a' * 64), 'read from its enumeration file only'),
+            (lambda: replaced(V.APRIL, payload_sha256='x'), 'payload_sha256'),
+            (lambda: replaced(V.APRIL, name='F76228A1'), 'a version name is a canonical id'),
+            (lambda: replaced(V.APRIL, name='april-1'), 'a version name is a canonical id'),
+            (lambda: replaced(V.APRIL, name=''), 'a version name is a canonical id'),
+            (lambda: replaced(V.APRIL, source_hash='a' * 64), 'source_hash: a randbat source hash'),
+            (lambda: replaced(V.APRIL, source_hash='F5A5265143D423AF'), 'source_hash: a randbat source hash'),
+            (lambda: replaced(DECEMBER_ENTRY, source_hash='G' * 64), 'source_hash: a randbat source hash'),
         )
         for make, message in cases:
             with self.subTest(message=message):
@@ -201,17 +205,17 @@ class RegistryTests(unittest.TestCase):
 
     def test_a_second_build_of_one_commit_refuses(self):
         """A version is one upstream commit: another build (or any other entry) of a registered commit is refused."""
-        second = dataclasses.replace(V.APRIL, index=2, name='rebuilt', executed_sha256='1' * 64, sets_sha256='2' * 64)
+        second = replaced(V.APRIL, index=2, name='rebuilt', executed_sha256='1' * 64, sets_sha256='2' * 64)
         with self.assertRaises(Exception) as caught:
             registry(second)
         self.assertIn('a version is one upstream commit: each commit is registered once', str(caught.exception))
         with self.assertRaises(Exception) as caught:
-            registry(dataclasses.replace(DECEMBER_ENTRY, showdown_commit=V.APRIL.showdown_commit))
+            registry(replaced(DECEMBER_ENTRY, showdown_commit=V.APRIL.showdown_commit))
         self.assertIn('each commit is registered once', str(caught.exception))
-        self.assertEqual(len(registry(DECEMBER_ENTRY).versions), 2)
+        self.assertEqual(len(registry(DECEMBER_ENTRY)), 2)
 
     def test_the_port_builds_the_default_version_only(self):
-        other = dataclasses.replace(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
+        other = replaced(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
         with self.assertRaises(Exception) as caught:
             V.build_set_list(registry(other), 2, showdown_root='/nonexistent')
         self.assertIn('only the default version is built by the rule port', str(caught.exception))
@@ -224,13 +228,24 @@ class RegistryTests(unittest.TestCase):
 
     def test_the_port_refuses_any_entry_but_the_default_one(self):
         """The default entry's build under another index or name is not the default entry: refused before any file is read."""
-        renamed = (V.SetVersionRegistry((dataclasses.replace(V.APRIL, name='renamed'),)), 1)
-        moved = (V.SetVersionRegistry((dataclasses.replace(DECEMBER_ENTRY, index=1), dataclasses.replace(V.APRIL, index=2))), 2)
+        renamed = (V.set_version_registry((replaced(V.APRIL, name='renamed'),)), 1)
+        moved = (V.set_version_registry((replaced(DECEMBER_ENTRY, index=1), replaced(V.APRIL, index=2))), 2)
         for (reg, index), label in ((renamed, 'renamed'), (moved, 'index 2')):
             with self.subTest(label):
                 with self.assertRaises(Exception) as caught:
                     V.build_set_list(reg, index, showdown_root='/nonexistent')
                 self.assertIn('only the default version is built by the rule port', str(caught.exception))
+
+    def test_the_port_check_compares_against_a_value_of_its_own(self):
+        """The port's expected entry is constructed anew from its literals, not read from the registered object: with the
+        module's APRIL name pointing at a renamed entry, a registry holding that entry is still refused."""
+        self.assertEqual(V._default_entry(), V.APRIL)
+        self.assertIsNot(V._default_entry(), V.APRIL)
+        renamed = replaced(V.APRIL, name='renamed')
+        with mock.patch.object(V, 'APRIL', renamed):
+            with self.assertRaises(Exception) as caught:
+                V.build_set_list(V.set_version_registry((renamed,)), 1, showdown_root='/nonexistent')
+        self.assertIn('only the default version is built by the rule port', str(caught.exception))
 
     def test_no_existing_module_imports_the_registry(self):
         """The plain path cannot reach the new module: no other source file imports it (import statements, parsed)."""
@@ -247,6 +262,91 @@ class RegistryTests(unittest.TestCase):
                     if any('set_versions' in name for name in names):
                         found.append(str(path.relative_to(REPO)))
         self.assertEqual(found, [])
+
+
+APRIL_VALUES = dict(   # written out here: the expected default entry, constructed independently of the module's object
+    index=1, name='f76228a1', origin='port', showdown_commit=APRIL_COMMIT,
+    executed_sha256='a27248481987e94a95cd2a1261ec7f2900b097c84bc1b670ab85f92c0db63f78',
+    sets_sha256='367bf8b3a45700aa6c0bc44089b8a4db623dd909f88d7fc2935a066418d3d4cb', source_hash=APRIL_SOURCE_HASH,
+    rows_sha256=APRIL_ROWS_SHA256, weights_sha256='22c41e107150650a76d274946acad097a14d017806f9c07d472e3565b1df2528',
+    contexts_sha256='13b19140a384da3edf5f818d763559fce0f3fe54acdabc26fe15e6904e60d684', prior_sha256=APRIL_K1_PRIOR_SHA256,
+    payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28')
+
+
+class ImmutableRegistryTests(unittest.TestCase):
+    """The shared registry and its entries are immutable values. Each way of changing a value through a shared reference
+    (a ``vars()`` update, ``object.__setattr__``, re-initialisation, attribute assignment) fails on the entry and on the
+    registry, and afterwards both still equal values constructed independently here."""
+
+    def setUp(self):
+        self.entry, self.registry = V.APRIL, V.DEFAULT_REGISTRY
+        self.other = replaced(DECEMBER_ENTRY, index=9)
+
+    def tearDown(self):
+        self.assertIs(V.registry_version(V.DEFAULT_REGISTRY, 1), V.APRIL)
+        self.assertEqual({f: getattr(V.APRIL, f) for f in V.FIELDS}, APRIL_VALUES)
+        self.assertEqual([[getattr(v, f) for f in V.FIELDS] for v in V.DEFAULT_REGISTRY], [list(APRIL_VALUES.values())])
+
+    def unchanged(self):
+        self.assertEqual({f: getattr(self.entry, f) for f in V.FIELDS}, APRIL_VALUES)
+        self.assertEqual(len(self.registry), 1)
+        self.assertIs(self.registry[0], self.entry)
+        self.assertEqual(V.registry_version(self.registry, 1).name, 'f76228a1')
+
+    def test_a_vars_update_changes_neither_the_entry_nor_the_registry(self):
+        with self.assertRaises(TypeError):
+            vars(self.entry).update(index=9, name='changed')
+        with self.assertRaises(TypeError):
+            vars(self.registry).update(versions=(self.entry, self.other))
+        self.unchanged()
+
+    def test_object_setattr_changes_neither_the_entry_nor_the_registry(self):
+        with self.assertRaises((AttributeError, TypeError)):
+            object.__setattr__(self.entry, 'name', 'changed')
+        with self.assertRaises((AttributeError, TypeError)):
+            object.__setattr__(self.registry, 'versions', (self.entry, self.other))
+        self.unchanged()
+
+    def test_reinitialising_changes_neither_the_entry_nor_the_registry(self):
+        values = dict(APRIL_VALUES, index=9, name='changed')
+        for value, args, kwargs in ((self.entry, tuple(values.values()), {}), (self.entry, (), values),
+                                    (self.registry, ((self.entry, self.other),), {})):
+            try:
+                value.__init__(*args, **kwargs)
+            except TypeError:
+                pass
+        self.unchanged()
+
+    def test_attribute_and_item_assignment_change_neither_the_entry_nor_the_registry(self):
+        with self.assertRaises(AttributeError):
+            self.entry.name = 'changed'
+        with self.assertRaises((AttributeError, TypeError)):
+            self.registry.versions = (self.entry, self.other)
+        with self.assertRaises(TypeError):
+            self.registry[0] = self.other
+        self.unchanged()
+
+    def test_every_entry_field_is_a_primitive_of_its_exact_type(self):
+        for field in V.FIELDS:
+            with self.subTest(field=field):
+                self.assertIs(type(getattr(V.APRIL, field)), V.FIELD_TYPES[field])
+
+    def test_a_registry_or_entry_not_built_by_the_constructors_is_refused_when_read(self):
+        bad_entry = V.SetVersion(**dict(APRIL_VALUES, name='Not An Id'))   # the raw type, bypassing set_version
+        cases = (
+            ([V.APRIL], 'a registry is a nonempty tuple of versions'),
+            ((tuple(V.APRIL),), 'a registry is a nonempty tuple of versions'),
+            ((bad_entry,), 'a version name is a canonical id'),
+            ((V.SetVersion(**dict(APRIL_VALUES, index=True)),), 'a version index is a positive integer'),
+        )
+        for reg, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaises(Exception) as caught:
+                    V.registry_version(reg, 1)
+                self.assertIn(message, str(caught.exception))
+        with self.assertRaises(Exception) as caught:
+            V.set_version(**{k: v for k, v in APRIL_VALUES.items() if k != 'payload_sha256'})
+        self.assertIn('a version has exactly the fields', str(caught.exception))
 
 
 class PortRefusalTests(unittest.TestCase):
@@ -572,9 +672,9 @@ class EnumerationRefusalTests(unittest.TestCase):
         self.refused('context rows', self.edited(lambda p: p['species'][name]['contexts'].pop()))
 
     def test_a_file_of_another_build_refuses(self):
-        version = dataclasses.replace(DECEMBER_ENTRY, executed_sha256='1' * 64)
+        version = replaced(DECEMBER_ENTRY, executed_sha256='1' * 64)
         self.refused('recorded from another generator build', version=version)
-        version = dataclasses.replace(DECEMBER_ENTRY, source_hash='2' * 64, weights_sha256='2' * 64, payload_sha256='2' * 64)
+        version = replaced(DECEMBER_ENTRY, source_hash='2' * 64, weights_sha256='2' * 64, payload_sha256='2' * 64)
         self.refused('the enumeration file is not the version', version=version)
 
     def test_team_context_counts_of_another_build_refuse(self):
@@ -588,12 +688,12 @@ class EnumerationRefusalTests(unittest.TestCase):
     def test_counts_must_cover_exactly_the_context_dependent_species(self):
         changed = copy.deepcopy(self.contexts)
         changed['counts'].pop(next(iter(changed['counts'])))
-        version = dataclasses.replace(DECEMBER_ENTRY, contexts_sha256=V.contexts_sha256(changed))
+        version = replaced(DECEMBER_ENTRY, contexts_sha256=V.contexts_sha256(changed))
         self.refused('cover exactly the context-dependent species', version=version, contexts=changed)
 
     def test_a_recorded_prior_or_census_that_differs_refuses(self):
-        self.refused("the prior is not the version's", version=dataclasses.replace(DECEMBER_ENTRY, prior_sha256='3' * 64))
-        self.refused("the row census is not the version's", version=dataclasses.replace(DECEMBER_ENTRY, rows_sha256='4' * 64))
+        self.refused("the prior is not the version's", version=replaced(DECEMBER_ENTRY, prior_sha256='3' * 64))
+        self.refused("the row census is not the version's", version=replaced(DECEMBER_ENTRY, rows_sha256='4' * 64))
 
     def test_a_generated_set_without_prior_weight_refuses(self):
         """Counts that never sample the only contexts generating a set would give it prior 0: refused."""

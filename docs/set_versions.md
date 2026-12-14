@@ -4,13 +4,21 @@
 set list and prior. It is stage 1 groundwork for encoding teams of more than one generator version. Nothing existing
 imports it: the default encoder, belief, calculator, search and training paths do not read it.
 
+`set_versions` owns canonical set-list identity, ordering, weights and prior (1,178 sets at December); `set_source` owns
+the training lineage and its vocabulary, label and calculator bindings (1,586 variant rows). A shared upstream commit
+does not make them interchangeable: any later integration binds both payload identities explicitly, never by commit
+alone.
+
 A set-list version selects and certifies a set list and its prior only. It does **not** select or certify battle
 mechanics: the simulator that plays a battle is pinned separately, and nothing here reads or changes that pin.
 
 ## The registry
 
 A version is one upstream Showdown commit, and a registry holds each commit at most once: a second entry for a
-registered commit (another build of it, or any other entry) is refused. Each entry records:
+registered commit (another build of it, or any other entry) is refused. Entries and registries are immutable values: an
+entry is a `SetVersion` named tuple of primitives built by `set_version`, which validates it, and a registry is a tuple
+of entries built by `set_version_registry`. `registry_version` validates the registry and every entry again on each
+read. Each entry records:
 
 - the commit and its executed generator build (`search_tables.executed_digest`);
 - the upstream `sets.json` hash;
@@ -21,7 +29,7 @@ registered commit (another build of it, or any other entry) is refused. Each ent
 - the row census binding (`source_rows_sha256`);
 - the per-context weight table, the team-context counts and the prior (`set_posterior_law.prior_sha256`).
 
-Entries are numbered from 1. Index 0 means "no list": `registry.version(0)` and `build_set_list(registry, 0)` return
+Entries are numbered from 1. Index 0 means "no list": `registry_version(registry, 0)` and `build_set_list(registry, 0)` return
 `None`. `DEFAULT_REGISTRY` holds one entry, the April default pin (`f76228a1`), whose hashes are written out in the module
 and checked against today's constants and a fresh build in `tests/test_set_versions.py`. The December head (`24c80eef`)
 is a tested example built from its recorded enumeration; it is not a member of the default registry.

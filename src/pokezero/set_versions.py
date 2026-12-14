@@ -37,14 +37,13 @@ newly authored file.
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
 from fractions import Fraction
 import hashlib
 import json
 from pathlib import Path
 import re
 from types import MappingProxyType, SimpleNamespace
-from typing import Any, Mapping
+from typing import Any, Mapping, NamedTuple
 
 NO_LIST = 0
 ORIGINS = ('port', 'enumeration')
@@ -110,13 +109,22 @@ def contexts_sha256(contexts: Mapping[str, Any]) -> str:
 
 # --------------------------------------------------------------------------------------------------------- the registry
 
-@dataclass(frozen=True)
-class SetVersion:
-    """One registry entry. ``source_hash`` is the set list's identity: the randbat source hash for ``port``, the
-    enumeration file's sha256 for ``enumeration`` (whose weights are in that same file, so ``weights_sha256`` equals it).
-    ``payload_sha256`` binds everything the set list is read from: for ``port``, ``source_payload_sha256`` of the source
-    (every species universe, with its level and variants, and the resolved dex metadata); for ``enumeration``, the
-    enumeration file, so it equals ``source_hash``."""
+FIELDS = ('index', 'name', 'origin', 'showdown_commit', 'executed_sha256', 'sets_sha256', 'source_hash', 'rows_sha256',
+          'weights_sha256', 'contexts_sha256', 'prior_sha256', 'payload_sha256')
+# The exact type of every entry field (bool is not an int here).
+FIELD_TYPES = MappingProxyType({name: (int if name == 'index' else str) for name in FIELDS})
+
+
+class SetVersion(NamedTuple):
+    """One registry entry, an immutable value: a named tuple of primitives (no attribute can be assigned, re-initialising
+    it changes nothing, and it has no ``__dict__``). Build one with ``set_version``, which validates it; a registry
+    validates every entry again whenever it is read.
+
+    ``source_hash`` is the set list's identity: the randbat source hash for ``port``, the enumeration file's sha256 for
+    ``enumeration`` (whose weights are in that same file, so ``weights_sha256`` equals it). ``payload_sha256`` binds
+    everything the set list is read from: for ``port``, ``source_payload_sha256`` of the source (every species universe,
+    with its level and variants, and the resolved dex metadata); for ``enumeration``, the enumeration file, so it equals
+    ``source_hash``."""
     index: int
     name: str
     origin: str
@@ -130,74 +138,97 @@ class SetVersion:
     prior_sha256: str
     payload_sha256: str
 
-    def __post_init__(self):
-        _require(type(self.index) is int and self.index > NO_LIST, 'a version index is a positive integer; 0 means no list')
-        _require(type(self.name) is str and _ID.fullmatch(self.name) is not None, 'a version name is a canonical id')
-        _require(self.origin in ORIGINS, f'unknown set-list origin {self.origin!r}')
-        _require(type(self.showdown_commit) is str and _HEX40.fullmatch(self.showdown_commit) is not None,
-                 'a version names a full upstream commit')
-        for field in ('executed_sha256', 'sets_sha256', 'rows_sha256', 'weights_sha256', 'contexts_sha256', 'prior_sha256',
-                      'payload_sha256'):
-            value = getattr(self, field)
-            _require(type(value) is str and _HEX64.fullmatch(value) is not None, f'{field}: a sha256 is required')
-        pattern = _HEX16 if self.origin == 'port' else _HEX64
-        _require(type(self.source_hash) is str and pattern.fullmatch(self.source_hash) is not None,
-                 'source_hash: a randbat source hash (port) or an enumeration sha256 (enumeration) is required')
-        _require(self.origin == 'port' or self.weights_sha256 == self.source_hash,
-                 'an enumeration version reads its weights from its enumeration file')
-        _require(self.origin == 'port' or self.payload_sha256 == self.source_hash,
-                 'an enumeration version is read from its enumeration file only')
-
     def identity(self) -> dict[str, Any]:
-        return dict(self.__dict__)
+        return {field: getattr(self, field) for field in FIELDS}
 
     @property
     def sha256(self) -> str:
         return _sha(self.identity())
 
 
-@dataclass(frozen=True)
-class SetVersionRegistry:
-    """Versions numbered 1..n in order; index 0 is "no list"."""
-    versions: tuple[SetVersion, ...]
-
-    def __post_init__(self):
-        versions = self.versions
-        _require(type(versions) is tuple and versions and all(type(v) is SetVersion for v in versions),
-                 'a registry is a nonempty tuple of versions')
-        _require([v.index for v in versions] == list(range(1, len(versions) + 1)), 'versions are numbered 1..n in order')
-        _require(len({v.name for v in versions}) == len(versions), 'version names are unique')
-        _require(len({v.showdown_commit for v in versions}) == len(versions),
-                 'a version is one upstream commit: each commit is registered once')
-
-    def version(self, index: Any) -> SetVersion | None:
-        """The entry for a team's version index; None for index 0 (no list)."""
-        _require(type(index) is int and NO_LIST <= index <= len(self.versions), f'unknown set-list version {index!r}')
-        return None if index == NO_LIST else self.versions[index - 1]
-
-    def identity(self) -> list[dict[str, Any]]:
-        return [v.identity() for v in self.versions]
-
-    @property
-    def sha256(self) -> str:
-        return _sha(self.identity())
+def _validate_version(v: Any) -> None:
+    _require(type(v) is SetVersion, 'a registry entry is a SetVersion (built by set_version)')
+    _require(type(v.index) is int and v.index > NO_LIST, 'a version index is a positive integer; 0 means no list')
+    _require(type(v.name) is str and _ID.fullmatch(v.name) is not None, 'a version name is a canonical id')
+    _require(v.origin in ORIGINS, f'unknown set-list origin {v.origin!r}')
+    _require(type(v.showdown_commit) is str and _HEX40.fullmatch(v.showdown_commit) is not None,
+             'a version names a full upstream commit')
+    for field in ('executed_sha256', 'sets_sha256', 'rows_sha256', 'weights_sha256', 'contexts_sha256', 'prior_sha256',
+                  'payload_sha256'):
+        value = getattr(v, field)
+        _require(type(value) is str and _HEX64.fullmatch(value) is not None, f'{field}: a sha256 is required')
+    pattern = _HEX16 if v.origin == 'port' else _HEX64
+    _require(type(v.source_hash) is str and pattern.fullmatch(v.source_hash) is not None,
+             'source_hash: a randbat source hash (port) or an enumeration sha256 (enumeration) is required')
+    _require(v.origin == 'port' or v.weights_sha256 == v.source_hash,
+             'an enumeration version reads its weights from its enumeration file')
+    _require(v.origin == 'port' or v.payload_sha256 == v.source_hash,
+             'an enumeration version is read from its enumeration file only')
 
 
-# The default version: the April pin, built by the rule port exactly as every current consumer builds it. Its hashes are
-# written out here, not imported, so the entry is a record of its own; tests compare it with today's constants and with
-# a fresh build.
-APRIL = SetVersion(
-    index=1, name='f76228a1', origin='port',
-    showdown_commit='f76228a1354b5d0f307ca2d16101294ad3a2308b',
-    executed_sha256='a27248481987e94a95cd2a1261ec7f2900b097c84bc1b670ab85f92c0db63f78',
-    sets_sha256='367bf8b3a45700aa6c0bc44089b8a4db623dd909f88d7fc2935a066418d3d4cb',
-    source_hash='f5a5265143d423af',
-    rows_sha256='01f51bc38812474a95169b3614605272f06426f1a93edc4e04bc0f3f078ec035',
-    weights_sha256='22c41e107150650a76d274946acad097a14d017806f9c07d472e3565b1df2528',
-    contexts_sha256='13b19140a384da3edf5f818d763559fce0f3fe54acdabc26fe15e6904e60d684',
-    prior_sha256='5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',
-    payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28')
-DEFAULT_REGISTRY = SetVersionRegistry((APRIL,))
+def set_version(**fields: Any) -> SetVersion:
+    """A validated registry entry from its twelve fields (by name)."""
+    _require(set(fields) == set(FIELDS), f'a version has exactly the fields {list(FIELDS)}')
+    version = SetVersion(**fields)
+    _validate_version(version)
+    return version
+
+
+def _validate_registry(versions: Any) -> None:
+    _require(type(versions) is tuple and len(versions) > 0 and all(type(v) is SetVersion for v in versions),
+             'a registry is a nonempty tuple of versions')
+    for v in versions:
+        _validate_version(v)
+    _require([v.index for v in versions] == list(range(1, len(versions) + 1)), 'versions are numbered 1..n in order')
+    _require(len({v.name for v in versions}) == len(versions), 'version names are unique')
+    _require(len({v.showdown_commit for v in versions}) == len(versions),
+             'a version is one upstream commit: each commit is registered once')
+
+
+def set_version_registry(versions: Any) -> tuple[SetVersion, ...]:
+    """A validated registry, an immutable value: a tuple of entries numbered 1..n in order (index 0 is "no list"), each
+    commit and each name registered once."""
+    _validate_registry(versions)
+    return tuple(versions)
+
+
+def registry_version(registry: Any, index: Any) -> SetVersion | None:
+    """The entry for a team's version index; None for index 0 (no list). The registry and its entries are validated
+    again on every read."""
+    _validate_registry(registry)
+    _require(type(index) is int and NO_LIST <= index <= len(registry), f'unknown set-list version {index!r}')
+    return None if index == NO_LIST else registry[index - 1]
+
+
+def registry_identity(registry: Any) -> list[dict[str, Any]]:
+    _validate_registry(registry)
+    return [v.identity() for v in registry]
+
+
+def registry_sha256(registry: Any) -> str:
+    return _sha(registry_identity(registry))
+
+
+def _default_entry() -> SetVersion:
+    """The default version: the April pin, built by the rule port exactly as every current consumer builds it. Its hashes
+    are written out here, not imported, so the entry is a record of its own; tests compare it with today's constants and
+    with a fresh build. Each call constructs a new value, so the port check compares against a value of its own, not
+    against the registered object."""
+    return set_version(
+        index=1, name='f76228a1', origin='port',
+        showdown_commit='f76228a1354b5d0f307ca2d16101294ad3a2308b',
+        executed_sha256='a27248481987e94a95cd2a1261ec7f2900b097c84bc1b670ab85f92c0db63f78',
+        sets_sha256='367bf8b3a45700aa6c0bc44089b8a4db623dd909f88d7fc2935a066418d3d4cb',
+        source_hash='f5a5265143d423af',
+        rows_sha256='01f51bc38812474a95169b3614605272f06426f1a93edc4e04bc0f3f078ec035',
+        weights_sha256='22c41e107150650a76d274946acad097a14d017806f9c07d472e3565b1df2528',
+        contexts_sha256='13b19140a384da3edf5f818d763559fce0f3fe54acdabc26fe15e6904e60d684',
+        prior_sha256='5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',
+        payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28')
+
+
+APRIL = _default_entry()
+DEFAULT_REGISTRY = set_version_registry((APRIL,))
 
 
 # --------------------------------------------------------------------------------------------------------- source payload
@@ -235,8 +266,7 @@ def source_payload_sha256(source: Any) -> str:
 
 # --------------------------------------------------------------------------------------------------------- set lists
 
-@dataclass(frozen=True)
-class ListedSet:
+class ListedSet(NamedTuple):
     """One listed set: species key, level, sorted move ids, ability id, item id."""
     species: str
     level: int
@@ -249,9 +279,8 @@ class ListedSet:
         return set_key(self.species, self.level, self.moves, self.ability, self.item)
 
 
-@dataclass(frozen=True)
-class SetList:
-    """A version's set list. Per species, in list order: the listed sets, the exact per-context integer weights
+class SetList(NamedTuple):
+    """A version's set list (a named tuple). Per species, in list order: the listed sets, the exact per-context integer weights
     (``generator_weights.SpeciesWeights``, whose variant ids are the port's variant ids or, for an enumeration, the set
     keys) and the prior; the team-context counts the prior mixes, as a deep read-only copy; ``source``, the port's randbat
     source (``port`` only)."""
@@ -282,7 +311,7 @@ def _enumeration_census(version: SetVersion, sets: Mapping[str, tuple[ListedSet,
                                              executed_sha256=version.executed_sha256, ordered_set_keys=rows)))
 
 
-def build_set_list(registry: SetVersionRegistry, index: Any, *, showdown_root: Any = None, enumeration: Any = None,
+def build_set_list(registry: tuple[SetVersion, ...], index: Any, *, showdown_root: Any = None, enumeration: Any = None,
                    contexts: Mapping[str, Any] | None = None) -> SetList | None:
     """A version's set list and prior, verified against every hash its registry entry records; None for index 0.
 
@@ -290,7 +319,7 @@ def build_set_list(registry: SetVersionRegistry, index: Any, *, showdown_root: A
     written). ``enumeration``: ``enumeration`` is the
     version's enumeration file (a path, or a payload from ``load_enumeration``) and ``contexts`` its team-context
     counts (the payload without its ``sha256`` field)."""
-    version = registry.version(index)
+    version = registry_version(registry, index)
     if version is None:
         return None
     if version.origin == 'port':
@@ -323,8 +352,9 @@ def _port_set_list(version: SetVersion, showdown_root: Any) -> SetList:
     from .generator_weights import load_generator_weights
     from .set_posterior_tables import k1_prior, load_p1_contexts
     pin = ST.search_table_pin(ST.DEFAULT_SEARCH_TABLES)
-    # The default entry exactly (index, name and every hash), and the default search-table pin's build.
-    _require(version == APRIL and (version.showdown_commit, version.executed_sha256, version.sets_sha256, version.source_hash)
+    # The default entry exactly (index, name and every hash, against a newly constructed expected value, not the registered
+    # object), and the default search-table pin's build.
+    _require(version == _default_entry() and (version.showdown_commit, version.executed_sha256, version.sets_sha256, version.source_hash)
              == (pin.showdown_commit, pin.executed_sha256, pin.sets_sha256, pin.source_hash),
              'only the default version is built by the rule port')
     # Files, commit and executed build as the search-table loader checks them, then a fresh load (no cache), whose source
@@ -503,10 +533,10 @@ def enumeration_version(index: int, name: str, enumeration: Any, contexts: Mappi
                  executed_sha256=payload['executed_sha256'], sets_sha256=payload['sets_sha256'],
                  source_hash=payload['sha256'], weights_sha256=payload['sha256'], contexts_sha256=contexts_sha256(contexts),
                  payload_sha256=payload['sha256'])
-    probe = SetVersion(**draft, rows_sha256='0' * 64, prior_sha256='0' * 64)
+    probe = set_version(**draft, rows_sha256='0' * 64, prior_sha256='0' * 64)
     _validate_contexts(probe, contexts)
     sets, weights = _enumeration_tables(payload)
     prior_hash = _k1_hash(weights, contexts)
     _k1(weights, contexts, prior_hash)   # the written-out recipe must be k1_prior's
     rows = _enumeration_census(probe, sets)['source_rows_sha256']
-    return SetVersion(**draft, rows_sha256=rows, prior_sha256=prior_hash)
+    return set_version(**draft, rows_sha256=rows, prior_sha256=prior_hash)
