@@ -218,8 +218,10 @@ def build(*, declaration, declaration_sha256, runtime, runtime_sha256, arm=None,
     torch = v5_training._torch()
     with v5_training._rng_scope(torch, 'cpu', seed=seed):
         weights = build_v5_model(plan.model, enable_v5=True)
+    # The checkpoint records the plan's declared set source and mechanics revision, as the fused learner's own runtime does.
     trainer = v2_trainer.create(plan.model, plan.loss, plan.train, enable_v5=True, device='cpu',
-                                self_moves=plan.self_moves)
+                                self_moves=plan.self_moves, set_source=plan.set_source,
+                                mechanics_revision=plan.mechanics_revision)
     trainer.model.load_state_dict(weights.state_dict(), strict=True)
     del weights
     store = v5_run.Store(out, plan)   # refuses a non-empty run root (FileExistsError) before anything is written
