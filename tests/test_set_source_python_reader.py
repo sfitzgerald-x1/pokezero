@@ -8,6 +8,7 @@ and the sets-24c80eef checkout (POKEZERO_SEARCH_TABLES_ROOT_24C80EEF); without t
 from __future__ import annotations
 
 from collections import UserString
+import contextlib
 import dataclasses
 from dataclasses import replace
 import os
@@ -51,6 +52,52 @@ def _backend(contract, config):
     return PythonBackend(contract, config=config, battle_id='declared-reader', owner='p1', stream_id=1)
 
 
+def _lines():
+    """An authored opening (Blissey against Gengar) and p1's move request, as the owning stream delivers them."""
+    from test_saved_player_projection import leads, request
+    return list(leads()) + [request('p1', move='softboiled')]
+
+
+def _play(backend):
+    """The real reader's ingest and encode of the authored opening: (observation, targets)."""
+    lines = _lines()
+    backend.ingest(lines)
+    return backend.encode(SimpleNamespace(own_request_line=lines[-1]))
+
+
+def _same_observation(test, one, two):
+    import numpy as np
+    for name in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
+        test.assertTrue(np.array_equal(np.asarray(getattr(one, name)), np.asarray(getattr(two, name))), name)
+    test.assertEqual(one.metadata['belief_view'], two.metadata['belief_view'])
+
+
+def _opponent_belief(observation, species='Gengar'):
+    return next(row for row in observation.metadata['belief_view']['opponent_pokemon'] if row['species'] == species)
+
+
+def _always_pressure(source):
+    """Independently of the reader: the species whose every set in ``source`` has Pressure."""
+    return frozenset(key for key, universe in source.universes.items()
+                     if universe.variants and all(v.ability == 'Pressure' for v in universe.variants))
+
+
+def _possible_pressure(source):
+    return frozenset(key for key, universe in source.universes.items() if any(v.ability == 'Pressure' for v in universe.variants))
+
+
+def _redirected(vocabulary):
+    """``vocabulary`` with one direct lookup row pointed at another row: tokens, spare rows, aliases and size unchanged."""
+    keys = list(vocabulary._index)
+    vocabulary._index[keys[0]] = vocabulary._index[keys[1]]
+    return vocabulary
+
+
+def _copy(vocabulary):
+    from pokezero.category_vocab import CategoryVocabulary
+    return CategoryVocabulary(tuple(vocabulary.tokens), vocabulary.oov_buckets, dict(vocabulary.aliases))
+
+
 class _Subclass(DeclaredSourceConfig):
     pass
 
@@ -76,6 +123,16 @@ class DeclaredSourceConfigWithoutCheckoutsTests(unittest.TestCase):
             _belief_source_of(made)
         load.assert_not_called()
 
+    def test_a_falsy_config_is_never_replaced_by_the_default(self):
+        Falsy = type('FalsyConfig', (DeclaredSourceConfig,), {'__bool__': lambda self: False})
+        made = object.__new__(Falsy)   # one that skipped construction
+        for name, value in dict(set_source=DEC, set_belief_source=True).items():
+            object.__setattr__(made, name, value)
+        with mock.patch('pokezero.local_showdown.load_gen3_randbat_source_cached', return_value=object()) as load, \
+                self.assertRaisesRegex(SetSourceError, 'exactly a DeclaredSourceConfig, not FalsyConfig'):
+            LocalShowdownEnv(made)
+        load.assert_not_called()
+
     def test_a_plain_config_cannot_carry_a_declared_source(self):
         with self.assertRaises(TypeError):
             LocalShowdownConfig(set_source=DEC)
@@ -90,6 +147,37 @@ class UndeclaredReaderTests(unittest.TestCase):
         env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=ROOT, set_belief_source=True))
         self.assertIs(env._belief_set_source, load_gen3_randbat_source_cached(ROOT))
         self.assertIsNone(LocalShowdownEnv(LocalShowdownConfig(showdown_root=ROOT, set_belief_source=False))._belief_set_source)
+
+    def test_an_undeclared_reader_never_reaches_a_declared_check(self):
+        """The undeclared reader, construction to observation, and its restore path: no declared check runs, the source
+        is the cached default object itself, and the restore path's own first refusal is unchanged."""
+        from pokezero import local_showdown
+        from pokezero.belief import PublicBattleBeliefEngine
+        from pokezero.live_protocol_actor import ActorContract, _vocab_sha
+        from pokezero.local_showdown import LocalShowdownError
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from pokezero.randbat_vocab import gen3_category_vocabulary
+        vocabulary = gen3_category_vocabulary(ROOT, include_feature_pack_v4=True)
+        contract = replace(ActorContract.champion(), category_vocab_sha256=_vocab_sha(vocabulary),
+                           categorical_vocab_size=vocabulary.size)
+        refuse = AssertionError('a declared check ran on the undeclared reader')
+        names = ('check_declared_reader_pair', '_check_declared_config', '_check_declared_carrier', '_owned_source')
+        with contextlib.ExitStack() as stack:
+            for name in names:
+                stack.enter_context(mock.patch.object(local_showdown, name, side_effect=refuse))
+            for name in ('_check_declared_reader', '_check_installed_engine'):
+                stack.enter_context(mock.patch.object(LocalShowdownEnv, name, side_effect=refuse))
+            config = LocalShowdownConfig(**_reader_fields(contract, vocabulary))
+            backend = _backend(contract, config)
+            self.assertIs(backend.env._belief_set_source, load_gen3_randbat_source_cached(ROOT))
+            self.assertIsNone(backend.env._declared_source)
+            observation, _ = _play(backend)
+            self.assertEqual(_opponent_belief(observation)['species'], 'Gengar')
+            env = LocalShowdownEnv(config)
+            foreign = SimpleNamespace(belief_engine=PublicBattleBeliefEngine(format_id='gen3randombattle'),
+                                      format_id='gen3randombattle', observation_format_id='gen3randombattle')
+            with self.assertRaisesRegex(LocalShowdownError, 'Cannot restore before reset'):
+                env.restore(foreign)
 
 
 @unittest.skipUnless(ROOT and DEC_ROOT, NEEDS_BOTH)
@@ -115,7 +203,10 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         config = self.config()
         env = LocalShowdownEnv(config)
         self.assertEqual(env._belief_set_source.metadata.source_hash, DEC_HASH)
-        self.assertIs(env._belief_set_source, self.source)
+        # its own copy of the carried source, rebuilt from the checked content, and bound to its belief engine
+        self.assertIsNot(env._belief_set_source, self.source)
+        self.assertEqual(set_source.source_payload_sha256(env._belief_set_source), set_source.source_payload_sha256(self.source))
+        self.assertIs(env._belief_engine.set_source, env._belief_set_source)
         self.assertIsNone(env._process)
         with _registered(REV):
             for label, contract in (("the champion's mechanics", ActorContract.for_set_source(DEC)),
@@ -132,7 +223,7 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         from pokezero.randbat import load_gen3_randbat_source_cached
         april = load_gen3_randbat_source_cached(ROOT)
         self.assertNotEqual(april.metadata.source_hash, DEC_HASH)
-        with self.assertRaisesRegex(SetSourceError, "the carried source's hash is not the lineage's"):
+        with self.assertRaisesRegex(SetSourceError, "the carried source's hash 'f5a5265143d423af' is not the lineage's 'c77b19b6990ed2e5'"):
             self.config(set_source_tables=self.with_source(april))
 
     def test_a_source_with_the_lineage_hash_and_other_content_is_refused(self):
@@ -146,8 +237,8 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         for label, name in (('no name', None), ("the default's name", 'pinned'), ('a str-like name', UserString(DEC))):
             with self.subTest(name=label), self.assertRaisesRegex(SetSourceError, LINEAGE_REFUSAL):
                 self.config(set_source=name)
-        # The undeclared (April) contract refuses a declared reader (live_protocol_actor's encoder check, unchanged).
-        with self.assertRaisesRegex(ValueError, 'Python encoder contract differs'):
+        # The undeclared (April) contract refuses a declared reader, by name, before any encoder check.
+        with self.assertRaisesRegex(SetSourceError, "the config declares set source 'sets-24c80eef', but the contract declares none"):
             _backend(ActorContract.for_set_source(None), self.config())
 
     def test_a_source_changed_in_place_after_construction_is_refused_at_use(self):
@@ -164,11 +255,12 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         metadata = self.source.metadata
         object.__setattr__(metadata, 'source_hash', '0' * 16)
         try:
-            with self.assertRaisesRegex(SetSourceError, "the carried source's hash is not the lineage's"):
+            with self.assertRaisesRegex(SetSourceError, "the carried source's hash '0000000000000000' is not the lineage's"):
                 LocalShowdownEnv(config)
         finally:
             object.__setattr__(metadata, 'source_hash', DEC_HASH)
-        self.assertIs(LocalShowdownEnv(config)._belief_set_source, self.source)   # restored, it is read again
+        restored = LocalShowdownEnv(config)._belief_set_source   # restored, it is read (and copied) again
+        self.assertEqual(set_source.source_payload_sha256(restored), set_source.source_payload_sha256(self.source))
 
     def test_a_config_changed_in_place_after_construction_is_refused_at_use(self):
         from pokezero.randbat import load_gen3_randbat_source_cached
@@ -201,9 +293,10 @@ class DeclaredSourceReaderTests(unittest.TestCase):
             *(getattr(metadata, field.name) for field in dataclasses.fields(metadata)))
         cases = {'tables of another type': (SimpleNamespace(world=self.tables.world), 'exactly the tables set_source.load returned'),
                  'a world of another type': (replace(self.tables, world=SimpleNamespace(source=self.source)), 'no search-table world'),
-                 'a source of a subclass': (self.with_source(foreign_source), 'no randbat source'),
+                 'a source of a subclass': (self.with_source(foreign_source),
+                                            'the carried source is a ForeignSource, not exactly a Gen3RandbatSource'),
                  'metadata of a subclass': (self.with_source(replace(self.source, metadata=foreign_metadata)),
-                                            'no randbat source metadata')}
+                                            'its metadata is a ForeignMetadata, not exactly a RandbatSourceMetadata')}
         for label, (tables, refusal) in cases.items():
             with self.subTest(carrier=label), self.assertRaisesRegex(SetSourceError, refusal):
                 self.config(set_source_tables=tables)
@@ -225,6 +318,262 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         with self.assertRaisesRegex(SetSourceError, 'exactly a DeclaredSourceConfig'):
             LocalShowdownEnv(made)
 
+    # Finding 1: the lookup the reader actually uses ---------------------------------------------------------------
+    def test_a_substituted_alias_is_refused(self):
+        v = self.vocabulary
+        alias, base = next(iter(v.aliases.items()))
+        other = next(token for token in v.tokens if token.split(':')[0] == base.split(':')[0] and token != base)
+        substituted = type(v)(tuple(v.tokens), v.oov_buckets, dict(v.aliases, **{alias: other}))
+        # the tokens digest and the size the old check compared are the lineage's; the full binding is not
+        from pokezero.live_protocol_actor import _vocab_sha
+        self.assertEqual((_vocab_sha(substituted), substituted.size), (_vocab_sha(v), v.size))
+        self.assertNotEqual(substituted.encode(alias), v.encode(alias))
+        with self.assertRaisesRegex(SetSourceError, r"the config's category vocabulary is not the lineage's \(identities"):
+            self.config(category_vocab=substituted)
+        # and after construction, through the real reader's ingest and observation
+        backend = _backend(self.contract, self.config())
+        backend.env.config.category_vocab.aliases[alias] = other
+        with self.assertRaisesRegex(SetSourceError, "the config's category vocabulary is not the lineage's"):
+            backend.ingest(_lines())
+        with self.assertRaisesRegex(SetSourceError, "the config's category vocabulary is not the lineage's"):
+            backend.env.observe('p1')
+
+    def test_a_redirected_lookup_row_is_refused(self):
+        from pokezero.live_protocol_actor import _vocab_sha
+        redirected = _redirected(_copy(self.vocabulary))
+        self.assertEqual((_vocab_sha(redirected), redirected.size), (_vocab_sha(self.vocabulary), self.vocabulary.size))
+        with self.assertRaisesRegex(SetSourceError, "the category vocabulary's lookup is not the one its rows and aliases define"):
+            self.config(category_vocab=redirected)
+        backend = _backend(self.contract, self.config())
+        _redirected(backend.env.config.category_vocab)
+        with self.assertRaisesRegex(SetSourceError, "lookup is not the one its rows and aliases define"):
+            backend.ingest(_lines())
+        with self.assertRaisesRegex(SetSourceError, "lookup is not the one its rows and aliases define"):
+            backend.env.observe('p1')
+
+    def test_a_moved_spare_row_offset_is_refused(self):
+        moved = _copy(self.vocabulary)
+        object.__setattr__(moved, '_oov_offset', moved._oov_offset - 1)
+        with self.assertRaisesRegex(SetSourceError, "lookup is not the one its rows and aliases define"):
+            self.config(category_vocab=moved)
+        backend = _backend(self.contract, self.config())
+        lines = _lines()
+        backend.ingest(lines)
+        vocabulary = backend.env.config.category_vocab
+        object.__setattr__(vocabulary, '_oov_offset', vocabulary._oov_offset - 1)
+        with self.assertRaisesRegex(SetSourceError, "lookup is not the one its rows and aliases define"):
+            backend.encode(SimpleNamespace(own_request_line=lines[-1]))
+
+    def test_the_config_holds_its_own_vocabulary_so_a_later_change_to_the_callers_never_reaches_the_reader(self):
+        callers = _copy(self.vocabulary)
+        config = self.config(category_vocab=callers)
+        self.assertIsNot(config.category_vocab, callers)
+        reference, _ = _play(_backend(self.contract, self.config()))
+        backend = _backend(self.contract, config)
+        _redirected(callers)
+        callers.aliases.clear()
+        observation, _ = _play(backend)
+        _same_observation(self, observation, reference)
+
+    # Finding 2: a matching source hash is not a declaration ---------------------------------------------------------
+    def test_the_reviewers_probe_an_ordinary_config_with_a_matching_cached_source_is_refused(self):
+        from pokezero.live_protocol_actor import ActorContract
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        cached = load_gen3_randbat_source_cached(ROOT)   # the shared cached object a plain env reads
+        plain = LocalShowdownConfig(**_reader_fields(self.contract, self.vocabulary))
+        held = cached.metadata.source_hash
+        object.__setattr__(cached.metadata, 'source_hash', DEC_HASH)
+        try:
+            # the probe's precondition: the plain env reads a source whose metadata carries the lineage's hash
+            self.assertEqual(LocalShowdownEnv(plain)._belief_set_source.metadata.source_hash, DEC_HASH)
+            with self.assertRaisesRegex(SetSourceError, "the contract declares set source 'sets-24c80eef', so the "
+                                        "reader's config must be exactly a DeclaredSourceConfig, not LocalShowdownConfig"):
+                _backend(ActorContract.for_set_source(DEC), plain)
+        finally:
+            object.__setattr__(cached.metadata, 'source_hash', held)
+
+    def test_a_declared_reader_needs_the_declaration_on_both_sides(self):
+        from pokezero.live_protocol_actor import ActorContract
+        with self.assertRaisesRegex(SetSourceError, "the config declares set source 'sets-24c80eef', but the contract declares none"):
+            _backend(ActorContract.for_set_source(None), self.config())
+        backend = _backend(self.contract, self.config())
+        backend.ingest(_lines())
+        for label, change, refusal in (
+                ('the config swapped for a plain one', lambda b: setattr(b.env, 'config', LocalShowdownConfig(
+                    **_reader_fields(self.contract, self.vocabulary))), 'must be exactly a DeclaredSourceConfig'),
+                ("the config's name changed in place", lambda b: object.__setattr__(b.env.config, 'set_source', 'pinned'),
+                 LINEAGE_REFUSAL)):
+            with self.subTest(change=label):
+                config = backend.env.config
+                change(backend)
+                try:
+                    with self.assertRaisesRegex(SetSourceError, refusal):
+                        backend.ingest(['|'])
+                    with self.assertRaisesRegex(SetSourceError, refusal):
+                        backend.env.observe('p1')
+                finally:
+                    backend.env.config = config
+                    object.__setattr__(config, 'set_source', DEC)
+        backend.env.observe('p1')   # restored, it is read again
+
+    def test_a_contract_declaring_another_lineage_is_refused_even_with_identical_identities(self):
+        from types import MappingProxyType
+        from pokezero.live_protocol_actor import ActorContract
+        record = set_source.lineage(DEC)
+        twin = record._replace(pin='sets-twin', lineage='randbat-twin-1')   # the same source, vocabulary and size
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType(dict(set_source.LINEAGES, **{'sets-twin': twin}))):
+            contract = ActorContract.for_set_source('sets-twin')
+            self.assertEqual((contract.belief_set_source_hash, contract.category_vocab_sha256, contract.categorical_vocab_size),
+                             (self.contract.belief_set_source_hash, self.contract.category_vocab_sha256,
+                              self.contract.categorical_vocab_size))
+            with self.assertRaisesRegex(SetSourceError, "the config declares set source 'sets-24c80eef', the contract 'sets-twin'"):
+                _backend(contract, self.config())
+
+    def test_an_inconsistent_carried_lineage_or_pin_label_is_refused(self):
+        record = self.tables.lineage
+        other = record._replace(lineage='randbat-24c80eef-2')
+        world = self.tables.world
+        cases = {'another lineage record': (replace(self.tables, lineage=other), "lineage record is not the registered lineage"),
+                 'no lineage record': (replace(self.tables, lineage=None), "lineage record is not the registered lineage"),
+                 'a pin of another name': (replace(self.tables, world=replace(world, pin=replace(world.pin, name='sets-f5a52651'))),
+                                           "search-table pin is not the registered pin 'sets-24c80eef'"),
+                 'a pin with a str-like field': (replace(self.tables, world=replace(world, pin=replace(
+                     world.pin, source_hash=UserString(DEC_HASH)))), "search-table pin is not the registered pin"),
+                 'a pin of another type': (replace(self.tables, world=replace(world, pin=SimpleNamespace(**vars(world.pin)))),
+                                           "search-table pin is not the registered pin")}
+        for label, (tables, refusal) in cases.items():
+            with self.subTest(carrier=label), self.assertRaisesRegex(SetSourceError, refusal):
+                self.config(set_source_tables=tables)
+
+    # Finding 3: the reader reads its own checked copy ---------------------------------------------------------------
+    def test_a_species_universe_subclass_with_the_same_payload_is_refused(self):
+        from pokezero.randbat import Gen3RandbatSpeciesUniverse, Gen3RandbatVariant
+        Silent = type('SilentUniverse', (Gen3RandbatSpeciesUniverse,), {'filter_variants': lambda self, **_: ()})
+        key = 'gengar'
+        held = self.source.universes[key]
+        silent = Silent(held.species, held.level, held.variants)
+        source = replace(self.source, universes=dict(self.source.universes, **{key: silent}))
+        self.assertEqual(set_source.source_payload_sha256(source), self.tables.lineage.source_payload_sha256)
+        self.assertNotEqual(silent.filter_variants(), held.filter_variants())
+        with self.assertRaisesRegex(SetSourceError, "its species universe 'gengar' is a SilentUniverse, not exactly a "
+                                    "Gen3RandbatSpeciesUniverse"):
+            self.config(set_source_tables=self.with_source(source))
+        Variant = type('MatchingVariant', (Gen3RandbatVariant,), {'matches': lambda self, **_: True})
+        variants = tuple(Variant(*(getattr(v, f.name) for f in dataclasses.fields(v))) for v in held.variants)
+        source = replace(self.source, universes=dict(self.source.universes, **{key: replace(held, variants=variants)}))
+        self.assertEqual(set_source.source_payload_sha256(source), self.tables.lineage.source_payload_sha256)
+        with self.assertRaisesRegex(SetSourceError, "a variant of its species universe 'gengar' is a MatchingVariant"):
+            self.config(set_source_tables=self.with_source(source))
+        extra = replace(held)
+        object.__setattr__(extra, 'filter_variants', lambda **_: ())
+        source = replace(self.source, universes=dict(self.source.universes, **{key: extra}))
+        with self.assertRaisesRegex(SetSourceError, r"carries attributes beyond its fields: \['filter_variants'\]"):
+            self.config(set_source_tables=self.with_source(source))
+
+    def test_a_change_to_the_callers_source_after_construction_never_reaches_ingest_or_observation(self):
+        reference, _ = _play(_backend(self.contract, self.config()))
+        backend = _backend(self.contract, self.config())
+        variants = self.source.universes['gengar'].variants
+        items = [variant.item for variant in variants]
+        for variant in variants:
+            object.__setattr__(variant, 'item', 'Choice Band')
+        try:
+            observation, _ = _play(backend)
+        finally:
+            for variant, item in zip(variants, items):
+                object.__setattr__(variant, 'item', item)
+        _same_observation(self, observation, reference)
+        self.assertNotEqual(_opponent_belief(observation)['possible_items'], ['Choice Band'])
+
+    def test_the_owned_source_changed_in_place_is_refused_at_ingest_and_observation(self):
+        for at in ('ingest', 'observation'):
+            with self.subTest(at=at):
+                backend = _backend(self.contract, self.config())
+                lines = _lines()
+                if at == 'observation':
+                    backend.ingest(lines)
+                variant = backend.env._belief_set_source.universes['gengar'].variants[0]
+                object.__setattr__(variant, 'item', 'Choice Band')
+                use = (lambda: backend.ingest(lines)) if at == 'ingest' else (lambda: backend.env.observe('p1'))
+                with self.assertRaisesRegex(SetSourceError, r"the carried source's content \(its payload digest, recomputed\)"):
+                    use()
+                if at == 'observation':
+                    with self.assertRaisesRegex(SetSourceError, "the carried source's content"):
+                        backend.encode(SimpleNamespace(own_request_line=lines[-1]))
+
+    def test_a_belief_engine_or_env_reading_another_source_is_refused_at_use(self):
+        for label, change in (('the belief engine', lambda env: setattr(env._belief_engine, 'set_source', self.source)),
+                              ('the env', lambda env: setattr(env, '_belief_set_source', self.source)),
+                              ('the recorded source', lambda env: setattr(env, '_declared_source', None))):
+            with self.subTest(rebound=label):
+                backend = _backend(self.contract, self.config())
+                change(backend.env)   # the caller's source: the same content, but not the copy the env checked
+                with self.assertRaisesRegex(SetSourceError, 'the env no longer reads the source it was built with'):
+                    backend.ingest(_lines())
+                with self.assertRaisesRegex(SetSourceError, 'the env no longer reads the source it was built with'):
+                    backend.env.observe('p1')
+
+    def test_materialization_and_restore_refuse_a_belief_engine_on_another_source_before_installing_it(self):
+        from pokezero.belief import PublicBattleBeliefEngine
+        env = LocalShowdownEnv(self.config())
+        foreign = SimpleNamespace(belief_engine=PublicBattleBeliefEngine(format_id='gen3randombattle', set_source=self.source))
+        engine, parser = env._belief_engine, env._parser
+        uses = {'materialize_public_world': lambda s: env.materialize_public_world(state=s, start_override=None, seed=1),
+                'restore': env.restore, 'restore_search_snapshot': env.restore_search_snapshot,
+                'step_from_search_snapshot': lambda s: env.step_from_search_snapshot(s, {}),
+                '_restore_local_snapshot_state': env._restore_local_snapshot_state}
+        for label, use in uses.items():
+            with self.subTest(path=label):
+                with self.assertRaisesRegex(SetSourceError, "would install a belief engine that does not read this env's "
+                                            "own declared source"):
+                    use(foreign)
+                self.assertIs(env._belief_engine, engine)
+                self.assertIs(env._parser, parser)
+                # the env's own engine passes this check and reaches the path's own first refusal
+                own = SimpleNamespace(belief_engine=engine.clone())
+                if label != '_restore_local_snapshot_state':
+                    with self.assertRaises(Exception) as caught:
+                        use(own)
+                    self.assertNotIsInstance(caught.exception, SetSourceError)
+        env._belief_set_source = self.source
+        with self.assertRaisesRegex(SetSourceError, 'the env no longer reads the source it was built with'):
+            env.materialize_scenario_state(scenario_state={})
+
+    # Pressure ---------------------------------------------------------------------------------------------------------
+    def test_pressure_witness_on_the_declared_source_the_reader_reads(self):
+        from pokezero import own_moves
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        env = LocalShowdownEnv(self.config())
+        december = env._belief_set_source
+        april = LocalShowdownEnv(LocalShowdownConfig(showdown_root=ROOT, set_belief_source=True))._belief_set_source
+        self.assertIs(april, load_gen3_randbat_source_cached(ROOT))
+        always = frozenset(("absol", "articuno", "deoxys", "deoxysattack", "deoxysdefense", "deoxysspeed", "dusclops",
+                            "entei", "hooh", "lugia", "mewtwo", "moltres", "raikou", "suicune", "zapdos"))
+        self.assertEqual(_always_pressure(december), always)
+        self.assertEqual(_always_pressure(april), always)
+        self.assertEqual(len(_possible_pressure(december)), 15)
+        self.assertEqual(len(_possible_pressure(april)), 16)
+        self.assertEqual(_possible_pressure(april) - _possible_pressure(december), {'aerodactyl'})
+        self.assertEqual({v.ability for v in december.universes['aerodactyl'].variants}, {'Rock Head'})
+        self.assertEqual({v.ability for v in april.universes['aerodactyl'].variants}, {'Pressure', 'Rock Head'})
+        # what the reader uses: the switch-line ability of every species of the declared source
+        public = {key for key, universe in december.universes.items()
+                  if own_moves.switch_in_ability(f'{universe.species}, L80') == 'pressure'}
+        self.assertEqual(public, _always_pressure(december))
+        self.assertEqual(own_moves.switch_in_ability('Aerodactyl, L80'), '')
+
+    def test_own_moves_always_pressure_species_must_be_the_declared_sources(self):
+        from pokezero import own_moves
+        held = own_moves.PRESSURE_SPECIES
+        backend = _backend(self.contract, self.config())
+        for label, changed in (('one species short', held - {'absol'}), ('Aerodactyl added', held | {'aerodactyl'})):
+            with self.subTest(constant=label), mock.patch.object(own_moves, 'PRESSURE_SPECIES', changed):
+                with self.assertRaisesRegex(SetSourceError, "own_moves' always-Pressure species .* are not the declared "
+                                            "source's"):
+                    _backend(self.contract, self.config())
+                with self.assertRaisesRegex(SetSourceError, "own_moves' always-Pressure species"):
+                    backend.ingest(_lines())
+
     # (d) ------------------------------------------------------------------------------------------------------------
     def test_an_undeclared_env_still_refuses_a_december_contract(self):
         from pokezero.live_protocol_actor import ActorContract
@@ -233,10 +582,11 @@ class DeclaredSourceReaderTests(unittest.TestCase):
             for label, contract in (("the champion's mechanics", ActorContract.for_set_source(DEC)),
                                     ('a registered mechanics revision', ActorContract.for_set_source(DEC, mechanics_revision=REV))):
                 with self.subTest(mechanics=label):
-                    with self.assertRaisesRegex(ValueError, 'fresh process-free bound Python source required'):
-                        _backend(contract, plain)
-                    with self.assertRaisesRegex(ValueError, 'Python encoder contract differs'):
-                        _backend(contract, replace(plain, category_vocab=None))
+                    for config in (plain, replace(plain, category_vocab=None)):
+                        with self.assertRaisesRegex(SetSourceError, "the contract declares set source 'sets-24c80eef', so "
+                                                    "the reader's config must be exactly a DeclaredSourceConfig, not "
+                                                    "LocalShowdownConfig"):
+                            _backend(contract, config)
 
 
 if __name__ == '__main__':
