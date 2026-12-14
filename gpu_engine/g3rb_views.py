@@ -401,7 +401,8 @@ def replay_rows(tables, model, row_index, row, vintage, imputations, counts):
                     req = request(tables, team, public, seat, kind, struggle=label == 'move struggle')
                     view = build_policy_opponent_view(public_lines=public, hp_visibility={'p1': 'exact', 'p2': 'exact'},
                         sampled_self_request=req, opponent_slot=seat, battle_id=str(row['id']), battle_seed=0, format_id=FORMAT,
-                        set_source=tables.source, spec=model['spec'], feature_masks=model['masks'])
+                        set_source=tables.source, spec=model['spec'], feature_masks=model['masks'],
+                        simulator_revision=None)   # a public server replay: its simulator revision is not recorded
                     obs = view.observation(category_vocab=model['vocab'], dex=tables.dex)
                     body = choice(req, label) if censor == 'none' and label else None
                     action = action_index_from_choice_string(view.state, body) if body else None

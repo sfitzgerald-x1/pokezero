@@ -1,0 +1,211 @@
+{
+ "ledger": {
+  "pressure_charge_counts": {
+   "charges": 12,
+   "doubled": 3,
+   "single_self_targeted_vs_pressure": 2,
+   "vs_pressure": 5
+  },
+  "sides": {
+   "p1": [
+    {
+     "active": false,
+     "candidate_set_count": null,
+     "candidate_variants": [],
+     "condition": "210/210",
+     "cure_all_count_on_exit": 0,
+     "current_public_item": null,
+     "encoded_pp": {
+      "knockoff": 0.96875
+     },
+     "gender": null,
+     "item_mutated": false,
+     "item_removed": false,
+     "move_uses": [
+      [
+       "knockoff",
+       1
+      ]
+     ],
+     "original_public_item": null,
+     "possible_abilities": [],
+     "possible_items": [],
+     "possible_moves": [],
+     "rest_sleep": false,
+     "revealed_ability": null,
+     "revealed_item": null,
+     "revealed_moves": [
+      "Knock Off"
+     ],
+     "ruled_out_abilities": [],
+     "ruled_out_items": [],
+     "showdown_slot": "p1",
+     "sleep_skipped_turns": 0,
+     "sleep_turns": 0,
+     "source_metadata": null,
+     "species": "Dusclops",
+     "status": null,
+     "status_on_exit": null,
+     "transform_species": null,
+     "transformed": false,
+     "turns_active": 2,
+     "uncertainty": 1.0
+    },
+    {
+     "active": true,
+     "candidate_set_count": null,
+     "candidate_variants": [],
+     "condition": "190/307",
+     "cure_all_count_on_exit": -1,
+     "current_public_item": null,
+     "encoded_pp": {
+      "calmmind": 0.96875,
+      "flamethrower": 0.8333333333333334
+     },
+     "gender": null,
+     "item_mutated": false,
+     "item_removed": false,
+     "move_uses": [
+      [
+       "calmmind",
+       1
+      ],
+      [
+       "flamethrower",
+       4
+      ]
+     ],
+     "original_public_item": null,
+     "possible_abilities": [],
+     "possible_items": [],
+     "possible_moves": [],
+     "rest_sleep": false,
+     "revealed_ability": "Pressure",
+     "revealed_item": null,
+     "revealed_moves": [
+      "Flamethrower",
+      "Calm Mind"
+     ],
+     "ruled_out_abilities": [],
+     "ruled_out_items": [
+      "leftovers"
+     ],
+     "showdown_slot": "p1",
+     "sleep_skipped_turns": 0,
+     "sleep_turns": 0,
+     "source_metadata": null,
+     "species": "Entei",
+     "status": null,
+     "status_on_exit": null,
+     "transform_species": null,
+     "transformed": false,
+     "turns_active": 6,
+     "uncertainty": 1.0
+    }
+   ],
+   "p2": [
+    {
+     "active": true,
+     "candidate_set_count": null,
+     "candidate_variants": [],
+     "condition": "280/400",
+     "cure_all_count_on_exit": -1,
+     "current_public_item": null,
+     "encoded_pp": {
+      "bodyslam": 0.9166666666666666,
+      "rest": 0.9375,
+      "sleeptalk": 0.8125
+     },
+     "gender": null,
+     "item_mutated": true,
+     "item_removed": true,
+     "move_uses": [
+      [
+       "bodyslam",
+       2
+      ],
+      [
+       "rest",
+       1
+      ],
+      [
+       "sleeptalk",
+       3
+      ]
+     ],
+     "original_public_item": "Leftovers",
+     "possible_abilities": [],
+     "possible_items": [],
+     "possible_moves": [],
+     "rest_sleep": false,
+     "revealed_ability": "Early Bird",
+     "revealed_item": "Leftovers",
+     "revealed_moves": [
+      "Rest",
+      "Sleep Talk",
+      "Body Slam"
+     ],
+     "ruled_out_abilities": [],
+     "ruled_out_items": [],
+     "showdown_slot": "p2",
+     "sleep_skipped_turns": 0,
+     "sleep_turns": 0,
+     "source_metadata": null,
+     "species": "Snorlax",
+     "status": null,
+     "status_on_exit": null,
+     "transform_species": null,
+     "transformed": false,
+     "turns_active": 3,
+     "uncertainty": 1.0
+    },
+    {
+     "active": false,
+     "candidate_set_count": null,
+     "candidate_variants": [],
+     "condition": "62/240",
+     "cure_all_count_on_exit": 0,
+     "current_public_item": null,
+     "encoded_pp": {
+      "encore": 0.75
+     },
+     "gender": null,
+     "item_mutated": false,
+     "item_removed": false,
+     "move_uses": [
+      [
+       "encore",
+       2
+      ]
+     ],
+     "original_public_item": null,
+     "possible_abilities": [],
+     "possible_items": [],
+     "possible_moves": [],
+     "rest_sleep": false,
+     "revealed_ability": null,
+     "revealed_item": null,
+     "revealed_moves": [
+      "Encore"
+     ],
+     "ruled_out_abilities": [],
+     "ruled_out_items": [
+      "leftovers"
+     ],
+     "showdown_slot": "p2",
+     "sleep_skipped_turns": 0,
+     "sleep_turns": 0,
+     "source_metadata": null,
+     "species": "Swellow",
+     "status": null,
+     "status_on_exit": null,
+     "transform_species": null,
+     "transformed": false,
+     "turns_active": 2,
+     "uncertainty": 1.0
+    }
+   ]
+  }
+ },
+ "produced_at": "15c095d7a42aac78994069ee01381df6d3cf7f9e"
+}

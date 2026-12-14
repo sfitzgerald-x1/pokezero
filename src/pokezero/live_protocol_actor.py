@@ -457,7 +457,8 @@ class JaxBackend(OwnedProvider):
         self.catalog, self.owner = catalog, owner
         self._bound_owner, self._compiled_functions = owner, compiled_functions
         self.adapter = JaxRecordedAdapter(catalog, owner_side=int(owner[1])-1,
-                                         compiled_functions=compiled_functions)
+                                         compiled_functions=compiled_functions,
+                                         simulator_revision=contract.showdown_revision)
         _require(not self.adapter.jax.config.jax_enable_x64
             and self.adapter.jax.config.jax_default_matmul_precision == 'highest', 'JAX precision differs')
         self.adapter.reset(stream_id=stream_id, battle_id=battle_id)
