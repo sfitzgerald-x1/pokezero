@@ -56,7 +56,7 @@ class MudShotStreamTests(unittest.TestCase):
         for suffix in cases:
             lines=[*self.prefix,move,*suffix];state=self.f.ingest(lines)
             engine=PublicBattleBeliefEngine.from_events([_public_event_from_line(line) for line in lines],
-                format_id='gen3randombattle',set_source=self.f.public.source)
+                format_id='gen3randombattle',set_source=self.f.public.source,simulator_revision=ENGINE_MECHANICS_REVISION)
             peer=engine.snapshot().side('p2')[0]
             self.assertFalse(peer.revealed_ability)
             self.assertEqual(int(state.context.abilities.original[0,1,0]),0)
@@ -78,7 +78,7 @@ class MudShotStreamTests(unittest.TestCase):
                 '|move|p1a: Snorlax|Mud Shot|p2a: Absol|[from] move: Sleep Talk','|-damage|p2a: Absol|80/100']
             state=self.f.ingest(lines)
             engine=PublicBattleBeliefEngine.from_events([_public_event_from_line(line) for line in lines],
-                format_id='gen3randombattle',set_source=self.f.public.source)
+                format_id='gen3randombattle',set_source=self.f.public.source,simulator_revision=ENGINE_MECHANICS_REVISION)
             self.assertIsNotNone(engine._pending_mudshot)
             self.assertEqual(state.context.mudshot.side.tolist(),[1])
             self.assertEqual(state.context.mudshot.saw_damage.tolist(),[True])

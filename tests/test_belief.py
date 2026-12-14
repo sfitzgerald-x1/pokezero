@@ -1912,6 +1912,15 @@ def _ledger_calls(repo_root: Path):
                 continue
             func = node.func
             name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+            if (name == "__init__" and isinstance(func, ast.Attribute) and isinstance(func.value, ast.Call)
+                    and isinstance(func.value.func, ast.Name) and func.value.func.id == "super"):
+                # super().__init__(...) in a subclass of a wrapper builds that wrapper's ledger.
+                cursor = node
+                while cursor in parents and not isinstance(cursor, ast.ClassDef):
+                    cursor = parents[cursor]
+                bases = [base.id if isinstance(base, ast.Name) else base.attr if isinstance(base, ast.Attribute) else None
+                         for base in getattr(cursor, "bases", ())]
+                name = next((base for base in bases if base in wrappers), None)
             if name not in wrappers:
                 continue
             if name == "from_events" and not (
@@ -2145,6 +2154,7 @@ class SimulatorRevisionCallSiteTest(unittest.TestCase):
             ("src/pokezero/local_showdown.py", "own_move_states"),
             ("gpu_engine/phase_d_protocol_world.py", "own_pp_carry"),
             ("src/pokezero/foulplay_bridge.py", "normalize_for_player"),
+            ("src/pokezero/mirror_value_probe.py", "PublicBattleBeliefEngine"),
             *((("scripts/encode_foulplay_capture.py", "normalize_for_player"), ("scripts/tier2_gate.py", "infer_tier2"))
               if (repo_root / "scripts").is_dir() else ()),
         ):

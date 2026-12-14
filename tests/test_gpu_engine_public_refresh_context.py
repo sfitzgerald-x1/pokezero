@@ -41,7 +41,10 @@ class PublicRefreshContextTests(unittest.TestCase):
 
     def reference_engine(self,lines,narrow=False):
         from pokezero.belief import PublicBattleBeliefEngine
-        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.source,item_belief_narrowing=narrow)
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        # The device fold compares against the engine's revision (its move catalog's ledger rule).
+        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.source,item_belief_narrowing=narrow,
+            simulator_revision=ENGINE_MECHANICS_REVISION)
         calls=[];original=engine._with_set_summary
         def observe(p):
             out=original(p);calls.append(out.key);return out

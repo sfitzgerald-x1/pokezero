@@ -56,7 +56,7 @@ class PublicMovesTests(unittest.TestCase):
         prefix = ["|switch|p1a: Snorlax|Snorlax, L80|100/100",
                   f"|switch|p2a: {opponent}|{opponent}, L80|100/100"]
         return PublicBattleBeliefEngine.from_events([_public_event_from_line(line) for line in prefix + lines],
-            format_id="gen3randombattle", set_source=self.source)
+            format_id="gen3randombattle", set_source=self.source, simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def apply_line(self, state, beliefs, mons, line, *, transformed=False, pressure=False, wire=-1):
         name = line.split("|")[3]
