@@ -72,7 +72,7 @@ def _peak_rss_gib():
 class Game:
     """One registered game: the server, both owners' W and P readers, the anchor tracker, and its records."""
 
-    def __init__(self, i, readers, showdown, node, capabilities, source_tree, *, request_cap):
+    def __init__(self, i, readers, showdown, node, capabilities, source_tree, *, request_cap, manifest=None):
         from pokezero.local_showdown import LocalShowdownConfig
         from .finite_stream_comparison import OwningShowdownEnv
         from .a2_python_view import PythonOwner
@@ -90,10 +90,11 @@ class Game:
         self.p = [PythonOwner(readers, s, self.case) for s in (0, 1)]
         import inspect
         extra = {}
-        if 'own_pp_readers' in inspect.signature(a2_anchors.AnchorTracker).parameters:
-            # The readers whose own tokens carry exact own PP: both owner readers under the recipe's self_moves.
+        if manifest is None and 'own_pp_readers' in inspect.signature(a2_anchors.AnchorTracker).parameters:
+            # No readout manifest: the readers whose own tokens carry exact own PP are both owner readers under
+            # the recipe's self_moves.
             extra['own_pp_readers'] = ('W', 'P') if readers.recipe['self_moves'] else ()
-        self.tracker = a2_anchors.AnchorTracker(self.case, None, capabilities=capabilities, source=reg.SOURCE,
+        self.tracker = a2_anchors.AnchorTracker(self.case, manifest, capabilities=capabilities, source=reg.SOURCE,
                                                 source_tree=source_tree, **extra)
         self.consumed = [0, 0]
         self.chunks = [[], []]
@@ -336,6 +337,28 @@ class Game:
             pass
 
 
+class _RecipeManifest:
+    """The readout manifest as the anchors read it, at the declared December recipe (sm_law3). With the set-posterior
+    law OFF (a development diagnostic only) one difference is applied, and recorded in run.json: the opponent ITEM_HELD
+    column is written only under the law (A2 extension 1 item 8), so no reader writes it."""
+
+    def __init__(self, manifest, law_on):
+        self.manifest, self.law_on = manifest, law_on
+
+    def writes(self, role, kind, name, reader, *, recipe=None):
+        if not self.law_on and kind == 'numeric' and name == 'ITEM_HELD':
+            return False
+        return self.manifest.writes(role, kind, name, reader, recipe=recipe)
+
+    def __getattr__(self, name):
+        return getattr(self.manifest, name)
+
+
+def _own_pp(manifest):
+    from . import a2_applicability
+    return a2_applicability.own_pp_readers_from(manifest)
+
+
 def _games(text):
     first, last = (int(x) for x in text.split(':'))
     if not 0 <= first <= last < reg.GAMES:
@@ -351,6 +374,7 @@ def main(argv=None):
     p.add_argument('--node', default='node')
     p.add_argument('--recipe', required=True)
     p.add_argument('--capabilities', required=True, help='reader capability manifest (JSON) the anchors require')
+    p.add_argument('--manifest', default=None, help='the frozen readout manifest (a2_manifest JSON) the anchors read')
     p.add_argument('--capabilities-tree', default=None,
                    help='the source tree entry to read from a manifest keyed by tree (its `trees` map)')
     p.add_argument('--out', required=True)
@@ -394,6 +418,15 @@ def main(argv=None):
         capabilities_doc.update(tree=a.capabilities_tree, label=capabilities['trees'][a.capabilities_tree].get('label'))
         capabilities = capabilities['trees'][a.capabilities_tree]
     capabilities_doc['knocked_mark'] = {r: v.get('knocked_mark') for r, v in (capabilities.get('readers') or {}).items()}
+    manifest, manifest_doc = None, None
+    if a.manifest:
+        from . import a2_manifest
+        loaded = a2_manifest.load(a.manifest)
+        manifest = _RecipeManifest(loaded, recipe['set_posterior_law'] is not None)
+        manifest_doc = dict(path=a.manifest, sha256=hashlib.sha256(Path(a.manifest).read_bytes()).hexdigest(),
+                            recipe=loaded.recipe, source_commit=loaded.document.get('source_commit'),
+                            law_off_item_held=recipe['set_posterior_law'] is None,
+                            own_pp_readers=list(_own_pp(manifest)))
     source_tree = _source_tree()
     # The set-source binding of both readers (term B). P's ledger source is read from a constructed owner.
     from .a2_python_view import PythonOwner
@@ -448,7 +481,7 @@ def main(argv=None):
                   catalog_simulator_revision=readers.catalog.moves.device.pressure_rule.simulator_revision,
                   execution=a.execution, request_cap=a.request_cap,
                   capabilities_sha256=hashlib.sha256(Path(a.capabilities).read_bytes()).hexdigest(),
-                  capabilities=capabilities_doc,
+                  capabilities=capabilities_doc, manifest=manifest_doc,
                   anchor_files={name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
                                 for name in ('a2_anchors.py', 'a2_applicability.py', 'a2_facts.py',
                                              'a2_python_view.py', 'a2_records.py')},
@@ -475,7 +508,8 @@ def main(argv=None):
         if a.budget_seconds is not None and time.monotonic() - started > a.budget_seconds:
             stopped = dict(before_game=i, seconds=time.monotonic() - started)
             break
-        game = Game(i, readers, a.showdown_root, a.node, capabilities, source_tree, request_cap=a.request_cap)
+        game = Game(i, readers, a.showdown_root, a.node, capabilities, source_tree, request_cap=a.request_cap,
+                    manifest=manifest)
         try:
             record = game.play()
         finally:

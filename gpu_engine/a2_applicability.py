@@ -20,7 +20,9 @@ Classifications (only these; any other non-ok cell is a failure):
     shared line reaches only its own side). Deterministic WAKE_KNOWN cells ARE anchored: not asleep 0,
     induced sleep 0, own Rest 1, opponent Rest with a revealed ability 1;
   - `NOT_REPRESENTED` reader_keeps_no_mark: S-ITEM.knocked for a reader whose capability manifest says it keeps no
-    knocked-off mark (extension 3 item 2). Its possession, history and strip cells stay anchored.
+    knocked-off mark (extension 3 item 2). Its possession, history and strip cells stay anchored;
+  - `omitted` terminal: a model-column cell (own S-PP.effective, S-SLEEP.normalized) at the terminal boundary, where
+    there is no observation (the reviewer's own-PP ruling, item 1).
 A request move without PP fields (recharge, Struggle, a charge lock; extension 1 item 7) is not a cell: there is no
 PP to compare, so it is skipped by rule, not excluded.
 
@@ -29,8 +31,8 @@ Cells (role = the Pokemon's side relative to the observer):
     log has declared for it (a `|move|` line naming it, called moves included), plus each declared move that is or
     was a copy (excluded);
   - S-PP.effective, own role, only for the readers whose frozen manifest writes the own-token PP columns
-    (self_moves) and not at the terminal boundary: every base move of every own Pokemon, plus current copies
-    (excluded), comparing the exact own PP column only. There is no own S-PP.raw: the own observation holds no public
+    (self_moves): every real base move of every own Pokemon, fainted members included, plus current copies
+    (excluded), comparing the exact own PP column (fraction, and validity wherever the manifest writes it) only. There is no own S-PP.raw: the own observation holds no public
     charge ledger, and the owner's channel omits the opposing Gen 3 Pressure charge, announced to the holder's side
     only (data/mods/gen3/abilities.ts:183-187), so the owner's raw charges are a named unobservable;
   - S-PP.own_fraction, key `lane:<i>:<id>`: every move of the seat's request that carries pp and maxpp, when the
@@ -39,10 +41,11 @@ Cells (role = the Pokemon's side relative to the observer):
     reader by capability;
   - S-SLEEP.raw (key `carry`): every asleep own Pokemon and asleep seen opponent;
   - S-SLEEP.normalized, keys SLEEP_TURNS, REST_SLEEP, WAKE_KNOWN: every own Pokemon and every seen opponent at every
-    boundary but the terminal one (0 when not asleep).
-At the terminal boundary (`battle.ended`: no request, no observation) only carry-level values are compared: no
-S-SLEEP.normalized or S-PP.own_fraction cell exists there, and S-PP.effective and S-ITEM.possession compare the
-ledger and the removed flag but no model column.
+    boundary (0 when not asleep).
+At the terminal boundary (`battle.ended`: no request, no observation) the model-column cells, own S-PP.effective and
+S-SLEEP.normalized, are classified `omitted` with reason `terminal` (a boundary kind: listed and counted, never
+passed); S-PP.own_fraction has no cell there (no request); the opponent S-PP.effective and S-ITEM.possession
+cells compare the ledger and the removed flag but no model column.
 """
 import re
 
@@ -54,9 +57,10 @@ CLASSIFICATIONS = {
     'undetermined_possession': 'excluded',
     'wake_known_candidate_set': 'UNANCHORED_SIMULATOR',
     'reader_keeps_no_mark': 'NOT_REPRESENTED',
+    'terminal': 'omitted',
 }
 READERS = ('D', 'W', 'P')
-STATUSES = ('ok', 'fail', 'excluded', 'UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
+STATUSES = ('ok', 'fail', 'excluded', 'UNANCHORED_SIMULATOR', 'NOT_REPRESENTED', 'omitted')
 SLEEP_COLUMNS = ('SLEEP_TURNS', 'REST_SLEEP', 'WAKE_KNOWN')
 
 
@@ -385,14 +389,16 @@ def cells(history, b, capabilities, own_pp_readers, readers=READERS):
                     if role == 'opponent':
                         add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls)
                         add(observer, side, m.physical, 'S-PP.raw', 'move:' + mk, cls)
-                    elif own_pp and not terminal:
-                        add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls, own_pp)
+                    elif own_pp:
+                        add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk,
+                            'terminal' if terminal and cls == ANCHORED else cls, own_pp)
                 # S-SLEEP
                 if m.status == 'slp':
                     add(observer, side, m.physical, 'S-SLEEP.raw', 'carry')
-                for column in () if terminal else SLEEP_COLUMNS:
+                for column in SLEEP_COLUMNS:
                     cls = wake_known(history, m, role, observer)[0] if column == 'WAKE_KNOWN' else ANCHORED
-                    add(observer, side, m.physical, 'S-SLEEP.normalized', column, cls)
+                    add(observer, side, m.physical, 'S-SLEEP.normalized', column,
+                        'terminal' if terminal and cls == ANCHORED else cls)
                 # S-ITEM (opponent only)
                 if role == 'opponent':
                     add(observer, side, m.physical, 'S-ITEM.possession', 'item',
