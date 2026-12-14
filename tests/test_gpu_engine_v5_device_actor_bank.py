@@ -108,8 +108,24 @@ class DeviceActorBankTests(unittest.TestCase):
    d.training_batch((forged,),bank.bindings,actor_bank=bank,battle_ids=('a','b'),seeds=(11,22),loss_config=V5LossConfig())
 
  def test_original_planner_adapter_preserves_order_and_history_without_rng(self):
+  from typing import NamedTuple
+  from gpu_engine import mechanics_guard
+  from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+  from pokezero import mechanics_revision, set_source
+  class _Eng(NamedTuple):
+   struggle:object
+  class _Obs(NamedTuple):
+   belief:object
   _,carry,labels,config,bindings=fixture()
-  default=d.make_collector(None,None,config,labels,bindings,sampling_seed=7)
+  dec_meta={'source_commit_label':ENGINE_MECHANICS_REVISION}
+  set_source.write_declaration(dec_meta,'sets-24c80eef')
+  mechanics_revision.write_declaration(dec_meta,ENGINE_MECHANICS_REVISION)
+  dec_cat=NS(source=NS(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+  with patch.object(transition,'tables_from_metadata',return_value=_Eng(j.array(2,j.int32))),\
+   patch.object(e,'compile_tables',return_value=_Obs(None)):
+   eng_tables,obs_tables=mechanics_guard.compile_admitted_tables(dec_meta,dec_cat,
+    declared=ENGINE_MECHANICS_REVISION,context='test_device_actor_bank.adapter')
+  default=d.make_collector(eng_tables,obs_tables,config,labels,bindings,sampling_seed=7)
   with self.assertRaisesRegex(ValueError,'two explicit original seat parameter trees required'):default(carry,())
   assignments=({'stream_id':202,'learner_side':1,'opponent':{'archive_sha256':'6'*64}},
    {'stream_id':101,'learner_side':0,'opponent':{'archive_sha256':'3'*64}})
