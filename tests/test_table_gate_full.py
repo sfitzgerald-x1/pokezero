@@ -386,7 +386,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
         self.assertEqual(report['states'], CANONICAL_CORPUS['decision_states'])
         self.assertEqual(report['steps'], canonical.steps.tolist())
         stored_b = self.gate.encode_snapshot(canonical, self.engine_tables, self.bundle_b()._replace(calc=None))
-        control = self.gate.compare(stored, stored_b, profile='encoder-only')
+        control = self.gate._byte_diff(stored, stored_b, profile='encoder-only')   # in-process test aid
         self.assertTrue(control.identical, f'fixed-input stored-state encoding differed: {control.differences[:3]}')
         self.assertEqual(control.states, CANONICAL_CORPUS['decision_states'])
         self.assertEqual(control.differing_bytes, 0)
