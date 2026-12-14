@@ -32,6 +32,7 @@ from pokezero.set_posterior import NON_GAME_LINE_TAGS,game_lines_sha256
 from . import device_public_worlds as public_worlds,device_public_world_state as states
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from . import phase_d_oracle as oracle
+from . import attract_world_source
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
 from .state import BattleState,partially_trapped
@@ -1324,6 +1325,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             table=_once(inputs,root,'oracle_combat',lambda:combat.from_metadata(metadata),shared=True)
             mask,struggling=map(np.asarray,_oracle_request_mask(physical,table))
             oracle.check_materialized(inputs.condition.action,physical,foe,metadata['vocabulary'],mask[0,foe],struggling[0,foe])
+        # After every repair: the own update writes our volatile, and tail.restore puts a fainted cursor back over the
+        # mapper's storage cursor. An infatuation facing a fainted active refuses (source unknown until full history).
+        physical=attract_world_source.bind_state(physical)
         diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))

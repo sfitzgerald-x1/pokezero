@@ -135,6 +135,19 @@ class FreshSubstituteAndWish(unittest.TestCase):
 
 class FullProtocolTail(unittest.TestCase):
     def test_final_phase_substitute_and_wish_exist_before_any_public_carry_escape(self):
+        made=self._made()
+        self.assertIsNotNone(made.state,made.refusals);self.assertEqual(made.public,'literal-restored-carry')
+        self.assertEqual(np.asarray(made.state.attract_source).tolist(),[[[-1]*6]*2])
+
+    def test_foe_infatuation_facing_our_fainted_cursor_refuses(self):
+        # The source side's replacement request: the holder's source (our fainted active, or a teammate that left
+        # before an entrant fainted to Spikes) is not identifiable from this root, so the world refuses.
+        from gpu_engine.state import ATTRACT
+        from gpu_engine.attract_world_source import AMBIGUOUS
+        made=self._made(lambda physical:physical._replace(volatile=physical.volatile.at[0,1,int(physical.active[0,1])].set(ATTRACT)))
+        self.assertIsNone(made.state);self.assertEqual(made.refusals,(AMBIGUOUS,))
+
+    def _made(self,edit=lambda physical:physical):
         import hashlib,json
         from unittest.mock import patch
         from test_phase_d_batch2_facts import ProductionTransport,packet,request
@@ -155,6 +168,7 @@ class FullProtocolTail(unittest.TestCase):
             owner_lines_sha256=hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest())
         inputs=replace(inputs,root=detached,lines=lines)
         physical=physical._replace(hp=physical.hp.at[0,0,1].set(0),active=physical.active.at[0,0].set(0))
+        physical=edit(physical)
         def member(name,dead=False):
             return PokemonSpec(id=name,level=100,types=('normal',),base_types=('normal',),hp=0 if dead else 100,maxhp=100,
                 attack=1,defense=1,special_attack=1,special_defense=1,speed=1,moves=(MoveSpec('tackle',16),))
@@ -176,7 +190,7 @@ class FullProtocolTail(unittest.TestCase):
                 patch.object(protocol,'unpack_team',side_effect=unpack),patch.object(protocol.public_worlds,'_revealed',return_value=()),patch.object(protocol,'_set_posteriors',return_value={}), \
                 patch.object(protocol.states,'_rebase',side_effect=rebase):
             made=protocol.materialize_protocol(public,start,inputs=inputs,seed=17)
-        self.assertIsNotNone(made.state,made.refusals);self.assertEqual(made.public,'literal-restored-carry')
+        return made
 
 class B2ReplacementTransport(unittest.TestCase):
     def test_original_b2_faint_request_exact_own_and_current_damage_both_seats(self):
