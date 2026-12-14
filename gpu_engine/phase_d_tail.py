@@ -41,7 +41,8 @@ def _replacement_queue(window,owner,payload,simulator_revision):
     if last==0 or own_events[last-1][1]!='faint' or not any(kind=='faint' for _,kind in own_events[last+1:]):return tuple(queued)
     foe_faints=[i for i in rows(foe,('faint',)) if i<entered]
     if not foe_faints:return tuple(queued)
-    if not spikes_ko_suspends_replacement_queue(simulator_revision):return tuple(queued)
+    suspends=spikes_ko_suspends_replacement_queue(simulator_revision)   # the registry's rule value, not the revision
+    if not suspends:return tuple(queued)
     installed=[i for i in rows(foe,('switch',)) if i>foe_faints[-1]]
     if not installed:raise ValueError('PUBLIC_REPLACEMENT_SUSPENDED_SWITCH_UNAVAILABLE')
     members=[row for row in payload['sides'][foe]['pokemon'] if row.get('active')is True]
