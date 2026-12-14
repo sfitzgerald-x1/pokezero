@@ -366,6 +366,32 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
 
     # ------------------------------------------------------------------------------------------- the stored fixture
 
+    def stored_states_across_mechanics(self):
+        """Across a mechanics revision, trajectory-free: the committed fixture's STORED states (admitted), encoded with
+        this tree's tables, against the registered per-field expectation with its hashed allow-list
+        (table_gate_fixture.compare_stored_state_encoding), and their float bytes against an independently compiled
+        bundle in this process. Reads the stored file only: never a fresh recording, its length or its steps, and never
+        a fresh replay's rows."""
+        from gpu_engine import table_gate_fixture as F
+        canonical, canonical_identity = self.gate.load_snapshot(FIXTURE, *self.templates())
+        self.assertEqual(self.gate.snapshot_digest(canonical), CANONICAL_CORPUS['snapshot_sha256'])
+        print('TABLE_GATE ' + json.dumps(dict(case='fixture_header', header=canonical_identity), sort_keys=True),
+              file=sys.stderr, flush=True)
+        self.assertEqual(self.mismatches(canonical_identity), [])
+        stored = self.gate.encode_snapshot(canonical, self.engine_tables, self.bundle_a)
+        try:
+            report = F.compare_stored_state_encoding(stored)
+        except F.RegressionFixtureError as refusal:
+            self.fail(str(refusal))
+        self.assertEqual(report['states'], CANONICAL_CORPUS['decision_states'])
+        self.assertEqual(report['steps'], canonical.steps.tolist())
+        stored_b = self.gate.encode_snapshot(canonical, self.engine_tables, self.bundle_b()._replace(calc=None))
+        control = self.gate.compare(stored, stored_b, profile='encoder-only')
+        self.assertTrue(control.identical, f'fixed-input stored-state encoding differed: {control.differences[:3]}')
+        self.assertEqual(control.states, CANONICAL_CORPUS['decision_states'])
+        self.assertEqual(control.differing_bytes, 0)
+        return report, control
+
     def test_stored_fixture_is_these_states(self):
         """The nightly subset's fixture: always admits the committed canonical fixture and verifies its stored-bytes
         digest against ``table_gate_fixture.FIXTURE_MECHANICS_REVISION[0]`` (never reading a revision from the stored
@@ -374,13 +400,16 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
         - EQUAL (same mechanics revision as the committed fixture): runs historical reproduction — when
           ``POKEZERO_TABLE_GATE_FIXTURE_OUT`` is set, writes the snapshot and checks discrete reproduction of the
           canonical corpus; compares the stored fixture's encoding byte for byte against the replay's rows.
-        - DIFFERENT (across a mechanics revision): explicit named branch (not a skip). Historical admission and the
-          fixed-input encoding comparison on the committed fixture stay; historical trajectory equality and snapshot
-          reproduction are replaced by an in-process fresh round trip at the head (record at head, save/reload snapshot,
-          replay at head, assert byte-for-byte equality)."""
+        - DIFFERENT (across a mechanics revision): explicit named branch (not a skip). Two separate checks. (1) The
+          fixed-input comparison is trajectory-free (stored_states_across_mechanics): the stored states, encoded with
+          this tree's tables, against the registered per-field expectation and in-process against an independent bundle;
+          it reads no fresh recording, length, steps or replay rows. (2) A fresh round trip at the head: record at head,
+          save/reload its snapshot, replay at head, the snapshot's encoding equal to its own replay byte for byte.
+          ``POKEZERO_TABLE_GATE_FIXTURE_OUT`` never names the committed fixture."""
         from gpu_engine import mechanics_pin, table_gate_fixture as F
-        steps = [t for t in self.FIXTURE_STEPS if t < len(self.recording.actions)]
         out = os.environ.get('POKEZERO_TABLE_GATE_FIXTURE_OUT')
+        if out and Path(out).resolve() == FIXTURE.resolve():
+            self.fail('POKEZERO_TABLE_GATE_FIXTURE_OUT names the committed fixture, which is never written')
         is_corpus = issubclass(type(self), CorpusWorld)
         if is_corpus:
             admit_canonical(FIXTURE)                       # the committed fixture: its stored bytes, every one
@@ -392,6 +421,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
             self.fail(f'malformed ENGINE_MECHANICS_REVISION: {running_rev!r}')
 
         if running_rev == fixture_rev:
+            steps = [t for t in self.FIXTURE_STEPS if t < len(self.recording.actions)]
             if out:
                 self.gate.save_snapshot(out, self.gate.snapshot(self.recording, self.bundle_a, steps), **self.identity(),
                                         provenance=self.provenance())
@@ -427,23 +457,21 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
             return
 
         # DIFFERENT mechanics revision: explicit named branch (not a skip).
-        # 1. Historical admission and fixed-input encoding comparison stay.
-        hist_states, hist_diff = 0, 0
+        # 1. Trajectory-free fixed-input comparison on the stored states (no fresh recording, steps or replay rows).
         if is_corpus:
-            canonical, canonical_identity = self.gate.load_snapshot(FIXTURE, *self.templates())
-            self.assertEqual(self.gate.snapshot_digest(canonical), CANONICAL_CORPUS['snapshot_sha256'])
-            print('TABLE_GATE ' + json.dumps(dict(case='fixture_header', header=canonical_identity), sort_keys=True),
-                  file=sys.stderr, flush=True)
-            self.assertEqual(self.mismatches(canonical_identity), [])
-            hist_a = self.gate.encode_snapshot(canonical, self.engine_tables, self.bundle_a)
-            hist_b = self.gate.encode_snapshot(canonical, self.engine_tables, self.bundle_b()._replace(calc=None))
-            hist_report = self.gate.compare(hist_a, hist_b, profile='encoder-only')
-            self.assertTrue(hist_report.identical, f'fixed-input historical encoding differed: {hist_report.differences[:3]}')
-            self.assertEqual(hist_report.states, CANONICAL_CORPUS['decision_states'])
-            self.assertEqual(hist_report.differing_bytes, 0)
-            hist_states, hist_diff = hist_report.states, hist_report.differing_bytes
+            stored_report, control = self.stored_states_across_mechanics()
+            stored_summary = dict(stored_comparison='trajectory_free', stored_states=stored_report['states'],
+                                  stored_steps=stored_report['steps'], stored_fields_differing=stored_report['differing'],
+                                  stored_allow_list_sha256=stored_report['allow_list_sha256'],
+                                  historical_states=control.states, historical_differing_bytes=control.differing_bytes)
+        elif out:
+            stored_summary = dict(stored_comparison='not_run: the eight-game world does not hold the stored fixture\'s '
+                                                    'games', historical_states=0, historical_differing_bytes=0)
+        else:
+            self.fail('the stored fixture holds the corpus games; the eight-game world needs '
+                      'POKEZERO_TABLE_GATE_FIXTURE_OUT')
 
-        # 2. In-process fresh round trip at the head: record at head, save/reload snapshot, replay at head,
+        # 2. Fresh round trip at the head, a separate check: record at head, save/reload snapshot, replay at head,
         #    and verify the snapshot's encoding equals its own replay byte for byte.
         head_recording = (
             self.recording if not os.environ.get('POKEZERO_TABLE_GATE_RECORDING')
@@ -477,12 +505,12 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
             case='fixture',
             branch='fresh_round_trip_cross_mechanics_revision',
             note='historical trajectory reproduction does not apply across a mechanics revision; '
-                 'verified historical fixture admission, fixed-input encoding equality, and in-process head fresh round trip',
+                 'verified historical fixture admission, a trajectory-free comparison of the stored states with the '
+                 'registered expectation, and an in-process head fresh round trip',
             fixture_mechanics_revision=fixture_rev,
             engine_mechanics_revision=running_rev,
             historical_fixture_sha256=stored_fixture_sha,
-            historical_states=hist_states,
-            historical_differing_bytes=hist_diff,
+            **stored_summary,
             corpus=NON_CANONICAL if out else CANONICAL,
             path=Path(out).name if out else 'fresh_roundtrip.npz',
             bytes=roundtrip_bytes,
@@ -490,7 +518,6 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
             steps=fresh_steps,
             observation_discrete_sha256=self.gate.discrete_digest(stored_fresh)),
             sort_keys=True), file=sys.stderr, flush=True)
-
 
 
 @requires_showdown('the oracle is lowered over the pinned generator\'s tables')
