@@ -272,6 +272,21 @@ class RegisteredRecordEqualityTests(unittest.TestCase):
                     with self.assertRaises(pgr.Refused):
                         pgr.record_digest(bad)
 
+    def test_unbound_methods_refuse_a_foreign_receiver(self):
+        for cls, record in honest_records().items():
+            for name, receiver in (('plain tuple', tuple(tuple.__iter__(record))), ('none', None)):
+                with self.subTest(record=cls.__name__, receiver=name):
+                    with self.assertRaises(pgr.Refused):
+                        cls.__eq__(receiver, record)
+                    with self.assertRaises(pgr.Refused):
+                        cls.__ne__(receiver, record)
+                    with self.assertRaises(pgr.Refused):
+                        cls.__hash__(receiver)
+                    with self.assertRaises(pgr.Refused):
+                        cls._replace(receiver)
+                    with self.assertRaises(pgr.Refused):
+                        cls._asdict(receiver)
+
     def test_record_types_cannot_be_subclassed(self):
         for cls in honest_records():
             with self.subTest(record=cls.__name__):
@@ -355,6 +370,50 @@ class PressureLedgerRuleStaticKeyTests(unittest.TestCase):
                         rule != bad
                 else:
                     self.assertIs(rule.__eq__(bad), False)
+
+    def test_methods_never_dispatch_through_an_unvalidated_receiver(self):
+        R, rule = self.R, self.p.pressure_ledger_rule(self.april)
+        for name, receiver in (('plain tuple', (self.april,)), ('none', None), ('str', self.april)):
+            with self.subTest(receiver=name):
+                with self.assertRaises(self.refusal):
+                    R.__eq__(receiver, rule)
+                with self.assertRaises(self.refusal):
+                    R.__ne__(receiver, rule)
+                with self.assertRaises(self.refusal):
+                    R.__hash__(receiver)
+
+        class Answering(R):
+            def __eq__(self, other):
+                return True
+
+            def __hash__(self):
+                return hash(rule)
+        sub = tuple.__new__(Answering, (self.april,))
+        with self.assertRaises(self.refusal):
+            R.__ne__(sub, rule)
+        with self.assertRaises(self.refusal):
+            R.__eq__(sub, rule)
+        with self.assertRaises(self.refusal):
+            R.__hash__(sub)
+        self.assertIs(rule.__eq__(sub), False)
+        self.assertIs(rule.__ne__(sub), True)
+        with self.assertRaises(self.refusal):
+            self.p.sleep_talk_caller_extra(sub)
+
+    def test_a_derived_instance_is_refused_at_the_caching_boundary(self):
+        rule = self.p.pressure_ledger_rule(self.april)
+        for name, derived in (('replace', rule._replace(simulator_revision=_Str(self.april))),
+                              ('replace unregistered', rule._replace(simulator_revision='0' * 40)),
+                              ('make', self.R._make([_Str(self.april)]))):
+            with self.subTest(derived=name):
+                with self.assertRaises(self.refusal):
+                    hash(derived)
+                with self.assertRaises(self.refusal):
+                    rule == derived
+                with self.assertRaises(self.refusal):
+                    self.jax.tree_util.tree_flatten(derived)
+        self.assertIs(rule._replace(simulator_revision=self.december) == self.p.pressure_ledger_rule(self.december),
+                      True)
 
     def test_the_pytree_aux_data_is_the_validated_rule(self):
         rule = self.p.pressure_ledger_rule(self.april)
