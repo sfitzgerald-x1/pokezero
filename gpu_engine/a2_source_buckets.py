@@ -25,6 +25,11 @@ WITNESS_REVEALS = (
     ('a2_rb_item_knockoff_trick/base', 1, 'sableye', {1: ['knockoff'], 2: ['knockoff', 'recover']}),
     ('a2_rb_item_knockoff_trick/base', 0, 'kecleon', {1: ['return'], 2: ['return', 'trick']}),
     ('a2_rb_coverage_opponent/base', 0, 'girafarig', {4: ['wish'], 5: ['wish', 'protect'], 6: ['wish', 'protect', 'toxic']}),
+    ('a2_rb_coverage_girafarig_mirror/base', 1, 'girafarig', {1: ['thunderwave'], 2: ['thunderwave', 'return'],
+                                                               3: ['thunderwave', 'return', 'psychic']}),
+    ('a2_rb_coverage_girafarig_mirror/base', 0, 'girafarig', {1: ['substitute'], 2: ['substitute', 'thunderbolt'],
+                                                               3: ['substitute', 'thunderbolt', 'psychic']}),
+    ('a2_rb_coverage_girafarig_rest/base', 0, 'girafarig', {1: ['thunderbolt'], 2: ['thunderbolt', 'rest']}),
     ('a2_rb_coverage_opponent/base', 0, 'charizard', {}),
     ('a2_rb_coverage_opponent/base', 0, 'swalot', {}),
 )
