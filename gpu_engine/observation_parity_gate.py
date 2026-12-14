@@ -42,6 +42,9 @@ SCHEMA_RUN = 'pokezero.observation_parity_run.v1'
 # The qualifying W and P readers must be built through the production declared-source constructor (named by the
 # registration); until then this runner's own construction is labelled and every run is non-qualifying.
 SOURCE_BINDING = 'MISMATCH'
+# The registered anchor applicability and its plan copy (prefixes as registered; full digests bind once frozen).
+REGISTERED_APPLICABILITY_PREFIX = 'c96def45'
+REGISTERED_PLAN_PREFIX = '509b2da1'
 QUALIFYING = False
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 GATE_SETTINGS = dict(format_id=SLEEP_CLAUSE_FORMAT, turn_cap=200, request_cap=1000, full_state=True)
@@ -1867,6 +1870,9 @@ def main(argv=None):
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
     recipe = load_recipe(a.recipe)
+    applicability_sha = _file_sha(a.applicability)
+    if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
+        raise SystemExit(f'refused: a qualifying run needs the registered applicability {REGISTERED_APPLICABILITY_PREFIX}…')
     if a.actor_archive or a.actor_archive_sha256:
         if not (a.actor_archive and a.actor_archive_sha256):
             p.error('--actor-archive and --actor-archive-sha256 go together')
@@ -2057,7 +2063,9 @@ def main(argv=None):
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
             first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
-            roster_name=a.run_name, applicability_sha256=_file_sha(a.applicability)),
+            roster_name=a.run_name, applicability_sha256=applicability_sha,
+            applicability_registered=REGISTERED_APPLICABILITY_PREFIX, plan_registered=REGISTERED_PLAN_PREFIX,
+            applicability_matches=(applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX)),
             indent=1, sort_keys=True) + '\n')
     header.update(first_activation=dict(sorted(_ACTIVATION.items())), removed_line_kinds=dict(run_removed), request_law_refused_boundaries=run_law_refused, source_binding=run_binding, constructors=run_constructors,
                   finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
