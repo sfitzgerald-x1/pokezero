@@ -67,8 +67,11 @@ class PolicyRegistryTests(unittest.TestCase):
 @unittest.skipIf(torch is None, 'torch required')
 class PolicyApplicationTests(unittest.TestCase):
     def setUp(self):
-        patcher = patch.object(inductor_config, 'shape_padding', inductor_config.shape_padding)
-        patcher.start(); self.addCleanup(patcher.stop)
+        # Torch's config modules do not support mock.patch's delattr on exit, so save and restore by assignment.
+        saved = (inductor_config.shape_padding, torch.backends.cuda.matmul.allow_tf32)
+        def restore():
+            inductor_config.shape_padding, torch.backends.cuda.matmul.allow_tf32 = saved
+        self.addCleanup(restore)
         environment = patch.dict(os.environ); environment.start(); self.addCleanup(environment.stop)
         os.environ.pop('CUBLAS_WORKSPACE_CONFIG', None)
 
@@ -135,10 +138,16 @@ class PolicyApplicationTests(unittest.TestCase):
         for label, patcher in (
                 ('deterministic algorithms on', patch.object(torch, 'are_deterministic_algorithms_enabled', return_value=True)),
                 ('matmul precision high', patch.object(torch, 'get_float32_matmul_precision', return_value='high')),
-                ('cuda matmul tf32 on', patch.object(torch.backends.cuda.matmul, 'allow_tf32', True)),
                 ('cudnn tf32 not a bool', patch.object(torch.backends, 'cudnn', SimpleNamespace(allow_tf32=1)))):
             with self.subTest(label=label), patcher, self.assertRaisesRegex(ValueError, message):
                 v2_fused.effective_numerical_policy('inductor-default')
+        with self.subTest(label='cuda matmul tf32 on'):
+            torch.backends.cuda.matmul.allow_tf32 = True
+            try:
+                with self.assertRaisesRegex(ValueError, message):
+                    v2_fused.effective_numerical_policy('inductor-default')
+            finally:
+                torch.backends.cuda.matmul.allow_tf32 = False
         self.assertEqual(v2_fused.effective_numerical_policy('inductor-default')['name'], 'inductor-default')
 
 
@@ -240,11 +249,14 @@ class MainRecordTests(unittest.TestCase):
                     '--out', str(out), *extra]
             with (patch.object(v2_fused, 'prepare', return_value=context),
                   patch.object(checkpoint_self_moves, 'verified_run', return_value=(None, None, events)),
-                  patch.object(inductor_config, 'shape_padding', inductor_config.shape_padding),
                   patch.dict(os.environ),
                   self.assertRaisesRegex(ValueError, 'original checkpoint SHA256 differs')):
                 os.environ.pop('CUBLAS_WORKSPACE_CONFIG', None)
-                v2_fused.main(argv)
+                padding = inductor_config.shape_padding
+                try:
+                    v2_fused.main(argv)
+                finally:
+                    inductor_config.shape_padding = padding
         return context
 
     def test_flag_off_leaves_the_contract_unchanged(self):
