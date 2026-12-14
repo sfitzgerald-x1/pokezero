@@ -85,7 +85,7 @@ D_ONLY_KINDS = ('guard_d_only',)
 # inputs and configuration). It is held to every clean check except the slice accounting.
 CLEAN_KINDS = ('clean', 'companion', 'counterpart')
 FAMILIES = ('pp', 'item', 'sleep', 'seat')
-ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep'}
+ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep', 'S-STATUS': 'status'}
 CLASSIFIED = ('UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
 # 'omitted' (reason 'terminal' only): own S-PP.effective and S-SLEEP.normalized cells at the terminal boundary; counted
 # by boundary kind, never as passed, and enumerated like the classified cells.
@@ -94,7 +94,7 @@ ANCHOR_STATUS = ('ok', 'fail', 'excluded', 'omitted') + CLASSIFIED
 
 # Registered exclusion reasons (extension 1 item 5): copied PP slots, and undetermined item possession from the
 # simulator-truth comparison only.
-EXCLUSION_REASONS = {'S-PP': ('copied_slot',), 'S-ITEM': ('undetermined_possession',), 'S-SLEEP': ()}
+EXCLUSION_REASONS = {'S-PP': ('copied_slot',), 'S-ITEM': ('undetermined_possession',), 'S-SLEEP': (), 'S-STATUS': ()}
 SEAT_CASE = 'pin_n28_spikes_ko_suspended_request'
 # A witness case key is '<dir>/<scenario>/<case_id>' (scenario names collide across directories).
 CASE_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses', 'a2_witnesses/guard')
@@ -177,7 +177,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           'ee4e77bac73387e872ba318475a6538f04169113d8e3d8f74d16326dce6cb682',
                           'd93ac270507833e8ff1c8adc1926a7a5c60125bc11eee12c055540cce21ffc35',
                           '8a3e0dd242ba1093fa26f8ba692aef4bd77a3a74410789eeb917a4bb226b7ea5',
-                          '9d48990504b4d10abc53915e99b4ecbfe2e5efc511fc54ae4f2e8774ae0b481c')
+                          '9d48990504b4d10abc53915e99b4ecbfe2e5efc511fc54ae4f2e8774ae0b481c',
+                          '070a9b27fb1ff8d7d5ec01871290e05d0f3cb940e85a52cf5b11283377fe611a')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -189,7 +190,8 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 extension 5(d–e), registration note (', 'A2 note: the reviewer\'s ruling on own PP and P activation (',
                           'A2 registration note (2026-12-14 17:03Z',
                           'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z',
-                          'A2 registration note (2026-12-14 19:14Z', 'A2 registration note (2026-12-14 19:30Z')
+                          'A2 registration note (2026-12-14 19:14Z', 'A2 registration note (2026-12-14 19:30Z',
+                          'A2 registration note (2026-12-14 19:41Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -505,8 +507,12 @@ def check_anchors(run, v):
             allowed = EXCLUSION_REASONS[a['anchor'].split('.')[0]]
             if a['reason'] not in allowed:v.fail(run.name, 'anchors', f'{where}: exclusion reason {a["reason"]!r}')
         if a['status'] == 'omitted':
-            if a['reason'] != 'terminal' or a['anchor'] not in ('S-PP.effective', 'S-SLEEP.normalized') or a['observer'] != a['side']:
-                v.fail(run.name, 'classified', f'{where}: omitted only for own terminal S-PP.effective / S-SLEEP.normalized')
+            # The registered predicates (19:41Z): own S-PP.effective, and S-SLEEP.normalized and the S-STATUS.token for
+            # either role, are omitted at the terminal boundary.
+            if a['reason'] != 'terminal' or a['anchor'] not in ('S-PP.effective', 'S-SLEEP.normalized', 'S-STATUS.token') \
+                    or (a['anchor'] == 'S-PP.effective' and a['observer'] != a['side']):
+                v.fail(run.name, 'classified', f'{where}: omitted only for terminal own S-PP.effective, S-SLEEP.normalized '
+                       'or S-STATUS.token')
             v.count(f'omitted.terminal.{a["anchor"]}')
         if a['status'] in CLASSIFIED:
             prefix, reason = CLASSIFIED_RULE[a['status']]
@@ -1172,9 +1178,9 @@ def load_applicability(path, entry='enumerate_cells'):
     return module, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# The registered applicability predicates (gpu_engine/a2_applicability.py at 01df289e, registered 17:03Z): any other
+# The registered applicability predicates (gpu_engine/a2_applicability.py at 79d1619d, registered 19:41Z): any other
 # file refuses. Called as enumerate_cells(boundary, capabilities, own_pp_readers_from(manifest)).
-REGISTERED_APPLICABILITY_SHA256_PREFIX = 'c96def45399d8d3c5e8fde57ac6660079886de96f205cdd166767a31a6748e91'
+REGISTERED_APPLICABILITY_SHA256_PREFIX = '0364a3f83cf44b15525a247708a38b00f1ea10806fe52b8c45a6af4e220b9036'   # lead note 19:41Z (79d1619d)
 CELL_KEY = ('source', 'case', 'step', 'observer', 'side', 'physical', 'anchor', 'key', 'reader', 'status', 'reason')
 SET_EQUAL = ('excluded', 'omitted') + CLASSIFIED
 
