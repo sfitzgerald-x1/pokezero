@@ -1762,7 +1762,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='66a1f8849739af11ad8f0a60d667fe2bed3ac03ed038ec16d6ca13acf049d5d4',
+        commitment='ae1c5e680b2203ddc5c26bc5444010efe63d53226a0d9acd66c8f9435c00b24d',
         site='src/pokezero/v5_run.py:Plan.__post_init__',
         guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
         test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
@@ -1861,7 +1861,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the schema version of the v6 observation given as the v4 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='e3a7a3615e6a18808034d3ce77c69363a4e1f6737ecd79917dba722c3581a632',
+        commitment='36ded1c63f8202272362198a458a0a144ab27c8b6ddf31d6b219a471223190e4',
         site='gpu_engine/v5_model.py:load',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
@@ -1870,7 +1870,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
     ),
     evidence.Approval(
-        commitment='a57cc384510da3ada8f8d481e1b2454c847c7e05f80bd101d874ed62004fbdbe',
+        commitment='454c19c13287176993df93b214edbea7a798c05dc70f84daf029f87404a8fa50',
         site='gpu_engine/v5_live_protocol.py:load_factory',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
