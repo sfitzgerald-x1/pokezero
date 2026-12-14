@@ -429,5 +429,21 @@ class HiddenPowerColumnTests(unittest.TestCase):
         self.assertEqual(valid, (True, True))
 
 
+class DigestTests(unittest.TestCase):
+    def test_canonical_leaves(self):
+        import hashlib
+        import numpy as np
+        from gpu_engine import a2_digest as D
+        a = np.arange(6, dtype=np.int32).reshape(2, 3)
+        want = hashlib.sha256()
+        want.update(b"/x|<i4|(2, 3)|"); want.update(a.tobytes())
+        self.assertEqual(D.leaves_digest({'x': a}), want.hexdigest())
+        # key order, nesting, dtype and shape all enter
+        self.assertEqual(D.leaves_digest({'b': a, 'a': a}), D.leaves_digest({'a': a, 'b': a}))
+        self.assertNotEqual(D.leaves_digest({'x': a}), D.leaves_digest({'x': a.astype(np.int64)}))
+        self.assertNotEqual(D.leaves_digest({'x': a}), D.leaves_digest({'x': a.reshape(3, 2)}))
+        self.assertEqual(D.leaves_digest({'n': {'x': a}}), D.leaves_digest({'n': {'x': a.copy()}}))
+
+
 if __name__ == '__main__':
     unittest.main()
