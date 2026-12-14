@@ -39,6 +39,10 @@ from . import a2_wire as wire
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_RUN = 'pokezero.observation_parity_run.v1'
+# The qualifying W and P readers must be built through the production declared-source constructor (named by the
+# registration); until then this runner's own construction is labelled and every run is non-qualifying.
+SOURCE_BINDING = 'MISMATCH'
+QUALIFYING = False
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 GATE_SETTINGS = dict(format_id=SLEEP_CLAUSE_FORMAT, turn_cap=200, request_cap=1000, full_state=True)
 BRIDGE_MODULUS, BRIDGE_RESIDUE = 10, 3
@@ -1488,7 +1492,7 @@ def main(argv=None):
                       'authored-set literals on witnesses; on bridge pairs only |debug| may be removed); |win|/|tie| '
                       'are consumed as terminal lifecycle controls'],
                   frozen_removals=dict(kinds=list(FROZEN_REMOVAL_KINDS), lines=list(FROZEN_REMOVAL_LINES)),
-                  execution=a.execution, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
+                  execution=a.execution, source_binding=SOURCE_BINDING, qualifying=QUALIFYING, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     from .device_observation_parity import AgreementParity
     parity = AgreementParity(source_bindings=dict(source_tree=source_tree, recipe_sha256=recipe['recipe_sha256']),
                              comparison_mode='source_routing_coordinates')
@@ -1622,7 +1626,8 @@ def main(argv=None):
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
-            corrupt=a.anchor_corrupt, set_source=recipe['set_source'], source_hashes=source_hashes),
+            corrupt=a.anchor_corrupt, set_source=recipe['set_source'], source_hashes=source_hashes,
+            source_binding=SOURCE_BINDING, qualifying=QUALIFYING),
             indent=1, sort_keys=True) + '\n')
     header.update(removed_line_kinds=dict(run_removed), finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
