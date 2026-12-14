@@ -70,7 +70,8 @@ def anchor(case, step, name='S-SLEEP.raw', status='ok', d=1, w=1, p=1, expected=
     a.update(kw);return a
 
 
-VOCAB = {'vocabulary_verified': True, 'vocabulary_sha256': 'a1' * 32, 'vocabulary_aliases_sha256': 'b2' * 32}
+VOCAB = {'vocabulary_verified': True, 'vocabulary_sha256': 'a1' * 32, 'vocabulary_aliases_sha256': 'b2' * 32,
+         'vocabulary_binding': {'verdict': 'ok', 'binding_sha256': 'd4' * 32, 'lineage_binding_sha256': 'd4' * 32}}
 DEX_RECORD = {'schema': 'pokezero.a2.dex_root_record.v1', 'head': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
               'compiled_tree_sha256': 'f' * 64, 'paths': ['/srv/showdown', '/srv/other']}
 
@@ -997,6 +998,11 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_refuses(vocab('w_constructed', vocabulary_sha256='c3' * 32), 'not the registered')
         self.assert_refuses(vocab('p_constructed', vocabulary_aliases_sha256='c3' * 32), 'not the registered')
         self.assert_refuses(vocab('p_constructed', vocabulary_sha256=None), 'vocabulary_sha256')
+        self.assert_refuses(vocab('w_constructed', vocabulary_binding={'verdict': 'REFUSE_VOCABULARY_BINDING',
+                            'binding_sha256': 'd4' * 32, 'lineage_binding_sha256': 'd4' * 32}), 'REFUSE_VOCABULARY_BINDING')
+        self.assert_refuses(vocab('p_constructed', vocabulary_binding={'verdict': 'ok', 'binding_sha256': 'd4' * 32,
+                            'lineage_binding_sha256': 'e5' * 32}), 'REFUSE_VOCABULARY_BINDING')
+        self.assert_refuses(vocab('p_constructed', vocabulary_binding=None), 'REFUSE_VOCABULARY_BINDING')
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))

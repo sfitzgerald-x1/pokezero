@@ -839,7 +839,8 @@ DEX_ROOT_RECORD_SCHEMA = 'pokezero.a2.dex_root_record.v1'
 DEX_ROOT_HEAD = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The constructed vocabularies: w_constructed and p_constructed each carry vocabulary_verified: true, vocabulary_sha256
 # (rows) and vocabulary_aliases_sha256, equal to each other and to the registered set-source lineage values (rows: the
-# lineage's category_vocabulary_sha256; aliases: registered at the freeze). Anything else refuses.
+# lineage's category_vocabulary_sha256; aliases: registered at the freeze), and vocabulary_binding = {verdict: 'ok',
+# binding_sha256 == lineage_binding_sha256} (else REFUSE_VOCABULARY_BINDING). Anything else refuses.
 REGISTERED_VOCABULARY_SHA256 = None
 REGISTERED_VOCABULARY_ALIASES_SHA256 = None
 REGISTERED_GUARD_BRANCHES_SHA256 = None
@@ -1104,7 +1105,12 @@ def check_dex_root(runs, v, record=None):
                                     (pair[1], REGISTERED_VOCABULARY_ALIASES_SHA256, 'vocabulary_aliases_sha256')):
                 if want is None:v.fail(run.name, 'frozen_inputs' if qualifying else 'trial_deviation', f'the {what} is not registered yet')
                 elif got != want:raise Refuse(f'{run.name}: {reader}.{what} {got[:12]} is not the registered {want[:12]}')
-            seen.append(pair)
+            vb = c.get('vocabulary_binding')
+            if not isinstance(vb, dict) or vb.get('verdict') != 'ok' or not _hex64(vb.get('binding_sha256')) \
+                    or vb.get('binding_sha256') != vb.get('lineage_binding_sha256'):
+                raise Refuse(f'REFUSE_VOCABULARY_BINDING {run.name}: {reader}.vocabulary_binding must be verdict ok with '
+                             f'binding_sha256 == lineage_binding_sha256 (got {canonical(vb)[:200]})')
+            seen.append(pair + (vb['binding_sha256'],))
         if seen[0] != seen[1]:raise Refuse(f'{run.name}: w_constructed and p_constructed vocabularies differ')
         def problem(detail, unregistered=False):
             if qualifying and not unregistered:raise Refuse(f'REFUSE_DEX_ROOT {run.name}: {detail}')
