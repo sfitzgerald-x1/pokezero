@@ -4,9 +4,9 @@
  "registry": "gpu_engine/effect_probe_device.py FIELDS",
  "verdict": "FAIL",
  "summary": {
-  "files": 53,
-  "valid_files": 53,
-  "facts": 1224,
+  "files": 54,
+  "valid_files": 54,
+  "facts": 1250,
   "registry_fields": 72,
   "independent": 64,
   "with_authored_fact": 59,
@@ -263,6 +263,7 @@
    "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
    "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
    "pin_n1_forecast_df_airlock_rain/base",
+   "pin_n1_forecast_df_cloudnine_sun/base",
    "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
    "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
    "pin_n1_spikes_df_first_ko_weather/base",
@@ -295,6 +296,7 @@
   ],
   "forecast": [
    "pin_n1_forecast_df_airlock_rain/base",
+   "pin_n1_forecast_df_cloudnine_sun/base",
    "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
    "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1"
   ],
@@ -354,6 +356,7 @@
    "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
    "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
    "pin_n1_forecast_df_airlock_rain/base",
+   "pin_n1_forecast_df_cloudnine_sun/base",
    "pin_n1_spikes_df_first_ko_weather/base",
    "pin_n1_weather_df_sand_vs_rain/base",
    "pin_n1_weather_df_second_wins/base",
@@ -474,6 +477,16 @@
      "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
      "steps": [
       2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_cloudnine_sun/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "steps": [
+      3
      ],
      "families": [
       "field"
@@ -714,6 +727,16 @@
      "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
      "steps": [
       7
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_cloudnine_sun/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "steps": [
+      3
      ],
      "families": [
       "field"
@@ -1424,6 +1447,16 @@
      ]
     },
     {
+     "case": "pin_n1_forecast_df_cloudnine_sun/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "forecast"
+     ]
+    },
+    {
      "case": "pin_n1_spikes_df_first_ko_weather/base",
      "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
      "steps": [
@@ -1666,6 +1699,26 @@
   "types": {
    "scope": "mon",
    "authored": [
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "forecast"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_cloudnine_sun/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "forecast"
+     ]
+    },
     {
      "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
      "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
@@ -4002,6 +4055,17 @@
     {
      "case": "pin_n1_forecast_df_airlock_rain/base",
      "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      1,
+      3
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_cloudnine_sun/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_cloudnine_sun.a2_expect.json",
      "steps": [
       1,
       3

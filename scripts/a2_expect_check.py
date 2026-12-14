@@ -91,7 +91,7 @@ VALUE_CONVENTIONS = {
     'truant_skip_flip': ('bool', None),
     'post_upkeep': ('bool', "the boundary lies between the turn's |upkeep| line and the next |turn| line"),
     'level': ('int', 'the level in the details line'),
-    'hp_percent': ('int', 'ceil(100 * public HP fraction), 99 when below full; Gen 3 Custom Game shares HP in 48ths'),
+    'hp_percent': ('int', 'ceil(100 * public HP fraction), 99 when below full (HP Percentage Mod)'),
     'turns_active': ('int', 'the active Pokemon\'s activeTurns: 0 at arrival, +1 at each |turn| line'),
     'sleep_turns': ('int', None), 'sleep_skipped_turns': ('int', None), 'sleep_cant_pending': ('int', None),
     'stall_counter': ('int', 'consecutive successful stalling moves (Protect, Detect, Endure)'),

@@ -208,6 +208,9 @@ class Public:
         for i, sp in enumerate(names):
             if sp == name:
                 return side, i
+        for i, sp in enumerate(names):                # a forme's default name is its base species (Deoxys-Attack)
+            if sp.split('-')[0] == name and sum(1 for x in names if x.split('-')[0] == name) == 1:
+                return side, i
         for i, sp in enumerate(names):                # repeated species carry a numbered nickname
             if name.startswith(sp) and name[len(sp):].isdigit():
                 k = int(name[len(sp):])

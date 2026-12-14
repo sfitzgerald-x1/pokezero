@@ -1,0 +1,29 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n1_forecast_df_cloudnine_sun",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sunnyday", "citation": "data/moves.ts:18423-18440"},
+  {"step": 3, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sunnyday", "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; sim/field.ts:39-90"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "forecast", "field": "types", "value": ["Fire"], "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; data/abilities.ts:1476-1498; data/pokedex.ts:6529-6535"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "forecast", "field": "CATEGORY_PRIMARY", "value": "castformsunny", "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; data/abilities.ts:1476-1498; data/pokedex.ts:6529-6535"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "forecast", "field": "CATEGORY_TYPE_1", "value": "Fire", "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; data/abilities.ts:1476-1498; data/pokedex.ts:6529-6535"},
+  {"step": 1, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sunnyday", "citation": "data/moves.ts:18423-18440"},
+  {"step": 3, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sunnyday", "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; sim/field.ts:39-90"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "forecast", "field": "types", "value": ["Fire"], "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; data/abilities.ts:1476-1498; data/pokedex.ts:6529-6535"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "forecast", "field": "CATEGORY_PRIMARY", "value": "castformsunny", "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; data/abilities.ts:1476-1498; data/pokedex.ts:6529-6535"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "forecast", "field": "CATEGORY_TYPE_1", "value": "Fire", "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205; data/abilities.ts:1476-1498; data/pokedex.ts:6529-6535"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 1, "family": "forecast", "field": "original_ability", "value": "", "citation": "data/mods/gen4/abilities.ts:44-53; data/mods/gen3/abilities.ts:10-17; sim/battle-actions.ts:202-205"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "field", "field": "species", "value": "castform", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "field", "field": "species", "value": "castform", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 1, "family": "field", "field": "species", "value": "golduck", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 1, "family": "field", "field": "species", "value": "golduck", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 2, "family": "field", "field": "present", "value": false, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}
