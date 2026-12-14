@@ -76,7 +76,7 @@ def main():
         note='development rate measurement: N lanes=1 runner processes per GPU sharing the persistent compile cache; '
              'no number here is a parity result',
         program='the A2 runner program (forced actor, emit_frames) through RefillCollector.compile under the trace memo, '
-                'lanes=1, chunk_steps=1'))
+                'lanes=1, chunk_steps=1; the REAL-SOURCE program only (declared sets-24c80eef, law 3, rehearsal tree)'))
     stop = threading.Event()
     threading.Thread(target=gpu_sampler, args=(out / 'gpu.jsonl', stop), daemon=True).start()
     # The earlier development jobs' records (136, 150), read here because only GPU nodes mount the shared volume.
@@ -100,30 +100,7 @@ def main():
     if gate['code'] != 0:
         FAILURES.append(dict(stage='gate_rows', err=gate['err'][-800:]))
         return finish(stop)
-    w_recipe = base.recipe(out / 'recipe_witness.json', vocab, sha, 3)
     b_recipe = base.recipe(out / 'recipe_bridge.json', vocab, sha, 3, set_source_root=str(root))
-    witness = 'gpu_engine/effect_probes/pin_n28_spikes_ko_suspended_request.json'
-    # Stage 3: the witness program, cold, then the eager cross-check on identical inputs.
-    w1 = out / 'witness_compiled'
-    r = runner(['--pool', str(pool), '--showdown-root', root, '--node', node, '--recipe', str(w_recipe), '--execution',
-                'compiled', '--witness', witness, '--out', str(w1), '--trial'], stage='witness_compiled', timeout=max(60, left()))
-    record('stage_witness.json', dict(run=r, timing=base.timings(w1)))
-    if left() > 1500:
-        e1 = out / 'witness_eager'
-        r = runner(['--pool', str(pool), '--showdown-root', root, '--node', node, '--recipe', str(w_recipe), '--execution',
-                    'eager', '--witness', witness, '--out', str(e1), '--trial', '--run-kind', 'eager_crosscheck',
-                    '--clean-counterpart', 'witness_compiled'], stage='witness_eager', timeout=max(60, left()))
-        def digests(folder):
-            path = Path(folder) / 'rows.jsonl'
-            rows = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
-            return [(x.get('case'), x.get('step'), x.get('seat'), x.get('engine_state_sha256'),
-                     (x.get('dev') or {}).get('tensor_sha256'), (x.get('dev') or {}).get('rows_sha256')) for x in rows]
-        compiled, eager = digests(w1), digests(e1)
-        same = compiled == eager and bool(compiled)
-        record('crosscheck.json', dict(identical=same, compiled_rows=len(compiled), eager_rows=len(eager),
-                                       differing=[(c, e) for c, e in zip(compiled, eager) if c != e][:20], run=r))
-        if not same:
-            FAILURES.append(dict(stage='crosscheck', note='compiled and eager row digests differ'))
     # Stage 4: the bridge program, one pair cold, then CONCURRENCY processes warm from the cache.
     rows = sample / 'gate_rows.jsonl'
     cold = out / 'bridge_cold'
@@ -131,6 +108,26 @@ def main():
                 '--execution', 'compiled', '--bridge-rows', str(rows), '--pairs', '3:3', '--out', str(cold), '--trial'],
                stage='bridge_cold', timeout=max(60, left()))
     record('stage_bridge_cold.json', dict(run=r, timing=base.timings(cold)))
+    # The eager cross-check on identical inputs: the same pair's first steps op by op, row digests compared with the
+    # compiled run's (a step-limited eager run is incomplete by design; its own exit status is recorded, not counted).
+    if left() > 2400:
+        e1 = out / 'bridge_eager_prefix'
+        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', '--pool',
+                            str(sample / 'pool.npz'), '--showdown-root', root, '--node', node, '--recipe', str(b_recipe),
+                            '--execution', 'eager', '--bridge-rows', str(rows), '--pairs', '3:3', '--max-steps', '3',
+                            '--out', str(e1), '--trial', '--run-kind', 'eager_crosscheck', '--clean-counterpart',
+                            'bridge_cold'], capture_output=True, text=True, timeout=max(60, left()), cwd=SRC)
+        def digests(folder, limit):
+            path = Path(folder) / 'rows.jsonl'
+            out_rows = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+            return [(x.get('step'), x.get('seat'), x.get('engine_state_sha256'), x.get('d_row_sha256'))
+                    for x in out_rows if x.get('step') is not None and x['step'] < limit and x.get('class') != 'TERMINAL_BOUNDARY']
+        compiled, eager = digests(cold, 3), digests(e1, 3)
+        same = compiled == eager and bool(compiled)
+        record('crosscheck.json', dict(identical=same, compiled=compiled, eager=eager, eager_exit=p.returncode,
+                                       eager_err=p.stderr[-1500:]))
+        if not same:
+            FAILURES.append(dict(stage='crosscheck', note='compiled and eager digests differ on the first 3 steps'))
     sample_pairs = json.loads((sample / 'receipt.json').read_text())['pairs'][1:]
     shares = [sample_pairs[i::concurrency] for i in range(concurrency)]
     procs, started = [], time.monotonic()
