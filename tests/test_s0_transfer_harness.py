@@ -240,6 +240,27 @@ def test_control_reloads_final_actor_with_the_same_policy(monkeypatch, tmp_path)
     assert set(path.name for path in (tmp_path / "C").iterdir()) == {"checkpoint.pt", "actor.npz", "checkpoint.pt.encoding.json"}
 
 
+def test_control_of_an_undeclared_v5_actor_is_refused_by_name(tmp_path):
+    """The no-update control saves through the v5 trainer's checkpoint, which declares no set source or mechanics
+    revision. The GPU-engine load refuses such an actor by name before any forward pass, rather than serving it."""
+    pytest.importorskip("jax")
+    pytest.importorskip("torch")
+    from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+    from pokezero import v5_training
+    from pokezero.s0_transfer_control import shadow, write_actor
+    from pokezero.s0_transfer_harness import fixed_fixture
+    from pokezero.v5_loss import V5LossConfig
+    from pokezero.v5_model import V5ModelConfig
+    from test_v5_contract import vocabulary
+
+    model = V5ModelConfig(128, "b"*64, vocabulary(), width=8, layers=1, attention_heads=2,
+                          expert_width=8, value_hidden=(8, 8), value_bins=5)
+    initial = v5_training.create(model, V5LossConfig(), v5_training.TrainConfig(71), enable_v5=True)
+    baseline = write_actor(tmp_path / "B", initial)
+    with pytest.raises(EngineMechanicsMismatch, match="s0_transfer_harness.load_actor"):
+        shadow(tmp_path / "C", baseline, 2, fixture=fixed_fixture)
+    assert not (tmp_path / "C").exists()
+
 def test_sampled_showdown_keeps_playing_until_its_terminal(monkeypatch):
     from gpu_engine import v5_live_protocol
     from pokezero import s0_transfer_showdown
