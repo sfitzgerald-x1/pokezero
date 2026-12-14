@@ -17,9 +17,9 @@ spec = importlib.util.spec_from_file_location('evaluate_a2_subset', ROOT / 'scri
 ev = importlib.util.module_from_spec(spec);spec.loader.exec_module(ev)
 
 SLICE = [10 * i + 3 for i in range(40)]
-WIT = 'a2_slp_x/base'
-PPW = 'a2_pp_x/base'
-SEAT = 'pin_n28_spikes_ko_suspended_request/base'
+WIT = 'a2_witnesses/a2_slp_x/base'
+PPW = 'a2_witnesses/a2_pp_x/base'
+SEAT = 'effect_probes/pin_n28_spikes_ko_suspended_request/base'
 APPLICABILITY = '''
 def enumerate_cells(boundary, capabilities):
     out = []
@@ -154,7 +154,7 @@ class Fixture:
                 (d / f'{f}.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in r[f]))
             dirs.append(str(d))
         (self.root / 'bridge.jsonl').write_text(''.join(json.dumps(b) + '\n' for b in self.bridge))
-        e = self.root / 'expect';e.mkdir(exist_ok=True)
+        e = self.root / 'a2_witnesses';e.mkdir(exist_ok=True)
         (e / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
         (self.root / 'app.py').write_text(APPLICABILITY)
         (self.root / 'caps.json').write_text(json.dumps(self.capabilities))
@@ -296,7 +296,7 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_excluded_possession_on_an_item_transfer_witness_fails(self):
         def m(fx):
-            case = 'pin_n4_knockoff_trick_p1_to_p2/knock_roll=0'
+            case = 'effect_probes/pin_n4_knockoff_trick_p1_to_p2/knock_roll=0'
             fx.runs['clean']['anchors'].append(anchor(case, 1, name='S-ITEM.possession', key='item', status='excluded',
                                                       reason='undetermined_possession'))
         self.assert_fails('anchors', m)
@@ -439,7 +439,7 @@ class EvaluatorTests(unittest.TestCase):
             self.assertIn('w_refusals', self.checks(v))
 
     def test_admitted_positive_must_run_clean(self):
-        rc, v = self.run_extra(lambda fx: self.refuse_from(fx), self.expected([dict(self.EVENT, admitted_positive='nowhere/base')]))
+        rc, v = self.run_extra(lambda fx: self.refuse_from(fx), self.expected([dict(self.EVENT, admitted_positive='a2_witnesses/nowhere/base')]))
         self.assertIn('w_refusals', self.checks(v))
 
     def test_refuses_malformed_expected_event(self):
@@ -562,6 +562,9 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_refuses_a_plan_missing_a_registered_section(self):
         self.assert_refuses(lambda fx: setattr(fx, 'plan_sections', ev.REQUIRED_PLAN_SECTIONS[:-1]), 'registered sections')
+
+    def test_refuses_a_case_key_without_its_directory(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].update(case='a2_slp_x/base'), 'dir')
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')

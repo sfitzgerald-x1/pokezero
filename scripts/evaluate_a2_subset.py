@@ -83,6 +83,15 @@ ANCHOR_STATUS = ('ok', 'fail', 'excluded') + CLASSIFIED
 # simulator-truth comparison only.
 EXCLUSION_REASONS = {'S-PP': ('copied_slot',), 'S-ITEM': ('undetermined_possession',), 'S-SLEEP': ()}
 SEAT_CASE = 'pin_n28_spikes_ko_suspended_request'
+# A witness case key is '<dir>/<scenario>/<case_id>' (scenario names collide across directories).
+CASE_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses')
+
+
+def scenario_of(case):
+    """The scenario name of a witness case key '<dir>/<scenario>/<case_id>'."""
+    parts = case.split('/')
+    if len(parts) != 3 or parts[0] not in CASE_DIRS:raise Refuse(f'witness case key {case!r} is not <dir>/<scenario>/<case_id>')
+    return parts[1]
 # Knock Off -> Trick and White Herb + Trick witnesses: possession is never excluded there (marked-but-holding and both
 # transfer directions included); a reader that disagrees with the truth fails.
 ITEM_TRANSFER_PREFIXES = ('pin_n4_knockoff_trick', 'wh_trick', 'trick_knocked', 'a2_item_')
@@ -285,6 +294,7 @@ class Run:
         if self.meta['prior'] != 'k1' and any(r['source'] == 'bridge' for r in self.rows):
             raise Refuse(f'{self.name}: a run with slice or bridge pairs must use the K1 prior, not {self.meta["prior"]!r}')
         for r in self.rows:
+            if r['source'] == 'witness':scenario_of(r['case'])
             if r['class'] not in CLASSES:raise Refuse(f'{self.name}: unknown class {r["class"]!r}')
             if r['seat'] not in (0, 1) or type(r['step']) is not int or r['step'] < 0:
                 raise Refuse(f'{self.name}: bad seat or step in {r["case"]}')
@@ -397,7 +407,7 @@ def check_anchors(run, v):
         where = f'{a["case"]} step {a["step"]} {a["anchor"]} {a["key"]}'
         if a['status'] == 'fail' and clean:v.fail(run.name, 'anchors', where)
         if (a['status'] == 'excluded' and a['anchor'] == 'S-ITEM.possession'
-                and a['case'].split('/')[0].startswith(ITEM_TRANSFER_PREFIXES)):
+                and a['source'] == 'witness' and scenario_of(a['case']).startswith(ITEM_TRANSFER_PREFIXES)):
             v.fail(run.name, 'anchors', f'{where}: possession may not be excluded on an item-transfer witness')
         if a['status'] == 'excluded':
             allowed = EXCLUSION_REASONS[a['anchor'].split('.')[0]]
@@ -434,7 +444,7 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
     """Every authored fact against every reader that holds it; a field with no mapping refuses."""
     cases = {(s, c) for (s, c, _, _) in run.by_key}
     for exp in expects:
-        case = f"{exp['scenario']}/{exp['case_id']}"
+        case = f"{exp['dir']}/{exp['scenario']}/{exp['case_id']}"
         if ('witness', case) not in cases:continue
         for fact in exp['facts']:
             field, step, obs_seat = fact['field'], fact['step'], fact['seat_observer']
@@ -491,7 +501,7 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                                 v.fail(run.name, 'authored', f'{where} {move}: anchor expected {a["expected"].get("pp.remaining")!r}, authored {value!r}')
             elif field in BELIEF_FIELD:
                 if universe is None:raise Refuse(f'{where}: belief facts need --belief-universe')
-                scenarios = {c.split('/')[0] for (src, c) in cases if src == 'witness'}
+                scenarios = {scenario_of(c) for (src, c) in cases if src == 'witness'}
                 if scenarios != universe:
                     v.fail(run.name, 'authored', f'{where}: the run\'s witnesses {sorted(scenarios)} are not exactly the belief universe')
                     continue
@@ -719,7 +729,7 @@ def check_controls(runs, v):
             v.count(f'control.{run.name}.{reader}', len(fails))
         if not by_kind.get('companion'):v.fail(run.name, 'controls', 'the overlay has no clean companion run')
     for run in by_kind.get('nseat', []):
-        diffs = [k for k, r in run.by_key.items() if k[1].split('/')[0] == SEAT_CASE and r['class'] == 'OWNERSHIP_DIFF']
+        diffs = [k for k, r in run.by_key.items() if k[0] == 'witness' and scenario_of(k[1]) == SEAT_CASE and r['class'] == 'OWNERSHIP_DIFF']
         if not diffs:v.fail(run.name, 'controls', 'no ownership diff on the suspended-seat case')
     if not by_kind.get('clean'):raise Refuse('no clean run')
 
@@ -751,6 +761,9 @@ def evaluate(args):
                 if not fact['citation']:raise Refuse(f'{f}: a fact has no citation')
                 if 'possession_public' in fact:
                     raise Refuse(f'{f}: possession_public is withdrawn; possession is compared against the truth')
+            # The file names its case directory ('dir'); an older file without it takes the directory it sits in.
+            e['dir'] = e.get('dir', Path(d).name)
+            if e['dir'] not in CASE_DIRS:raise Refuse(f'{f}: dir {e["dir"]!r} is not one of {CASE_DIRS}')
             expects.append(e)
     if not expects:raise Refuse('no expect files')
     collector = read_json(args.collector) if args.collector else None
@@ -815,7 +828,7 @@ def evaluate(args):
                   runs={r.name: dict(kind=r.meta['kind'], fault=r.meta['fault'], source_tree=r.meta['source_tree'],
                                      files={p.name: digest(p) for p in [r.dir / 'run.json'] + [jsonl_path(r.dir, f) for f in
                                             ('rows', 'pairs', 'anchors', 'facts')]}) for r in runs},
-                  expect_sha256={f'{e["scenario"]}/{e["case_id"]}': hashlib.sha256(canonical(e).encode()).hexdigest()
+                  expect_sha256={f'{e["dir"]}/{e["scenario"]}/{e["case_id"]}': hashlib.sha256(canonical(e).encode()).hexdigest()
                                  for e in expects})
     return dict(schema=VERDICT_SCHEMA, verdict='pass' if not v.failures else 'fail', failures=v.failures,
                 counts=dict(sorted(v.counts.items())), inputs=inputs)
