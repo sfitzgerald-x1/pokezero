@@ -1,8 +1,11 @@
 """The Python reader under a declared set-posterior law: refused wherever it would serve, constructible only as the
-named reference-only view (nightly). No checkpoint, process or model forward."""
+named reference-only view (nightly). The legacy-loader tests write a small law-declaring checkpoint and load the real
+April champion where it is staged; the state-gate regression drives the pinned simulator; nothing runs a model forward."""
 from dataclasses import replace
 from pathlib import Path
+import contextlib
 import re
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -18,12 +21,17 @@ def law_env(env, law):
     return replace(env, feature_masks=replace(env.feature_masks, set_posterior_law=law))
 
 
-class LawFixture(runtime_fixtures.FactoryTests):
+class LawFixture(unittest.TestCase):
     """The real factory path (live_protocol_runtime.champion_actor_factory -> backend(kind='python-owning') ->
     PythonBackend) over the authored production-history fixture, with the contract's law set as asked (the same
     binding as FactoryTests.bind, the law added before the factory binds the contract)."""
     def runTest(self):   # a fixture holder, not a test case of its own
         pass
+
+    def setUp(self):
+        self.addCleanup(patch.stopall)
+        patch('subprocess.Popen', side_effect=AssertionError('no process')).start()
+        patch('subprocess.run', side_effect=AssertionError('no runtime')).start()
 
     def factory(self, *, law, kind='python-owning'):
         from types import SimpleNamespace
@@ -56,7 +64,11 @@ class LawFixture(runtime_fixtures.FactoryTests):
             encoder_kind=kind, games=2)
         env = replace(env, showdown_root=config.showdown_root, node_binary=config.node_binary,
                       category_vocab=vocab, set_belief_source=None)
-        return runtime_fixtures.champion_actor_factory(config), (model, policy.result, env), contract, env
+        try:
+            factory = runtime_fixtures.champion_actor_factory(config)
+        except PythonLawNotThreaded as error:   # selection refused (the factory is never built)
+            factory = error
+        return factory, (model, policy.result, env), contract, env
 
 
 class ServingRefusalTests(unittest.TestCase):
@@ -64,12 +76,22 @@ class ServingRefusalTests(unittest.TestCase):
         self.fixture = LawFixture(); self.fixture.setUp(); self.addCleanup(self.fixture.doCleanups)
 
     def test_python_owning_serving_refuses_by_name_under_a_declared_law(self):
+        # the real factory refuses at selection: champion_actor_factory builds no python-owning factory under a law
         for law in (2, 3):
-            factory, runtime, contract, _ = self.fixture.factory(law=law)
-            actor = factory.actor(runtime)
-            with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
-                actor.begin_game(battle_id=f'authored-law-{law}', owner='p1', seed=0, stream_id=1)
-            self.assertEqual(actor.status, 'POISONED')
+            factory, _, _, _ = self.fixture.factory(law=law)
+            self.assertIsInstance(factory, PythonLawNotThreaded)
+            self.assertIn(PYTHON_LAW_NOT_THREADED, str(factory))
+            self.assertIn('python-owning', str(factory))
+
+    def test_the_runtime_backend_refuses_under_a_declared_law(self):
+        # live_protocol_runtime.backend itself, reached with a law-off factory and a law contract
+        factory, runtime, off_contract, _ = self.fixture.factory(law=None)
+        law_contract = replace(off_contract, set_posterior_law=3)
+        backend = factory.backend_factory
+        # the factory binds the champion contract; let a law contract past its identity check to reach the selection
+        with patch.object(type(off_contract), '__eq__', lambda a, b: True):
+            with self.assertRaisesRegex(PythonLawNotThreaded, 'live_protocol_runtime.backend python-owning'):
+                backend(law_contract, env_config=runtime[2], battle_id='authored-runtime', owner='p1', stream_id=1)
 
     def test_law_off_still_constructs_and_serves(self):
         factory, runtime, contract, _ = self.fixture.factory(law=None)
@@ -99,7 +121,7 @@ class ServingRefusalTests(unittest.TestCase):
     def test_the_reference_entry_constructs_and_encodes_under_the_law(self):
         backend, contract = self.reference()
         observation, _ = backend.encode(self.snapshot(backend, contract))
-        self.assertGreater(observation.numeric_features.shape[0], 0)
+        self.assertGreater(len(observation.numeric_features), 0)
         # outside the reference backend's own encode, the very same env refuses by name
         with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
             backend.env.observe('p1')
@@ -143,17 +165,29 @@ class ServingRefusalTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             showdown._issue_law_reference_capability()
 
-    def test_contract_and_masks_disagreeing_cannot_serve(self):
-        # contract law-off, masks law 3 (and the reverse): refused, never a law-less Python view served
+    def test_the_constructor_refuses_a_contract_and_masks_that_disagree(self):
+        # the production constructor's own equality check (unchanged by this refusal), both directions
         _, _, off_contract, _ = self.fixture.factory(law=None)
         _, _, law_contract, law_env_config = self.fixture.factory(law=3)
         for contract, env in ((off_contract, replace(law_env_config, set_belief_source=True)),
                               (law_contract, replace(law_env(law_env_config, None), set_belief_source=True))):
-            actor = LiveProtocolActor(contract,
-                                      backend_factory=lambda c, env=env, **identity: PythonBackend(c, config=env, **identity),
+            with self.assertRaisesRegex(ValueError, 'Python encoder contract differs'):
+                PythonBackend(contract, config=env, battle_id=f'authored-ctor-{id(env)}', owner='p1', stream_id=3)
+
+    def test_contract_and_masks_disagreeing_cannot_serve(self):
+        # a backend whose env's masks disagree with the actor's contract after construction: refused by name at the
+        # actor, keyed on either side (contract law-off with masks law 3, and contract law 3 with masks law-off)
+        _, _, off_contract, off_env = self.fixture.factory(law=None)
+        _, _, law_contract, law_env_config = self.fixture.factory(law=3)
+        for contract, built_with, swapped in ((off_contract, off_env, 3), (law_contract, law_env_config, None)):
+            def backend(c, built_with=built_with, swapped=swapped, **identity):
+                value = PythonBackend(c, config=replace(built_with, set_belief_source=True), **identity)
+                value.env.config = law_env(value.env.config, swapped)
+                return value
+            actor = LiveProtocolActor(contract, backend_factory=backend,
                                       policy_factory=lambda c: self.fail('no policy for a refused backend'))
-            with self.assertRaises(ValueError):
-                actor.begin_game(battle_id=f'authored-disagree-{id(env)}', owner='p1', seed=0, stream_id=1)
+            with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
+                actor.begin_game(battle_id=f'authored-disagree-{swapped}', owner='p1', seed=0, stream_id=1)
 
     def test_direct_construction_into_an_actor_refuses_by_name(self):
         _, _, contract, env = self.fixture.factory(law=3)
@@ -205,7 +239,8 @@ class EncoderChokePointTests(unittest.TestCase):
     def test_law_off_encodes_unchanged(self):
         first, second = self.encode(None), self.encode(None)
         for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
-            self.assertEqual(getattr(first, name).tobytes(), getattr(second, name).tobytes(), name)
+            self.assertEqual(__import__('numpy').asarray(getattr(first, name)).tobytes(),
+                             __import__('numpy').asarray(getattr(second, name)).tobytes(), name)
 
 
 class StateGateRegressionTests(unittest.TestCase):
@@ -231,7 +266,7 @@ class StateGateRegressionTests(unittest.TestCase):
                 actions = {}
                 for player in players:
                     observation = env.observe(player)
-                    legal = observation.legal_action_mask.nonzero()[0]
+                    legal = __import__('numpy').flatnonzero(__import__('numpy').asarray(observation.legal_action_mask))
                     self.assertGreater(len(legal), 0)
                     actions[player] = int(legal[0])
                 env.step(actions)
@@ -239,6 +274,149 @@ class StateGateRegressionTests(unittest.TestCase):
             self.assertGreater(steps, 0)
         finally:
             env.close()
+
+
+class ServingIgnoresTheCapabilityTests(unittest.TestCase):
+    """The reference holder's capability exempts its own observation encode only, never a serving selection."""
+    def setUp(self):
+        self.fixture = LawFixture(); self.fixture.setUp(); self.addCleanup(self.fixture.doCleanups)
+
+    def holding(self, backend):
+        from pokezero import showdown
+        from pokezero.live_protocol_actor import _LAW_REFERENCE_CAPABILITY
+        return showdown._LAW_REFERENCE.set((_LAW_REFERENCE_CAPABILITY, backend))
+
+    def test_serving_selection_refuses_while_the_real_capability_is_presented(self):
+        from pokezero import showdown
+        _, _, contract, env = self.fixture.factory(law=3)
+        reference = PythonReferenceBackend(contract, config=replace(env, set_belief_source=True),
+                                           battle_id='authored-holder', owner='p1', stream_id=9)
+        token = self.holding(reference)
+        try:
+            self.assertTrue(showdown._law_reference_held())     # the capability really is presented
+            with self.assertRaisesRegex(PythonLawNotThreaded, 'serving-check'):
+                showdown.require_serving_law_threaded(3, context='serving-check')
+            production = PythonBackend.__new__(PythonBackend)
+            production.env = reference.env
+            with self.assertRaisesRegex(PythonLawNotThreaded, 'servable-check'):
+                require_servable_backend(contract, production, context='servable-check')
+            factory, runtime, off_contract, _ = self.fixture.factory(law=None)
+            with patch.object(type(off_contract), '__eq__', lambda a, b: True):
+                with self.assertRaisesRegex(PythonLawNotThreaded, 'live_protocol_runtime.backend python-owning'):
+                    factory.backend_factory(replace(off_contract, set_posterior_law=3), env_config=runtime[2],
+                                            battle_id='authored-holder-runtime', owner='p1', stream_id=10)
+        finally:
+            showdown._LAW_REFERENCE.reset(token)
+
+
+def _legacy_payload(where, value=3, key=None):
+    # A legacy-schema payload whose provenance declares a law. Its model config need not be loadable: the refusal reads
+    # the raw provenance before the config is converted at all.
+    from pokezero.neural_policy import NEURAL_POLICY_SCHEMA_VERSION
+    from pokezero.posterior_law_flag import KEY
+    payload = dict(schema_version=NEURAL_POLICY_SCHEMA_VERSION, model_config=dict(policy_id='authored-law'),
+                   training_config={})
+    target = payload if where == 'payload' else payload.setdefault(where, {})
+    target[key or KEY] = value
+    return payload
+
+
+class LegacyLoaderTests(unittest.TestCase):
+    def test_a_law_declaring_checkpoint_is_refused_through_the_real_legacy_route(self):
+        import asyncio, tempfile, torch
+        from pokezero.foulplay_bridge import ControlledFoulPlayConfig, run_controlled_foulplay_benchmark
+        from pokezero.posterior_law_flag import SHA_KEY
+        cases = [('model_config', 3, None), ('payload', 2, None), ('metadata', 3, None), ('training_config', 3, None),
+                 ('model_config', 'a' * 64, SHA_KEY)]
+        for where, value, key in cases:
+            with self.subTest(where=where, key=key), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'law.pt'
+                torch.save(_legacy_payload(where, value, key), path)
+                config = ControlledFoulPlayConfig(checkpoint=path, showdown_root=Path(tmp), policy_mode='raw',
+                                                  device='cpu', games=1)
+                self.assertEqual(config.encoder_kind, 'legacy-mixed')
+                with patch('pokezero.foulplay_bridge._validate_external_paths'), \
+                        self.assertRaisesRegex(PythonLawNotThreaded, 'legacy checkpoint loader'):
+                    asyncio.run(run_controlled_foulplay_benchmark(config))
+
+    def test_the_real_april_champion_still_loads_through_the_legacy_loader(self):
+        import hashlib, os
+        from pokezero.neural_policy import load_transformer_checkpoint
+        from pokezero.recorded_mirror_roots import CHAMPION_CONTRACT
+        path = Path(os.environ.get('A2_CHAMPION_CHECKPOINT',
+                                   '/shared/v2p/held-runner/fixtures/transformer-policy-9375.pt'))
+        if not path.is_file():
+            self.skipTest(f'the real champion checkpoint is not staged at {path}')
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), CHAMPION_CONTRACT['checkpoint_sha256'])
+        model, result = load_transformer_checkpoint(path, map_location='cpu')
+        self.assertEqual(result.model_config.categorical_vocab_size, CHAMPION_CONTRACT['categorical_vocab_size'])
+
+
+class AprilAgainstMainTests(unittest.TestCase):
+    """Law-off (April) Python observations from this tree are byte-identical to main's, for the same fixture state.
+    Runs where a main checkout is given (A2_MAIN_TREE: a tree with src/ and tests/)."""
+    def test_law_off_encode_matches_main_byte_for_byte(self):
+        import os, subprocess, sys
+        main = os.environ.get('A2_MAIN_TREE')
+        if not main:
+            self.skipTest('no main tree given (A2_MAIN_TREE)')
+        script = ROOT / 'tests' / '_april_encode_digest.py'
+        def run(tree):
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(Path(tree) / 'src'), str(Path(tree) / 'tests')]))
+            done = subprocess.run([sys.executable, str(script), str(tree)], env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, f'{tree}: {done.stderr[-3000:]}')
+            return done.stdout.strip().splitlines()[-1]
+        here, there = run(ROOT), run(main)
+        self.assertRegex(here, '^[0-9a-f]{64} ')
+        self.assertEqual(here, there)
+
+
+# Each named test must fail when the guard it targets is disabled (a mutant per test): proof that it reaches the
+# assertion it names rather than passing on an earlier refusal.
+def _noop(*args, **kwargs):
+    return None
+
+
+MUTANTS = {
+    ('ServingRefusalTests', 'test_python_owning_serving_refuses_by_name_under_a_declared_law'):
+        [('pokezero.showdown.require_serving_law_threaded', _noop)],
+    ('ServingRefusalTests', 'test_the_runtime_backend_refuses_under_a_declared_law'):
+        [('pokezero.showdown.require_serving_law_threaded', _noop)],
+    ('ServingRefusalTests', 'test_direct_construction_into_an_actor_refuses_by_name'):
+        [('pokezero.live_protocol_actor.require_servable_backend', _noop)],
+    ('ServingRefusalTests', 'test_handing_the_reference_product_to_an_actor_refuses'):
+        [('pokezero.live_protocol_actor.require_servable_backend', _noop)],
+    ('ServingRefusalTests', 'test_contract_and_masks_disagreeing_cannot_serve'):
+        [('pokezero.live_protocol_actor.require_servable_backend', _noop)],
+    ('ServingRefusalTests', 'test_the_reference_entry_constructs_and_encodes_under_the_law'):
+        [('pokezero.live_protocol_actor.PythonReferenceBackend.encode', lambda self, snapshot: PythonBackend.encode(self, snapshot))],
+    ('ServingRefusalTests', 'test_no_flag_or_forged_capability_from_elsewhere_lifts_the_refusal'):
+        [('pokezero.showdown._law_reference_held', lambda: True)],
+    ('EncoderChokePointTests', 'test_every_python_observation_refuses_under_a_declared_law'):
+        [('pokezero.showdown._require_encode_law_threaded', _noop)],
+    ('ServingIgnoresTheCapabilityTests', 'test_serving_selection_refuses_while_the_real_capability_is_presented'):
+        [('pokezero.showdown.require_serving_law_threaded',
+          lambda law, *, context: __import__('pokezero.showdown', fromlist=['x'])._require_encode_law_threaded(law, context=context))],
+    ('LegacyLoaderTests', 'test_a_law_declaring_checkpoint_is_refused_through_the_real_legacy_route'):
+        [('pokezero.neural_policy._refuse_declared_law', _noop)],
+}
+
+
+class MutantTests(unittest.TestCase):
+    def test_each_named_test_fails_with_its_guard_disabled(self):
+        module = sys.modules[__name__]
+        for (cls_name, test_name), patches in MUTANTS.items():
+            with self.subTest(test=f'{cls_name}.{test_name}'):
+                case = getattr(module, cls_name)(test_name)
+                # the test passes as written ...
+                clean = unittest.TestResult(); case.run(clean)
+                self.assertTrue(clean.wasSuccessful() and not clean.skipped, (clean.failures, clean.errors, clean.skipped))
+                # ... and does not pass once its guard is disabled
+                with contextlib.ExitStack() as stack:
+                    for target, replacement in patches:
+                        stack.enter_context(patch(target, replacement))
+                    mutant = unittest.TestResult(); getattr(module, cls_name)(test_name).run(mutant)
+                self.assertFalse(mutant.wasSuccessful(), f'{cls_name}.{test_name} still passes with its guard disabled')
 
 
 # Every production site that constructs the Python reader, classified. A site that SERVES an actor must route through a
@@ -274,11 +452,12 @@ class ConstructionSiteScanTests(unittest.TestCase):
         begin = begin[:begin.index('\n    def ', 10)]
         self.assertIn('require_servable_backend(self.contract, self._backend', begin)
         runtime = (ROOT / 'src/pokezero/live_protocol_runtime.py').read_text()
-        self.assertIn("require_python_law_threaded(c.set_posterior_law", runtime)
+        self.assertIn("require_serving_law_threaded(c.set_posterior_law", runtime)
         bridge = (ROOT / 'src/pokezero/live_protocol_bridge.py').read_text()
         self.assertIn("context='OwningActorFactory python-owning'", bridge)
-        legacy = (ROOT / 'src/pokezero/foulplay_bridge.py').read_text()
-        self.assertIn("context='foulplay_bridge legacy-mixed encoder'", legacy)
+        loader = (ROOT / 'src/pokezero/neural_policy.py').read_text()
+        parse = loader[loader.index('def parse_transformer_model_config'):]
+        self.assertLess(parse.index('_refuse_declared_law(payload)'), parse.index('TransformerPolicyConfig.from_dict'))
 
 
 if __name__ == '__main__':
