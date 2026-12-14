@@ -25,7 +25,7 @@ Narrowing A adds opt-in strike callbacks while preserving the default transition
 #2046 adds the opt-in set-posterior law hooks and settlement at 447dc073.
 #2087 adds Swagger's primary confusion (and Own Tempo's reveal on the device public path) at f9ab54bc.
 """
-CURRENT_TRANSITION = 'f9ab54bc444251ae9cad957dddc2dbf180185182'
+CURRENT_TRANSITION = '3aba6ba1647df0e71ee3d2ac50691554c699d28f'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'
