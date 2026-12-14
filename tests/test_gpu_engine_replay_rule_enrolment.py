@@ -1,0 +1,302 @@
+"""Enrolment of every module that touches a replayed rule, a revision identity or the request law.
+
+tests/replay_rule_search.py finds the modules: by normalised markers, tests and JavaScript included,
+then through call, alias and carrier references (see its docstring for the layers and their limits).
+Each enrolled (key, module) pair takes one disposition:
+
+* a hand row in tests/replay_rule_enrolment.py, which names its kind, its reason, and either a pending
+  stack part or a test; or
+* a computed predicate (replay_rule_search.predicate), whose text is the reason.
+
+A pair with neither fails. So does a hand row with no pair (stale), a required-present site that the
+search stops finding, and an 'engine implementation' hand row outside the engine step's import
+closure. The structural guard runs on every enrolled Python pair, whatever its disposition. A part
+that has landed (by a signal in the tree, never an environment variable) may leave none of its pending
+migrations behind.
+
+python -m tests.test_gpu_engine_replay_rule_enrolment --report OUT.json writes the pairs, dispositions,
+guard findings and counts.
+"""
+from __future__ import annotations
+
+import ast
+import inspect
+import json
+from pathlib import Path
+import re
+import sys
+import textwrap
+import unittest
+
+from pokezero import replay_rules as rr
+from tests import replay_rule_search as rs
+
+ROOT = rs.ROOT
+
+IDENTITY = 'identity'
+ENGINE = 'engine implementation'
+AUDIT = 'off-model audit'
+UNRELATED = 'unrelated match'
+PENDING = 'pending migration'
+READS = 'reads the registry or the law'
+WIRE = 'wire fold, no rule of its own'
+HAND_KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE)
+PARTS = ('part 1', 'part 2', 'part 3')
+
+# The engine's own request copies, left to part 2.
+PART2_REQUEST_COPIES = ('gpu_engine/transition.py', 'gpu_engine/state.py', 'gpu_engine/engine_device_observation.py',
+                        'gpu_engine/engine_request_source.py', 'gpu_engine/engine_lifecycle_callbacks.py',
+                        'gpu_engine/species_diagnostic.py', 'gpu_engine/benchmark_capture_gap_census.py')
+
+_RESULT = None
+
+
+def result():
+    global _RESULT
+    if _RESULT is None:
+        _RESULT = rs.search()
+    return _RESULT
+
+
+def _hand():
+    from tests import replay_rule_enrolment
+    return replay_rule_enrolment.HAND, replay_rule_enrolment.REQUIRED_PRESENT
+
+
+def hand_problems(row):
+    if type(row) is not tuple or not row or row[0] not in HAND_KINDS:
+        return ['malformed or unknown kind']
+    kind = row[0]
+    if kind == PENDING:
+        if len(row) != 3 or row[1] not in PARTS:
+            return ['a pending migration names its part and a reason']
+    elif kind == READS:
+        if len(row) != 3 or not _test_exists(row[2]):
+            return ['a migrated reader names an existing test']
+    elif len(row) != 2:
+        return ['a hand row gives one reason']
+    reason = row[-2] if kind == READS else row[-1]
+    if type(reason) is not str or len(reason.strip()) < 12:
+        return ['a hand row needs a reason']
+    return []
+
+
+def _test_exists(test_id):
+    if type(test_id) is not str or not test_id.startswith('tests.test_'):
+        return False
+    parts = test_id.split('.')
+    path = ROOT / 'tests' / (parts[1] + '.py')
+    if not path.is_file():
+        return False
+    text = path.read_text()
+    return all(re.search(r'\b(?:class|def)\s+' + re.escape(p) + r'\b', text) for p in parts[2:])
+
+
+def disposition(pair):
+    hand, _ = _hand()
+    if pair in hand:
+        return hand[pair]
+    p = result().disposition(pair)
+    return None if p is None else ('computed', p)
+
+
+# ---- the part signals (read from the tree) ----------------------------------------------------------------
+
+def part_one_landed():
+    """The engine moved to the successor revision, or a world on it is admitted."""
+    return ((ROOT / 'gpu_engine' / 'mechanics_pin.py').is_file()
+            or rr.ENGINE_REVISION == rr.SUCCESSOR_REVISION or rr.SUCCESSOR_REVISION in rr.ADMITTED_WORLD_REVISIONS)
+
+
+def part_two_landed():
+    """The request law's suspension hook has a body, or the engine state carries a queued replacement."""
+    from gpu_engine import request_law
+    fn = ast.parse(textwrap.dedent(inspect.getsource(request_law.suspended_replacement))).body[0]
+    body = [n for n in fn.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    stub = (len(body) == 1 and isinstance(body[0], ast.Return) and isinstance(body[0].value, ast.Constant)
+            and body[0].value.value is None)
+    state_text = (ROOT / 'gpu_engine' / 'state.py').read_text()
+    return (not stub) or re.search(r'^\s+(?:queued_replacement|suspended_replacement|queued_switch_target)\s*:', state_text, re.M) is not None
+
+
+def part_three_landed():
+    """The engine state carries the two-state Truant volatile."""
+    return re.search(r'^TRUANT\s*=', (ROOT / 'gpu_engine' / 'state.py').read_text(), re.M) is not None
+
+
+def landed_parts():
+    return [p for p, f in (('part 1', part_one_landed), ('part 2', part_two_landed), ('part 3', part_three_landed)) if f()]
+
+
+# ---- tests ---------------------------------------------------------------------------------------------
+
+class EnrolmentTests(unittest.TestCase):
+    def test_every_field_and_identity_key_is_searched(self):
+        self.assertEqual(set(rs.keys()), set(rr.FIELD_NAMES) | {rs.REVISION_KEY, rs.REQUEST_KEY})
+
+    def test_every_enrolled_pair_has_a_disposition(self):
+        missing = sorted(pair for pair in result().pairs if disposition(pair) is None)
+        self.assertEqual(missing, [], 'pairs with neither a hand row nor a predicate')
+
+    def test_no_stale_hand_rows(self):
+        hand, _ = _hand()
+        self.assertEqual(sorted(set(hand) - set(result().pairs)), [])
+
+    def test_hand_rows_are_well_formed(self):
+        hand, _ = _hand()
+        self.assertEqual({pair: hand_problems(row) for pair, row in hand.items() if hand_problems(row)}, {})
+
+    def test_engine_implementation_only_inside_the_kernel_closure(self):
+        hand, _ = _hand()
+        kernel = result().kernel
+        self.assertEqual(sorted(p for p, row in hand.items() if row[0] == ENGINE and p[1] not in kernel), [])
+
+    def test_required_present_sites_are_found_and_labelled(self):
+        hand, required = _hand()
+        problems = {}
+        for pair, need in required.items():
+            entry = result().pairs.get(pair)
+            if entry is None:
+                problems[pair] = 'not enrolled'
+                continue
+            row = hand.get(pair)
+            if row is None or row[0] != need['kind'] or (need.get('part') and row[1] != need['part']):
+                problems[pair] = f'needs a hand row {need}'
+            for first, last in need.get('lines', ()):
+                if not any(first <= line <= last for line in entry['lines']):
+                    problems[pair] = f'the search no longer hits lines {first}-{last}'
+        self.assertEqual(problems, {})
+
+    def test_the_engine_request_copies_are_pending_on_part_two(self):
+        hand, _ = _hand()
+        for path in PART2_REQUEST_COPIES:
+            self.assertEqual(hand.get((rs.REQUEST_KEY, path), (None,))[:2], (PENDING, 'part 2'), path)
+
+    def test_a_landed_part_leaves_no_pending_migration(self):
+        hand, _ = _hand()
+        landed = landed_parts()
+        self.assertEqual(sorted(p for p, row in hand.items() if row[0] == PENDING and row[1] in landed), [])
+
+    def test_no_part_has_landed_on_this_tree(self):
+        # The signals read the tree; this tree carries none of the parts.
+        self.assertEqual(landed_parts(), [])
+
+    def test_the_structural_guard_holds_for_every_enrolled_module(self):
+        hand, _ = _hand()
+        findings = {}
+        for pair, v in rs.guard_violations(result()).items():
+            row = hand.get(pair)
+            if row is not None and row[0] == PENDING:
+                continue                        # the pending part removes it; its witness names the case
+            findings[pair] = v
+        self.assertEqual(findings, {})
+
+
+GUARD_CLEAN = '''
+def fold(line, rules):
+    if rules.pressure_extra_pp == 'charged_to_pp_bearing_caller':
+        return 1
+    if revision != EXPECTED_REVISION:
+        raise ValueError('wrong world')
+    return 0
+'''
+
+
+class GuardTests(unittest.TestCase):
+    """The structural guard's seeded negatives and positive controls."""
+
+    def test_positive_control_accessor_branch_and_identity_refusal(self):
+        self.assertEqual(rs.guard(GUARD_CLEAN), [])
+
+    def test_a_branch_on_a_revision_is_found(self):
+        text = "def f(x):\n    if simulator_revision == '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7':\n        return x + 1\n    return x\n"
+        self.assertTrue(rs.guard(text))
+
+    def test_a_revision_ternary_is_found(self):
+        self.assertTrue(rs.guard('y = 1 if contract.showdown_revision == CHAMPION_REVISION else 0\n'))
+
+    def test_a_bare_rule_value_comparison_is_found(self):
+        self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))
+
+    def test_mutation_row_a_branch_added_to_a_wire_fold_module_fails(self):
+        path = ROOT / 'src' / 'pokezero' / 'showdown.py'
+        text = path.read_text()
+        self.assertEqual(rs.guard(text), [], 'the unmutated module is clean')
+        mutated = text + ("\n\ndef _seeded(line, showdown_revision):\n"
+                          "    if showdown_revision == 'f76228a1354b5d0f307ca2d16101294ad3a2308b':\n"
+                          "        return line\n    return line.upper()\n")
+        self.assertTrue(rs.guard(mutated))
+
+
+class PredicateTests(unittest.TestCase):
+    """Each predicate's seeded negative: the same hit in a form the predicate must not accept."""
+
+    def _p(self, key, relative, text, kernel=frozenset(), via=None):
+        lines, _ = rs.hits(text, rs.keys()[key])
+        return rs.predicate(key, relative, text, lines, set(kernel), via)
+
+    def test_test_module(self):
+        text = "ENCORE_CASE = 'encore'\n"
+        self.assertEqual(self._p('encore_without_queued_move', 'tests/test_x.py', text), rs.P_TEST)
+        self.assertNotEqual(self._p('encore_without_queued_move', 'gpu_engine/x.py', 'def f(m):\n    return m.encore_counter + 1\n'), rs.P_TEST)
+
+    def test_prose(self):
+        self.assertEqual(self._p('encore_without_queued_move', 'gpu_engine/x.py', '# Encore lasts\nx = 1\n'), rs.P_PROSE)
+        self.assertIsNone(self._p('encore_without_queued_move', 'gpu_engine/x.py', '# Encore lasts\nx = s.encore_counter + 1\n'))
+
+    def test_vocabulary(self):
+        self.assertEqual(self._p('grudge_source', 'gpu_engine/x.py', "NAMES = ('grudge', 'spite')\n"), rs.P_VOCABULARY)
+        self.assertIsNone(self._p('grudge_source', 'gpu_engine/x.py', "NAMES = ('grudge',)\nok = move == 'grudge'\n"))
+
+    def test_carrier(self):
+        self.assertTrue(self._p('encore_without_queued_move', 'gpu_engine/x.py', 'x = 1\n', via='m.f').startswith('P-carrier'))
+        self.assertIsNone(self._p('encore_without_queued_move', 'gpu_engine/x.py', 'x = s.encore_counter + 1\n', via='m.f'))
+
+    def test_kernel(self):
+        text = 'def f(s):\n    return s.encore_counter - 1\n'
+        self.assertEqual(self._p('encore_without_queued_move', 'gpu_engine/k.py', text, kernel={'gpu_engine/k.py'}), rs.P_KERNEL)
+        self.assertIsNone(self._p('encore_without_queued_move', 'gpu_engine/k.py', text))
+        self.assertIsNone(self._p('request', 'gpu_engine/k.py', 'f = s.forced_switch | dead\n', kernel={'gpu_engine/k.py'}))
+
+    def test_provenance(self):
+        ok = "def f(m):\n    if m['showdown_commit'] != SHOWDOWN_REVISION:\n        raise ValueError('pin')\n"
+        self.assertEqual(self._p('revision', 'gpu_engine/x.py', ok), rs.P_PROVENANCE)
+        bad = "def f(m, a, b):\n    return a if m.showdown_revision == SHOWDOWN_REVISION else b\n"
+        self.assertIsNone(self._p('revision', 'gpu_engine/x.py', bad))
+
+    def test_over_broad_senses_are_excluded_and_counted(self):
+        lines, dropped = rs.hits('x = backpressure + time_pressure\n', rs.keys()['pressure_extra_pp'])
+        self.assertEqual((lines, dropped), (set(), 2))
+        lines, _ = rs.hits('x = pressure_targets\n', rs.keys()['pressure_extra_pp'])
+        self.assertEqual(lines, {1})
+
+    def test_normalised_names(self):
+        for text in ('Knock Off', 'knock_off', 'knockoff', 'KNOCK-OFF'):
+            self.assertTrue(rs.hits(text, rs.keys()['knocked_off_item'])[0], text)
+
+
+def report(path):
+    r = result()
+    hand, required = _hand()
+    rows = {}
+    for pair in sorted(r.pairs):
+        d = disposition(pair)
+        rows['|'.join(pair)] = dict(lines=sorted(r.pairs[pair]['lines'])[:12], via=r.pairs[pair]['via'],
+                                    disposition=None if d is None else list(d))
+    counts = {}
+    for pair, row in rows.items():
+        key = pair.split('|')[0]
+        d = row['disposition']
+        label = 'UNCLASSIFIED' if d is None else (d[1].split(':')[0] if d[0] == 'computed' else 'hand:' + d[0])
+        counts.setdefault(key, {}).setdefault(label, 0)
+        counts[key][label] += 1
+    out = dict(pairs=rows, counts=counts, dropped=r.dropped, kernel=sorted(r.kernel),
+               guard={'|'.join(k): v for k, v in rs.guard_violations(r).items()}, total=len(rows))
+    Path(path).write_text(json.dumps(out, indent=1, sort_keys=True))
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--report':
+        report(sys.argv[2])
+    else:
+        unittest.main()

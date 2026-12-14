@@ -95,7 +95,8 @@ class RecordValidatorTests(unittest.TestCase):
 
 @unittest.skipIf(torch is None, 'torch required')
 class DigestCoverageTests(unittest.TestCase):
-    """What the digest covers (dtype, shape, bytes, names, value types) and does not (device)."""
+    """What the digest covers (dtype, shape, bytes, names, value types). That it does not cover the device needs a GPU:
+    tests/test_v2_rank_state_cuda.py."""
     def test_dtype_shape_bytes_and_names_each_change_the_digest(self):
         base = dict(w=torch.arange(6, dtype=torch.float32).reshape(2, 3))
         reference = rs.digest(base)
@@ -130,11 +131,6 @@ class DigestCoverageTests(unittest.TestCase):
     def test_a_big_endian_host_refuses(self):
         with patch.object(rs.sys, 'byteorder', 'big'):
             refuses(self, lambda: rs.digest(torch.zeros(1)), 'little-endian')
-
-    @unittest.skipIf(torch is None or not torch.cuda.is_available(), 'needs CUDA')
-    def test_the_device_is_not_covered(self):
-        value = torch.arange(4, dtype=torch.float32)
-        self.assertEqual(rs.digest(value), rs.digest(value.cuda()))
 
 
 def _first_state(runtime):
@@ -365,12 +361,12 @@ class MainWiringTests(unittest.TestCase):
             return source.index(text)
         at("context['declared'] = dict(context['declared'], rank_state_digests=v2_rank_state.SCHEMA)")
         # The restore check runs right after the native load, before the trainer is built (so before any update).
-        restore = at('check_restored_rank_state(runtime, reports, own_checkpoint, distribution)')
+        restore = at('check_restored_rank_state(runtime, reports, own_checkpoint, distribution')
         self.assertLess(at('_load_committed_checkpoint(checkpoint'), restore)
         self.assertLess(restore, at("log('RESUMED'"))
         self.assertLess(restore, at('trainer = v2t.Trainer(runtime)'))
         # The commit record is added after the round report is reduced and before the round is appended.
-        record = at("report['rank_state'] = committed_rank_state(runtime, distribution)")
+        record = at("report['rank_state'] = committed_rank_state(runtime, distribution")
         self.assertLess(at('report = distribution.reduce_report(report)'), record)
         self.assertLess(record, at('reports.append('))
 
