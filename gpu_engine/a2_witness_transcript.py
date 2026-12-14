@@ -5,10 +5,16 @@ with the simulator's own facts: per Pokemon status, sleep timer, move ids and PP
 active index and request mask, and the protocol lines new since the previous boundary. Nothing is read from the engine
 or from any public fold; the rows are what the simulator itself reports.
 
+With A2_TRANSCRIPT_FULL=1 each row also carries the probe's whole simulator snapshot at that boundary (every compared
+field, the side conditions, field state and the request masks), and a scenario that the probe cannot run (a malformed
+file, too many cases for the lanes, an engine refusal) is recorded as a PROBE_ERROR row instead of stopping the run.
+
 usage: python -m gpu_engine.a2_witness_transcript TRANSCRIPT.jsonl -- <effect_probe arguments>
 """
 import json
+import os
 import sys
+import traceback
 
 from gpu_engine import effect_probe as ep
 
@@ -29,6 +35,9 @@ def _new_lines(previous, tail):
         if previous[-k:] == tail[:k]:
             return list(tail[k:])
     return list(tail)
+
+
+FULL = os.environ.get('A2_TRANSCRIPT_FULL') == '1'
 
 
 def main(argv=None):
@@ -66,6 +75,8 @@ def main(argv=None):
                    sides=[dict(active=s.get('active'), mask=s.get('mask'), mons=[_mon(m) for m in s['mons']])
                           for s in snap['sides']],
                    lines=lines)
+        if FULL:
+            row['snapshot'] = {k: v for k, v in snap.items() if k != 'log_tail'}
         out.write(json.dumps(row, sort_keys=True) + '\n')
         out.flush()
 
@@ -74,7 +85,16 @@ def main(argv=None):
     def run_scenario(scenario, *args, **kwargs):
         state['scenario'] = scenario['move']
         state['cases'] = [c['case_id'] for c in ep.enumerate_cases(scenario)]
-        return original_run(scenario, *args, **kwargs)
+        if not FULL:
+            return original_run(scenario, *args, **kwargs)
+        try:
+            return original_run(scenario, *args, **kwargs)
+        except Exception as error:   # one bad scenario must not stop a full-set transcript
+            out.write(json.dumps(dict(scenario=scenario['move'], step=None, error='PROBE_ERROR: ' + repr(error)[:2000],
+                                      trace=traceback.format_exc()[-4000:])) + '\n')
+            out.flush()
+            return dict(cases=0, status_counts={'PROBE_ERROR': 1}, expectation_met=False,
+                        expectation_detail=repr(error)[:500], results=[])
 
     ep.Showdown.ask = ask
     ep.run_scenario = run_scenario
