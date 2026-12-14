@@ -106,9 +106,11 @@ def _line(root, rel, pattern, after=None, within=200):
     """'rel:N' for the first line matching pattern (after the line matching ``after``, within ``within`` lines)."""
     lines = (Path(root) / rel).read_text().splitlines()
     start = 0
+    end = len(lines)
     if after is not None:
         start = next(i for i, l in enumerate(lines) if re.search(after, l))
-    for i in range(start, min(len(lines), start + within)):
+        end = min(len(lines), start + within)
+    for i in range(start, end):
         if re.search(pattern, lines[i]):
             return i + 1
     raise LookupError(f'{rel}: no line matching {pattern!r}')
