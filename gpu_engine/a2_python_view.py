@@ -296,11 +296,15 @@ def _mon_dict(belief, *, transform_key):
                 rest_sleep=bool(belief.rest_sleep), sleep_cant_pending=0, status=str(belief.status or ''))
 
 
-def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusal=None, legal=()):
+def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusal=None, legal=(), request=None,
+            base_moves=None):
     """P's PublicFacts for the owner's seat at one boundary: carry facts from the production belief ledger P encodes
     from (`PublicBattleBeliefEngine.resolved_player_view`, the parser's volatiles, Encore count and Sleep Clause
     victims), model columns from P's own view, read by the same column readers as D and W (a2_facts). Pokemon map to
-    the stable authored index by species identity. P keeps no knocked-off mark: knocked_mark is None."""
+    the stable authored index by species identity. P keeps no knocked-off mark: knocked_mark is None.
+    With the seat's `request`, the OWN side is completed exactly as D and W complete it (a2_facts._own_from_request):
+    all six own Pokemon, the real moveset (`base_moves`, from a2_facts.first_request_moves), P's charge ledger (0 for a
+    move it has not charged) and the self_moves PP and PP-valid columns on the own token."""
     from . import a2_facts as F
     observer = owner.owner_side
     if refusal is None and owner.refusal is not None:
@@ -359,6 +363,9 @@ def facts_P(owner, view, physical_species, catalog, *, item_held_written, refusa
     clause_views = [dict(v, side=dict(v['side'])) for v in side_views]
     for x in (0, 1):
         clause_views[x]['side']['sleep_clause_holder'] = side_views[1 - x]['side']['sleep_clause_holder']
+    if request is not None:
+        sides[observer] = tuple(F._own_from_request(sides[observer], request, observer, physical_species, view, catalog,
+                                                    item_held_written, base_moves))
     actives = tuple(F.active_facts(side_views[side], view, catalog,
                                    F.OWN_TOKENS if side == observer else F.OPP_TOKENS,
                                    legal if side == observer else ()) for side in (0, 1))

@@ -171,6 +171,27 @@ class FactsTests(unittest.TestCase):
         self.assertEqual(facts.sleep_clause[0], (-1, (False,) * 6))
         self.assertEqual((facts.active[1].volatiles, facts.active[1].encore_elapsed), (('encore',), 1))
 
+    def test_own_side_is_completed_from_the_request_as_for_the_other_readers(self):
+        from pokezero.belief import RevealedPokemonBelief as B
+        own = [B('p1', 'Gengar', active=True, revealed_moves=('Hypnosis',), move_uses=(('hypnosis', 1),))]
+        engine = SimpleNamespace(resolved_player_view=lambda slot: SimpleNamespace(self_pokemon=own, opponent_pokemon=[]),
+                                 sleep_clause_holders={'p1': None, 'p2': None})
+        parser = SimpleNamespace(volatiles={'p1': set(), 'p2': set()}, encore_elapsed={'p1': 0, 'p2': 0},
+                                 induced_sleep_victims={'p1': set(), 'p2': set()})
+        owner = SimpleNamespace(owner_side=0, owner='p1', refusal=None, step=1,
+                                backend=SimpleNamespace(env=SimpleNamespace(_parser=parser, _belief_engine=engine)))
+        request = {'side': {'id': 'p1', 'pokemon': [
+            {'details': 'Gengar, L80, M', 'condition': '200/250', 'active': True,
+             'moves': ['hypnosis', 'thunderbolt', 'icepunch', 'explosion']},
+            {'details': 'Snorlax, L74, M', 'condition': '300/400 slp', 'moves': ['rest', 'bodyslam', 'curse', 'earthquake']}]}}
+        physical = (('gengar', 'snorlax', 'a', 'b', 'c', 'd'), ('e', 'f', 'g', 'h', 'i', 'j'))
+        catalog = SimpleNamespace(vocabulary=SimpleNamespace(tokens=()))
+        from gpu_engine import a2_facts
+        base = a2_facts.first_request_moves({}, request, 0, physical)
+        facts = pv.facts_P(owner, view(), physical, catalog, item_held_written=False, request=request, base_moves=base)
+        self.assertEqual(facts.own[0].moves, (('hypnosis', 1), ('thunderbolt', 0), ('icepunch', 0), ('explosion', 0)))
+        self.assertEqual((facts.own[1].species, facts.own[1].status, facts.own[1].moves[0]), ('snorlax', 'slp', ('rest', 0)))
+
     def test_refused_owner_gives_only_the_refusal(self):
         owner = SimpleNamespace(owner_side=1, owner='p2', refusal=dict(reason='ValueError: x', first_step=2), step=4)
         facts = pv.facts_P(owner, None, (('a',) * 6, ('b',) * 6), None, item_held_written=False)
