@@ -606,6 +606,7 @@ class TablesBridgeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from pokezero import set_source
+        from pokezero.dex import load_showdown_dex_cached
         from pokezero.live_protocol_actor import ActorContract
         from gpu_engine import public_belief, v4_encoder
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
@@ -618,8 +619,9 @@ class TablesBridgeTests(unittest.TestCase):
         cls.metadata = json.loads(subprocess.check_output(['node', '-e', script, str(gate.REPO_ROOT / 'gpu_engine/generate_teams.cjs'), str(root)], text=True))
         cls.metadata['source_commit_label'] = ENGINE_MECHANICS_REVISION
         cls.contract = ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
-        cls.loaded = set_source.load('sets-24c80eef', set_source_root=root, mechanics_root=root)
-        cls.catalog = v4_encoder.compile_encoder(public_belief.compile_source(cls.loaded.source), cls.loaded.dex,
+        cls.loaded = set_source.load('sets-24c80eef', set_source_root=root, mechanics_root=root, k1_tables=False)
+        cls.dex = load_showdown_dex_cached(root)
+        cls.catalog = v4_encoder.compile_encoder(public_belief.compile_source(cls.loaded.world.source), cls.dex,
             cls.loaded.category_vocabulary, checkpoint_sha256='a' * 64, feature_masks=cls.contract.encoder_masks(),
             simulator_revision=ENGINE_MECHANICS_REVISION)
 
@@ -651,7 +653,7 @@ class TablesBridgeTests(unittest.TestCase):
         """The same metadata with a catalog whose stats_block mask is flipped: the engine tables are equal, the observation tables are not."""
         from gpu_engine import constructor_worlds as cw, public_belief, v4_encoder
         masks = dict(self.contract.encoder_masks(), stats_block=not self.contract.encoder_masks()['stats_block'])
-        flipped = v4_encoder.compile_encoder(public_belief.compile_source(self.loaded.source), self.loaded.dex,
+        flipped = v4_encoder.compile_encoder(public_belief.compile_source(self.loaded.world.source), self.dex,
             self.loaded.category_vocabulary, checkpoint_sha256='a' * 64, feature_masks=masks,
             simulator_revision=ENGINE_MECHANICS_REVISION)
         bank, live = self.documents();mine, theirs = cw.engine_tables(live, self.catalog), cw.engine_tables(live, flipped)
