@@ -772,6 +772,37 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_fails('authored', lambda fx: self.forme(fx, reader_types=('normal', '')))  # types not the forme's
         self.assert_refuses(lambda fx: self.forme(fx, forme='deoxysattack'), 'base species')
 
+    def encore(self, fx, turns=2, state='default', reader_turns=2, col=None, vols=('encore',), sim_encore='default'):
+        if state == 'default':state = {'move': 'splash', 'duration': 3}
+        if sim_encore == 'default':sim_encore = {'id': 'encore', 'move': 'splash', 'duration': 3}
+        if col is None:col = min(1.0, reader_turns / 6.0)
+        for field, value in (('encore_turns', turns), ('encore_state', state)):
+            fx.expect['facts'].append(dict(step=1, seat_observer=0, side=0, physical=0, family='encore', field=field,
+                                           value=value, citation='data/mods/gen3/moves.ts encore'))
+        for run in ('clean', 'companion'):
+            for r in ev.READERS:
+                fx.runs[run]['facts'][1]['facts'][r][0]['active'] = [
+                    dict(species_forme='snorlax', types=['normal', ''], volatiles=list(vols),
+                         encore_elapsed=reader_turns, encore_col=col, legal=[]), None]
+            for b in fx.runs[run]['boundaries']:
+                if b['case'] == WIT and b['step'] == 1:
+                    b['physical_species'] = [['snorlax', '', '', '', '', ''], [''] * 6]
+                    b['battle'] = {'sides': [{'pokemon': [{'pzIndex': 0, 'set': {'species': 'Snorlax'},
+                                                           'volatiles': ({} if sim_encore is False else {'encore': sim_encore})}]},
+                                             {'pokemon': []}]}
+
+    def test_encore_facts(self):
+        rc, v, err = self.run_eval(lambda fx: self.encore(fx))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        rc, v, err = self.run_eval(lambda fx: self.encore(fx, turns=0, state=None, reader_turns=0, vols=(), sim_encore=False))
+        self.assertEqual(rc, 0, (err, v and v['failures']))                                 # cleared Encore passes
+        self.assert_fails('authored', lambda fx: self.encore(fx, reader_turns=1))           # wrong encore_elapsed
+        self.assert_fails('authored', lambda fx: self.encore(fx, col=0.5))                  # wrong ENCORE_TURNS column
+        self.assert_fails('authored', lambda fx: self.encore(fx, vols=()))                  # turns > 0 without volatile
+        self.assert_fails('authored', lambda fx: self.encore(fx, sim_encore={'move': 'splash', 'duration': 2}))
+        self.assert_refuses(lambda fx: self.encore(fx, turns=-1), 'non-negative int')
+        self.assert_refuses(lambda fx: self.encore(fx, state={'move': 'splash'}), 'encore_state expects')
+
     def test_a1_facts_without_a1_rows_refuse(self):
         self.assert_refuses(lambda fx: fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0,
             family='attract', field='attract_source', value=-1, citation='x')), 'a1_source')

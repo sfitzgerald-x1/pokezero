@@ -235,6 +235,11 @@ A1_FIELD = ('attract', 'attract_source')
 # emitting that forme token (or any species but the base) fails. Gen 3's in-battle forme changes are Castform's only.
 FORME_FIELD = ('forme', 'types')
 FORME_BASE = {'castform': 'castform', 'castformsunny': 'castform', 'castformrainy': 'castform', 'castformsnowy': 'castform'}
+# Encore facts (family 'encore'; ENCORE_NONPP): 'encore_turns' (non-negative int, elapsed Encore turns from the
+# channel) is checked against every reader's ActiveFacts.encore_elapsed (plus encore_col == min(1, turns/6) when
+# written, and volatile 'encore' when turns > 0); 'encore_state' (None or {move, duration}) is simulator truth checked
+# against Boundary.battle sides[side].pokemon[physical].volatiles.encore from boundaries.jsonl.
+ENCORE_FIELD = ('encore_turns', 'encore_state')
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -698,6 +703,40 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                         if active.get('species_forme') != base:
                             v.fail(run.name, 'authored', f'{where}: {reader} species token {active.get("species_forme")!r}, '
                                    f'expected the base {base!r} (simulator forme {fact["value"]!r})')
+            elif field in ENCORE_FIELD:
+                if field == 'encore_turns':
+                    want = fact['value']
+                    if type(want) is not int or want < 0:
+                        raise Refuse(f'{where}: encore_turns expects a non-negative int, got {want!r}')
+                    readers = run.fact_at.get(('witness', case, step))
+                    if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
+                    for reader in READERS:
+                        active = (readers[reader][obs_seat].get('active') or [None, None])[fact['side']]
+                        if not isinstance(active, dict):v.fail(run.name, 'authored', f'{where}: {reader} has no active facts');continue
+                        got = active.get('encore_elapsed')
+                        if got != want:
+                            v.fail(run.name, 'authored', f'{where}: {reader} encore_elapsed={got!r}, expected {want!r}')
+                        col = active.get('encore_col')
+                        if col is not None and abs(float(col) - min(1.0, want / 6.0)) > 1e-6:
+                            v.fail(run.name, 'authored', f'{where}: {reader} encore_col={col!r}, expected {min(1.0, want / 6.0)!r}')
+                        if want > 0 and 'encore' not in (active.get('volatiles') or ()):
+                            v.fail(run.name, 'authored', f'{where}: {reader} has encore_elapsed={want} without volatile encore')
+                else:
+                    want = fact['value']
+                    if want is not None and not (isinstance(want, dict) and isinstance(want.get('move'), str)
+                                                 and type(want.get('duration')) is int and want['duration'] >= 0):
+                        raise Refuse(f'{where}: encore_state expects None or {{move: str, duration: int}}, got {want!r}')
+                    entry = case_battles(run, case).get(step)
+                    if entry is None:v.fail(run.name, 'authored', f'{where}: no persisted boundary at step {step}');continue
+                    mon = battle_mon(entry[0], entry[1], fact['side'], fact['physical'])
+                    if mon is None:v.fail(run.name, 'authored', f'{where}: no simulator mon at side {fact["side"]} physical {fact["physical"]}');continue
+                    raw = (mon.get('volatiles') or {}).get('encore')
+                    if want is None:
+                        if raw is not None:v.fail(run.name, 'authored', f'{where}: simulator volatiles.encore={raw!r}, expected None')
+                    else:
+                        got = None if not isinstance(raw, dict) else {'move': raw.get('move'), 'duration': raw.get('duration')}
+                        if got != {'move': want['move'], 'duration': want['duration']}:
+                            v.fail(run.name, 'authored', f'{where}: simulator volatiles.encore={got!r}, expected {want!r}')
             elif field in SIDE_FIELD:
                 readers = run.fact_at.get(('witness', case, step))
                 if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
@@ -1036,6 +1075,38 @@ def case_requests(run, case):
             if b['case'] == case:got[b['step']] = (b.get('requests'), b.get('physical_species'))
         cache[case] = got
     return cache[case]
+
+
+def case_battles(run, case):
+    """{step: (battle, physical_species)} of one case, from the run's persisted boundaries (cached per run)."""
+    cache = run.__dict__.setdefault('_battles', {})
+    if case not in cache:
+        if not run.boundaries_path.is_file():raise Refuse(f'{run.name}: simulator facts need boundaries.jsonl')
+        got = {}
+        for b in iter_jsonl(run.boundaries_path, BOUNDARY_SCHEMA, ('source', 'case', 'step')):
+            if b['case'] == case:got[b['step']] = (b.get('battle'), b.get('physical_species'))
+        cache[case] = got
+    return cache[case]
+
+
+def battle_mon(battle, physical_species, side, physical):
+    """The serialized simulator Pokemon dict at (side, stable physical index), or None if absent or ambiguous."""
+    sides = (battle or {}).get('sides') if isinstance(battle, dict) else None
+    if not isinstance(sides, list) or not (0 <= side < len(sides)):return None
+    rows = (sides[side] or {}).get('pokemon') or []
+    if not isinstance(physical_species, (list, tuple)) or side >= len(physical_species) or not (0 <= physical < len(physical_species[side])):
+        return None
+    names = [_toid(x) for x in physical_species[side]]
+    want_species = names[physical]
+    hits = []
+    for raw in rows:
+        if not isinstance(raw, dict):continue
+        sp = _toid((raw.get('set') or {}).get('species') or raw.get('species') or raw.get('details', ''))
+        if raw.get('pzIndex') is not None:
+            if int(raw['pzIndex']) == physical and sp == want_species:hits.append(raw)
+        elif sp == want_species and names.count(want_species) == 1:
+            hits.append(raw)
+    return hits[0] if len(hits) == 1 else None
 
 
 def recording_shaped(run, anchor, firing_step):
