@@ -24,7 +24,7 @@ The device Focus Punch preparation order is bound at 1123d927.
 Narrowing A adds opt-in strike callbacks while preserving the default transition at f5e0eda1.
 #2046 adds the opt-in set-posterior law hooks and settlement at 447dc073.
 """
-CURRENT_TRANSITION = '447dc07351c02613005b53f4d56fea85274cc2b9'
+CURRENT_TRANSITION = '99b4fb2b74ba1f30624a5a83684679f3c8e2ca20'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
-CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'
+CURRENT_FULL_EVENT_DEVICE = '99b4fb2b74ba1f30624a5a83684679f3c8e2ca20'
