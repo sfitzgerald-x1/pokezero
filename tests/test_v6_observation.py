@@ -139,7 +139,7 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
     def test_one_fixed_declaration_per_run(self):
         assembler = assembly().V6Assembler(catalogue())
         values = closed_values()
-        other = projector_tests.filled_declaration()
+        other = projector_tests.reopened_declaration()   # another declaration (the catalogue's STATE blocks are filled)
         with self.assertRaises(ValueError) as caught:
             assembler._assemble_unbound(values, np.ones((2, 12), bool), batch=2, declaration=other)
         message = str(caught.exception)
@@ -156,11 +156,16 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, assembly().OTHER_DECLARATION, swapped._assemble_unbound, {}, batch=2)
 
     def test_open_facts_and_unknown_keys(self):
-        assembler = assembly().V6Assembler(catalogue())
-        for fact in sorted(ref.open_facts()):
+        # Every catalogue STATE block is closed; the refusal is shown on a declaration that reopens the duration blocks.
+        self.assertEqual(ref.open_facts(), frozenset())
+        reopened = projector_tests.reopened_declaration()
+        self.assertEqual(len(ref.open_facts(reopened)), 7)
+        refusing = assembly().V6Assembler(reopened)
+        for fact in sorted(ref.open_facts(reopened)):
             value = projector_tests.VALUES[fact]
-            self.assertRefuses(ValueError, ref.OPEN_REFUSAL, assembler._assemble_unbound, {fact: value}, np.ones((2, 12), bool),
+            self.assertRefuses(ValueError, ref.OPEN_REFUSAL, refusing._assemble_unbound, {fact: value}, np.ones((2, 12), bool),
                                batch=2)
+        assembler = assembly().V6Assembler(catalogue())
         prepared, _ = self.built(assembler._prepare_unbound_facts, {'toxic_stage': np.zeros(2, np.float64),
                                                                     'self_reflect_turns': [1, 2]}, batch=2)
         self.assertEqual(sorted(prepared), ['self_reflect_turns'])   # an unknown key is dropped, never converted
@@ -186,10 +191,10 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         self.built(assembler._assemble_unbound, screens, np.ones((2, 12), bool), batch=2)   # control
 
     def test_the_optional_declaration_is_revalidated_before_its_digest_is_compared(self):
-        """A filled declaration whose cached digest is forced to the catalogue's: refused by the contract, never
+        """Another declaration whose cached digest is forced to the catalogue's: refused by the contract, never
         compared as if it were the catalogue."""
         assembler = assembly().V6Assembler(catalogue())
-        forged = projector_tests.filled_declaration()
+        forged = projector_tests.reopened_declaration()
         object.__setattr__(forged, '_v6_digest', catalogue().v6_digest)
         self.assertEqual(forged.v6_digest, catalogue().v6_digest)
         for call in (lambda: assembler._assemble_unbound({}, batch=2, declaration=forged),
