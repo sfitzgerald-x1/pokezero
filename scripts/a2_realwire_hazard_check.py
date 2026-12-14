@@ -128,9 +128,7 @@ def main(run):
                 if seen_hidden and len(hidden_seen) < 12:
                     hidden_seen.append(dict(case=case, step=step, seat=seat, observer=me, opponent_side=them,
                                             members=[dict(species=h, publicly_seen=True, levitate_revealed=False,
-                                                          server_ability='levitate',
-                                                          physical=[toid(p['set']['species']) for p in
-                                                                    battle['sides'][opp]['pokemon']].index(h))
+                                                          server_ability='levitate')
                                                      for h in seen_hidden],
                                             layers=layers_of(battle, opp), w=r['w'], p=r['p']))
                 if hidden:
