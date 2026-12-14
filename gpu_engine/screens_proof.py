@@ -424,7 +424,7 @@ class Run:
         for i, case in enumerate(cases):
             diffs = ep.compare_lane(ep.lane_view(arrays, i), started['snapshots'][i], vocab, mask=mask[i],
                                     destiny_bond=eng.destiny_bond)
-            rec = dict(case_id=case['case_id'], status=None, live=True, steps=0, diffs=None, coverage=Counter(),
+            rec = dict(case_id=case['case_id'], status=None, live=True, ended=False, steps=0, diffs=None, coverage=Counter(),
                        snapshot=started['snapshots'][i], fold=Coverage.new_fold(), last=None, b2_steps=0, device_steps=0,
                        public_diffs=None, log=[], inert=Counter())
             if initial_random:rec.update(status='UNRESOLVED_INITIAL_CHANCE', live=False, unresolved=initial_random[:3])
@@ -507,8 +507,8 @@ class Run:
                     from gpu_engine import observation_ext_screens as block
                     for owner in range(2):
                         if self.b2.refused[2 * i + owner] is None:
-                            a = block._block(np.asarray(b2_turns[2 * i + owner])[None], np.asarray([owner])).values
-                            b = block._block(np.asarray(carry[i])[None], np.asarray([owner])).values
+                            a = block.checked(block._block(np.asarray(b2_turns[2 * i + owner])[None], np.asarray([owner]))).values
+                            b = block.checked(block._block(np.asarray(carry[i])[None], np.asarray([owner]))).values
                             if not np.array_equal(np.asarray(a), np.asarray(b)):
                                 public.append(dict(field=f'block:{owner}', b2=np.asarray(a).tolist(), device=np.asarray(b).tolist()))
                 if self.args.device:
@@ -525,7 +525,7 @@ class Run:
                 if mover:first_movers.add(mover)
                 screen_events.add(tuple(l for l in r['lines'] if l.startswith(('|-sidestart|', '|-sideend|'))))
                 rec['snapshot'] = r['snapshot']
-                if r['snapshot']['ended'] or bool(arrays['done'][i]):rec['live'] = False
+                if r['snapshot']['ended'] or bool(arrays['done'][i]):rec.update(live=False, ended=True)
             if self.args.device and len(first_movers) > 1:self.mixed_order_steps += 1
             if self.args.device and len(screen_events) > 1:self.mixed_screen_steps += 1
         for rec in records:
@@ -562,13 +562,25 @@ def tie_ok(rows):
     return same and reversed_
 
 
+def _random_leg_complete(v):
+    """One scenario's random leg compared what it claims (pure): every requested lane ran and is EXACT, the step budget is
+    positive, every lane compared at least one transition, and a lane that stopped short of the budget is accounted as a
+    finished battle (ended_early). A summary without these counts is incomplete."""
+    lane_steps, budget = v.get('lane_steps'), v.get('budget')
+    if type(budget) is not int or budget < 1 or type(lane_steps) is not list or len(lane_steps) != v['requested']:return False
+    if v['lanes'] != v['requested'] or v['statuses'] != {'EXACT': v['requested']}:return False
+    if any(type(n) is not int or n < 1 or n > budget for n in lane_steps):return False
+    return sum(1 for n in lane_steps if n < budget) == v.get('ended_early')
+
+
 def overall(summary, *, full, device):
     """The run's verdict from its scenario and random results (pure; tests/test_gpu_engine_screens_proof.py).
 
     PROVEN only for a full run (every scenario, every requested random lane) in which every scenario is PROVEN, every
     requested random lane is EXACT with no reader disagreement, and, for a device run, at least one compared step had
     lanes in different actor order and one had lanes with different screen events. A mismatch or a reader disagreement
-    anywhere is FAILED; any other non-EXACT lane (scripted or random, including a random lane not run), or a device run
+    anywhere is FAILED; any other non-EXACT lane (scripted or random, including a random lane not run, a non-positive step
+    budget, a random lane with no compared transition, or one that stopped early without a finished battle), or a device run
     without the varied-lane steps, is HARNESS_GAP; every lane exact but a named rule not exercised is THIN. A partial
     run (a selection, or scripted only) is at best DIAGNOSTIC_PASS, never PROVEN."""
     scenarios, random_ = summary['scenarios'], summary['random']
@@ -576,7 +588,7 @@ def overall(summary, *, full, device):
     random_failed = any(v['statuses'].get('MISMATCH', 0) or v['statuses'].get('INITIAL_MISMATCH', 0)
                         or v['counts'].get('weaken_disagreement', 0) for v in random_.values())
     if random_failed or any(s['verdict'] == 'FAILED' for s in scenarios.values()):return 'FAILED'
-    random_complete = all(v['lanes'] == v['requested'] and v['statuses'] == {'EXACT': v['requested']} for v in random_.values())
+    random_complete = all(_random_leg_complete(v) for v in random_.values())
     order_ok = not device or (summary.get('device_mixed_order_steps', 0) >= 1 and summary.get('device_mixed_screen_steps', 0) >= 1)
     if any(s['verdict'] == 'HARNESS_GAP' for s in scenarios.values()) or not random_complete or not order_ok:
         return 'HARNESS_GAP'
@@ -610,6 +622,9 @@ def check_args(args):
         raise SystemExit('screens_proof: --device needs --b2 (the observation block is compared between B2 and the device)')
     if not args.scripted_only and args.random_lanes > args.lanes:
         raise SystemExit('screens_proof: --random-lanes may not exceed --lanes (every requested random lane must run)')
+    if not args.scripted_only and args.random_lanes > 0 and args.random_steps < 1:
+        raise SystemExit('screens_proof: --random-steps must be positive when random lanes are requested (a zero-step random '
+                         'leg compares no transition)')
     return args.only is None and not args.scripted_only and args.random_lanes > 0
 
 
@@ -657,7 +672,9 @@ def run(args):
                 statuses = Counter(x['status'] for x in recs);counts = Counter()
                 for x in recs:counts.update(x['coverage'])
                 summary['random'][spec['name']] = dict(statuses=dict(statuses), counts=dict(counts),
-                    requested=args.random_lanes, lanes=len(recs),
+                    requested=args.random_lanes, lanes=len(recs), budget=args.random_steps,
+                    lane_steps=[x['steps'] for x in recs],
+                    ended_early=sum(1 for x in recs if x['ended'] and x['steps'] < args.random_steps),
                     steps=sum(x['steps'] for x in recs), seconds=round(time.time() - t, 1),
                     first_mismatch=next((x['diffs'] for x in recs if x['status'] == 'MISMATCH'), None))
                 (out / f"random_{spec['name']}.json").write_text(json.dumps(dict(summary['random'][spec['name']],

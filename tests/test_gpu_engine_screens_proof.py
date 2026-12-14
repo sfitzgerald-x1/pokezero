@@ -190,9 +190,11 @@ class CoverageTests(unittest.TestCase):
 class VerdictTests(unittest.TestCase):
     """Negative verdicts: a run is PROVEN only when it means it."""
 
-    def summary(self, scen='PROVEN', random_statuses=None, counts=None, requested=2, lanes=2, **extra):
+    def summary(self, scen='PROVEN', random_statuses=None, counts=None, requested=2, lanes=2, lane_steps=None, budget=24,
+                ended_early=0, **extra):
         rnd = dict(statuses=random_statuses if random_statuses is not None else {'EXACT': requested},
-                   counts=counts or {}, requested=requested, lanes=lanes)
+                   counts=counts or {}, requested=requested, lanes=lanes, budget=budget,
+                   lane_steps=lane_steps if lane_steps is not None else [budget] * requested, ended_early=ended_early)
         return dict(dict(scenarios={'a': dict(verdict=scen)}, random={'a': rnd}), **extra)
 
     def test_full_exact_run_is_proven_and_a_partial_one_only_diagnostic(self):
@@ -209,6 +211,18 @@ class VerdictTests(unittest.TestCase):
                                                device=False), 'HARNESS_GAP')
         self.assertEqual(screens_proof.overall(self.summary(counts={'weaken_disagreement': 1}), full=True,
                                                device=False), 'FAILED')
+
+    def test_a_random_leg_without_compared_transitions_is_never_proven(self):
+        gap = lambda **kw:screens_proof.overall(self.summary(**kw), full=True, device=False)
+        self.assertEqual(gap(budget=0, lane_steps=[0, 0]), 'HARNESS_GAP')            # --random-steps 0
+        self.assertEqual(gap(budget=-1, lane_steps=[0, 0]), 'HARNESS_GAP')
+        self.assertEqual(gap(lane_steps=[0, 24]), 'HARNESS_GAP')                     # one lane compared nothing
+        self.assertEqual(gap(lane_steps=[7, 24]), 'HARNESS_GAP')                     # stopped early, not accounted
+        self.assertEqual(gap(lane_steps=[7, 24], ended_early=1), 'PROVEN')           # a finished battle, accounted
+        self.assertEqual(gap(lane_steps=[25, 24]), 'HARNESS_GAP')                    # more than the budget
+        self.assertEqual(gap(lane_steps=[24]), 'HARNESS_GAP')                        # a lane missing from the counts
+        bare = self.summary();del bare['random']['a']['lane_steps']
+        self.assertEqual(screens_proof.overall(bare, full=True, device=False), 'HARNESS_GAP')
 
     def test_scenario_verdicts_carry_through(self):
         self.assertEqual(screens_proof.overall(self.summary(scen='FAILED'), full=True, device=False), 'FAILED')
@@ -249,12 +263,13 @@ class VerdictTests(unittest.TestCase):
 
     def test_bad_selections_and_device_without_b2_are_refused(self):
         import argparse
-        base = dict(only=None, device=False, b2=False, scripted_only=False, random_lanes=16, lanes=16)
+        base = dict(only=None, device=False, b2=False, scripted_only=False, random_lanes=16, lanes=16, random_steps=24)
         ns = lambda **kw:argparse.Namespace(**dict(base, **kw))
         self.assertTrue(screens_proof.check_args(ns()))
         self.assertFalse(screens_proof.check_args(ns(only=['screens_core'])))
         self.assertFalse(screens_proof.check_args(ns(scripted_only=True)))
-        for bad in (ns(only=[]), ns(only=['screens_cor_typo']), ns(device=True), ns(random_lanes=32)):
+        for bad in (ns(only=[]), ns(only=['screens_cor_typo']), ns(device=True), ns(random_lanes=32), ns(random_steps=0),
+                    ns(random_steps=-3)):
             with self.assertRaises(SystemExit):screens_proof.check_args(bad)
         self.assertTrue(screens_proof.check_args(ns(device=True, b2=True)))
         with self.assertRaises(SystemExit):
@@ -295,6 +310,26 @@ class FieldExtensionTests(unittest.TestCase):
         apply('|-sideend|p1: p1|Reflect');apply('|upkeep')
         self.assertEqual(np.asarray(state.screen_turns)[0].tolist(), [[0, 0], [0, 3]])
 
+    def test_no_replaceable_duration_under_the_screen_binding(self):
+        on = self.catalog(True);t = on.device
+        # The extended tables carry the original fields only: no duration operand a caller could swap under the binding.
+        self.assertEqual(public_field.ScreenFieldTables._fields, public_field.FieldTables._fields)
+        with self.assertRaises(ValueError):t._replace(screens=jnp.asarray(4, jnp.int32))
+        state = public_field.initialize(1, t)
+        state, ok = public_field.apply(state, t, operation=public_field.LIGHT_SCREEN, side=1, value=1, producer_binding=t.binding)
+        self.assertTrue(bool(ok[0]))
+        self.assertEqual(np.asarray(state.screen_turns)[0].tolist(), [[0, 0], [0, public_field.SCREEN_DURATION]])
+        self.assertEqual(public_field.SCREEN_DURATION, 5)
+
+    def test_the_extension_needs_the_extended_types_not_just_the_binding(self):
+        on = self.catalog(True);t = on.device;state = public_field.initialize(1, t)
+        plain = public_field.FieldTables(*t)          # the same arrays and binding, the original table type
+        _, ok = public_field.apply(state, plain, operation=public_field.REFLECT, side=0, value=1, producer_binding=t.binding)
+        self.assertFalse(bool(ok[0]))
+        plain_state = public_field.FieldState(*state[:-1])
+        _, ok = public_field.apply(plain_state, t, operation=public_field.REFLECT, side=0, value=1, producer_binding=t.binding)
+        self.assertFalse(bool(ok[0]))
+
     def test_a_fold_without_the_leaf_refuses_screen_operations(self):
         off = self.catalog(False);state = public_field.initialize(1, off.device)
         _, ok = public_field.apply(state, off.device, operation=public_field.REFLECT, side=0, value=1,
@@ -324,7 +359,8 @@ class ObservationExtensionTests(unittest.TestCase):
         from gpu_engine import observation_ext_screens as ext
         turns = jnp.asarray([[[4, 0], [0, 2]], [[4, 0], [0, 2]]], jnp.int32)
         block = ext.from_b2(SimpleNamespace(screen_turns=turns), jnp.asarray([0, 1]))
-        self.assertEqual(block.schema, ext.SCHEMA)
+        self.assertIs(ext.checked(block), block)
+        self.assertEqual(type(block).SCHEMA, ext.SCHEMA)
         values = np.asarray(block.values)
         self.assertEqual(values.shape, (2, 29, 8))
         self.assertFalse(values[:, 1:].any())
@@ -338,6 +374,18 @@ class ObservationExtensionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no side-screen timers'):
             ext.from_device(SimpleNamespace(side_screens=None), jnp.asarray([0]))
         self.assertFalse(ext.ENABLED_BY_DEFAULT)
+
+    def test_a_block_is_admitted_only_as_itself(self):
+        from gpu_engine import observation_ext_screens as ext
+        good = ext._block(jnp.zeros((1, 2, 2), jnp.int32), jnp.asarray([0]))
+        self.assertEqual(ext.ScreenBlock._fields, ('values',))      # the schema is the class's, not a settable field
+        class Sub(ext.ScreenBlock):
+            pass
+        bad = (tuple(good), Sub(good.values), tuple.__new__(ext.ScreenBlock, (good.values, 'extra')),
+               ext.ScreenBlock(good.values.astype(jnp.int32)), ext.ScreenBlock(good.values[:, :28]))
+        for b in bad:
+            with self.subTest(b=type(b).__name__):
+                with self.assertRaises(ValueError):ext.checked(b)
 
     def test_nothing_that_builds_checks_or_trains_on_v5_reads_the_block(self):
         from pathlib import Path

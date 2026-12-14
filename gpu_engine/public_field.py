@@ -44,13 +44,14 @@ class FieldTables(NamedTuple):
 
 
 class ScreenFieldTables(NamedTuple):
-    """FieldTables plus the screen extension (its own type, so the original tables and their pytree are unchanged)."""
+    """FieldTables of a catalog compiled with the screen extension (its own type, so the original tables and their pytree
+    are unchanged). It carries no duration operand: a start always writes the registered SCREEN_DURATION, the constant
+    the catalog's binding was computed over, so no caller-replaceable field can change the law under the same binding."""
     weather_category: jax.Array
     request_category: jax.Array
     field_category: jax.Array
     vocabulary_binding: jax.Array
     binding: jax.Array
-    screens: jax.Array   # the screen duration
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ class FieldCatalog:
 
     @property
     def screens(self):
-        return isinstance(self.device, ScreenFieldTables)
+        return type(self.device) is ScreenFieldTables
 
 
 def compile_field(vocabulary, *, weather_names=(), screens=False):
@@ -81,7 +82,7 @@ def compile_field(vocabulary, *, weather_names=(), screens=False):
     binding = jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32))
     return FieldCatalog(names, MappingProxyType({n:i for i,n in enumerate(names)}),
         ScreenFieldTables(jnp.asarray(weather,jnp.int32),jnp.asarray(requests,jnp.int32),
-                    jnp.asarray(field,jnp.int32),vb,binding,jnp.asarray(SCREEN_DURATION,jnp.int32)) if screens else
+                    jnp.asarray(field,jnp.int32),vb,binding) if screens else
         FieldTables(jnp.asarray(weather,jnp.int32),jnp.asarray(requests,jnp.int32),
                     jnp.asarray(field,jnp.int32),vb,binding))
 
@@ -115,7 +116,7 @@ def initialize(batch, tables):
     z = jnp.zeros(batch,jnp.int32)
     fields = (jnp.broadcast_to(tables.binding,(batch,8)),z,z,jnp.zeros(batch,bool),
         jnp.zeros(batch,bool),z,jnp.zeros((batch,2),jnp.int32),jnp.full((batch,2),-1,jnp.int32))
-    if getattr(tables,'screens',None) is not None:
+    if type(tables) is ScreenFieldTables:
         return ScreenFieldState(*fields,jnp.zeros((batch,2,2),jnp.int32))
     return FieldState(*fields)
 
@@ -151,7 +152,9 @@ def apply(state, tables, *, operation, side=-1, value=0, upkeep=False, from_abil
     ok = jnp.all(state.binding==tables.binding,axis=-1)&jnp.all(producer_binding==tables.binding)
     weather = operation==WEATHER
     turn = operation==TURN
-    screens = getattr(state,'screen_turns',None) is not None and getattr(tables,'screens',None) is not None
+    # The extension acts only for the extended state AND the extended tables (types by identity); the binding check above
+    # ties the state to these tables, and an enabled catalog's binding covers SCREEN_DURATION (compile_field).
+    screens = type(state) is ScreenFieldState and type(tables) is ScreenFieldTables
     targeted = (operation==SPIKES)|(operation==WISH)
     if screens:
         screen = (operation==REFLECT)|(operation==LIGHT_SCREEN)
@@ -182,7 +185,7 @@ def apply(state, tables, *, operation, side=-1, value=0, upkeep=False, from_abil
     wish = jnp.where(value==0,-1,jnp.where(arm,state.turn,wish_old))
     if screens:
         turns=state.screen_turns
-        set_value=jnp.broadcast_to(jnp.where(value==1,tables.screens,0),(batch,))
+        set_value=jnp.broadcast_to(jnp.where(value==1,jnp.int32(SCREEN_DURATION),jnp.int32(0)),(batch,))
         hit=(use&screen)[:,None,None]&(jnp.arange(2)[None,:,None]==screen_seat[:,None,None])&(jnp.arange(2)[None,None,:]==column[:,None,None])
         turns=jnp.where(hit,set_value[:,None,None],turns)
         tick=(use&(operation==SCREEN_UPKEEP))[:,None,None]&(turns>0)

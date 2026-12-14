@@ -32,8 +32,23 @@ ENABLED_BY_DEFAULT = False
 
 
 class ScreenBlock(NamedTuple):
-    schema: str          # SCHEMA, a static string: a block is never mistaken for a v5 field patch
+    """The block: one field, its values. The schema is the class's, not a field a caller could set (SCHEMA below); a
+    reader admits a block only through ``checked``."""
     values: jax.Array    # [B,29,8] float32 in COLUMNS order, non-zero only on the field token
+
+
+ScreenBlock.SCHEMA = SCHEMA
+
+
+def checked(block):
+    """The block, admitted: exactly a ScreenBlock (no subclass, no plain tuple, no extra element) holding a float32
+    [B, 29, 8] array. Anything else refuses."""
+    if type(block) is not ScreenBlock or len(block) != len(ScreenBlock._fields):
+        raise ValueError('a side-screen observation block is required')
+    values = block.values
+    if getattr(values, 'ndim', None) != 3 or tuple(values.shape[1:]) != (TOKENS, len(COLUMNS)) or values.dtype != jnp.float32:
+        raise ValueError('a side-screen block holds float32 [B, 29, 8] values')
+    return block
 
 
 def _block(turns, observer_sides):
@@ -47,7 +62,7 @@ def _block(turns, observer_sides):
     field = jnp.concatenate((own, zero, opp, zero), axis=-1).astype(jnp.float32) / jnp.asarray(DIVISORS, jnp.float32)
     field = jnp.where(((observer == 0) | (observer == 1))[:, None], field, 0.0)
     values = jnp.zeros((turns.shape[0], TOKENS, len(COLUMNS)), jnp.float32).at[:, FIELD_TOKEN].set(field)
-    return ScreenBlock(SCHEMA, values)
+    return ScreenBlock(values)
 
 
 def from_b2(field_state, observer_sides):
