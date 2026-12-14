@@ -177,16 +177,22 @@ class DeclaredInitializerTests(unittest.TestCase):
                     expected_checkpoint_sha256=result['checkpoint_sha256'],
                     expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
                     expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
-                    expected_set_source=DEC, expected_mechanics_revision=REV, **calculator)
+                    expected_set_source=DEC, expected_mechanics_revision=REV,
+                    expected_set_posterior_law=plan.set_posterior_law, **calculator)
 
     # -- (b) the fused learner's round-0 actor load -----------------------------------------------------------------
     def test_the_round_zero_actor_load_accepts_the_declared_initializer(self):
-        """The exact call the fused fresh start makes (v2_fused.load_actor on the iteration -1 snapshot)."""
+        """The exact call the fused fresh start makes: v2_fused.load_actor on the iteration -1 snapshot, with the
+        reference run's provenance (v2_fused.run_provenance) under the 'first' role when the plan commits a calculator."""
         from gpu_engine import v2_fused
         for name in ('declared', 'calculator'):
             self.result(name); out = self.root / f'build-{name}'
             with self.subTest(plan=name), self.patched():
-                params = v2_fused.load_actor(self.plan(name), self.first_snapshot(out), out)
+                plan = self.plan(name); first = self.first_snapshot(out)
+                provenance = v2_fused.run_provenance(plan, reference_run=out, first=first)
+                proof = {} if provenance is None else dict(provenance=provenance, loads=frozenset({'first'}))
+                self.assertEqual(provenance is None, plan.v5_calc_sha256 is None)
+                params = v2_fused.load_actor(plan, first, out, **proof)
                 self.assertTrue(params)
 
     def test_the_round_zero_actor_load_refuses_an_undeclared_initializer_naming_both(self):
@@ -298,7 +304,7 @@ class DeclaredInitializerTests(unittest.TestCase):
         plan = self.plan('calculator')
         expectations = v2_fused._run_expectations(plan)
         self.assertEqual(expectations, dict(expected_set_source=DEC, expected_mechanics_revision=REV,
-                                            expected_v5_calc_sha256=CALC))
+                                            expected_v5_calc_sha256=CALC, expected_set_posterior_law=None))
         first = self.first_snapshot(out)
         _, proof = encoding.original_initializer(out, first)
         with self.patched(), self.assertRaises(ValueError) as caught:
@@ -318,7 +324,8 @@ class DeclaredInitializerTests(unittest.TestCase):
                 expected_checkpoint_sha256=result['checkpoint_sha256'],
                 expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
                 expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
-                expected_set_source=DEC, expected_mechanics_revision=REV, expected_v5_calc_sha256=CALC)
+                expected_set_source=DEC, expected_mechanics_revision=REV, expected_v5_calc_sha256=CALC,
+                expected_set_posterior_law=plan.set_posterior_law)
         self.assertIn('the run commits a calculator but the artifact carries none', str(caught.exception))
 
     def test_the_initializer_checkpoint_snapshotted_at_another_iteration_gets_no_proof(self):
@@ -331,15 +338,16 @@ class DeclaredInitializerTests(unittest.TestCase):
         out = self.root / 'snapshot-elsewhere'   # a copy, so the shared build is never written to
         shutil.copytree(self.root / 'build-calculator', out)
         first = self.first_snapshot(out)
-        store = run.Store(out, plan, resume=True)
         record = dict(iteration=-1, path=first.checkpoint, sha256=first.checkpoint_sha256)
-        with self.patched(), self.assertRaises(ValueError) as caught:
-            store.snapshot(record, iteration=0)
-        self.assertIn('the run commits a calculator but the artifact carries none', str(caught.exception))
-        with self.patched(), self.assertRaises(ValueError) as caught:
-            layer_provenance.of_initializer_checkpoint(out, dict(record, iteration=0),
-                                                       expected_declaration_sha256=run._sha(plan.manifest()))
-        self.assertIn('the checkpoint record is the iteration -1 CHECKPOINT dict', str(caught.exception))
+        with self.patched():
+            store = run.Store(out, plan, resume=True)
+            with self.assertRaises(ValueError) as caught:
+                store.snapshot(record, iteration=0)
+            self.assertIn('the run commits a calculator but the artifact carries none', str(caught.exception))
+            with self.assertRaises(ValueError) as caught:
+                layer_provenance.of_initializer_checkpoint(out, dict(record, iteration=0),
+                                                           expected_declaration_sha256=run._sha(plan.manifest()))
+            self.assertIn('the checkpoint record is the iteration -1 CHECKPOINT dict', str(caught.exception))
 
 
 if __name__ == '__main__':
