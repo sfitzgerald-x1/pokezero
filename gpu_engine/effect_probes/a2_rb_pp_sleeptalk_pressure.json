@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
- "move": "a2_legal_sleeptalk_plain",
- "note": "Legal Sleep Talk caller witness without Pressure. Swampert's Hydro Pump into Vaporeon (Water Absorb, no Pressure) pays 1 PP a use (8 with PP Ups -> 0, turns 1-8) while Vaporeon alternates Ice Beam and Wish; Swampert Rests on turn 9 (after Ice Beam). Sleep Talk on turn 10 picks Hydro Pump at 0 PP (cant nopp: CALLER_SLEEPTALK_ZERO_PP), on turn 11 picks Earthquake into Vaporeon (a foe-targeted call: CALLER_SLEEPTALK_FOE_CALL; Sleep Talk pays 1, the call nothing). Awake on turn 12, Swampert Rests again (below full after Ice Beam) and on turn 13 Sleep Talk picks Rest (CALLER_SLEEPTALK_NONFOE_CALL). Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in randbat_variants), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
+ "move": "a2_rb_pp_sleeptalk_pressure",
+ "note": "Legal Sleep Talk caller witness against Pressure. Swampert's Hydro Pump into Suicune (Pressure) pays 2 PP a use (8 with PP Ups -> 6 -> 4 -> 2 -> 0, turns 1-4; data/mods/gen3/scripts.ts:196-209); Swampert Rests on turn 5 (Suicune's Surfs on turns 1 and 4 leave it below full). Asleep, Sleep Talk on turn 6 picks Hydro Pump at 0 PP (cant nopp: CALLER_SLEEPTALK_ZERO_PP, from the complete visible history of its four uses) and on turn 7 picks Rest, a self-targeted call (CALLER_SLEEPTALK_NONFOE_CALL): each Sleep Talk pays its own 1 PP and no Pressure. Suicune otherwise uses Calm Mind. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in randbat_variants), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
  "teams": [
   [
    {
@@ -175,15 +175,15 @@
   ],
   [
    {
-    "species": "Vaporeon",
-    "level": 79,
-    "ability": "Water Absorb",
+    "species": "Suicune",
+    "level": 74,
+    "ability": "Pressure",
     "item": "Leftovers",
     "moves": [
-     "icebeam",
-     "protect",
-     "surf",
-     "wish"
+     "calmmind",
+     "rest",
+     "sleeptalk",
+     "surf"
     ],
     "evs": {
      "hp": 85,
@@ -347,27 +347,11 @@
  "script": [
   [
    "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
    "move 4"
   ],
   [
    "move 2",
    "move 1"
-  ],
-  [
-   "move 2",
-   "move 4"
-  ],
-  [
-   "move 2",
-   "move 1"
-  ],
-  [
-   "move 2",
-   "move 4"
   ],
   [
    "move 2",
@@ -383,19 +367,15 @@
   ],
   [
    "move 4",
-   "move 4"
+   "move 1"
   ],
   [
    "move 4",
    "move 1"
   ],
   [
-   "move 3",
+   "move 1",
    "move 1"
-  ],
-  [
-   "move 4",
-   "move 4"
   ]
  ],
  "axes": [],
@@ -403,13 +383,10 @@
   "sleep_talk.0": 0
  },
  "tape_steps": {
-  "9": {
+  "5": {
    "sleep_talk.0": 1
   },
-  "10": {
-   "sleep_talk.0": 0
-  },
-  "12": {
+  "6": {
    "sleep_talk.0": 2
   }
  },
@@ -419,15 +396,19 @@
  "a2_guard_keys": [
   {
    "branch": "CALLER_SLEEPTALK_ZERO_PP",
-   "context": "plain"
-  },
-  {
-   "branch": "CALLER_SLEEPTALK_FOE_CALL",
-   "context": "plain"
+   "context": "pressure",
+   "firing_step": 6,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
   },
   {
    "branch": "CALLER_SLEEPTALK_NONFOE_CALL",
-   "context": "plain"
+   "context": "pressure",
+   "firing_step": 7,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
   }
  ],
  "a2_semantic_keys": [],
@@ -441,16 +422,12 @@
    "snorlax-2-variant-4"
   ],
   [
-   "vaporeon-1-variant-1",
+   "suicune-1-variant-1",
    "blissey-1-variant-5",
    "metagross-2-variant-4",
    "machamp-1-variant-2",
    "claydol-1-variant-5",
    "heracross-1-variant-1"
   ]
- ],
- "a2_status": {
-  "legality": "held receipt 20261214T193022Z (tree 79573f9dc425), checker f8076ba1",
-  "simulator_exact": "held receipt 20261214T193022Z (tree 79573f9dc425), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
- }
+ ]
 }
