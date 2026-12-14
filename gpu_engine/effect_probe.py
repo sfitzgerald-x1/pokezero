@@ -700,7 +700,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('scenarios', nargs='+', help='scenario JSON files')
     parser.add_argument('--team-pool', required=True, help='pool .npz whose metadata defines the vocabulary and tables')
-    parser.add_argument('--expected-pool-sha', default=None)
+    parser.add_argument('--expected-pool-sha', required=True, help='sha256 of --team-pool; the pool is refused when it differs')
     parser.add_argument('--showdown-root', required=True)
     parser.add_argument('--node', default='node')
     parser.add_argument('--out', required=True, help='output directory (must not exist)')

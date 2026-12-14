@@ -356,7 +356,7 @@ CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})
 CAUSE_ID_SET = frozenset(CAUSE_IDS)
 
 RECEIPT_KEYS = frozenset((
-    'schema', 'source_commit', 'source_sha256', 'showdown_commit', 'pool_sha256',
+    'schema', 'source_commit', 'source_commit_verified', 'source_sha256', 'showdown_commit', 'pool_sha256',
     'format_id', 'protocol_completed', 'truncated', 'roster', 'pairs_expected',
     'pairs_completed', 'matched', 'mismatches', 'status_counts', 'causes',
     'equal_speed_order_counts', 'unreachable_causes', 'additional_directed_checks',
@@ -846,6 +846,8 @@ def _validate_evidence(data, *, expected_pairs, registered_range, source):
                          ('showdown_commit', (40, 64)), ('pool_sha256', (64,))):
         if not exact_hex(data[key], lengths):
             raise Refused(f'{source}: {key} must be a canonical lowercase hex digest')
+    if not exact_bool(data['source_commit_verified']):
+        raise Refused(f'{source}: source_commit_verified must be exact bool')
     if not nonempty_str(data['format_id'], stripped=True):
         raise Refused(f'{source}: format_id must be a non-empty stripped string')
     if not exact_bool(data['protocol_completed']) or not data['protocol_completed']:
@@ -1179,6 +1181,7 @@ def make_receipt(
     *,
     source_commit,
     source_sha256,
+    source_commit_verified=False,
     showdown_commit,
     pool_sha256,
     format_id,
@@ -1196,7 +1199,10 @@ def make_receipt(
     registered_range=None,
 ):
     """Build a closed pokezero.pin_gate_receipt.v3 receipt. Its form check (always non-qualifying) is derived here
-    from the evidence; no caller supplies it. The finished receipt is form-checked as any reader would."""
+    from the evidence; no caller supplies it. The finished receipt is form-checked as any reader would.
+
+    source_commit_verified is True only when the writer read source_commit from a git checkout; otherwise
+    source_commit is a claim, not verified, and the run's identity is source_sha256 (the source-file hashes)."""
     sc = dict(status_counts)
     matched = sum(v for k, v in sc.items() if exact_nonneg_int(v) and is_matched_status(k))
     mismatches = sum(v for k, v in sc.items() if exact_nonneg_int(v) and not is_matched_status(k))
@@ -1228,6 +1234,7 @@ def make_receipt(
     receipt = dict(
         schema=SCHEMA,
         source_commit=source_commit,
+        source_commit_verified=source_commit_verified,
         source_sha256=source_sha256,
         showdown_commit=showdown_commit,
         pool_sha256=pool_sha256,

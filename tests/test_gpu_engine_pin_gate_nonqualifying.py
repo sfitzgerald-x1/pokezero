@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -161,7 +164,8 @@ GATE_SURFACE = {
 GATE_OTHER = {
     'toid', 'sha256_file', 'source_file_hashes', 'combine_source_hashes', 'is_matched_status', 'empty_trigger_counts',
     'empty_order_counts', 'detect_initial_triggers', 'new_game_tracker_state', 'detect_step_triggers',
-    'attribute_mismatch', 'GameStepObserver', 'ShowdownRevisionMismatch', 'run_grudge_census', 'run_random_play',
+    'attribute_mismatch', 'GameStepObserver', 'ShowdownRevisionMismatch', 'SourceCommitMismatch',
+    'source_commit_identity', 'run_grudge_census', 'run_random_play',
     'discover_directed_scenarios', 'directed_case_divergences', 'reconcile_directed_counts', 'run_directed_scenarios',
     'state_digest', 'legal_map_digest', 'chance_roles', 'detect_directed_case_triggers',
 }
@@ -292,27 +296,51 @@ class NonQualifyingGateTests(unittest.TestCase):
         self.assertEqual(closed['form_check']['findings'], [])
         self.assertIs(closed['form_check']['qualifying'], False)
 
-    def _run_main(self, random_play, directed):
+    @contextlib.contextmanager
+    def _cli(self, random_play, directed, *, head=pgr.SHOWDOWN_REVISION, source=('a' * 40, True)):
+        """A gate command line over fake runners; yields run(extra_args) -> (exit status, outputs, stdout)."""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             showdown = td / 'showdown'
             (showdown / '.git').mkdir(parents=True)
-            (showdown / '.git/HEAD').write_text(pgr.SHOWDOWN_REVISION + '\n')
+            (showdown / '.git/HEAD').write_text(head + '\n')
             pool = td / 'pool.npz'
             pool.write_bytes(b'pool')
             out = td / 'out'
-            stdout = io.StringIO()
-            with patch.object(gate, 'run_random_play', return_value=random_play), \
-                    patch.object(gate, 'run_directed_scenarios', return_value=directed), \
-                    patch.object(gate, '_resolve_source_commit', return_value='a' * 40), \
-                    contextlib.redirect_stdout(stdout):
-                with self.assertRaises(SystemExit) as exited:
-                    gate.main(['--team-pool', str(pool), '--showdown-root', str(showdown), '--out', str(out),
-                               '--grudge-census', str(gate.DEFAULT_GRUDGE_CENSUS)])
-            written = json.loads((out / 'pin_gate_receipt.json').read_text(encoding='utf-8'))
-            markdown = (out / 'pin_gate_receipt.md').read_text(encoding='utf-8')
-            detail = json.loads((out / 'pin_gate_detail.json').read_text(encoding='utf-8'))
-        return exited.exception.code, written, markdown, detail, stdout.getvalue()
+            base = ['--team-pool', str(pool), '--showdown-root', str(showdown), '--out', str(out),
+                    '--grudge-census', str(gate.DEFAULT_GRUDGE_CENSUS),
+                    '--expected-pool-sha', hashlib.sha256(b'pool').hexdigest()]
+
+            def run(*extra, replace=None):
+                argv = list(base)
+                for flag, value in (replace or {}).items():
+                    index = argv.index(flag)
+                    if value is None:
+                        del argv[index:index + 2]
+                    else:
+                        argv[index + 1] = value
+                stdout = io.StringIO()
+                with patch.object(gate, 'run_random_play', return_value=random_play), \
+                        patch.object(gate, 'run_directed_scenarios', return_value=directed), \
+                        patch.object(gate, 'source_commit_identity', return_value=source), \
+                        contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+                    try:
+                        gate.main(argv + list(extra))
+                    except SystemExit as exited:
+                        code = exited.code
+                    else:
+                        code = None
+                outputs = {name: (out / name).read_text(encoding='utf-8') for name in
+                           ('pin_gate_receipt.json', 'pin_gate_receipt.md', 'pin_gate_detail.json') if (out / name).exists()}
+                return code, outputs, stdout.getvalue()
+
+            yield run, td
+
+    def _run_main(self, random_play, directed):
+        with self._cli(random_play, directed) as (run, _):
+            code, outputs, stdout = run()
+        return (code, json.loads(outputs['pin_gate_receipt.json']), outputs['pin_gate_receipt.md'],
+                json.loads(outputs['pin_gate_detail.json']), stdout)
 
     def test_cli_json_markdown_and_exit_status_agree(self):
         # The exit status is the witnessed verdict's (write_gate_verdict); these runs have no per-pair rows, so it refuses.
@@ -339,6 +367,78 @@ class NonQualifyingGateTests(unittest.TestCase):
                 # Exit status: never 0 on the gate path.
                 self.assertEqual(code, expected_exit)
                 self.assertNotEqual(code, 0)
+
+    def test_cli_input_identities_are_checked_before_anything_runs(self):
+        random_play, directed = _real_shaped()
+        with self._cli(random_play, directed) as (run, td):
+            # Control: the committed inputs at the engine's revision write a closed receipt.
+            self.assertEqual(run()[0], gate.EXIT_NONQUALIFYING)
+            # The pool digest is required and checked.
+            self.assertEqual(run(replace={'--expected-pool-sha': None})[0], 2)
+            with self.assertRaises(pgr.Refused):
+                run(replace={'--expected-pool-sha': '0' * 64})
+            # An explicit revision other than the checkout's is refused by name.
+            with self.assertRaises(pgr.Refused) as refused:
+                run('--showdown-commit', _OTHER_REVISION)
+            self.assertIs(type(refused.exception), gate.ShowdownRevisionMismatch)
+            # Declarations and directed scenarios come only from the committed files.
+            copy = td / 'copy.json'
+            copy.write_text(gate.DEFAULT_DECLARED_MISMATCHES_FILE.read_text())
+            for flag in ('--declared-mismatches', '--unreachable-file', '--scenario-dir'):
+                with self.subTest(flag=flag):
+                    with self.assertRaises(pgr.Refused):
+                        run(flag, str(copy))
+            # A census taken at another revision is not bound to this run.
+            census = json.loads(gate.DEFAULT_GRUDGE_CENSUS.read_text())
+            other = td / 'other_census.json'
+            other.write_text(json.dumps(dict(census, showdown_commit=_OTHER_REVISION)))
+            with self.assertRaises(pgr.Refused):
+                run(replace={'--grudge-census': str(other)})
+            with self.assertRaises(pgr.Refused):
+                run(replace={'--grudge-census': str(td / 'missing.json')})
+        # A Showdown checkout at another revision is refused, whatever the arguments say.
+        with self._cli(random_play, directed, head=_OTHER_REVISION) as (run, _):
+            with self.assertRaises(pgr.Refused) as refused:
+                run()
+            self.assertIs(type(refused.exception), gate.ShowdownRevisionMismatch)
+            with self.assertRaises(pgr.Refused):
+                run('--showdown-commit', pgr.SHOWDOWN_REVISION)
+        # Without a checkout the source commit is a claim: recorded as not verified, never as the identity.
+        with self._cli(random_play, directed, source=('d' * 40, False)) as (run, _):
+            code, outputs, _ = run()
+            self.assertEqual(code, gate.EXIT_NONQUALIFYING)
+            self.assertIs(json.loads(outputs['pin_gate_receipt.json'])['source_commit_verified'], False)
+            self.assertIs(json.loads(outputs['pin_gate_detail.json'])['source_commit_verified'], False)
+            self.assertIn('claimed, not verified', outputs['pin_gate_receipt.md'])
+
+    def test_source_commit_claim_is_checked_against_a_checkout(self):
+        with patch.object(gate, '_checkout_source_commit', return_value='e' * 40):
+            with patch.dict(os.environ, {'V2_SOURCE_COMMIT': 'e' * 40}):
+                self.assertEqual(gate.source_commit_identity(), ('e' * 40, True))
+            with patch.dict(os.environ, {'V2_SOURCE_COMMIT': 'f' * 40}):
+                with self.assertRaises(pgr.Refused) as refused:
+                    gate.source_commit_identity()
+                self.assertIs(type(refused.exception), gate.SourceCommitMismatch)
+        with patch.object(gate, '_checkout_source_commit', return_value=None):
+            with patch.dict(os.environ, {'V2_SOURCE_COMMIT': 'f' * 40}):
+                self.assertEqual(gate.source_commit_identity(), ('f' * 40, False))
+
+    def test_probe_and_fidelity_commands_require_the_pool_digest(self):
+        from gpu_engine import effect_probe as probe
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit) as exited:
+                probe.main(['scenario.json', '--team-pool', 'pool.npz', '--showdown-root', 'sd', '--out', 'out'])
+        self.assertEqual(exited.exception.code, 2)
+        self.assertIn('--expected-pool-sha', stderr.getvalue())
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / 'src')]), PYTHONDONTWRITEBYTECODE='1')
+        try:
+            done = subprocess.run([sys.executable, '-m', 'gpu_engine.fidelity', '--team-pool', 'pool.npz',
+                                   '--showdown-root', 'sd', '--out', 'out.json'], cwd=ROOT, env=env,
+                                  capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired as error:
+            self.fail(f'gpu_engine.fidelity did not parse its arguments within {error.timeout}s')
+        self.assertEqual(done.returncode, 2, done.stderr[-2000:])
+        self.assertIn('--expected-pool-sha', done.stderr)
 
     def test_explicit_revision_must_equal_the_checkout(self):
         with tempfile.TemporaryDirectory() as td:

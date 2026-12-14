@@ -34,6 +34,14 @@ of the gate command is that verdict's:
   1  the witnessed verdict failed or was refused (no rows, a refused receipt, identities that do not match).
 With --census-only, 0 means only that the Grudge census concluded NO_SET_CARRIES_GRUDGE (1 otherwise); it is
 not a gate result.
+
+Input identities, checked before anything runs: the Showdown checkout's commit is read from its git metadata and
+must be ENGINE_MECHANICS_REVISION (--showdown-commit is only a cross-check and is refused when it differs); the team
+pool's sha256 must equal the required --expected-pool-sha; an existing --grudge-census must have been taken at that
+revision; declarations and directed scenarios are read only from the committed files. The run's source identity is
+the source-file hashes recomputed in-process (source_sha256). The source commit is read from the repository
+checkout when there is one (a differing V2_SOURCE_COMMIT is refused); without a checkout, V2_SOURCE_COMMIT is
+recorded as claimed, not verified (source_commit_verified=false), and no check reads it.
 """
 from __future__ import annotations
 
@@ -996,16 +1004,34 @@ class GameStepObserver:
 # ---------------------------------------------------------------------------
 # Grudge census (December generator sets: all species, all roles).
 
+class SourceCommitMismatch(pgr.Refused):
+    """V2_SOURCE_COMMIT names a commit other than the one the repository checkout has checked out."""
+
+
+def _checkout_source_commit() -> str | None:
+    """The repository commit read from its git metadata by code, or None when the source is not a checkout."""
+    from pokezero.local_showdown import checkout_simulator_revision
+    return checkout_simulator_revision(ROOT)
+
+
+def source_commit_identity() -> tuple[str, bool]:
+    """(commit, verified). The run's independent identity is the source-file hashes recomputed in-process from the
+    files actually loaded (source_file_hashes, combined into source_sha256); the commit is a label beside it.
+
+    Where the repository is a git checkout, the commit is read from it by code (verified=True), and a V2_SOURCE_COMMIT
+    that names another commit is refused (SourceCommitMismatch). Without a checkout (a source archive), the
+    V2_SOURCE_COMMIT string, or 'unknown', is recorded as claimed, not verified (verified=False); no check reads it."""
+    claimed = os.environ.get('V2_SOURCE_COMMIT') or None
+    actual = _checkout_source_commit()
+    if actual is not None:
+        if claimed is not None and claimed != actual:
+            raise SourceCommitMismatch(f'V2_SOURCE_COMMIT={claimed!r} differs from the checkout commit {actual!r}')
+        return actual, True
+    return claimed or 'unknown', False
+
+
 def _resolve_source_commit() -> str:
-    try:
-        out = subprocess.check_output(
-            ['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True, stderr=subprocess.DEVNULL
-        ).strip()
-        if out:
-            return out
-    except Exception:
-        pass
-    return os.environ.get('V2_SOURCE_COMMIT') or 'unknown'
+    return source_commit_identity()[0]
 
 
 class ShowdownRevisionMismatch(pgr.Refused):
@@ -1016,51 +1042,10 @@ class ShowdownRevisionMismatch(pgr.Refused):
                          f'{actual if actual is not None else "no readable commit"} checked out')
 
 
-_GIT_OBJECT_RE = re.compile(r'^[0-9a-f]{40}$')
-
-
-def _git_text(path: Path) -> str | None:
-    try:
-        return Path(path).read_text(encoding='utf-8').strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
 def _checkout_commit(showdown_root: Path) -> str | None:
-    """The commit a git checkout has checked out, read from its metadata (no process), or None when it cannot be
-    read exactly: HEAD is a 40-hex object name, or a ref resolved through loose refs and then packed-refs."""
-    dot_git = Path(showdown_root) / '.git'
-    if dot_git.is_dir():
-        git_dir = dot_git
-    elif dot_git.is_file():
-        text = _git_text(dot_git) or ''
-        if not text.startswith('gitdir: ') or '\n' in text:
-            return None
-        git_dir = Path(text[len('gitdir: '):])
-        git_dir = git_dir if git_dir.is_absolute() else Path(showdown_root) / git_dir
-    else:
-        return None
-    pointer = _git_text(git_dir / 'commondir')
-    common_dir = git_dir if not pointer else (Path(pointer) if Path(pointer).is_absolute() else git_dir / pointer)
-    value = _git_text(git_dir / 'HEAD')
-    for _ in range(5):
-        if value is None:
-            return None
-        if _GIT_OBJECT_RE.fullmatch(value):
-            return value
-        if not value.startswith('ref: refs/'):
-            return None
-        ref = value[len('ref: '):]
-        if '..' in ref.split('/'):
-            return None
-        loose = next((d / ref for d in (git_dir, common_dir) if (d / ref).is_file()), None)
-        if loose is not None:
-            value = _git_text(loose)
-            continue
-        packed = [line.split(' ', 1)[0] for line in (_git_text(common_dir / 'packed-refs') or '').splitlines()
-                  if line.endswith(' ' + ref) and not line.startswith(('#', '^'))]
-        return packed[0] if len(packed) == 1 and _GIT_OBJECT_RE.fullmatch(packed[0]) else None
-    return None
+    """The commit a Showdown checkout has checked out, read from its git metadata by code, or None."""
+    from pokezero.local_showdown import checkout_simulator_revision
+    return checkout_simulator_revision(showdown_root)
 
 
 def _resolve_showdown_commit(showdown_root: Path, explicit: str | None = None) -> str:
@@ -1072,6 +1057,24 @@ def _resolve_showdown_commit(showdown_root: Path, explicit: str | None = None) -
             raise ShowdownRevisionMismatch(explicit, actual)
         return actual
     return actual if actual is not None else 'unknown'
+
+
+def _require_engine_revision(showdown_root: Path, explicit: str | None) -> str:
+    """The gate runs at the engine's pinned simulator revision: the checkout's commit, read by code, must be
+    ENGINE_MECHANICS_REVISION (ShowdownRevisionMismatch otherwise), and an explicit revision must equal it."""
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    commit = _resolve_showdown_commit(showdown_root, explicit)
+    if commit != ENGINE_MECHANICS_REVISION:
+        raise ShowdownRevisionMismatch(ENGINE_MECHANICS_REVISION, None if commit == 'unknown' else commit)
+    return commit
+
+
+def _require_committed_path(path: Path, committed: Path, flag: str) -> Path:
+    """The gate reads its declarations and directed scenarios only from the committed files, which source_sha256
+    covers; any other path is refused."""
+    if Path(path).resolve() != Path(committed).resolve():
+        raise pgr.Refused(f'{flag}: only the committed {committed.relative_to(ROOT)} is admitted, not {path}')
+    return committed
 
 
 def run_grudge_census(
@@ -1864,6 +1867,7 @@ def _require_full_protocol(random_play: dict) -> None:
 def build_closed_receipt(
     *,
     source_commit: str,
+    source_commit_verified: bool = False,
     source_sha256: str,
     showdown_commit: str,
     pool_sha256: str,
@@ -1916,6 +1920,7 @@ def build_closed_receipt(
 
     return pgr.make_receipt(
         source_commit=source_commit,
+        source_commit_verified=source_commit_verified,
         source_sha256=source_sha256,
         showdown_commit=showdown_commit,
         pool_sha256=pool_sha256,
@@ -1949,6 +1954,7 @@ def build_receipt(
     grudge_census_path: str | None = None,
     grudge_census_sha256: str | None = None,
     min_triggers: int = MIN_TRIGGERS,
+    source_commit_verified: bool = False,
 ) -> dict:
     """Assemble the detailed gate report (not the closed receipt). It reports counts and a non-qualifying form
     check only (summary.qualifying is always false); it issues no gate verdict, which comes only from
@@ -2037,6 +2043,7 @@ def build_receipt(
         schema=RECEIPT_SCHEMA,
         generated_at=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
         source_commit=source_commit,
+        source_commit_verified=source_commit_verified is True,
         showdown_root=str(showdown_root),
         showdown_commit=showdown_commit,
         team_pool=str(team_pool),
@@ -2068,7 +2075,8 @@ def render_receipt_markdown(receipt: dict) -> str:
     lines = [
         f"# Pin-Move Acceptance Gate Receipt (`{receipt['schema']}`)",
         '',
-        f"- Source commit: `{receipt['source_commit']}`",
+        f"- Source commit: `{receipt['source_commit']}`"
+        + ('' if receipt.get('source_commit_verified') is True else ' (claimed, not verified; identity is the source hashes)'),
         f"- Showdown target: `{receipt['showdown_commit']}` (`{receipt['showdown_root']}`)",
         f"- Team pool sha256: `{receipt['team_pool_sha256']}`",
         f"- Result: **non-qualifying form check** ({receipt['summary']['reason']}; "
@@ -2124,7 +2132,7 @@ def render_receipt_markdown(receipt: dict) -> str:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--team-pool', type=Path, help='December team pool .npz')
-    parser.add_argument('--expected-pool-sha', default=None)
+    parser.add_argument('--expected-pool-sha', default=None, help='sha256 of --team-pool (required with --team-pool)')
     parser.add_argument('--showdown-root', required=True, type=Path)
     parser.add_argument('--node', default='node')
     parser.add_argument('--out', required=True, type=Path, help='output directory')
@@ -2154,13 +2162,24 @@ def main(argv=None):
     parser.add_argument('--job-name', default=None)
     args = parser.parse_args(argv)
 
+    # Identity of the inputs, checked before anything runs.
+    showdown_commit = _require_engine_revision(args.showdown_root, args.showdown_commit)
+    if not args.census_only:
+        if args.team_pool is None:
+            parser.error('--team-pool is required unless --census-only is given')
+        if not args.expected_pool_sha:
+            parser.error('--expected-pool-sha is required with --team-pool')
+        _require_committed_path(args.unreachable_file, DEFAULT_UNREACHABLE_FILE, '--unreachable-file')
+        _require_committed_path(args.declared_mismatches, DEFAULT_DECLARED_MISMATCHES_FILE, '--declared-mismatches')
+        _require_committed_path(args.scenario_dir, DEFAULT_SCENARIO_DIR, '--scenario-dir')
+
     args.out.mkdir(parents=True, exist_ok=True)
     if args.census_only:
         census_out = args.out / 'grudge_census_24c80eef.json'
         receipt_out = args.out / 'grudge_census_24c80eef.receipt.json'
         census = run_grudge_census(
             args.showdown_root, out_census=census_out, out_receipt=receipt_out,
-            job_name=args.job_name, showdown_commit=args.showdown_commit,
+            job_name=args.job_name, showdown_commit=showdown_commit,
         )
         print(json.dumps(dict(
             species_count=census['species_count'],
@@ -2170,16 +2189,19 @@ def main(argv=None):
         )))
         raise SystemExit(0 if census['conclusion'] == 'NO_SET_CARRIES_GRUDGE' else 1)
 
-    if args.team_pool is None:
-        parser.error('--team-pool is required unless --census-only is given')
-
-    source_commit = _resolve_source_commit()
-    showdown_commit = _resolve_showdown_commit(args.showdown_root, args.showdown_commit)
+    source_commit, source_commit_verified = source_commit_identity()
     pool_sha = sha256_file(args.team_pool)
+    if pool_sha != args.expected_pool_sha:
+        raise pgr.Refused(f'--team-pool sha256 {pool_sha} differs from --expected-pool-sha {args.expected_pool_sha}')
 
     # 1. Grudge census
-    if args.grudge_census is not None and args.grudge_census.exists():
+    if args.grudge_census is not None:
+        if not args.grudge_census.is_file():
+            raise pgr.Refused(f'--grudge-census: {args.grudge_census} is not a file')
         census = json.loads(args.grudge_census.read_text(encoding='utf-8'))
+        if type(census) is not dict or census.get('showdown_commit') != showdown_commit:
+            raise pgr.Refused(f'--grudge-census: the census was not taken at this run\'s simulator revision '
+                              f'{showdown_commit}')
         census_path = str(args.grudge_census)
         census_sha = sha256_file(args.grudge_census)
     else:
@@ -2230,6 +2252,7 @@ def main(argv=None):
         grudge_census=census,
         grudge_census_path=census_path,
         grudge_census_sha256=census_sha,
+        source_commit_verified=source_commit_verified,
     )
     (args.out / 'pin_gate_detail.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     (args.out / 'pin_gate_receipt.md').write_text(render_receipt_markdown(detail), encoding='utf-8')
@@ -2238,6 +2261,7 @@ def main(argv=None):
         try:
             closed = build_closed_receipt(
                 source_commit=source_commit,
+                source_commit_verified=source_commit_verified,
                 source_sha256=combine_source_hashes(source_file_hashes()),
                 showdown_commit=showdown_commit,
                 pool_sha256=pool_sha,

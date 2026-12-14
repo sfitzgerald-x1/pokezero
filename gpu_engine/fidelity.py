@@ -543,7 +543,7 @@ def run(pool_path,expected_sha,showdown,node,out,format_id=SLEEP_CLAUSE_FORMAT,*
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--team-pool',required=True)
-    p.add_argument('--expected-pool-sha',default=None);p.add_argument('--showdown-root',required=True)
+    p.add_argument('--expected-pool-sha',required=True,help='sha256 of --team-pool; the pool is refused when it differs');p.add_argument('--showdown-root',required=True)
     p.add_argument('--node',default='node');p.add_argument('--out',required=True)
     p.add_argument('--format',default=SLEEP_CLAUSE_FORMAT,choices=sorted(FORMATS),
         help='comparator battle format (default: Sleep Clause Mod)')
