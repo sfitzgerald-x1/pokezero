@@ -811,6 +811,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True)
     parser.add_argument('--summary', help='optional plain-text per-cell summary (December recipe) for review')
+    parser.add_argument('--rows-out', help='optional inventory rows in the sibling inventory\'s shape (pokezero.a2.inventory_rows.v1)')
+    parser.add_argument('--setsource-out', help='optional tokens 7-12 fragment of the P/W set-source cell list (December recipe)')
     parser.add_argument('--source-width', type=int, help='W_src: the bound source\'s largest per-species variant count')
     parser.add_argument('--source-identity', default='', help='identity of the source W_src was read from (lineage, hashes)')
     parser.add_argument('--source-width-evidence', default='', help='where W_src was read (run receipt)')
@@ -890,6 +892,51 @@ def main():
         witness_refs={ref: dict(where=v[0], observer=v[1], fact=v[2]) for ref, v in REFS.items()},
         cell_count=cell_count, row_counts=counts, evidence_counts_by_reader=by_kind,
         recipes=registered, inventory=inventory, structure_rows=structure_rows, outstanding=pending)
+    # P/W structural asymmetries in this half: a cell where exactly one of W and P has a registered (possibly
+    # non-zero) writer. Delegated cells belong to the sibling inventory.
+    asymmetries = []
+    for recipe, entry in registered.items():
+        for key, cell in entry['registered_writers'].items():
+            if not key.startswith('opponent|'):
+                continue
+            if bool(cell.get('W')) != bool(cell.get('P')):
+                asymmetries.append(dict(recipe=recipe, cell=key, W=cell.get('W'), P=cell.get('P')))
+    document['pw_structural_asymmetries'] = asymmetries
+    if args.rows_out:
+        discovery = {'witness': 'witness', 'zero': 'zero', 'unreachable': 'zero', 'outstanding': 'UNCOVERED'}
+        rows_doc = dict(schema='pokezero.a2.inventory_rows.v1', baseline=short,
+                        families={'lane B': 'opponent tokens 7-12 (except the delegated F5/F6 cells) and the posterior tail 23-28'},
+                        rows=[])
+        for row in inventory:
+            k = evidence_kind(row['evidence'])
+            if k == 'delegated':
+                continue
+            out = dict(recipe=row['recipe'], role=row['role'], kind=row['kind'], columns=row['columns'], reader=row['reader'],
+                       family=row['family'], writers=row['writers'], default=0, discovery=discovery[k], evidence=row['evidence'])
+            if row['set_source_reads']:
+                out['set_source_reads'] = [f'{r}@{short}' for r in row['set_source_reads']]
+            if row.get('source_hash'):
+                out['source_hash'] = row['source_hash']
+            rows_doc['rows'].append(out)
+        with open(args.rows_out, 'w') as handle:
+            handle.write(json.dumps(rows_doc, indent=1) + '\n')
+    if args.setsource_out:
+        cells = {}
+        for row in inventory:
+            if row['recipe'] != 'sm_law3' or row['role'] != 'opponent' or row['reader'] not in ('P', 'W') or not row['set_source_reads']:
+                continue
+            key = (row['kind'], tuple(row['columns']))
+            cells.setdefault(key, dict(role='opponent', kind=row['kind'], columns=list(row['columns']), reads=[],
+                                       note=row['family']))
+            for r in row['set_source_reads']:
+                cite_r = f'{r}@{short}'
+                if cite_r not in cells[key]['reads']:
+                    cells[key]['reads'].append(cite_r)
+        fragment = dict(schema='pokezero.a2.p_setsource_cells.v1', recipe='sm_law3', baseline_sha=short, manifest_sha256=None,
+                        status='FRAGMENT (tokens 7-12, lane B); merged and frozen with the manifest',
+                        cells=[cells[k] for k in sorted(cells, key=lambda k: (k[0], k[1]))])
+        with open(args.setsource_out, 'w') as handle:
+            handle.write(json.dumps(fragment, indent=1) + '\n')
     text = json.dumps(document, indent=1, sort_keys=False) + '\n'
     with open(args.out, 'w') as handle:
         handle.write(text)
@@ -907,7 +954,8 @@ def main():
         with open(args.summary, 'w') as handle:
             handle.write('\n'.join(lines) + '\n')
     print(json.dumps(dict(out=args.out, sha256=hashlib.sha256(text.encode()).hexdigest(), cells=cell_count,
-                          rows=len(collapsed), row_counts=counts, evidence=by_kind, outstanding=len(pending))))
+                          rows=len(collapsed), row_counts=counts, evidence=by_kind, outstanding=len(pending),
+                          pw_structural_asymmetries=asymmetries)))
     return 0
 
 
