@@ -9,15 +9,18 @@ existing game exactly as it was. This module checks that on recorded decision st
 - ``encode`` replays a recording under one table ``Bundle``: the public trackers (belief fold included) are rebuilt
   from the bundle's belief tables, and every decision is encoded for its seat. With calculator tables it computes the
   v5 calculator features of every decision row, and with model parameters it runs the v5 actor forward on them.
-- ``compare`` (and ``gate``, which encodes both bundles) admits two encodings under a named comparison profile
-  (``PROFILES``; it refuses an incomplete or malformed comparison instead of reporting on less) and compares them
-  byte for byte per channel: categorical ids, numeric features, the remaining encoder outputs (token types, attention,
+- ``_byte_diff`` (and ``_bundle_diff``, which encodes both bundles in one process) admits two encodings under a named
+  comparison profile (``PROFILES``; it refuses an incomplete or malformed comparison instead of reporting on less) and
+  compares them byte for byte per channel: categorical ids, numeric features, the remaining encoder outputs (token types, attention,
   legal mask, targets, error bits), calculator features, policy logits, value and value logits. The report gives states
   compared, bytes compared and differing bytes per channel, and the first differences located by game, step, seat and
   position. A zero-difference report is evidence about the compared states and the branches they activate only.
 - ``save_recording``/``load_recording`` carry one recording's decision coordinates and actions between a base tree and
   a changed tree, so the full gate compares base against head on a common recording (PROVISIONAL until its first clean
   run; see docs/table_gate.md).
+- Both diffs are private and admission-free: they bind nothing, so neither is a gate verdict. Computed floats of two
+  trees are compared only through ``table_gate_job.verdict``, inside one supervised job whose manifest binds the files
+  (docs/table_gate.md, "Computed floats: compared only within one job").
 
 The engine itself never reads these tables, so a replay reproduces the recorded games exactly whatever the bundle;
 ``encode`` checks this (decision masks and the final engine state) and refuses a replay that drifts.
@@ -100,8 +103,7 @@ class Encoded:
         return int(len(self.game))
 
 
-class Refused(ValueError):
-    """A comparison the profile does not admit: it is not a measurement, so it neither passes nor fails."""
+from .table_gate_job import Refused  # noqa: E402,F401 - one refusal class for the gate (table_gate_job owns it)
 
 
 @dataclass
@@ -642,9 +644,13 @@ def snapshot_digest(snap):
     return h.hexdigest()
 
 
-def save_encoded(path, encoded):
-    """Write an Encoded as one npz, so two source trees can be compared: encode under each tree in its own process,
-    save, then ``compare(load_encoded(a), load_encoded(b), profile='complete')``."""
+def save_encoded(path, encoded, *, tag=None):
+    """Write an Encoded as one npz. Two source trees are compared only inside one supervised job: each child of
+    ``table_gate_job.supervise`` encodes under its tree and saves, the supervisor hashes the file, and
+    ``table_gate_job.verdict`` compares the files its manifest binds. The file declares nothing about its job; a
+    supervised child's file carries the per-launch ``tag`` the supervisor gave it in its envelope (the top-level
+    ``tag`` array, which ``load_encoded`` ignores: it is in the file's digest, never in a comparison). The file is
+    created exclusively: an existing path refuses."""
     import json
     arrays = dict(game=encoded.game, step=encoded.step, seat=encoded.seat,
                   census=np.frombuffer(json.dumps(encoded.census, sort_keys=True).encode(), np.uint8),
@@ -652,7 +658,9 @@ def save_encoded(path, encoded):
     for prefix, group in (('observation', encoded.observation), ('calc', encoded.calc), ('outputs', encoded.outputs)):
         for name, value in (group or {}).items():
             arrays[f'{prefix}/{name}'] = np.asarray(value)
-    with open(path, 'wb') as stream:
+    if tag is not None:
+        arrays['tag'] = np.frombuffer(str(tag).encode('ascii'), np.uint8)
+    with open(path, 'xb') as stream:
         np.savez_compressed(stream, **arrays)
 
 
@@ -759,11 +767,13 @@ def _rows(observation, calc_tables, params, config, compute_dtype):
     return join(calc_parts), join(output_parts)
 
 
-def gate(recording, bundle_a, bundle_b, *, profile, params=None, config=None, compute_dtype='bfloat16', examples=5):
-    """Encode ``recording`` under both bundles in this tree and compare them byte for byte (``compare``)."""
+def _bundle_diff(recording, bundle_a, bundle_b, *, profile, params=None, config=None, compute_dtype='bfloat16',
+                 examples=5):
+    """Encode ``recording`` under both bundles in this process and diff them byte for byte (``_byte_diff``). An
+    in-process test aid, admission-free: not a gate verdict (table_gate_job.verdict is the only one)."""
     a = encode(recording, bundle_a, params=params, config=config, compute_dtype=compute_dtype)
     b = encode(recording, bundle_b, params=params, config=config, compute_dtype=compute_dtype)
-    return compare(a, b, profile=profile, examples=examples)
+    return _byte_diff(a, b, profile=profile, examples=examples)
 
 
 # ------------------------------------------------------------------------------------------------ comparison
@@ -773,7 +783,7 @@ def gate(recording, bundle_a, bundle_b, *, profile, params=None, config=None, co
 # zero states, decision coordinates that are not distinct (step, game, seat) triples in order, or headers that do not
 # name the same states and actor parameters refuse the comparison (Refused) instead of reporting on less.
 # - 'complete': the encoder's model inputs, the v5 calculator features and the actor's three outputs. The command line
-#   (table_gate_world compare) and every base-versus-head comparison use it.
+#   (table_gate_world verdict and diagnose) and every base-versus-head comparison use it.
 # - 'encoder-only': the encoder's model inputs only, and nothing else may be present; for the in-tree replay checks that
 #   do not run the calculator and the actor.
 OBSERVATION_SCHEMA = dict(
@@ -872,9 +882,12 @@ def validate(encoded, profile, side='encoding'):
     return n
 
 
-def compare(a, b, *, profile, examples=5):
-    """Byte-for-byte comparison of two encodings of the same decision states under the same actor parameters
-    (``Report``), after both are admitted by ``profile`` (``validate``); refuses otherwise."""
+def _byte_diff(a, b, *, profile, examples=5):
+    """Byte-for-byte diff of two encodings of the same decision states under the same actor parameters (``Report``),
+    after both are admitted by ``profile`` (``validate``); refuses otherwise. Private and admission-free: it binds
+    nothing, so it is not a gate verdict. table_gate_job.verdict (the only qualifying comparison) calls it on files the
+    supervisor's manifest binds; tests call it on two things their own process computed; the command line's
+    ``diagnose`` prints it as a diagnostic."""
     validate(a, profile, 'base'); validate(b, profile, 'head')
     if not (np.array_equal(a.game, b.game) and np.array_equal(a.step, b.step) and np.array_equal(a.seat, b.seat)):
         raise Refused('the encodings are not of the same decision states')
