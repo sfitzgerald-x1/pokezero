@@ -371,7 +371,7 @@ class ManifestCopyTests(unittest.TestCase):
 
 class PythonViewCopyTests(unittest.TestCase):
     """gpu_engine/a2_python_view.py and a2_python_constructed.py are byte copies of their owning branch at dd8c2d9b."""
-    PINNED_SHA256 = 'b15fca6f10dd7ace4aa6570922e5a35d6adb0e026cd7a57dd055e78d0dd82526'
+    PINNED_SHA256 = '3da1168c6b409449cbfab7657b712de899312baecbbe8d4384084a36f69fcfde'   # N73 dd8c2d9b + N96 21f14b09 lifecycle
     PINNED_CONSTRUCTED_SHA256 = 'de236e9b49e4ffd6579bb3758de85ecbd55103618087da6eac7a1fc7cd264a9b'
 
     def test_constructed_copy_is_the_pinned_file(self):
