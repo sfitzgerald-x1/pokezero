@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""Re-derive the December observation parity pre-start verdict from its row files (stdlib only; imports no reader).
+
+usage: evaluate_a2_subset.py --run DIR [--run DIR ...] --bridge-rows ROWS.jsonl --slice-pairs P,P,...
+           --expect-dir DIR [--expect-dir DIR ...] [--collector collector.json]
+           [--applicability a2_applicability.py --capabilities reader_capabilities.json]
+           [--out verdict.json] [--recheck verdict.json]
+
+Each --run DIR holds one run of the runner on one tree, with one fault or none:
+  run.json        {"schema": RUN_SCHEMA, "name": str, "kind": "clean"|"fault"|"overlay"|"nseat"|"companion",
+                   "fault": null|name, "family": null|"pp"|"item"|"sleep"|"seat", "witnesses": [case, ...],
+                   "source_tree": sha}
+  rows.jsonl      pokezero.observation_parity_row.v1, one per (source, case, step, seat)
+  pairs.jsonl     pokezero.a2.pair.v1, one per bridge pair in the run
+  anchors.jsonl   pokezero.a2.anchor.v1, one per anchored, excluded or classified cell
+  facts.jsonl     pokezero.a2.boundary_facts.v1, one per (source, case, step): {"facts": {reader: [obs0, obs1]}}, each
+                  observer entry the JSON form of a2_records.PublicFacts
+  boundaries.jsonl (only with --applicability) the JSON form of a2_records.Boundary, one per boundary, streamed
+Any of these .jsonl files may instead be gzip-compressed as .jsonl.gz; boundaries are streamed, never held in memory.
+
+Checks, applied to the PRE-START surface (the witness families, the controls and the 40-pair slice):
+  1 accounting   every case has both seats at every step 0..request_steps exactly once; the slice's pairs are exactly
+                 --slice-pairs, each once; each pair's per-class counts equal the recount of its rows
+  2 identity     game_identity ok; the recomputed digest equals the bridge digest AND the bound bridge row's digest;
+                 request_steps equal the bound row's
+  3 divergence   POST_DIVERGENCE begins exactly at the bound bridge row's first divergence step (never derived
+                 from the runner), and no other row is POST_DIVERGENCE
+  4 refusals     zero W_REFUSED, P_REFUSED, D_ERROR, GAME_IDENTITY_REFUSED; zero OWNERSHIP_DIFF in a clean run
+  5 parity       every COMPARED row's 29-token parity summary is empty (full D-against-W parity is a gate)
+  6 anchors      zero anchor fail; every exclusion has a registered reason; the only S-PP exclusion is a copied slot
+  7 authored     every hand-authored expected fact equals every reader (D, W, P) that holds the field, and the seat
+                 facts equal Stage 1 and the collector output; a fact on a field with no mapping REFUSES
+  8 classified   the UNANCHORED_SIMULATOR cells (candidate-dependent WAKE_KNOWN only) and NOT_REPRESENTED cells (the
+                 knocked-off mark of a reader that keeps none, only) reported equal EXACTLY the set the frozen
+                 applicability predicates enumerate over the boundaries and the capability manifest; counts and
+                 denominators by reader, role and classification; either status on any other key fails
+  9 controls     a fault run: all three readers agree on its family and an anchor in its family fails on a declared
+                 witness; the overlay run: S-PP fails independently in D, in W and in P on a PP witness, and its
+                 companion passes; the seat control: an ownership diff on the suspended-seat case
+Exit 0 = pass, 1 = fail, 2 = refuse (missing, malformed or unmapped input). --recheck compares the recomputed verdict
+with a stored one, byte for byte in canonical JSON.
+"""
+import argparse
+import ast
+import gzip
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+
+RUN_SCHEMA = 'pokezero.a2.run.v1'
+ROW_SCHEMA = 'pokezero.observation_parity_row.v1'
+PAIR_SCHEMA = 'pokezero.a2.pair.v1'
+ANCHOR_SCHEMA = 'pokezero.a2.anchor.v1'
+FACTS_SCHEMA = 'pokezero.a2.boundary_facts.v1'
+BOUNDARY_SCHEMA = 'pokezero.a2.boundary.v1'
+EXPECT_SCHEMA = 'pokezero.a2.expect.v1'
+VERDICT_SCHEMA = 'pokezero.a2.subset_verdict.v1'
+READERS = ('D', 'W', 'P')
+CLASSES = ('COMPARED', 'OWNERSHIP_DIFF', 'W_REFUSED', 'P_REFUSED', 'D_ERROR',
+           'POST_DIVERGENCE', 'GAME_IDENTITY_REFUSED', 'NOT_REQUESTED_BOTH', 'TERMINAL_BOUNDARY')
+REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED', 'D_ERROR', 'GAME_IDENTITY_REFUSED')
+KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion')
+FAMILIES = ('pp', 'item', 'sleep', 'seat')
+ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep'}
+CLASSIFIED = ('UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
+ANCHOR_STATUS = ('ok', 'fail', 'excluded') + CLASSIFIED
+# The one (anchor, key) each classification may apply to.
+
+# Registered exclusion reasons (extension 1 item 5): copied PP slots, and undetermined item possession from the
+# simulator-truth comparison only.
+EXCLUSION_REASONS = {'S-PP': ('copied_slot',), 'S-ITEM': ('undetermined_possession',), 'S-SLEEP': ()}
+SEAT_CASE = 'pin_n28_spikes_ko_suspended_request'
+
+ROW_FIELDS = ('schema', 'source', 'case', 'step', 'seat', 'class', 'sim_requested', 'sim_wait', 'sim_force_switch',
+              'sim_kind', 'sim_legal', 'dev_row', 'dev_kind', 'dev_legal', 'parity')
+PAIR_FIELDS = ('schema', 'pair', 'comparison_digest', 'bridge_comparison_digest', 'request_steps', 'game_identity',
+               'counts')
+ANCHOR_FIELDS = ('schema', 'source', 'case', 'step', 'observer', 'side', 'physical', 'anchor', 'key', 'expected',
+                 'D', 'W', 'P', 'status', 'reason')
+# The bound bridge row (the registered 40,000-pair comparison's per-pair row): its identity fields.
+BRIDGE_FIELDS = ('pair', 'comparison_digest', 'request_steps', 'status', 'mismatch_step')
+# Bound row status -> the first boundary after the divergence, derived here from the bound row alone (the runner's own
+# figure is only cross-checked): None for a matched or capped game; m+1 for a state or terminal mismatch at request m
+# (request m was decided at an agreeing boundary); m for a mismatch found at request m itself; 0 at the initial state.
+DIVERGENCE_AFTER = ('STATE_MISMATCH', 'TERMINAL_MISMATCH')
+DIVERGENCE_AT = ('LEGAL_ACTION_MISMATCH', 'UNRESOLVED_CHANCE_ROLE', 'HARNESS_ERROR', 'GPU_INVALID_ACTION',
+                 'NO_REFERENCE_REQUEST')
+
+
+def first_divergence(bound):
+    status, m = bound['status'], bound['mismatch_step']
+    if not isinstance(status, str):raise Refuse(f'bound pair {bound["pair"]}: status {status!r}')
+    if status.startswith('MATCHED_') or status == 'REQUEST_CAP':return None
+    if status.startswith('INITIAL_'):return 0
+    if status in DIVERGENCE_AFTER + DIVERGENCE_AT:
+        if type(m) is not int or m < 0:raise Refuse(f'bound pair {bound["pair"]}: {status} without a mismatch step')
+        return m + 1 if status in DIVERGENCE_AFTER else m
+    raise Refuse(f'bound pair {bound["pair"]}: status {status!r} has no registered divergence rule')
+
+# Authored fact field -> how a reader's PublicFacts entry holds it (MonFacts attribute and index) ...
+MON_FIELD = {
+    'status': ('status', None), 'sleep_raw.sleep_turns': ('sleep_raw', 0), 'sleep_raw.rest': ('sleep_raw', 2),
+    'wake_known': ('sleep_cols', 2), 'sleep_turns_col': ('sleep_cols', 0), 'rest_sleep_col': ('sleep_cols', 1),
+    # Three separate item facts, never substituted for one another: item_removed is not the knocked-off mark.
+    'item.revealed': ('shown_item', None), 'item.removed': ('item_removed', None), 'item.knocked': ('knocked_mark', None),
+}
+# Per-Pokemon move facts, each value {move_id: int}: the raw charge ledger, and the semantic remaining PP (with pp.max)
+# mapped to its model column by pp_column and cross-checked against the S-PP anchor's expected. `copied` is the sorted
+# list of copied (Transform/Mimic) slots: it must equal each reader's copied_slots, and only those slots are left out
+# of the PP comparison.
+MOVE_FIELD = ('moves.charged', 'pp.remaining', 'copied')
+# ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
+SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
+              'legal': 'sim_legal'}
+COLLECTOR_FIELD = ('trainable', 'aux_targets', 'policy_valid', 'opponent_mask', 'hidden_mask')
+SIM_FIELD = {'sleep.timer': 'S-SLEEP.raw', 'sleep.attempts': 'S-SLEEP.raw', 'sleep.units': 'S-SLEEP.raw',
+             'item.possession': 'S-ITEM.possession'}
+# Classified cells: the status, the anchor it may sit on, and its one registered reason.
+CLASSIFIED_RULE = {'UNANCHORED_SIMULATOR': ('S-SLEEP.', 'wake_known_candidate_set'),
+                   'NOT_REPRESENTED': ('S-ITEM.knocked', 'reader_keeps_no_mark')}
+# pp.max is authored beside pp.remaining for the same move; it is used only by pp_column.
+AUX_FIELD = ('pp.max',)
+
+
+def pp_column(remaining, max_pp):
+    """The model-visible OPP_MOVE_PP_OFFSET+i value of a revealed move: remaining / max PP, remaining clamped at 0, and
+    unwritten (None) when max PP is not positive. Column definition: src/pokezero/showdown.py
+    _encode_opponent_move_pp_fractions (NUMERIC_OPP_MOVE_PP_OFFSET + index <- max(0, max_pp - uses) / max_pp); the device
+    writer engine_device_observation writes the same fraction to the same column."""
+    if max_pp is None or max_pp <= 0:return None
+    return max(0, remaining) / float(max_pp)
+
+
+class Refuse(Exception):
+    pass
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False)
+
+
+def jsonl_path(directory, stem):
+    """<stem>.jsonl or <stem>.jsonl.gz in directory, exactly one of them."""
+    plain, packed = Path(directory) / f'{stem}.jsonl', Path(directory) / f'{stem}.jsonl.gz'
+    if plain.is_file() and packed.is_file():raise Refuse(f'both {plain} and {packed}')
+    return packed if packed.is_file() else plain
+
+
+def iter_jsonl(path, schema, fields):
+    path = Path(path)
+    if not path.is_file():raise Refuse(f'missing {path}')
+    opener = (lambda: gzip.open(path, 'rt')) if path.suffix == '.gz' else (lambda: open(path))
+    try:
+        with opener() as handle:
+            for n, line in enumerate(handle, 1):
+                if not line.strip():continue
+                try:row = json.loads(line)
+                except json.JSONDecodeError as exc:raise Refuse(f'{path}:{n}: not JSON ({exc})')
+                if not isinstance(row, dict):raise Refuse(f'{path}:{n}: not an object')
+                if schema is not None and row.get('schema') != schema:raise Refuse(f'{path}:{n}: schema {row.get("schema")!r}')
+                missing = [f for f in fields if f not in row]
+                if missing:raise Refuse(f'{path}:{n}: missing {missing}')
+                yield row
+    except (OSError, EOFError) as exc:raise Refuse(f'{path}: unreadable ({exc})')
+
+
+def read_jsonl(path, schema, fields):
+    return list(iter_jsonl(path, schema, fields))
+
+
+def read_json(path, schema=None):
+    path = Path(path)
+    if not path.is_file():raise Refuse(f'missing {path}')
+    try:value = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:raise Refuse(f'{path}: not JSON ({exc})')
+    if schema is not None and (not isinstance(value, dict) or value.get('schema') != schema):
+        raise Refuse(f'{path}: schema is not {schema}')
+    return value
+
+
+class Run:
+    def __init__(self, directory, with_boundaries):
+        d = Path(directory);self.dir = d
+        self.meta = read_json(d / 'run.json', RUN_SCHEMA)
+        for f in ('name', 'kind', 'fault', 'family', 'witnesses', 'source_tree'):
+            if f not in self.meta:raise Refuse(f'{d}/run.json: missing {f}')
+        if self.meta['kind'] not in KINDS:raise Refuse(f'{d}/run.json: kind {self.meta["kind"]!r}')
+        if self.meta['family'] is not None and self.meta['family'] not in FAMILIES:
+            raise Refuse(f'{d}/run.json: family {self.meta["family"]!r}')
+        if self.meta['kind'] in ('fault', 'overlay', 'nseat') and not self.meta['witnesses']:
+            raise Refuse(f'{d}/run.json: a control declares its witnesses')
+        self.name = self.meta['name']
+        self.rows = read_jsonl(jsonl_path(d, 'rows'), ROW_SCHEMA, ROW_FIELDS)
+        self.pairs = read_jsonl(jsonl_path(d, 'pairs'), PAIR_SCHEMA, PAIR_FIELDS)
+        self.anchors = read_jsonl(jsonl_path(d, 'anchors'), ANCHOR_SCHEMA, ANCHOR_FIELDS)
+        self.facts = read_jsonl(jsonl_path(d, 'facts'), FACTS_SCHEMA, ('source', 'case', 'step', 'facts'))
+        self.boundaries_path = jsonl_path(d, 'boundaries')
+        if with_boundaries and not self.boundaries_path.is_file():raise Refuse(f'missing {self.boundaries_path}')
+        for r in self.rows:
+            if r['class'] not in CLASSES:raise Refuse(f'{self.name}: unknown class {r["class"]!r}')
+            if r['seat'] not in (0, 1) or type(r['step']) is not int or r['step'] < 0:
+                raise Refuse(f'{self.name}: bad seat or step in {r["case"]}')
+        for a in self.anchors:
+            if a['status'] not in ANCHOR_STATUS:raise Refuse(f'{self.name}: anchor status {a["status"]!r}')
+            if a['anchor'].split('.')[0] not in ANCHOR_FAMILY:raise Refuse(f'{self.name}: anchor {a["anchor"]!r}')
+        self.by_key = {}
+        for r in self.rows:
+            k = (r['source'], r['case'], r['step'], r['seat'])
+            if k in self.by_key:raise Refuse(f'{self.name}: duplicate row {k}')
+            self.by_key[k] = r
+        self.fact_at = {}
+        for f in self.facts:
+            k = (f['source'], f['case'], f['step'])
+            if k in self.fact_at:raise Refuse(f'{self.name}: duplicate facts {k}')
+            for reader in READERS:
+                obs = f['facts'].get(reader)
+                if not isinstance(obs, list) or len(obs) != 2:raise Refuse(f'{self.name}: facts {k} lack reader {reader}')
+            self.fact_at[k] = f['facts']
+
+
+class Verdict:
+    def __init__(self):self.failures, self.counts = [], {}
+
+    def fail(self, run, check, detail):self.failures.append(dict(run=run, check=check, detail=detail))
+
+    def count(self, key, n=1):self.counts[key] = self.counts.get(key, 0) + n
+
+
+def check_accounting(run, slice_pairs, bridge, v):
+    cases = {}
+    for (source, case, step, seat) in run.by_key:cases.setdefault((source, case), set()).add((step, seat))
+    pair_rows = {}
+    for p in run.pairs:
+        if p['pair'] in pair_rows:v.fail(run.name, 'accounting', f'pair {p["pair"]} twice')
+        pair_rows[p['pair']] = p
+    bridge_cases = {c for (s, c) in cases if s == 'bridge'}
+    want = {f'pair:{p}' for p in slice_pairs}
+    if run.meta['kind'] in ('clean', 'companion'):
+        if bridge_cases != want:v.fail(run.name, 'accounting', f'bridge cases differ from the slice: missing '
+                                       f'{sorted(want - bridge_cases)[:5]}, extra {sorted(bridge_cases - want)[:5]}')
+        if set(pair_rows) != set(slice_pairs):v.fail(run.name, 'accounting', 'pairs.jsonl differs from the slice')
+    elif not bridge_cases <= want:v.fail(run.name, 'accounting', f'bridge cases outside the slice {sorted(bridge_cases - want)[:5]}')
+    for (source, case), seen in sorted(cases.items()):
+        if source == 'bridge':
+            pair = int(case.split(':', 1)[1]);bound = bridge.get(pair)
+            if bound is None:v.fail(run.name, 'accounting', f'{case}: no bound bridge row');continue
+            last = bound['request_steps']
+        else:
+            last = max(s for s, _ in seen)
+            if any(run.by_key[(source, case, last, seat)]['class'] != 'TERMINAL_BOUNDARY' for seat in (0, 1)
+                   if (last, seat) in seen):v.fail(run.name, 'accounting', f'{case}: last step {last} is not terminal')
+        want_steps = {(s, seat) for s in range(last + 1) for seat in (0, 1)}
+        if seen != want_steps:v.fail(run.name, 'accounting', f'{case}: steps/seats missing {sorted(want_steps - seen)[:4]}'
+                                     f' extra {sorted(seen - want_steps)[:4]}')
+        v.count(f'rows.{source}', len(seen))
+    for pair, p in pair_rows.items():
+        recount = {}
+        for (source, case, step, seat), r in run.by_key.items():
+            if source == 'bridge' and case == f'pair:{pair}':recount[r['class']] = recount.get(r['class'], 0) + 1
+        if {k: n for k, n in p['counts'].items() if n} != recount:
+            v.fail(run.name, 'accounting', f'pair {pair}: counts {p["counts"]} differ from the rows {recount}')
+
+
+def check_identity_and_divergence(run, bridge, v):
+    for p in run.pairs:
+        bound = bridge.get(p['pair'])
+        if bound is None:v.fail(run.name, 'identity', f'pair {p["pair"]}: no bound row');continue
+        if p['game_identity'] != 'ok':v.fail(run.name, 'identity', f'pair {p["pair"]}: game identity {p["game_identity"]}')
+        if not (p['comparison_digest'] == p['bridge_comparison_digest'] == bound['comparison_digest']):
+            v.fail(run.name, 'identity', f'pair {p["pair"]}: digests differ')
+        if p['request_steps'] != bound['request_steps']:v.fail(run.name, 'identity', f'pair {p["pair"]}: request_steps')
+        first = first_divergence(bound)
+        if 'first_divergence_step' in p and p['first_divergence_step'] != first:
+            v.fail(run.name, 'divergence', f'pair {p["pair"]}: the runner says {p["first_divergence_step"]}, the bound row {first}')
+        last = bound['request_steps']
+        for step in range(last + 1):
+            for seat in (0, 1):
+                r = run.by_key.get(('bridge', f'pair:{p["pair"]}', step, seat))
+                if r is None:continue
+                post = first is not None and step >= first
+                if post != (r['class'] == 'POST_DIVERGENCE'):
+                    v.fail(run.name, 'divergence', f'pair {p["pair"]} step {step} seat {seat}: class {r["class"]}, '
+                                                    f'bound first divergence {first}')
+                elif not post and (step == last) != (r['class'] == 'TERMINAL_BOUNDARY'):
+                    v.fail(run.name, 'divergence', f'pair {p["pair"]} step {step} seat {seat}: class {r["class"]}, '
+                                                    f'terminal step {last}')
+    for (source, case, step, seat), r in run.by_key.items():
+        if source != 'bridge' and r['class'] == 'POST_DIVERGENCE':
+            v.fail(run.name, 'divergence', f'{case} step {step}: a witness never diverges from its own simulator')
+
+
+def check_refusals_and_parity(run, v):
+    clean = run.meta['kind'] in ('clean', 'companion')
+    for k, r in sorted(run.by_key.items()):
+        if r['class'] in REFUSAL_CLASSES:v.fail(run.name, 'refusals', f'{k}: {r["class"]}')
+        if clean and r['class'] == 'OWNERSHIP_DIFF':v.fail(run.name, 'ownership', f'{k}: {r.get("diffs")}')
+        if r['class'] == 'COMPARED':
+            parity = r['parity']
+            if not isinstance(parity, dict):raise Refuse(f'{run.name}: {k}: parity is not an object')
+            bad = {fam: d for fam, d in parity.items() if d is not None}
+            if bad:v.fail(run.name, 'parity', f'{k}: {canonical(bad)[:300]}')
+        v.count(f'class.{r["class"]}')
+
+
+def check_anchors(run, v):
+    clean = run.meta['kind'] in ('clean', 'companion')
+    for a in run.anchors:
+        where = f'{a["case"]} step {a["step"]} {a["anchor"]} {a["key"]}'
+        if a['status'] == 'fail' and clean:v.fail(run.name, 'anchors', where)
+        if a['status'] == 'excluded':
+            allowed = EXCLUSION_REASONS[a['anchor'].split('.')[0]]
+            if a['reason'] not in allowed:v.fail(run.name, 'anchors', f'{where}: exclusion reason {a["reason"]!r}')
+        if a['status'] in CLASSIFIED:
+            prefix, reason = CLASSIFIED_RULE[a['status']]
+            if not a['anchor'].startswith(prefix) or a['reason'] != reason:
+                v.fail(run.name, 'classified', f'{where}: {a["status"]} ({a["reason"]}) on a cell it may not classify')
+        v.count(f'anchor.{a["anchor"]}.{a["status"]}')
+
+
+def _mon(obs, side, physical):
+    group = obs.get('own') if obs.get('observer') == side else obs.get('opponent')
+    if not isinstance(group, list) or not 0 <= physical < len(group):return None
+    return group[physical]
+
+
+def keeps_mark(capabilities, reader):
+    """Whether the frozen capability manifest says the reader keeps a knocked-off mark (None: no manifest given)."""
+    if capabilities is None:return None
+    try:value = capabilities['readers'][reader]['knocked_mark']
+    except (KeyError, TypeError):raise Refuse(f'capabilities: no readers.{reader}.knocked_mark')
+    if type(value) is not bool:raise Refuse(f'capabilities: readers.{reader}.knocked_mark is not a bool')
+    return value
+
+
+def _same(got, want):
+    if isinstance(got, float) or isinstance(want, float):
+        return got is not None and want is not None and abs(got - want) <= 1e-6
+    return got == want
+
+
+def check_authored(run, expects, collector, capabilities, v):
+    """Every authored fact against every reader that holds it; a field with no mapping refuses."""
+    cases = {(s, c) for (s, c, _, _) in run.by_key}
+    for exp in expects:
+        case = f"{exp['scenario']}/{exp['case_id']}"
+        if ('witness', case) not in cases:continue
+        for fact in exp['facts']:
+            field, step, obs_seat = fact['field'], fact['step'], fact['seat_observer']
+            where = f'{case} step {step} obs {obs_seat} side {fact["side"]} phys {fact["physical"]} {field}'
+            cell = lambda f: (f['step'], f['seat_observer'], f['side'], f['physical'])
+            if field in MON_FIELD or field in MOVE_FIELD:
+                readers = run.fact_at.get(('witness', case, step))
+                if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
+                if field == 'pp.remaining':
+                    maxes = [f for f in exp['facts'] if f['field'] == 'pp.max' and cell(f) == cell(fact)]
+                    if len(maxes) != 1 or not isinstance(maxes[0]['value'], dict):
+                        raise Refuse(f'{where}: pp.remaining needs exactly one pp.max dict at the same cell')
+                copied = [f['value'] for f in exp['facts'] if f['field'] == 'copied' and cell(f) == cell(fact)]
+                copied = set(copied[0]) if copied else set()
+                if field in MOVE_FIELD and field != 'copied' and not isinstance(fact['value'], dict):
+                    raise Refuse(f'{where}: a move fact value is {{move_id: int}}')
+                for reader in READERS:
+                    mon = _mon(readers[reader][obs_seat], fact['side'], fact['physical'])
+                    if field in MON_FIELD:
+                        attr, index = MON_FIELD[field]
+                        if attr == 'knocked_mark':
+                            keeps = keeps_mark(capabilities, reader)
+                            if keeps is None:raise Refuse(f'{where}: an item.knocked fact needs --capabilities')
+                            if not keeps:continue   # NOT_REPRESENTED for this reader: checked as a classified cell
+                        got = None if mon is None else mon.get(attr)
+                        if index is not None and got is not None:got = got[index]
+                        if field == 'wake_known' and got is not None:got = bool(got)
+                        if not _same(got, fact['value']):
+                            v.fail(run.name, 'authored', f'{where}: {reader}={got!r}, expected {fact["value"]!r}')
+                        continue
+                    moves = [m[0] for m in mon['moves']] if mon else []
+                    if field == 'copied':
+                        got = sorted(mon['copied_slots']) if mon else None
+                        if got != sorted(fact['value']):v.fail(run.name, 'authored', f'{where}: {reader}={got!r}, expected {sorted(fact["value"])!r}')
+                        continue
+                    for move, value in sorted(fact['value'].items()):
+                        if field == 'pp.remaining' and move in copied:continue   # the one registered PP exclusion
+                        if move not in moves:v.fail(run.name, 'authored', f'{where}: {reader} has not revealed {move}');continue
+                        i = moves.index(move)
+                        if field == 'moves.charged':got, want = mon['moves'][i][1], value
+                        else:
+                            got = mon['pp_cols'][i] if i < len(mon['pp_cols']) else None
+                            want = pp_column(value, maxes[0]['value'].get(move))
+                        if not _same(got, want):v.fail(run.name, 'authored', f'{where} {move}: {reader}={got!r}, expected {want!r}')
+                if field == 'pp.remaining':
+                    for move, value in sorted(fact['value'].items()):
+                        if move in copied:continue
+                        hits = [a for a in run.anchors if a['case'] == case and a['step'] == step and a['side'] == fact['side']
+                                and a['physical'] == fact['physical'] and a['anchor'] == 'S-PP.effective'
+                                and a['key'] == f'move:{move}' and isinstance(a['expected'], dict)]
+                        if not hits:v.fail(run.name, 'authored', f'{where} {move}: no S-PP.effective anchor');continue
+                        for a in hits:
+                            if a['expected'].get('pp.remaining') != value:
+                                v.fail(run.name, 'authored', f'{where} {move}: anchor expected {a["expected"].get("pp.remaining")!r}, authored {value!r}')
+            elif field in AUX_FIELD:
+                pass
+            elif field in SEAT_FIELD:
+                r = run.by_key.get(('witness', case, step, obs_seat))
+                if r is None:v.fail(run.name, 'authored', f'{where}: no row');continue
+                got = r[SEAT_FIELD[field]]
+                if field == 'legal':got = sorted(got)
+                want = sorted(fact['value']) if field == 'legal' else fact['value']
+                if got != want:v.fail(run.name, 'authored', f'{where}: Stage 1 {got!r}, expected {want!r}')
+            elif field in COLLECTOR_FIELD:
+                if collector is None:raise Refuse(f'{where}: a collector fact needs --collector')
+                got = collector.get(case, {}).get(str(step), {}).get(str(obs_seat), {}).get(field)
+                if got != fact['value']:v.fail(run.name, 'authored', f'{where}: collector {got!r}, expected {fact["value"]!r}')
+            elif field in SIM_FIELD:
+                hits = [a for a in run.anchors if a['case'] == case and a['step'] == step and a['side'] == fact['side']
+                        and a['physical'] == fact['physical'] and a['anchor'] == SIM_FIELD[field]
+                        and isinstance(a['expected'], dict) and field in a['expected']]
+                if not hits:v.fail(run.name, 'authored', f'{where}: no anchor carries this simulator quantity');continue
+                for a in hits:
+                    if a['expected'][field] != fact['value']:
+                        v.fail(run.name, 'authored', f'{where}: anchor expected {a["expected"][field]!r}, authored {fact["value"]!r}')
+            else:
+                raise Refuse(f'{where}: authored field {field!r} has no registered mapping')
+            v.count('authored.facts')
+
+
+def load_applicability(path):
+    """The frozen applicability predicates, loaded by path; refused unless they import only the stdlib and a2_records."""
+    path = Path(path)
+    if not path.is_file():raise Refuse(f'missing {path}')
+    tree = ast.parse(path.read_text(), str(path))
+    allowed = set(sys.stdlib_module_names) | {'gpu_engine', 'gpu_engine.a2_records', '__future__'}
+    for node in ast.walk(tree):
+        names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+            [node.module or ''] if isinstance(node, ast.ImportFrom) else []
+        for n in names:
+            if n not in allowed and n.split('.')[0] not in sys.stdlib_module_names:
+                raise Refuse(f'{path}: imports {n!r}; the predicates must not import a reader')
+    spec = importlib.util.spec_from_file_location('a2_applicability_frozen', path)
+    module = importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    if not callable(getattr(module, 'enumerate_cells', None)):raise Refuse(f'{path}: no enumerate_cells(boundary, capabilities)')
+    return module, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+CELL_KEY = ('source', 'case', 'step', 'observer', 'side', 'physical', 'anchor', 'key', 'reader', 'status', 'reason')
+SET_EQUAL = ('excluded',) + CLASSIFIED
+
+
+def check_unanchored(run, module, capabilities, v):
+    enumerated, denominators = set(), {}
+    for b in iter_jsonl(run.boundaries_path, BOUNDARY_SCHEMA, ('source', 'case', 'step')):
+        for cell in module.enumerate_cells(b, capabilities):
+            missing = [f for f in CELL_KEY if f not in cell and f not in ('source', 'case', 'step')]
+            if missing:raise Refuse(f'enumerate_cells returned a cell without {missing}')
+            if cell['status'] not in SET_EQUAL:raise Refuse(f'enumerate_cells: status {cell["status"]!r}')
+            enumerated.add(tuple({**cell, 'source': b['source'], 'case': b['case'], 'step': b['step']}[f] for f in CELL_KEY))
+    reported = set()
+    for a in run.anchors:
+        role = 'own' if a['observer'] == a['side'] else 'opponent'
+        for reader in READERS:
+            denominators[(reader, role)] = denominators.get((reader, role), 0) + 1
+        if a['status'] not in SET_EQUAL:continue
+        readers = a.get('readers') or list(READERS)
+        for reader in readers:reported.add(tuple({**a, 'reader': reader}[f] for f in CELL_KEY))
+    for cell in sorted(reported - enumerated):v.fail(run.name, 'classified', f'reported but not enumerated: {cell}')
+    for cell in sorted(enumerated - reported):v.fail(run.name, 'classified', f'enumerated but not reported: {cell}')
+    by = {}
+    for cell in enumerated:
+        reader, role, reason = cell[8], ('own' if cell[3] == cell[4] else 'opponent'), f'{cell[9]}.{cell[10]}'
+        by[(reader, role, reason)] = by.get((reader, role, reason), 0) + 1
+    for (reader, role, reason), n in sorted(by.items()):
+        v.counts[f'classified.{reader}.{role}.{reason}'] = f'{n}/{denominators.get((reader, role), 0)}'
+
+
+def _family_values(run, family):
+    """Per boundary cell, the three readers' values for the family's anchors (to show they agree)."""
+    agree, disagree = 0, []
+    for a in run.anchors:
+        if ANCHOR_FAMILY[a['anchor'].split('.')[0]] != family or a['status'] == 'excluded':continue
+        if a['D'] == a['W'] == a['P']:agree += 1
+        else:disagree.append(f'{a["case"]} step {a["step"]} {a["anchor"]} {a["key"]}')
+    return agree, disagree
+
+
+def check_controls(runs, v):
+    by_kind = {}
+    for r in runs:by_kind.setdefault(r.meta['kind'], []).append(r)
+    for run in by_kind.get('fault', []):
+        fam = run.meta['family']
+        if fam not in ANCHOR_FAMILY.values():raise Refuse(f'{run.name}: a fault run declares an anchor family')
+        _, disagree = _family_values(run, fam)
+        for d in disagree:v.fail(run.name, 'controls', f'readers disagree under a shared fault: {d}')
+        fails = [a for a in run.anchors if a['status'] == 'fail' and a['case'] in run.meta['witnesses']
+                 and ANCHOR_FAMILY[a['anchor'].split('.')[0]] == fam]
+        if not fails:v.fail(run.name, 'controls', f'no {fam} anchor fails on the declared witnesses')
+        v.count(f'control.{run.name}.fails', len(fails))
+    for run in by_kind.get('overlay', []):
+        for reader in READERS:
+            fails = [a for a in run.anchors if a['anchor'].startswith('S-PP.') and a['case'] in run.meta['witnesses']
+                     and a['status'] == 'fail' and a[reader] != a['expected']]
+            if not fails:v.fail(run.name, 'controls', f'S-PP does not catch the omission in reader {reader}')
+            v.count(f'control.{run.name}.{reader}', len(fails))
+        if not by_kind.get('companion'):v.fail(run.name, 'controls', 'the overlay has no clean companion run')
+    for run in by_kind.get('nseat', []):
+        diffs = [k for k, r in run.by_key.items() if k[1].split('/')[0] == SEAT_CASE and r['class'] == 'OWNERSHIP_DIFF']
+        if not diffs:v.fail(run.name, 'controls', 'no ownership diff on the suspended-seat case')
+    if not by_kind.get('clean'):raise Refuse('no clean run')
+
+
+def evaluate(args):
+    with_boundaries = bool(args.applicability)
+    if with_boundaries != bool(args.capabilities):raise Refuse('--applicability and --capabilities go together')
+    runs = [Run(d, with_boundaries) for d in args.run]
+    if len({r.name for r in runs}) != len(runs):raise Refuse('two runs share a name')
+    bridge = {}
+    for row in read_jsonl(args.bridge_rows, None, BRIDGE_FIELDS):
+        if row['pair'] in bridge:raise Refuse(f'bound bridge rows: pair {row["pair"]} twice')
+        bridge[row['pair']] = row
+    try:slice_pairs = [int(p) for p in args.slice_pairs.split(',') if p]
+    except ValueError:raise Refuse('--slice-pairs: integers')
+    if len(slice_pairs) != 40 or len(set(slice_pairs)) != 40 or any(p % 10 != 3 for p in slice_pairs):
+        raise Refuse('--slice-pairs: exactly 40 distinct bridge addresses (p % 10 == 3)')
+    expects = []
+    for d in args.expect_dir:
+        files = sorted(Path(d).glob('*.a2_expect.json'))
+        for f in files:
+            e = read_json(f, EXPECT_SCHEMA)
+            for k in ('scenario', 'case_id', 'facts', 'authored_by'):
+                if k not in e:raise Refuse(f'{f}: missing {k}')
+            if e['authored_by'] != 'hand-authored from simulator source':raise Refuse(f'{f}: authored_by')
+            for fact in e['facts']:
+                for k in ('step', 'seat_observer', 'side', 'physical', 'family', 'field', 'value', 'citation'):
+                    if k not in fact:raise Refuse(f'{f}: a fact lacks {k}')
+                if not fact['citation']:raise Refuse(f'{f}: a fact has no citation')
+            expects.append(e)
+    if not expects:raise Refuse('no expect files')
+    collector = read_json(args.collector) if args.collector else None
+    module = capabilities = None;inputs = {}
+    if with_boundaries:
+        module, inputs['applicability_sha256'] = load_applicability(args.applicability)
+        capabilities = read_json(args.capabilities)
+        inputs['capabilities_sha256'] = hashlib.sha256(Path(args.capabilities).read_bytes()).hexdigest()
+    v = Verdict()
+    for run in runs:
+        check_accounting(run, slice_pairs, bridge, v)
+        check_identity_and_divergence(run, bridge, v)
+        check_refusals_and_parity(run, v)
+        check_anchors(run, v)
+        if run.meta['kind'] in ('clean', 'companion'):check_authored(run, expects, collector, capabilities, v)
+        if module is not None:check_unanchored(run, module, capabilities, v)
+    check_controls(runs, v)
+    if module is None:v.fail('-', 'classified', 'the classified-cell enumeration was not run (--applicability)')
+    digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    inputs.update(bridge_rows_sha256=digest(args.bridge_rows), slice_pairs=slice_pairs,
+                  runs={r.name: dict(kind=r.meta['kind'], fault=r.meta['fault'], source_tree=r.meta['source_tree'],
+                                     files={p.name: digest(p) for p in [r.dir / 'run.json'] + [jsonl_path(r.dir, f) for f in
+                                            ('rows', 'pairs', 'anchors', 'facts')]}) for r in runs},
+                  expect_sha256={f'{e["scenario"]}/{e["case_id"]}': hashlib.sha256(canonical(e).encode()).hexdigest()
+                                 for e in expects})
+    return dict(schema=VERDICT_SCHEMA, verdict='pass' if not v.failures else 'fail', failures=v.failures,
+                counts=dict(sorted(v.counts.items())), inputs=inputs)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('--run', action='append', default=[], required=True)
+    ap.add_argument('--bridge-rows', required=True)
+    ap.add_argument('--slice-pairs', required=True)
+    ap.add_argument('--expect-dir', action='append', default=[], required=True)
+    ap.add_argument('--collector')
+    ap.add_argument('--applicability')
+    ap.add_argument('--capabilities')
+    ap.add_argument('--out')
+    ap.add_argument('--recheck')
+    args = ap.parse_args(argv)
+    try:
+        result = evaluate(args)
+        text = canonical(result) + '\n'
+        if args.recheck:
+            stored = Path(args.recheck)
+            if not stored.is_file():raise Refuse(f'missing {stored}')
+            if stored.read_text() != text:
+                print('recheck: the stored verdict differs from the recomputed one', file=sys.stderr);return 1
+        if args.out:Path(args.out).write_text(text)
+        print(json.dumps(dict(verdict=result['verdict'], failures=len(result['failures']))))
+        return 0 if result['verdict'] == 'pass' else 1
+    except Refuse as exc:
+        print(f'refused: {exc}', file=sys.stderr);return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

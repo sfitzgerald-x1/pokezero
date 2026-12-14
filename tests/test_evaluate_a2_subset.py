@@ -1,0 +1,410 @@
+"""The December observation parity pre-start evaluator (scripts/evaluate_a2_subset.py), on synthetic row files.
+
+Stdlib only. One passing fixture, then one mutation per check (each must FAIL, exit 1) and per refusal path (each must
+REFUSE, exit 2).
+"""
+import contextlib
+import copy
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('evaluate_a2_subset', ROOT / 'scripts' / 'evaluate_a2_subset.py')
+ev = importlib.util.module_from_spec(spec);spec.loader.exec_module(ev)
+
+SLICE = [10 * i + 3 for i in range(40)]
+WIT = 'a2_slp_x/base'
+PPW = 'a2_pp_x/base'
+SEAT = 'pin_n28_spikes_ko_suspended_request/base'
+APPLICABILITY = '''
+def enumerate_cells(boundary, capabilities):
+    out = []
+    for cell in boundary.get('classified_hint', []):
+        if cell['status'] != 'NOT_REPRESENTED' or not capabilities['readers'][cell['reader']]['knocked_mark']:
+            out.append(dict(cell))
+    return out
+'''
+
+
+def mon(sleep_turns=1, status='slp', knocked=False):
+    return dict(physical=0, species='snorlax', moves=[['rest', 1]], pp_cols=[0.8], pp_valid_cols=[True], copied_slots=[],
+                item_held_col=None, shown_item='', item_removed=False, knocked_mark=knocked,
+                sleep_raw=[sleep_turns, 0, False, 0], sleep_cols=[sleep_turns / 5, 0.0, 0.0], status=status)
+
+
+def facts(observer, sleep_turns=1):
+    side = [mon(sleep_turns)] + [None] * 5
+    return dict(reader='D', observer=observer, opponent=side if observer == 1 else [None] * 6,
+                own=side if observer == 0 else [None] * 6, own_move_pp_fraction=[], refusal=None)
+
+
+def row(source, case, step, seat, cls='COMPARED', **kw):
+    r = dict(schema=ev.ROW_SCHEMA, source=source, case=case, step=step, seat=seat, fault=None, source_tree='t',
+             **{'class': cls}, sim_requested=True, sim_wait=False, sim_force_switch=False, sim_kind='active',
+             sim_legal=['move:rest'], dev_row=True, dev_kind=3, dev_legal=['move:rest'], parity={'numeric': None})
+    r.update(kw);return r
+
+
+def anchor(case, step, name='S-SLEEP.raw', status='ok', d=1, w=1, p=1, expected=1, reason=None, **kw):
+    a = dict(schema=ev.ANCHOR_SCHEMA, source='witness', case=case, step=step, observer=1, side=0, physical=0,
+             anchor=name, key='slp', expected=expected, D=d, W=w, P=p, status=status, reason=reason)
+    a.update(kw);return a
+
+
+class Fixture:
+    """A passing set of runs: clean (slice + witnesses), a sleep fault, the overlay and its companion, the seat control."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.bridge = [dict(pair=p, comparison_digest=f'd{p}', request_steps=2, status='MATCHED_TERMINAL',
+                            mismatch_step=None) for p in SLICE]
+        self.bridge[0].update(status='STATE_MISMATCH', mismatch_step=0)     # first post-divergence boundary: 1
+        self.runs = {}
+        self.runs['clean'] = self.clean('clean', 'clean')
+        self.runs['companion'] = self.clean('companion', 'companion')
+        f = self.witness_run('fault-sleep', 'fault', 'sleep', [WIT])
+        f['anchors'] = [anchor(WIT, 1, status='fail', d=2, w=2, p=2, expected=1)]
+        self.runs['fault-sleep'] = f
+        o = self.witness_run('overlay', 'overlay', 'pp', [PPW], case=PPW)
+        o['anchors'] = [anchor(PPW, 1, name='S-PP.effective', status='fail', d=9, w=9, p=9, expected=8)]
+        self.runs['overlay'] = o
+        s = self.witness_run('nseat', 'nseat', 'seat', [SEAT], case=SEAT)
+        s['rows'][2] = row('witness', SEAT, 1, 0, cls='OWNERSHIP_DIFF', diffs=['dev_row'])
+        self.runs['nseat'] = s
+        self.expect = dict(schema=ev.EXPECT_SCHEMA, scenario='a2_slp_x', case_id='base', simulator='24c80eef',
+                           authored_by='hand-authored from simulator source',
+                           facts=[dict(step=1, seat_observer=1, side=0, physical=0, family='sleep',
+                                       field='sleep_raw.sleep_turns', value=1, citation='data/mods/gen3/conditions.ts:25-34'),
+                                  dict(step=1, seat_observer=1, side=None, physical=None, family='seat', field='requested',
+                                       value=True, citation='sim/battle.ts:1452-1460'),
+                                  dict(step=1, seat_observer=1, side=0, physical=0, family='item', field='item.knocked',
+                                       value=False, citation='sim/battle-actions.ts'),
+                                  dict(step=1, seat_observer=1, side=0, physical=0, family='pp', field='moves.charged',
+                                       value={'rest': 1}, citation='sim/pokemon.ts:909-922'),
+                                  dict(step=1, seat_observer=1, side=0, physical=0, family='pp', field='pp.remaining',
+                                       value={'rest': 4}, citation='sim/pokemon.ts:909-922'),
+                                  dict(step=1, seat_observer=1, side=0, physical=0, family='pp', field='pp.max',
+                                       value={'rest': 5}, citation='data/moves.ts'),
+                                  dict(step=1, seat_observer=1, side=0, physical=0, family='pp', field='copied',
+                                       value=[], citation='data/moves.ts')])
+        # P keeps no knocked-off mark: its item.knocked cell is NOT_REPRESENTED.
+        self.capabilities = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': True},
+                                         'P': {'knocked_mark': False}}}
+
+    def witness_rows(self, case):
+        rows = [row('witness', case, s, seat) for s in range(2) for seat in (0, 1)]
+        rows += [row('witness', case, 2, seat, cls='TERMINAL_BOUNDARY') for seat in (0, 1)]
+        return rows
+
+    def witness_run(self, name, kind, family, witnesses, case=WIT):
+        rows = self.witness_rows(case)
+        fx = [dict(schema=ev.FACTS_SCHEMA, source='witness', case=case, step=s,
+                   facts={r: [facts(0), facts(1)] for r in ev.READERS}) for s in range(3)]
+        for f in fx:
+            for obs in f['facts']['P']:
+                for m in obs['own'] + obs['opponent']:
+                    if m:m['knocked_mark'] = None
+        bnd = [dict(schema=ev.BOUNDARY_SCHEMA, source='witness', case=case, step=s) for s in range(3)]
+        return dict(meta=dict(schema=ev.RUN_SCHEMA, name=name, kind=kind, fault=None if kind != 'fault' else 'sleep_shared',
+                              family=family, witnesses=witnesses, source_tree='t'),
+                    rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
+
+    def clean(self, name, kind):
+        r = self.witness_run(name, kind, None, [])
+        for b in self.bridge:
+            p = b['pair'];counts = {}
+            for s in range(3):
+                for seat in (0, 1):
+                    cls = 'TERMINAL_BOUNDARY' if s == 2 else 'COMPARED'
+                    if b['status'] == 'STATE_MISMATCH' and s >= b['mismatch_step'] + 1:cls = 'POST_DIVERGENCE'
+                    r['rows'].append(row('bridge', f'pair:{p}', s, seat, cls=cls));counts[cls] = counts.get(cls, 0) + 1
+            r['pairs'].append(dict(schema=ev.PAIR_SCHEMA, pair=p, comparison_digest=f'd{p}',
+                                   bridge_comparison_digest=f'd{p}', request_steps=2, game_identity='ok', counts=counts))
+        # One candidate-dependent WAKE_KNOWN cell (all readers), one knocked-mark cell P cannot represent, and the PP
+        # anchor the authored remaining PP is cross-checked against.
+        wake = dict(observer=1, side=0, physical=0, anchor='S-SLEEP.normalized', key='wake_known',
+                    status='UNANCHORED_SIMULATOR', reason='wake_known_candidate_set')
+        knock = dict(observer=1, side=0, physical=0, anchor='S-ITEM.knocked', key='knocked', status='NOT_REPRESENTED',
+                     reason='reader_keeps_no_mark')
+        r['anchors'].append(anchor(WIT, 1, name=wake['anchor'], status=wake['status'], key=wake['key'], reason=wake['reason']))
+        r['anchors'].append(anchor(WIT, 1, name=knock['anchor'], status=knock['status'], key=knock['key'],
+                                   reason=knock['reason'], readers=['P']))
+        r['anchors'].append(anchor(WIT, 1, name='S-PP.effective', key='move:rest', expected={'pp.remaining': 4, 'pp.max': 5},
+                                   d=4, w=4, p=4))
+        r['boundaries'][1]['classified_hint'] = [dict(wake, reader=x) for x in ev.READERS] + \
+            [dict(knock, reader=x) for x in ev.READERS]
+        return r
+
+    def write(self):
+        dirs = []
+        for name, r in self.runs.items():
+            d = self.root / name;d.mkdir(parents=True, exist_ok=True)
+            (d / 'run.json').write_text(json.dumps(r['meta']))
+            for f in ('rows', 'pairs', 'anchors', 'facts', 'boundaries'):
+                (d / f'{f}.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in r[f]))
+            dirs.append(str(d))
+        (self.root / 'bridge.jsonl').write_text(''.join(json.dumps(b) + '\n' for b in self.bridge))
+        e = self.root / 'expect';e.mkdir(exist_ok=True)
+        (e / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
+        (self.root / 'app.py').write_text(APPLICABILITY)
+        (self.root / 'caps.json').write_text(json.dumps(self.capabilities))
+        return ['--bridge-rows', str(self.root / 'bridge.jsonl'), '--slice-pairs', ','.join(map(str, SLICE)),
+                '--expect-dir', str(e), '--applicability', str(self.root / 'app.py'),
+                '--capabilities', str(self.root / 'caps.json')] + [x for d in dirs for x in ('--run', d)]
+
+
+class EvaluatorTests(unittest.TestCase):
+    def run_eval(self, mutate=None, extra=()):
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d)
+            if mutate:mutate(fx)
+            args = fx.write() + list(extra)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = ev.main(args)
+            out = Path(d) / 'v.json'
+            if rc != 2 and not extra:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    ev.main(args + ['--out', str(out)])
+                verdict = json.loads(out.read_text())
+            else:verdict = None
+            return rc, verdict, err.getvalue()
+
+    def assert_fails(self, check, mutate):
+        rc, verdict, err = self.run_eval(mutate)
+        self.assertEqual(rc, 1, err)
+        self.assertIn(check, {f['check'] for f in verdict['failures']}, verdict['failures'])
+
+    def assert_refuses(self, mutate, text=''):
+        rc, _, err = self.run_eval(mutate)
+        self.assertEqual(rc, 2, err);self.assertIn(text, err)
+
+    def test_fixture_passes_and_recheck_is_byte_exact(self):
+        rc, verdict, err = self.run_eval()
+        self.assertEqual(rc, 0, (err, verdict and verdict['failures']))
+        self.assertEqual(verdict['counts']['classified.D.opponent.UNANCHORED_SIMULATOR.wake_known_candidate_set'].split('/')[0], '1')
+        self.assertEqual(verdict['counts']['classified.P.opponent.NOT_REPRESENTED.reader_keeps_no_mark'].split('/')[0], '1')
+        self.assertNotIn('classified.D.opponent.NOT_REPRESENTED.reader_keeps_no_mark', verdict['counts'])
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write();out = Path(d) / 'v.json'
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ev.main(args + ['--out', str(out)]), 0)
+                self.assertEqual(ev.main(args + ['--recheck', str(out)]), 0)
+                out.write_text(out.read_text().replace('"pass"', '"PASS"'))
+                with contextlib.redirect_stderr(io.StringIO()):self.assertEqual(ev.main(args + ['--recheck', str(out)]), 1)
+
+    # ---- failures (exit 1)
+    def test_missing_seat_row_fails_accounting(self):
+        self.assert_fails('accounting', lambda fx: fx.runs['clean']['rows'].pop(0))
+
+    def test_slice_pair_missing_fails_accounting(self):
+        def m(fx):
+            r = fx.runs['clean'];r['rows'] = [x for x in r['rows'] if x['case'] != 'pair:3'];r['pairs'] = r['pairs'][1:]
+        self.assert_fails('accounting', m)
+
+    def test_counts_mismatch_fails_accounting(self):
+        self.assert_fails('accounting', lambda fx: fx.runs['clean']['pairs'][1]['counts'].update(COMPARED=99))
+
+    def test_digest_mismatch_fails_identity(self):
+        self.assert_fails('identity', lambda fx: fx.bridge[2].update(comparison_digest='other'))
+
+    def test_identity_refused_fails(self):
+        self.assert_fails('identity', lambda fx: fx.runs['clean']['pairs'][2].update(game_identity='refused'))
+
+    def test_divergence_from_the_runner_not_the_bound_row_fails(self):
+        self.assert_fails('divergence', lambda fx: fx.bridge[0].update(mismatch_step=1))
+
+    def test_divergence_rule_at_versus_after(self):
+        # A legal-action mismatch at request 1 diverges AT 1, a state mismatch at 0 only after it: same rows, other rule.
+        self.assert_fails('divergence', lambda fx: fx.bridge[0].update(status='LEGAL_ACTION_MISMATCH', mismatch_step=0))
+
+    def test_runner_divergence_cross_check(self):
+        self.assert_fails('divergence', lambda fx: fx.runs['clean']['pairs'][0].update(first_divergence_step=2))
+
+    def test_refuses_unregistered_bound_status(self):
+        self.assert_refuses(lambda fx: fx.bridge[3].update(status='SOMETHING_NEW'), 'no registered divergence rule')
+
+    def test_terminal_class_required_at_request_steps(self):
+        self.assert_fails('divergence', lambda fx: fx.runs['clean']['rows'][-1].update({'class': 'COMPARED'}))
+
+    def test_refusal_class_fails(self):
+        self.assert_fails('refusals', lambda fx: fx.runs['clean']['rows'][0].update({'class': 'W_REFUSED'}))
+
+    def test_ownership_diff_in_clean_run_fails(self):
+        self.assert_fails('ownership', lambda fx: fx.runs['clean']['rows'][0].update({'class': 'OWNERSHIP_DIFF'}))
+
+    def test_parity_difference_fails(self):
+        self.assert_fails('parity', lambda fx: fx.runs['clean']['rows'][0].update(parity={'numeric': {'col': 7}}))
+
+    def test_anchor_fail_in_clean_run_fails(self):
+        self.assert_fails('anchors', lambda fx: fx.runs['clean']['anchors'][0].update(status='fail'))
+
+    def test_unregistered_exclusion_fails(self):
+        self.assert_fails('anchors', lambda fx: fx.runs['clean']['anchors'].append(
+            anchor(WIT, 1, name='S-PP.raw', status='excluded', reason='looked odd')))
+
+    def test_authored_mismatch_fails(self):
+        def m(fx):fx.runs['clean']['facts'][1]['facts']['W'][1]['opponent'][0]['sleep_raw'][0] = 2
+        self.assert_fails('authored', m)
+
+    def test_authored_seat_fact_against_stage_1(self):
+        self.assert_fails('authored', lambda fx: fx.runs['clean']['rows'][3].update(sim_requested=False))
+
+    def test_extra_classified_cell_fails(self):
+        self.assert_fails('classified', lambda fx: fx.runs['clean']['anchors'].append(
+            anchor(WIT, 0, name='S-SLEEP.normalized', status='UNANCHORED_SIMULATOR', key='wake_known',
+                   reason='wake_known_candidate_set')))
+
+    def test_classification_on_another_cell_fails(self):
+        self.assert_fails('classified', lambda fx: fx.runs['clean']['anchors'].append(
+            anchor(WIT, 0, name='S-PP.raw', status='UNANCHORED_SIMULATOR', key='move:rest', reason='wake_known_candidate_set')))
+
+    def test_knocked_mark_skipped_only_where_the_manifest_says_none(self):
+        # D keeps a mark per the manifest; returning None for it is a failure, not NOT_REPRESENTED.
+        def m(fx):fx.runs['clean']['facts'][1]['facts']['D'][1]['opponent'][0]['knocked_mark'] = None
+        self.assert_fails('authored', m)
+
+    def test_pp_column_mapping_fails_on_a_wrong_fraction(self):
+        def m(fx):fx.runs['clean']['facts'][1]['facts']['W'][1]['opponent'][0]['pp_cols'] = [0.6]
+        self.assert_fails('authored', m)
+
+    def test_pp_against_the_anchor(self):
+        def m(fx):
+            a = [x for x in fx.runs['clean']['anchors'] if x['anchor'] == 'S-PP.effective'][0]
+            a['expected'] = {'pp.remaining': 3, 'pp.max': 5}
+        self.assert_fails('authored', m)
+
+    def test_copied_slots_compared(self):
+        def m(fx):fx.runs['clean']['facts'][1]['facts']['P'][1]['opponent'][0]['copied_slots'] = ['rest']
+        self.assert_fails('authored', m)
+
+    def test_pp_column_helper(self):
+        self.assertEqual(ev.pp_column(4, 5), 0.8);self.assertEqual(ev.pp_column(-1, 5), 0.0)
+        self.assertIsNone(ev.pp_column(3, 0))
+
+    def test_gzip_inputs_are_read(self):
+        import gzip
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write()
+            for name in ('rows', 'boundaries'):
+                plain = Path(d) / 'clean' / f'{name}.jsonl'
+                with gzip.open(str(plain) + '.gz', 'wt') as h:h.write(plain.read_text())
+                plain.unlink()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args), 0)
+            plain = Path(d) / 'clean' / 'rows.jsonl';plain.write_text('')
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args), 2)   # both forms present
+
+    def test_missing_unanchored_cell_fails(self):
+        def m(fx):fx.runs['clean']['anchors'] = [a for a in fx.runs['clean']['anchors'] if a['status'] != 'UNANCHORED_SIMULATOR']
+        self.assert_fails('classified', m)
+
+    def test_broadened_capability_is_an_unexplained_cell(self):
+        # The manifest now says W keeps no mark: the predicates enumerate a W cell nobody reported.
+        self.assert_fails('classified', lambda fx: fx.capabilities['readers'].update(W={'knocked_mark': False}))
+
+    def test_fault_with_disagreeing_readers_fails(self):
+        self.assert_fails('controls', lambda fx: fx.runs['fault-sleep']['anchors'][0].update(W=1))
+
+    def test_fault_not_caught_fails(self):
+        self.assert_fails('controls', lambda fx: fx.runs['fault-sleep']['anchors'][0].update(status='ok'))
+
+    def test_overlay_missed_by_one_reader_fails(self):
+        self.assert_fails('controls', lambda fx: fx.runs['overlay']['anchors'][0].update(P=8))
+
+    def test_overlay_without_companion_fails(self):
+        self.assert_fails('controls', lambda fx: fx.runs.pop('companion'))
+
+    def test_seat_control_without_diff_fails(self):
+        self.assert_fails('controls', lambda fx: fx.runs['nseat']['rows'][2].update({'class': 'COMPARED'}))
+
+    # ---- refusals (exit 2)
+    def test_refuses_malformed_row(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].pop('parity'), 'missing')
+
+    def test_refuses_wrong_schema(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].update(schema='x'), 'schema')
+
+    def test_refuses_unknown_class(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].update({'class': 'MAYBE'}), 'unknown class')
+
+    def test_refuses_duplicate_row(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['rows'].append(copy.deepcopy(fx.runs['clean']['rows'][0])), 'duplicate')
+
+    def test_refuses_unknown_anchor_status(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['anchors'][0].update(status='meh'), 'anchor status')
+
+    def test_refuses_bad_run_kind(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(kind='other'), 'kind')
+
+    def test_refuses_control_without_witnesses(self):
+        self.assert_refuses(lambda fx: fx.runs['overlay']['meta'].update(witnesses=[]), 'witnesses')
+
+    def test_refuses_missing_reader_facts(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['facts'][0]['facts'].pop('P'), 'lack reader')
+
+    def test_refuses_unmapped_authored_field(self):
+        self.assert_refuses(lambda fx: fx.expect['facts'].append(dict(fx.expect['facts'][0], field='mystery')),
+                            'no registered mapping')
+
+    def test_refuses_uncited_fact(self):
+        self.assert_refuses(lambda fx: fx.expect['facts'][0].update(citation=''), 'citation')
+
+    def test_refuses_wrong_authorship(self):
+        self.assert_refuses(lambda fx: fx.expect.update(authored_by='generated'), 'authored_by')
+
+    def test_refuses_bad_slice(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write();i = args.index('--slice-pairs');args[i + 1] = '4,' + args[i + 1].split(',', 1)[1]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args), 2)
+
+    def test_refuses_duplicate_bound_pair(self):
+        self.assert_refuses(lambda fx: fx.bridge.append(dict(fx.bridge[0])), 'twice')
+
+    def test_refuses_predicates_that_import_a_reader(self):
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d);args = fx.write()
+            (Path(d) / 'app.py').write_text('import gpu_engine.public_moves\n' + APPLICABILITY)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(ev.main(args), 2)
+            self.assertIn('must not import a reader', err.getvalue())
+
+    def test_refuses_predicates_without_entry_point(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write();(Path(d) / 'app.py').write_text('X = 1\n')
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args), 2)
+
+    def test_refuses_applicability_without_capabilities(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write();i = args.index('--capabilities');del args[i:i + 2]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args), 2)
+
+    def test_refuses_without_clean_run(self):
+        self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')
+
+    def test_refuses_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write();(Path(d) / 'clean' / 'anchors.jsonl').unlink()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args), 2)
+
+    def test_imports_no_reader(self):
+        import ast
+        tree = ast.parse((ROOT / 'scripts' / 'evaluate_a2_subset.py').read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module]
+                for n in names:self.assertNotIn(n.split('.')[0], ('gpu_engine', 'pokezero', 'jax', 'numpy'), n)
+
+
+if __name__ == '__main__':
+    unittest.main()
