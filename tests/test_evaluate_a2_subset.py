@@ -425,6 +425,30 @@ class EvaluatorTests(unittest.TestCase):
         rc, v = self.run_extra(bad, self.cells_files());self.assertEqual(rc, 1)
         self.assertIn('skipped_cells', {f['check'] for f in v['failures']})
 
+    def coverage_files(self, cite_case=None, default=0):
+        files = self.cells_files()
+        manifest = {'cells': ['opponent:numeric:3', 'opponent:numeric:4'], 'inventory': [
+            {'role': 'opponent', 'kind': 'numeric', 'recipe': 'sm_law3', 'default': default,
+             'evidence': {'witness': [{'case': cite_case or WIT, 'step': 1, 'reader': 'D', 'token': 7, 'column': 3}]}}]}
+        files['--manifest'] = ('m.json', json.dumps(manifest))
+        return files
+
+    def cited(self, fx, value):
+        for run in ('clean', 'companion'):
+            for r in fx.runs[run]['rows']:
+                if r['case'] == WIT and r['step'] == 1 and r['seat'] == 1:r['cited_cells'] = {'D': {'7:numeric:3': value}}
+
+    def test_witness_coverage(self):
+        rc, v = self.run_extra(lambda fx: self.cited(fx, 0.5), self.coverage_files())
+        self.assertNotIn('coverage', self.checks(v), v['failures'])
+        self.assertEqual(v['counts']['coverage.sm_law3.D.opponent.covered'], 1)
+        rc, v = self.run_extra(lambda fx: self.cited(fx, 0.0), self.coverage_files())
+        self.assertIn('coverage', self.checks(v))
+        rc, v = self.run_extra(lambda fx: None, self.coverage_files())
+        self.assertIn('coverage', self.checks(v))
+        rc, v = self.run_extra(lambda fx: None, self.coverage_files(cite_case='realwire:81000'))
+        self.assertNotIn('coverage', self.checks(v));self.assertEqual(v['counts']['coverage.sm_law3.D.opponent.outside_surface'], 1)
+
     def test_frozen_cells_must_equal_the_manifest_recomputation(self):
         rc, _ = self.run_extra(lambda fx: None, self.cells_files(manifest_cells=['opponent:numeric:3']));self.assertEqual(rc, 2)
 

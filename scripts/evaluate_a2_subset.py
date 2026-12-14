@@ -715,6 +715,40 @@ def check_request_law(run, v):
         elif p[key] != 0:v.fail(run.name, 'request_law', f'pair {p["pair"]}: {key} = {p[key]!r}')
 
 
+def check_witness_coverage(runs, manifest_doc, v):
+    """Every witness citation of the frozen manifest (inventory rows' evidence.witness: case, step, reader, token,
+    column) must find its row in a run, with cited_cells[reader]['<token>:<kind>:<column>'] at a value other than the
+    row's default. Citations of a surface absent from every run given (no bridge rows, no real-wire run) are counted
+    as outside this surface, never as covered."""
+    present = {'witness': any(k[0] == 'witness' for r in runs for k in r.by_key),
+               'bridge': any(k[0] == 'bridge' for r in runs for k in r.by_key),
+               'realwire': any(r.meta.get('real_wire') for r in runs)}
+    by_case = {}
+    for r in runs:
+        if r.meta['kind'] not in ('clean', 'companion'):continue
+        for (source, case, step, seat), row in r.by_key.items():by_case.setdefault((case, step), []).append(row)
+    counts = {}
+    for inv in manifest_doc.get('inventory', ()):
+        cites = ((inv.get('evidence') or {}).get('witness')) or []
+        if not cites:continue
+        kind, default = inv.get('kind'), inv.get('default', 0)
+        role, recipe = inv.get('role', '?'), inv.get('recipe', '?')
+        for c in cites:
+            case = c.get('case', '');surface = 'bridge' if case.startswith('pair:') else 'realwire' if case.startswith('realwire:') else 'witness'
+            key = f'coverage.{recipe}.{c.get("reader")}.{role}'
+            if not present[surface]:
+                counts[key + '.outside_surface'] = counts.get(key + '.outside_surface', 0) + 1;continue
+            cell = f'{c.get("token")}:{kind}:{c.get("column")}'
+            values = [row.get('cited_cells', {}).get(c.get('reader'), {}).get(cell) for row in by_case.get((case, c.get('step')), [])]
+            values = [x for x in values if x is not None]
+            if not values:
+                v.fail('-', 'coverage', f'citation {case} step {c.get("step")} {c.get("reader")} {cell}: no row carries it')
+            elif all(x == default for x in values):
+                v.fail('-', 'coverage', f'citation {case} step {c.get("step")} {c.get("reader")} {cell}: at its default {default!r}')
+            else:counts[key + '.covered'] = counts.get(key + '.covered', 0) + 1
+    v.counts.update({k: counts[k] for k in sorted(counts)})
+
+
 def check_no_conflicts(run, v):
     """A clean run shows no pin conflict in any reader on any witness: the disjoint-pin injection runs only in its own
     control run."""
@@ -876,6 +910,7 @@ def evaluate(args):
                     or not isinstance(e.get('admitted_positive'), str)):
                 raise Refuse(f'expected duplicate-species refusals: malformed event {e!r}')
     frozen_cells = None
+    manifest_doc = read_json(args.manifest) if args.manifest else None
     if args.p_setsource_cells or args.manifest_module or args.manifest:
         if not (args.p_setsource_cells and args.manifest_module and args.manifest):
             raise Refuse('--p-setsource-cells, --manifest-module and --manifest go together')
@@ -937,6 +972,7 @@ def evaluate(args):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
         if module is not None:check_unanchored(run, module, capabilities, v)
     check_controls(runs, v, nseat)
+    if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if expected_w is not None:check_admitted_positives(runs, expected_w, v)
     if module is None:v.fail('-', 'classified', 'the classified-cell enumeration was not run (--applicability)')
     digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
