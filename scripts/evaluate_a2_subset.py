@@ -151,11 +151,15 @@ BELIEF_FIELD = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'bel
 AUTHORED_LAW_ULPS = 4
 # The belief readers: the device and wire records carry the belief fields (a2_records v1.3, opponent Pokemon only).
 BELIEF_READERS = ('D', 'W')
-# The archived frozen plan copy that registers the tolerance (registration/ACCEPTANCE-PLAN.9ea43d66.md).
-REGISTERED_PLAN_SHA256 = '9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3'
+# The archived frozen plan copies (registration/ACCEPTANCE-PLAN.<sha8>.md) that register the tolerance.
+REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3',
+                          '3a69a71f4ceb9ec7bca4ce98bb649e5bb1a07f12e1b1a6a82dd86fbda6e6945c')
+# The one line kind a Custom Game run may remove (extension 5, note on |debug| lines); counted per pair and per run.
+REMOVABLE_LINE_KINDS = ('debug',)
 # Every registered section this evaluator relies on, by header prefix; --plan refuses unless its copy has all of them.
 REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addendum A2, extension 2 (', 'A2 extension 3 (',
-                          'A2 extension 4 (', 'A2 extension 5 (', 'A2 extension 5, preregistration note (')
+                          'A2 extension 4 (', 'A2 extension 5 (', 'A2 extension 5, preregistration note (',
+                          'A2 extension 5, note on |debug| lines (')
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -505,7 +509,7 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                 if scenarios != universe:
                     v.fail(run.name, 'authored', f'{where}: the run\'s witnesses {sorted(scenarios)} are not exactly the belief universe')
                     continue
-                if field == 'law_posterior' and (REGISTERED_PLAN_SHA256 is None or plan_sha256 != REGISTERED_PLAN_SHA256):
+                if field == 'law_posterior' and plan_sha256 not in REGISTERED_PLAN_SHA256:
                     raise Refuse(f'{where}: the authored law_posterior tolerance (AUTHORED_LAW_ULPS) is not registered')
                 readers = run.fact_at.get(('witness', case, step))
                 if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
@@ -637,6 +641,21 @@ def check_admitted_positives(runs, expected, v):
         clean = [r for r in runs if any(k[1] == positive for k in r.by_key)
                  and not any(k[1] == positive and row['class'] in REFUSAL_CLASSES for k, row in r.by_key.items())]
         if not clean:v.fail('-', 'w_refusals', f'{e["case"]}: admitted positive {positive!r} is not run without refusal')
+
+
+def check_removed_lines(run, v):
+    """Only |debug| lines may be removed: per run (run.json) and per pair (pairs.jsonl), on every run kind."""
+    def check(where, kinds):
+        if not isinstance(kinds, dict) or not all(isinstance(n, int) and n >= 0 for n in kinds.values()):
+            raise Refuse(f'{run.name}: {where}: removed_line_kinds must be {{kind: count}}')
+        for k, n in sorted(kinds.items()):
+            if n and k not in REMOVABLE_LINE_KINDS:v.fail(run.name, 'removed_lines', f'{where}: {n} removed {k!r} line(s)')
+    if 'removed_line_kinds' not in run.meta:raise Refuse(f'{run.name}: run.json lacks removed_line_kinds')
+    check('run', run.meta['removed_line_kinds'])
+    for p in run.pairs:
+        if 'removed_line_kinds' not in p:raise Refuse(f'{run.name}: pair {p["pair"]} lacks removed_line_kinds')
+        check(f'pair {p["pair"]}', p['removed_line_kinds'])
+        v.count('removed_lines.debug', p['removed_line_kinds'].get('debug', 0))
 
 
 def check_no_conflicts(run, v):
@@ -810,6 +829,7 @@ def evaluate(args):
         if expected_w is not None:check_w_refusals(run, expected_w, v)
         check_skipped_cells(run, frozen_cells, None, v)
         check_anchors(run, v)
+        check_removed_lines(run, v)
         if run.meta['kind'] in ('clean', 'companion'):
             check_authored(run, expects, collector, capabilities, v, universe, plan_sha256)
             check_no_conflicts(run, v)

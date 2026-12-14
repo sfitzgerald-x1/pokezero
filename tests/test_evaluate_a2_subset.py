@@ -116,7 +116,8 @@ class Fixture:
                     if m:m['knocked_mark'] = None
         bnd = [dict(schema=ev.BOUNDARY_SCHEMA, source='witness', case=case, step=s) for s in range(3)]
         return dict(meta=dict(schema=ev.RUN_SCHEMA, name=name, kind=kind, fault=None if kind != 'fault' else 'sleep_shared',
-                              family=family, witnesses=witnesses, source_tree='t', prior='k1'),
+                              family=family, witnesses=witnesses, source_tree='t', prior='k1',
+                              removed_line_kinds={'debug': 1}),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
     def clean(self, name, kind):
@@ -129,7 +130,8 @@ class Fixture:
                     if b['status'] == 'STATE_MISMATCH' and s >= b['mismatch_step'] + 1:cls = 'POST_DIVERGENCE'
                     r['rows'].append(row('bridge', f'pair:{p}', s, seat, cls=cls));counts[cls] = counts.get(cls, 0) + 1
             r['pairs'].append(dict(schema=ev.PAIR_SCHEMA, pair=p, comparison_digest=f'd{p}',
-                                   bridge_comparison_digest=f'd{p}', request_steps=2, game_identity='ok', counts=counts))
+                                   bridge_comparison_digest=f'd{p}', request_steps=2, game_identity='ok', counts=counts,
+                                   removed_line_kinds={'debug': 0}))
         # One candidate-dependent WAKE_KNOWN cell (all readers), one knocked-mark cell P cannot represent, and the PP
         # anchor the authored remaining PP is cross-checked against.
         wake = dict(observer=1, side=0, physical=0, anchor='S-SLEEP.normalized', key='wake_known',
@@ -364,7 +366,7 @@ class EvaluatorTests(unittest.TestCase):
                 'support_count': 1, 'conflict': 0}
         rc, v = self.run_belief(lambda fx: self.belief(fx, 'law_posterior', want))
         self.assertEqual(rc, 2)
-        self.assertEqual(ev.REGISTERED_PLAN_SHA256, '9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3')
+        self.assertIn('3a69a71f4ceb9ec7bca4ce98bb649e5bb1a07f12e1b1a6a82dd86fbda6e6945c', ev.REGISTERED_PLAN_SHA256)
 
     def test_posterior_ulps_reports_the_largest_difference_per_lane(self):
         want = {'token': 23, 'support': [0, 1], 'weights': {'0': 0.75, '1': 0.25}, 'prior': {'64': 0.5, '65': 0.5},
@@ -565,6 +567,13 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_refuses_a_case_key_without_its_directory(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].update(case='a2_slp_x/base'), 'dir')
+
+    def test_only_debug_lines_may_be_removed(self):
+        self.assert_fails('removed_lines', lambda fx: fx.runs['clean']['pairs'][4].update(removed_line_kinds={'tier': 1}))
+        self.assert_fails('removed_lines', lambda fx: fx.runs['overlay']['meta'].update(removed_line_kinds={'debug': 2, 'win': 1}))
+
+    def test_refuses_without_removed_line_counts(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['pairs'][0].pop('removed_line_kinds'), 'removed_line_kinds')
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')
