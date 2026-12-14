@@ -45,7 +45,7 @@ def make_row(game, *, status='MATCHED_TERMINAL', ties=(1, 1), drag=(0, 0), obser
         game_id=game, status=status, ordinary_turns=40, request_steps=48, attributed_cause=cause,
         first_divergence=diffs, mismatch_step=step, triggers=triggers,
         order_counts=dict(gate.empty_order_counts(), p1_first=ties[0], p2_first=ties[1],
-                          drag_p1_first=drag[0], drag_p2_first=drag[1]),
+                          phazing_drag_ties=drag[0] + drag[1], drag_p1_first=drag[0], drag_p2_first=drag[1]),
         unresolved_roles=[], comparison_digest=hashlib.sha256(f'pair {game}'.encode()).hexdigest(),
         digest_steps=49, firings=firings,
     )
@@ -57,6 +57,7 @@ def make_case(scenario, i, *, cause=None, check=None, status='EXACT', detected=T
         det[cause] = 1
     return dict(scenario=scenario, case=f'k={i}', seed=[1, 2, 3, i], cause=cause, check=check, status=status,
                 detected=det, orders=dict(gate.empty_order_counts(), p1_first=orders[0], p2_first=orders[1],
+                                          phazing_drag_ties=drag[0] + drag[1],
                                           drag_p1_first=drag[0], drag_p2_first=drag[1]))
 
 
@@ -372,10 +373,11 @@ class WitnessedVerdictTests(WitnessCase):
         with patch.object(gate, 'CONSEQUENTIAL_FIELDS', dict(gate.CONSEQUENTIAL_FIELDS, unnamed_cause=())):
             with self.assertRaisesRegex(witness.WitnessRefused, 'no named floor rule'):
                 witness.floor_rule('unnamed_cause')
-        with patch.object(gate, 'CAUSE_IDS', gate.CAUSE_IDS + ('truant_two_state',)):
+        registered = gate.CAUSE_IDS if 'truant_two_state' in gate.CAUSE_IDS else gate.CAUSE_IDS + ('truant_two_state',)
+        with patch.object(gate, 'CAUSE_IDS', registered):
             rows = [make_row(g, extra={'truant_two_state': 5}) for g in range(GAMES)]
             path = self.write_rows(rows)
-            base = clean_directed()['case_records']
+            base = [r for r in clean_directed()['case_records'] if r['cause'] != 'truant_two_state']
             nineteen = [make_case('pin_truant', i, cause='truant_two_state') for i in range(19)]
             verdict = self.run_witness(path, directed_totals(base + nineteen))
             truant = verdict['evidence']['causes']['truant_two_state']
@@ -571,7 +573,8 @@ class DirectedCaseRecordTests(unittest.TestCase):
             out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
         self.assertEqual(len(out['case_records']), 7)
         def o(p1, p2, d2=0):
-            return dict(gate.empty_order_counts(), p1_first=p1, p2_first=p2, drag_p1_first=0, drag_p2_first=d2)
+            return dict(gate.empty_order_counts(), p1_first=p1, p2_first=p2, phazing_drag_ties=d2,
+                        drag_p1_first=0, drag_p2_first=d2)
         self.assertEqual([r['orders'] for r in out['case_records'][:4]], [o(2, 0), o(0, 2), o(1, 1), o(1, 2, 1)])
         self.assertEqual(out['case_records'][5]['status'], gate.DIRECTED_TRIGGER_NOT_OBSERVED)
         dirx = witness.aggregate_directed(out)

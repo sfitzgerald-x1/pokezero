@@ -115,6 +115,8 @@ CONSEQUENTIAL_FIELDS = MappingProxyType({
     'sleep_skipped_time_switch_out': ('status_counter',),
     'pursuit_destiny_bond_win_check': ('active_party_indices', 'fainted', 'hp'),
     'truant_two_state': (),
+    'attract_survives_entry_hazard_ko': ('attract', 'attract_source'),
+    'attract_hazard_ko_source_returns': ('attract', 'attract_source'),
 })
 
 
@@ -1709,6 +1711,7 @@ def run_directed_scenarios(
                             order_counts['phazing_drag_ties'] += 1
                         case_orders['p1_first' if raw == 0 else 'p2_first'] += 1
                         if role == 'drag_entry_tie':
+                            case_orders['phazing_drag_ties'] += 1
                             case_orders['drag_p1_first' if raw == 0 else 'drag_p2_first'] += 1
                         triggers['equal_speed_switch_in'] += 1
                         eq_ties_in_scenario += 1

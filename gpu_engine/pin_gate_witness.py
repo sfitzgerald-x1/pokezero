@@ -269,6 +269,8 @@ def _check_row(n, r, game, causes, order_keys, settings):
         _refuse(f'{loc}: equal-Speed triggers {tr["equal_speed_switch_in"]} != p1_first + p2_first')
     if oc['drag_p1_first'] > oc['p1_first'] or oc['drag_p2_first'] > oc['p2_first']:
         _refuse(f'{loc}: drag ties exceed the equal-Speed ties of their order')
+    if oc['phazing_drag_ties'] != oc['drag_p1_first'] + oc['drag_p2_first']:
+        _refuse(f'{loc}: phazing_drag_ties != drag_p1_first + drag_p2_first')
     if pgr.is_matched_status(st) and (ac is not None or fd is not None or r['mismatch_step'] is not None):
         _refuse(f'{loc}: a matched row records a divergence')
     m = _TURN_STATUS.fullmatch(st)
@@ -387,6 +389,8 @@ def _check_case_record(i, rec, causes, order_keys):
         _refuse(f'{loc}: orders must map exactly {list(order_keys)} to non-negative ints')
     if od['drag_p1_first'] > od['p1_first'] or od['drag_p2_first'] > od['p2_first']:
         _refuse(f'{loc}: drag ties exceed the equal-Speed ties of their order')
+    if od['phazing_drag_ties'] != od['drag_p1_first'] + od['drag_p2_first']:
+        _refuse(f'{loc}: phazing_drag_ties != drag_p1_first + drag_p2_first')
 
 
 def aggregate_directed(directed) -> dict:
