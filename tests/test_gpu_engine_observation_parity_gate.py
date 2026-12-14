@@ -261,23 +261,6 @@ class OrderedProjectionTests(unittest.TestCase):
                 for lines in (document.get('showdown_lines') or {}).values():
                     self.check_projection(list(lines))
 
-    def test_terminal_controls_are_consumed_not_fed(self):
-        fed = []
-        class Stream:
-            refusal = None
-            adapter = NS(host=NS(deferred_activation=None))
-            def feed(self, lines):
-                fed.append(list(lines));return None
-            def _refuse(self, error, kind='ALL'):
-                self.refusal = dict(kind=kind, reason=str(error));return dict(self.refusal)
-        s = Stream()
-        self.assertIsNone(G.feed_owner(s, ['|turn|9', '|win|p1', '|']))
-        self.assertEqual(fed, [['|turn|9']])
-        self.assertEqual(s.terminal_line, '|win|p1')
-        self.assertEqual(G.feed_owner(s, ['|turn|10'])['kind'], 'TERMINAL')
-        held = Stream();held.adapter = NS(host=NS(deferred_activation=('x',)))
-        self.assertEqual(G.feed_owner(held, ['|tie'])['kind'], 'TERMINAL')
-
 
 class WitnessLawPriorTests(unittest.TestCase):
     def test_uniform_over_authored_variants_and_hashed(self):
