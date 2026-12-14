@@ -659,20 +659,20 @@ class TrainerTests(unittest.TestCase):
             # bindings (the digest it records is that record's); the undeclared one under the real registry.
             lineage = lambda name: _lineage_of(model) if name is not None else contextlib.nullcontext()
             for name in (None, DEC):
+                paths[name] = Path(directory) / f'{name}.pt'
                 with lineage(name):
                     runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, set_source=name)
                     metadata = v2._v5_metadata(runtime)
                     self.assertEqual(set_source.read_declaration(metadata), set_source.run_declaration(name))
+                    v2.save_checkpoint(paths[name], runtime)   # save writes the declaration again: under the same record
                 if name is None:
                     self.assertFalse({'set_source', 'set_source_sha256'} & set(metadata))
-                paths[name] = Path(directory) / f'{name}.pt'
-                v2.save_checkpoint(paths[name], runtime)
             with lineage(DEC):
                 self.assertEqual(v2.load_checkpoint(paths[DEC], enable_v5=True, set_source=DEC).set_source, DEC)
             self.assertIsNone(v2.load_checkpoint(paths[None], enable_v5=True).set_source)
             for path, name, recorded in ((paths[DEC], None, DEC), (paths[None], DEC, None)):
                 with self.subTest(name=name):
-                    with self.assertRaises(ValueError) as caught:
+                    with lineage(DEC), self.assertRaises(ValueError) as caught:
                         v2.load_checkpoint(path, enable_v5=True, set_source=name)
                     self.assertIn(f"checkpoint resume: built on set source '{recorded or 'pinned'}'", str(caught.exception))
             # The actor archive exported from each checkpoint carries exactly the checkpoint's declaration, given the
