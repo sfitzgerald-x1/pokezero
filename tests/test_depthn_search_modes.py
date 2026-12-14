@@ -41,6 +41,7 @@ class Harness:
         Out = namedtuple('Out', 'policy_logits');champion = self.evaluator
         class Negated:
             identity = ('champion', 'cd' * 32, 'bfloat16')
+            meta = champion.meta
             def __call__(self, params, inputs):return Out(-champion(params, inputs).policy_logits)
         return Negated()
 

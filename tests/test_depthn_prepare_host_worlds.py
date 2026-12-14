@@ -171,11 +171,13 @@ class EndToEndMaterialize(unittest.TestCase):
         from unittest.mock import patch
         import os
         from gpu_engine import phase_d_protocol_constructor as pc, prepare_pool
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
         public.context.battle_id = 'host-batch-test'
         constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
             source=NS(binding_sha256=inputs.root.source_binding_sha256, original=None),
-            metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
+            metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17,
+            actor_contract=pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION))
         prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
         physical = protocol.map_spec.return_value.state
         def map_with_world_key(spec, *, arrays, **kwargs):

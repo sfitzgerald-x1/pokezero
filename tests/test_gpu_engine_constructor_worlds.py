@@ -16,8 +16,24 @@ from pokezero.v5_contract import DecisionAddress
 from gpu_engine import device_depthn_pricer as dn,device_public_teacher as serial,device_public_teacher_batch as batch
 from gpu_engine import device_public_world_state as mapping,device_public_worlds as plans,depthn_backups as backups
 from gpu_engine import champion_evaluator as evaluators,constructor_worlds as cw
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from gpu_engine.phase_d_live_worlds import Refusal,WorldSet
 from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
+from pokezero import mechanics_revision as _mechanics_revision, set_source as _set_source
+from pokezero.live_protocol_actor import ActorContract
+
+DEC_SET_SOURCE='sets-24c80eef'
+
+
+def _dec_meta(**extra):
+    meta=dict(extra)
+    _set_source.write_declaration(meta,DEC_SET_SOURCE)
+    _mechanics_revision.write_declaration(meta,ENGINE_MECHANICS_REVISION)
+    return meta
+
+
+def _dec_contract():
+    return ActorContract.for_set_source(DEC_SET_SOURCE,mechanics_revision=ENGINE_MECHANICS_REVISION)
 from tests.test_gpu_engine_device_public_teacher import facts
 from tests import test_gpu_engine_depth2_pricer as T,test_gpu_engine_depthn_pricer as N
 
@@ -82,6 +98,7 @@ def catalog(source_hash,checkpoint='c'*64):
 class Evaluator:
     """A champion-like evaluator: the fake head under its own identity (program keys gain it)."""
     identity=('champion','ab'*32,'bfloat16')
+    def __init__(self):self.meta=_dec_meta(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32)
     def __call__(self,params,inputs):return T.forward(params,inputs)
 
 
@@ -107,6 +124,7 @@ class ConstructorWorldsTests(unittest.TestCase):
     # fixtures ----------------------------------------------------------------------------------------------------------------
     def constructor(self,count,**kw):
         cat=kw.pop('catalog',self.catalog)
+        kw.setdefault('actor_contract',_dec_contract())
         return ProtocolConstructor(catalog=cat,source=kw.pop('source',self.source),metadata=kw.pop('metadata',self.metadata),owning_config=object(),
             count=count,functions=NS(catalog=cat),**kw)
 
@@ -448,7 +466,7 @@ class ConstructorWorldsTests(unittest.TestCase):
     # (8) review follow-ups -----------------------------------------------------------------------------------------------------
     def test_a_champion_evaluator_must_be_bound_to_the_constructors_catalog(self):
         W=2;constructor,prepared,_=self.prepared({'r':self.made(0,0,self.modes(0,W))},W);ex=carry_executor()
-        champion=FakeChampion(params=None,config=NS(tokens=23),meta=dict(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
+        champion=FakeChampion(params=None,config=NS(tokens=23),meta=_dec_meta(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
         pricer=self.pricer(ex,depth=2,k_own=(2,),k_opp=(2,),capacity=2,block_lanes=16,forward=champion)
         with self.assertRaisesRegex(ValueError,'9375 champion checkpoint'):   # the real check: not the real checkpoint
             cw.build(constructor,prepared,pricer,PARAMS[:1],binding=self.binding,recipe=self.recipe)
@@ -468,7 +486,7 @@ class ConstructorWorldsTests(unittest.TestCase):
         v2=dict(numeric_features=rng.standard_normal((1,1,29,132)).astype(np.float32),categorical_ids=rng.integers(0,40,(1,1,29,41)).astype(np.int32),
             token_type_ids=rng.integers(0,9,(1,1,29)).astype(np.int32),attention_mask=rng.integers(0,2,(1,1,29)).astype(bool),history_mask=np.ones((1,1),bool))
         b2={k:v2[k][0,0,:23]for k in cw.B2_TOKEN_KEYS};b2['legal_action_mask']=np.ones(9,bool)
-        champion=FakeChampion(params=None,config=NS(tokens=23),meta=dict(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
+        champion=FakeChampion(params=None,config=NS(tokens=23),meta=_dec_meta(weights_archive_sha256='ab'*32,checkpoint_sha256='cd'*32))
         root=lambda b:NS(view=MappingProxyType(dict(species=0,**({}if b is None else{'_b2_root_inputs':MappingProxyType(b)}))))
         for forward in(None,Evaluator(),champion):   # the 23-token prefix, or the evaluator's own view
             self.assertEqual(cw.b2_view_check(forward,v2,root(b2)),dict(equal=True,keys={k:True for k in cw.B2_TOKEN_KEYS},numeric_max_abs_diff=0.))
