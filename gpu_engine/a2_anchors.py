@@ -73,6 +73,10 @@ SELF_TARGETS = frozenset(('self', 'allies', 'allySide', 'allyTeam', 'adjacentAll
 SPREAD_TARGETS = frozenset(('all', 'allAdjacent', 'allAdjacentFoes'))
 
 
+def fainted(m):
+    return bool(m.raw.get('fainted')) or m.status == 'fnt'
+
+
 def f32(value):
     """The float32 value of a number (bitwise column comparison); None stays None."""
     if value is None:
@@ -99,6 +103,7 @@ class AnchorTracker:
         self.history = app.History()
         self._prev = None
         self._sleep = {}             # (side, physical) -> sleep episode
+        self._last_status = {}       # (side, physical) -> its status at the last boundary it was alive
         self._raw = {}               # (side, physical, move) -> cumulative raw charge, None once undetermined
         self._leak = {}
         self.identity_failures = 0
@@ -113,6 +118,10 @@ class AnchorTracker:
         for cell in app.cells(self.history, b, self.capabilities, self.own_pp_readers, records.READERS):
             rows += self._cell_rows(b, mons, cell)
         rows += self._reader_extra_rows(b, mons)
+        for side_mons in mons:
+            for m in side_mons:
+                if not fainted(m):
+                    self._last_status[(m.side, m.physical)] = m.status or ''
         self._prev = mons
         return rows
 
@@ -159,8 +168,10 @@ class AnchorTracker:
                         ep['attempts'] += 1
                         step['attempts'] += 1
                         pending = True
-                    elif ev[0] in ('cure_slp', 'faint'):
+                    elif ev[0] == 'cure_slp':
                         ep = None
+                    elif ev[0] == 'faint' and ep is not None:
+                        ep['fainted'] = True       # held at its pre-faint value from here on (fainted-member rule)
                 if pending and ep is not None:
                     ep['skipped'] = 0      # blocked with no sleep-usable move after it (conditions.ts:39)
                 if was_active and not m.active and m.status == 'slp' and ep is not None:
@@ -170,7 +181,10 @@ class AnchorTracker:
                         self._count('sleep_departure_refunds')
                     ep['refunded'] += ep['skipped']
                     ep['skipped'] = 0
-                if m.status != 'slp':
+                if ep is not None and ep.get('frozen'):
+                    self._sleep[key] = ep          # frozen at the faint: statusState is stale after it, no further checks
+                    continue
+                if m.status != 'slp' and not (ep is not None and ep.get('fainted')):
                     self._sleep.pop(key, None)
                     continue
                 state = m.get('statusState') or {}
@@ -185,7 +199,8 @@ class AnchorTracker:
                         self._count('sleep_attempts_in_application_step')
                     initial = time + u * step['attempts'] - step['refund'] if isinstance(time, int) else None
                     ep['initial'] = initial
-                    if ep['rest'] != m.rest_sleep:
+                    rest_now = state.get('startTime') == 3      # read from statusState: valid on the faint turn too
+                    if ep['rest'] != rest_now:
                         problems.append(f'Rest origin on the log {ep["rest"]} but startTime {state.get("startTime")!r}')
                     if ep['rest'] and initial != 3:
                         problems.append(f'Rest initial timer {initial!r} != 3')
@@ -201,6 +216,8 @@ class AnchorTracker:
                 if skipped != ep['skipped']:
                     problems.append(f'skippedTime {skipped!r} != counted {ep["skipped"]}')
                 ep['time'] = time
+                if ep.get('fainted'):
+                    ep['frozen'] = True            # the faint-turn delta (same-turn attempts, application) checked above
                 self._sleep[key] = ep
                 for p in problems:
                     self.identity_failures += 1
@@ -210,13 +227,13 @@ class AnchorTracker:
 
     def _sleep_expected(self, m):
         ep = self._sleep.get((m.side, m.physical))
-        if ep is None or m.status != 'slp':
+        if ep is None or (m.status != 'slp' and not ep.get('fainted')):
             return None
         count = ep['attempts'] - ep['refunded']
         if self.corrupt == 'timer_off_by_one' and ep['attempts']:
             count += 1
-        return dict(count=count, skipped=ep['skipped'], rest=bool(ep['rest']),
-                    remaining=(m.get('statusState') or {}).get('time'))
+        remaining = ep['time'] if ep.get('fainted') else (m.get('statusState') or {}).get('time')
+        return dict(count=count, skipped=ep['skipped'], rest=bool(ep['rest']), remaining=remaining)
 
     # ------------------------------------------------------------------ S-PP state
     def _pressure_extra(self, user, move, target, parts, mons, active_now, slot_targets):
@@ -383,6 +400,8 @@ class AnchorTracker:
             row = self._sleep_raw_row(b, cell, src, facts)
         elif anchor == 'S-SLEEP.normalized':
             row = self._sleep_column_row(b, cell, src, facts)
+        elif anchor == 'S-STATUS.token':
+            row = self._status_row(b, cell, src, facts)
         else:
             row = self._item_row(b, cell, src, facts)
         if wrong_mon:
@@ -391,6 +410,18 @@ class AnchorTracker:
         if refused:
             row['refused'] = sorted(refused)
         return [row]
+
+    def _status_row(self, b, cell, m, facts):
+        """The categorical status each reader shows. Alive: the simulator's status ('' for none). Fainted: the
+        OPPONENT role holds the member's last pre-faint status (the registered fainted-member rule); the OWN role is
+        cleared to none (the encoders gate an own member's status and sleep on alive)."""
+        values = {r: (None if f is None else (f.status or '')) for r, f in facts.items()}
+        if fainted(m):
+            held = 'slp' if self.history.frozen_rest(m) is not None else self._last_status.get((m.side, m.physical), '')
+            expected = '' if cell['role'] == 'own' else held
+        else:
+            expected = m.status or ''
+        return self._compare(b, cell, expected, values, facts)
 
     def _sleep_raw_row(self, b, cell, m, facts):
         """(count, skipped, rest) against each reader's carry. The expected dict also carries the simulator's hidden
@@ -422,6 +453,9 @@ class AnchorTracker:
         exp = self._sleep_expected(m)
         if cell['classification'] != app.ANCHORED:
             return self._classified(b, cell, values)
+        if exp is not None and fainted(m) and cell['role'] == 'own':
+            exp = None      # an own fainted member's encoded sleep columns are cleared (gated on alive); its raw carry
+            #                 is held and checked separately (S-SLEEP.raw)
         if exp is None:
             expected = 0.0
         elif column == 'SLEEP_TURNS':
@@ -644,3 +678,89 @@ def _ledger(f):
         out[move_key(entry[0])] = (int(entry[1]), f.pp_cols[i] if i < len(f.pp_cols) else None,
                                    f.pp_valid_cols[i] if i < len(f.pp_valid_cols) else None)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------- offline replay
+def _tuple(value):
+    return tuple(_tuple(v) for v in value) if isinstance(value, list) else value
+
+
+def mon_facts_from(d):
+    if d is None:
+        return None
+    return records.MonFacts(physical=d['physical'], species=d['species'],
+                            moves=tuple((m[0], int(m[1])) for m in d['moves']), pp_cols=_tuple(d['pp_cols']),
+                            pp_valid_cols=_tuple(d['pp_valid_cols']), copied_slots=_tuple(d['copied_slots']),
+                            item_held_col=d['item_held_col'], shown_item=d['shown_item'], item_removed=d['item_removed'],
+                            knocked_mark=d['knocked_mark'], sleep_raw=_tuple(d['sleep_raw']),
+                            sleep_cols=_tuple(d['sleep_cols']), status=d['status'])
+
+
+def public_facts_from(d):
+    if d is None:
+        return None
+    return records.PublicFacts(reader=d['reader'], observer=d['observer'],
+                               opponent=tuple(mon_facts_from(m) for m in d['opponent']),
+                               own=tuple(mon_facts_from(m) for m in d['own']),
+                               own_move_pp_fraction=_tuple(d['own_move_pp_fraction']), refusal=d['refusal'])
+
+
+def boundary_from(d):
+    """The inverse of a2_records.to_jsonable for a Boundary: the persisted serialized battle, requests and the replayed
+    reader facts. No simulator process is involved."""
+    facts = {reader: tuple(public_facts_from(p) for p in pair) for reader, pair in (d.get('facts') or {}).items()}
+    return records.Boundary(source=d['source'], case=d['case'], step=d['step'], battle=d['battle'],
+                            requests=tuple(d.get('requests') or (None, None)), owner_lines=_tuple(d.get('owner_lines') or ((), ())),
+                            physical_species=_tuple(d['physical_species']), dev_rows=_tuple(d.get('dev_rows') or (False, False)),
+                            dev_kind=_tuple(d.get('dev_kind') or (0, 0)), dev_legal=_tuple(d.get('dev_legal') or ((), ())),
+                            facts=facts, divergence=d.get('divergence'))
+
+
+def replay(boundaries, manifest=None, *, capabilities, own_pp_readers, source='witness', source_tree=None):
+    """Anchor rows re-evaluated OFFLINE from persisted Boundaries (dicts, in any order): grouped by case, each case in
+    step order, refused (ValueError) unless its steps are present without a gap from its first step."""
+    by_case = {}
+    for d in boundaries:
+        by_case.setdefault(d['case'], []).append(d)
+    rows = []
+    for case, items in sorted(by_case.items()):
+        items.sort(key=lambda d: d['step'])
+        steps = [d['step'] for d in items]
+        if steps != list(range(steps[0], steps[0] + len(steps))):
+            raise ValueError(f'{case}: boundaries missing or repeated (steps {steps[:5]}...)')
+        tracker = AnchorTracker(case, manifest, capabilities=capabilities, source=source, source_tree=source_tree,
+                                own_pp_readers=own_pp_readers)
+        for d in items:
+            rows += tracker.observe(boundary_from(d))
+        rows += tracker.finish()
+    return rows
+
+
+def main(argv=None):
+    import argparse
+    import gzip
+    import json as _json
+    parser = argparse.ArgumentParser(description='Re-evaluate the A2 anchors offline from persisted boundaries.')
+    parser.add_argument('--replay', required=True, help='boundaries.jsonl[.gz]: one a2_records.to_jsonable(Boundary) per line')
+    parser.add_argument('--capabilities', required=True, help='reader_capabilities.json')
+    parser.add_argument('--own-pp-readers', default='D,W,P', help='readers whose frozen manifest writes the own PP columns')
+    parser.add_argument('--source', default='witness')
+    parser.add_argument('--source-tree')
+    parser.add_argument('--out', required=True)
+    args = parser.parse_args(argv)
+    opener = gzip.open if args.replay.endswith('.gz') else open
+    with opener(args.replay, 'rt') as fh:
+        boundaries = [_json.loads(line) for line in fh if line.strip()]
+    capabilities = _json.loads(open(args.capabilities).read())
+    rows = replay(boundaries, capabilities=capabilities, own_pp_readers=tuple(x for x in args.own_pp_readers.split(',') if x),
+                  source=args.source, source_tree=args.source_tree)
+    with open(args.out, 'w') as fh:
+        for row in rows:
+            fh.write(records.canonical_line(row))
+    print(_json.dumps({'boundaries': len(boundaries), 'rows': len(rows)}))
+    return 0
+
+
+if __name__ == '__main__':
+    import sys as _sys
+    _sys.exit(main())

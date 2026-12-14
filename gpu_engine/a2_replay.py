@@ -1078,6 +1078,89 @@ def replay_realwire_run(online_dir: Path, out: Path, *, readers, online_meta: di
 
 
 # --------------------------------------------------------------------------------------------------------------------
+# Offline anchor re-evaluation from persisted boundaries, facts and snapshots (no simulator, no JAX).
+
+def reevaluate_anchors_offline(online_dir: Path, out: Path, *, manifest, capabilities: dict,
+                               source_tree: str | None = None, own_pp_readers=None) -> dict:
+    """Re-evaluate anchors offline over a persisted run directory (gate-driven or real-wire), merging `facts.jsonl`
+    and `snapshots/<case>.json.gz` where `boundaries.jsonl(.gz)` stored them out-of-line."""
+    from . import a2_anchors
+    from . import a2_applicability as app
+
+    out.mkdir(parents=True, exist_ok=True)
+    boundaries = read_jsonl(online_dir, 'boundaries')
+    facts_by_key = {}
+    for rec in read_jsonl_optional(online_dir, 'facts'):
+        facts_by_key[(rec['source'], rec['case'], int(rec['step']))] = rec['facts']
+
+    by_case: dict[str, list[dict]] = {}
+    for b in boundaries:
+        by_case.setdefault(b['case'], []).append(b)
+
+    snap_dir = online_dir / 'snapshots'
+    all_rows = []
+    by_family = Counter()
+    by_status = Counter()
+    failures = []
+
+    with (out / 'anchors.jsonl').open('w', encoding='utf-8') as fh:
+        for case, items in sorted(by_case.items()):
+            items.sort(key=lambda d: int(d['step']))
+            steps = [int(d['step']) for d in items]
+            if steps != list(range(steps[0], steps[0] + len(steps))):
+                raise ValueError(f'{case}: boundaries missing or repeated (steps {steps[:5]}...)')
+            snap_by_step = {}
+            snap_path = snap_dir / f'{case.replace(":", "_")}.json.gz'
+            if snap_path.is_file():
+                with gzip.open(snap_path, 'rt', encoding='utf-8') as sf:
+                    for srec in json.load(sf):
+                        snap_by_step[int(srec['step'])] = srec
+            source = items[0]['source']
+            kwargs = dict(capabilities=capabilities, source=source, source_tree=source_tree)
+            if manifest is None and own_pp_readers is not None:
+                kwargs['own_pp_readers'] = own_pp_readers
+            tracker = a2_anchors.AnchorTracker(case, manifest, **kwargs)
+            case_rows = []
+            for d in items:
+                step = int(d['step'])
+                merged = dict(d)
+                if merged.get('battle') is None and step in snap_by_step:
+                    merged['battle'] = snap_by_step[step]['battle']
+                if merged.get('facts') is None:
+                    merged['facts'] = facts_by_key.get((source, case, step))
+                case_rows.extend(tracker.observe(a2_anchors.boundary_from(merged)) or ())
+            case_rows.extend(tracker.finish() or ())
+            for row in case_rows:
+                jrow = R.to_jsonable(row)
+                fh.write(R.canonical_line(jrow))
+                st = jrow.get('status')
+                fam = str(jrow.get('anchor') or '').split('.')[0]
+                by_status[st] += 1
+                by_family[f'{fam}:{st}'] += 1
+                if st == 'fail' and len(failures) < 64:
+                    failures.append({k: jrow.get(k) for k in ('case', 'step', 'anchor', 'role', 'observer', 'side',
+                                                              'physical', 'key', 'reason', 'failed', 'expected',
+                                                              'W', 'P', 'D') if k in jrow})
+            all_rows.extend(case_rows)
+
+    summary = dict(
+        schema='pokezero.a2.anchor_reeval.v1',
+        online_dir=str(online_dir),
+        applicability_sha256=_file_sha(Path(app.__file__).resolve()),
+        anchors_sha256=_file_sha(Path(a2_anchors.__file__).resolve()),
+        cases=len(by_case),
+        boundaries=len(boundaries),
+        total_rows=len(all_rows),
+        status_counts=dict(sorted(by_status.items())),
+        family_counts=dict(sorted(by_family.items())),
+        fail_count=int(by_status.get('fail', 0)),
+        failures=failures,
+    )
+    (out / 'anchor_summary.json').write_text(json.dumps(summary, indent=1, sort_keys=True) + '\n')
+    return summary
+
+
+# --------------------------------------------------------------------------------------------------------------------
 # CLI.
 
 def _parse_leg(spec: str) -> tuple[Path, Path]:
@@ -1095,10 +1178,12 @@ def main(argv=None):
                    help='ONLINE_DIR:OUT_DIR pair (repeatable for a multi-leg replay-equality receipt)')
     p.add_argument('--receipt', default=None,
                    help='output path for the pokezero.a2.replay_equality.v1 receipt (default: <out>/replay_equality.json)')
-    p.add_argument('--pool', required=True, help='pool .npz whose metadata binds prepare_readers')
-    p.add_argument('--showdown-root', required=True, help='verified December Showdown checkout')
+    p.add_argument('--anchors-only', action='store_true',
+                   help='re-evaluate anchors offline from persisted boundaries/facts/snapshots (no JAX, no simulator)')
+    p.add_argument('--pool', default=None, help='pool .npz whose metadata binds prepare_readers')
+    p.add_argument('--showdown-root', default=None, help='verified December Showdown checkout')
     p.add_argument('--registered-root', default=None, help='expected registered checkout path (REFUSE_DEX_ROOT otherwise)')
-    p.add_argument('--node', required=True, help='absolute path to Node v22.22.2')
+    p.add_argument('--node', default=None, help='absolute path to Node v22.22.2')
     p.add_argument('--recipe', default=None, help='recipe JSON (defaults to each online run.json recipe)')
     p.add_argument('--manifest', default=None, help='frozen readout manifest JSON (a2_manifest)')
     p.add_argument('--capabilities', default=None, help='reader_capabilities.json for offline anchor replay')
@@ -1117,6 +1202,24 @@ def main(argv=None):
         specs.insert(0, (Path(a.online), Path(a.out)))
     if not specs:
         p.error('give --online/--out or at least one --leg ONLINE_DIR:OUT_DIR')
+
+    if a.anchors_only:
+        manifest = None
+        if a.manifest:
+            from . import a2_manifest
+            manifest = a2_manifest.load(a.manifest)
+        capabilities, _ = _load_capabilities(a.capabilities, a.capabilities_tree)
+        if capabilities is None:
+            p.error('--anchors-only requires --capabilities')
+        results = []
+        for online_dir, out_dir in specs:
+            results.append(reevaluate_anchors_offline(online_dir, out_dir, manifest=manifest,
+                                                      capabilities=capabilities))
+        print(json.dumps(results[0] if len(results) == 1 else results, indent=1, sort_keys=True))
+        return 0 if all(r['fail_count'] == 0 for r in results) else 2
+
+    if not (a.pool and a.showdown_root and a.node):
+        p.error('--pool, --showdown-root and --node are required for W/P replay')
 
     import jax
     jax.config.update('jax_enable_x64', False)
