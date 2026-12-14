@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_attract_switch_spikes_ko_source_returns",
- "note": "Skarmory lays three layers of Spikes while four exploders faint (it Protects from each Explosion). A level-100 Cute Charm Clefable comes in and Skarmory's Drill Peck makes contact: Skarmory is infatuated. Clefable switches out to Shedinja, which faints to Spikes inside switchIn: no Update before p1's replacement request, and the replacement is Clefable itself, so at 24c80eef the infatuation survives into the next turns. Measured: engine f199e83b matches 24c80eef at the replacement request and mismatches from the next step (the replacement install clears the bit; December keeps it, its source being active again); b401d676 mismatches from the replacement request. On f76228a1, b401d676 is EXACT and f199e83b mismatches at the replacement request. Open: the engine has no infatuation source identity.",
+ "note": "Skarmory lays three layers of Spikes while four exploders faint (it Protects from each Explosion). A level-100 Cute Charm Clefable comes in and Skarmory's Drill Peck makes contact: Skarmory is infatuated. Clefable switches out to Shedinja, which faints to Spikes inside switchIn: no Update before p1's replacement request, and the replacement is Clefable itself, so at 24c80eef the infatuation survives into the next turns. The engine records the source (attract_source) and ends the relation only at an Update that actually runs: exact on 24c80eef through the return and the following turns; f76228a1 ended it at the Update after the instaswitch.",
  "teams": [
   [
    {
@@ -242,12 +242,7 @@
   }
  ],
  "expect": {
-  "exact": false,
-  "mismatch_fields": [
-   "attract",
-   "hp",
-   "pp"
-  ]
+  "exact": true
  },
  "require_fields": [
   "item_knocked",
