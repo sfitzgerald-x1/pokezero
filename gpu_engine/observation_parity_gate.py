@@ -904,9 +904,13 @@ class PairObserver:
                                                         'a percentage', line_sha256=_sha(line)))
 
     # ---- the D advance closure handed to the gate driver ------------------------------------------------------------
+    step_limit = None
+
     def advance(self, state, actions, chance=None):
         """fidelity.run_one_game's advance: build the D view at this boundary, route the gate's engine actions
         through it, and run one collector tick with those actions forced."""
+        if self.step_limit is not None and self.boundaries >= self.step_limit:
+            raise StepLimit(self.boundaries)
         import jax
         import jax.numpy as j
         carry = self.lane.carry
@@ -1064,6 +1068,10 @@ class PairObserver:
         self.boundary_list.append(boundary)
         self.a1_rows.extend(a1_source_rows(self.case, step, _host_state(carry.state), battle))
         return boundary
+
+
+class StepLimit(Exception):
+    """--max-steps reached (development runs only)."""
 
 
 class _Advance(NamedTuple):
@@ -1228,8 +1236,9 @@ class BridgeWorker:
     """Replays bridge pairs one by one on one warm simulator and one collector lane."""
 
     def __init__(self, readers, pool, pool_path, showdown, node, *, folder, constructor_source=None, fault=None,
-                 source_tree=None, python_owner=None, hooks=()):
+                 source_tree=None, python_owner=None, hooks=(), step_limit=None):
         import jax
+        self.step_limit = step_limit
         import jax.numpy as j
         from . import transition
         self.readers, self.pool, self.pool_path, self.showdown, self.node = readers, pool, pool_path, showdown, node
@@ -1270,14 +1279,22 @@ class BridgeWorker:
         self.lane.start((initialized.state, initialized.trackers), truth, stream_id=pair + 1)
         obs = self.observer
         obs.begin_pair(f'pair:{pair}', self.warm[4])
-        row, needs_reset = F.run_one_game(initialized.state, packed[0]['packed'], packed[1]['packed'], self.metadata,
-            self.showdown, self.node, GATE_SETTINGS['format_id'], obs.advance, game=pair, seed_offset=pair,
-            turn_cap=GATE_SETTINGS['turn_cap'], request_cap=GATE_SETTINGS['request_cap'],
-            full_state=GATE_SETTINGS['full_state'], compact=True, step_observer=obs, warm=self.warm)
+        obs.step_limit = self.step_limit
+        try:
+            row, needs_reset = F.run_one_game(initialized.state, packed[0]['packed'], packed[1]['packed'], self.metadata,
+                self.showdown, self.node, GATE_SETTINGS['format_id'], obs.advance, game=pair, seed_offset=pair,
+                turn_cap=GATE_SETTINGS['turn_cap'], request_cap=GATE_SETTINGS['request_cap'],
+                full_state=GATE_SETTINGS['full_state'], compact=True, step_observer=obs, warm=self.warm)
+        except StepLimit:
+            # DEVELOPMENT ONLY (--max-steps): the game stopped after the first steps; no comparison digest exists, so
+            # the pair cannot be bound to its acceptance game (every row is GAME_IDENTITY_REFUSED; the views and
+            # Stage 1 facts are still computed and recorded).
+            row, needs_reset = dict(status='STEP_LIMIT', request_steps=obs.boundaries), True
+        obs.step_limit = None
         obs.fill_missing(row.get('request_steps'))
         record = dict(game_id=pair, status=row['status'], ordinary_turns=row.get('gpu_ordinary_turns'),
                       request_steps=row.get('request_steps'), first_divergence=row.get('first_divergence'),
-                      **obs.game_record(row))
+                      **({} if row['status'] == 'STEP_LIMIT' else obs.game_record(row)))
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
         mismatched = sorted(k for k, (a, b) in compared.items() if bound is None or a != b)
@@ -1592,6 +1609,8 @@ def main(argv=None):
                    help='the W refusal count on the witnesses stated before the run; the run fails unless it is met exactly')
     p.add_argument('--probe-lines', default=None, help='diagnostic: a JSON list of literal lines to pass through the '
                    'owner wire with the witness catalog; the result goes to probe_lines.json')
+    p.add_argument('--max-steps', type=int, default=None,
+                   help='DEVELOPMENT ONLY: stop each bridge pair after this many request steps (rows GAME_IDENTITY_REFUSED)')
     p.add_argument('--budget-seconds', type=float, default=None,
                    help='start no new pair or case after this many seconds; the stop is recorded in the receipt')
     p.add_argument('--actor-archive', default=None, help='QUALIFYING W: the December actor archive load_factory is '
@@ -1718,7 +1737,7 @@ def main(argv=None):
                 from . import source_provenance
                 constructor = (source_provenance.load_constructor_pool(a.pool), readers.source, readers.catalog.source)
                 worker = BridgeWorker(readers, pool, a.pool, a.showdown_root, a.node, folder=folder, fault=a.fault,
-                                      source_tree=source_tree, constructor_source=constructor)
+                                      source_tree=source_tree, constructor_source=constructor, step_limit=a.max_steps)
                 try:
                     for pair in _bridge_pairs(a.pairs):
                         if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
@@ -1794,7 +1813,7 @@ def main(argv=None):
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
-            real_wire=False,   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
+            real_wire=False, max_steps=a.max_steps,   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
