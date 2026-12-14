@@ -281,8 +281,9 @@ _DECLARED_CONFIG_SCHEMA = 'pokezero.v2.engine_eval.declared_inputs.v1'
 _DECLARED_CONFIG_KEYS = ('bank', 'constructor_metadata', 'runtime', 'schema')
 _DECLARED_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.declared_receipt.v1'
 _ATTEMPT_SCHEMA = 'pokezero.v2.engine_eval.attempt.v1'
-_DIGESTS = ('ruleset_sha256', 'compiled_tree_sha256', 'dex_sha256', 'category_vocabulary_binding', 'label_vocabulary_sha256',
-            'set_posterior_law_sha256', 'v5_calc_sha256')
+_DIGESTS = ('ruleset_sha256', 'compiled_tree_sha256', 'dex_sha256', 'category_vocabulary_sha256',
+            'category_vocabulary_binding', 'label_vocabulary_sha256', 'set_posterior_law_sha256', 'v5_calc_sha256',
+            'model_sha256')
 
 
 class DeclaredEvaluationError(ValueError):
@@ -317,8 +318,22 @@ def _refuse_declared_run(request):
 
 
 _EXPECTATION_FIELDS = ('ruleset', 'ruleset_sha256', 'set_source', 'mechanics_revision', 'compiled_tree_sha256', 'dex_sha256',
-                       'category_vocabulary_binding', 'category_vocab_size', 'label_vocabulary_sha256',
-                       'set_posterior_law', 'set_posterior_law_sha256', 'self_moves', 'v5_calc_sha256')
+                       'category_vocabulary_sha256', 'category_vocabulary_binding', 'category_vocab_size',
+                       'label_vocabulary_sha256', 'set_posterior_law', 'set_posterior_law_sha256', 'self_moves',
+                       'v5_calc_sha256', 'model_sha256')
+# The plan blocks each expectation is committed in: (block, key) per field, the dex digest and the rule-set pin aside.
+_PLAN_COMMITMENTS = (('ruleset', 'world', 'ruleset'), ('set_source', 'world', 'set_source'),
+                     ('mechanics_revision', 'world', 'mechanics_revision'),
+                     ('compiled_tree_sha256', 'world', 'simulator_compiled_tree_sha256'),
+                     ('category_vocabulary_sha256', 'model_bindings', 'category_vocabulary_sha256'),
+                     ('category_vocabulary_binding', 'model_bindings', 'category_vocabulary_binding'),
+                     ('category_vocab_size', 'model_bindings', 'category_vocab_size'),
+                     ('label_vocabulary_sha256', 'model_bindings', 'label_vocabulary_sha256'),
+                     ('set_posterior_law', 'model_bindings', 'set_posterior_law'),
+                     ('set_posterior_law_sha256', 'model_bindings', 'set_posterior_law_sha256'),
+                     ('self_moves', 'model_bindings', 'self_moves'),
+                     ('v5_calc_sha256', 'model_bindings', 'v5_calc_sha256'),
+                     ('model_sha256', 'model_bindings', 'model_sha256'))
 
 
 class DeclaredExpectations(NamedTuple):
@@ -335,6 +350,7 @@ class DeclaredExpectations(NamedTuple):
     mechanics_revision: str
     compiled_tree_sha256: str
     dex_sha256: str
+    category_vocabulary_sha256: str
     category_vocabulary_binding: str
     category_vocab_size: int
     label_vocabulary_sha256: str
@@ -342,6 +358,7 @@ class DeclaredExpectations(NamedTuple):
     set_posterior_law_sha256: str
     self_moves: bool
     v5_calc_sha256: str
+    model_sha256: str
 
     @classmethod
     def make(cls, **values):
@@ -356,21 +373,19 @@ class DeclaredExpectations(NamedTuple):
         return record
 
     @classmethod
-    def from_plan(cls, world, model_bindings, *, dex_sha256, ruleset_sha256):
-        """From a frozen plan's world and model-binding blocks, the verified runtime's dex digest and the rule set's pinned
-        canonical digest (from the execution registration)."""
-        if type(world) is not dict or type(model_bindings) is not dict:
-            raise DeclaredEvaluationError('declared expectations: the plan blocks are dicts')
-        b = model_bindings
-        return cls.make(ruleset=world['ruleset'], ruleset_sha256=ruleset_sha256, set_source=world['set_source'],
-                        mechanics_revision=world['mechanics_revision'],
-                        compiled_tree_sha256=world['simulator_compiled_tree_sha256'], dex_sha256=dex_sha256,
-                        category_vocabulary_binding=b['category_vocabulary_binding'],
-                        category_vocab_size=b['category_vocab_size'],
-                        label_vocabulary_sha256=b['label_vocabulary_sha256'],
-                        set_posterior_law=b['set_posterior_law'],
-                        set_posterior_law_sha256=b['set_posterior_law_sha256'], self_moves=b['self_moves'],
-                        v5_calc_sha256=b['v5_calc_sha256'])
+    def from_plan(cls, plan, *, dex_sha256, ruleset_sha256):
+        """From a VERIFIED plan (an EvaluationPlan handle: its world and model-binding blocks, read from the verified
+        bytes), the verified runtime's dex digest and the rule set's pinned canonical digest (both from the execution
+        registration). A block value the plan leaves open (null) refuses."""
+        from pokezero import evaluation_plan
+        document = evaluation_plan.document(plan)
+        values = dict(dex_sha256=dex_sha256, ruleset_sha256=ruleset_sha256)
+        for field, block, key in _PLAN_COMMITMENTS:
+            part = document.get(block)
+            if type(part) is not dict or key not in part or part[key] is None:
+                raise DeclaredEvaluationError(f'declared expectations: the plan does not commit {block}.{key}')
+            values[field] = part[key]
+        return cls.make(**values)
 
 
 _SEALS = {}
@@ -389,7 +404,7 @@ def _expectation_seal():
 
 def _expectation_values_ok(values):
     """Exact types by position, in the literal field order (str everywhere but the size, the law and self_moves)."""
-    kinds = (str, str, str, str, str, str, str, int, str, int, str, bool, str)
+    kinds = (str, str, str, str, str, str, str, str, int, str, int, str, bool, str, str)
     return len(values) == len(kinds) and all(type(v) is k for v, k in zip(values, kinds))
 
 
@@ -426,8 +441,9 @@ def _expected(expectations):
                                                                         e['set_posterior_law_sha256']):
         raise DeclaredEvaluationError(f'{context}: the posterior law hash is not the one its law and set source give')
     lineage = declared_source.lineage(e['set_source'])
-    if (e['category_vocabulary_binding'], e['category_vocab_size'], e['label_vocabulary_sha256']) != (
-            lineage.category_vocabulary_binding, lineage.category_vocab_size, lineage.label_vocabulary_sha256):
+    if (e['category_vocabulary_sha256'], e['category_vocabulary_binding'], e['category_vocab_size'],
+            e['label_vocabulary_sha256']) != (lineage.category_vocabulary_sha256, lineage.category_vocabulary_binding,
+                                              lineage.category_vocab_size, lineage.label_vocabulary_sha256):
         raise DeclaredEvaluationError(f"{context}: the vocabularies are not set source '{e['set_source']}''s lineage's")
     return e
 
@@ -571,6 +587,7 @@ def _declared_prepare(config, expected, declaration):
     document = _artifact(runtime['category_vocabulary']).document()
     vocabulary = CategoryVocabulary(tuple(document['tokens']), document['oov_buckets'], document['aliases'])
     _require_equal([('runtime vocabulary', 'tokens digest', _vocab_sha(vocabulary), contract.category_vocab_sha256),
+                    ('runtime vocabulary', 'tokens digest', _vocab_sha(vocabulary), e['category_vocabulary_sha256']),
                     ('runtime vocabulary', 'category binding', category_binding(vocabulary),
                      e['category_vocabulary_binding']),
                     ('runtime vocabulary', 'size', vocabulary.size, e['category_vocab_size'])])
@@ -888,7 +905,6 @@ _DECISIONS = ('complete', 'failed', 'interrupted')
 # Kubernetes DisruptionTarget reasons (and the kubelet's eviction) that classify a stopped pod as interrupted
 _INTERRUPTION_REASONS = ('DeletionByTaintManager', 'EvictionByEvictionAPI', 'PreemptionByScheduler', 'Evicted',
                         'TerminationByKubelet')
-_EVIDENCE_KEYS = ('container_exit_code', 'container_reason', 'disruption_reason', 'pod_phase', 'pod_uid', 'raw_sha256')
 _TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 _UID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
@@ -944,48 +960,106 @@ def _start(path, number, identity):
             or type(start['owner']) is not str or not _TOKEN.fullmatch(start['owner'])
             or type(start['pod_uid']) is not str or not _UID.fullmatch(start['pod_uid'])):
         raise DeclaredEvaluationError(f'{path.name}: its start record is malformed')
-    if start['identity'] != identity:
+    if not _same(start['identity'], _plain(identity)):
         raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
     return start
 
 
-def _eligible_interruption(evidence, start):
-    """Cluster evidence for an interruption, bound to the ORIGINAL pod UID of the start record: the pod is terminal
-    (Failed, or its container terminated) and Kubernetes names a disruption that stops it. NotReady, a clean exit, an
-    unclassified nonzero exit or anything missing is not eligible."""
-    if type(evidence) is not dict or set(evidence) != set(_EVIDENCE_KEYS) or not _hex(evidence['raw_sha256']):
-        return False
-    code, reason = evidence['container_exit_code'], evidence['disruption_reason']
-    return (type(evidence['pod_uid']) is str and evidence['pod_uid'] == start['pod_uid']
-            and type(reason) is str and reason in _INTERRUPTION_REASONS
-            and type(evidence['pod_phase']) is str and evidence['pod_phase'] == 'Failed'
-            and (code is None or type(code) is int and code != 0)
-            and (evidence['container_reason'] is None or type(evidence['container_reason']) is str))
+_CONTAINER_REASONS = (None, 'Error', 'ContainerStatusUnknown')   # what a disrupted container may report
+_SIGNAL_EXITS = (None, 137, 143)                                    # killed (SIGKILL) or terminated (SIGTERM)
+_EVIDENCE_FILE = 'interruption-evidence.json'
+
+
+def _pod_evidence(pod):
+    """The evidence summary DERIVED from a raw pod record (Kubernetes ``get pod -o json``: metadata.uid, status.phase,
+    the DisruptionTarget condition or the pod's own reason, the first container's terminated state). None when the
+    record does not have that shape."""
+    try:
+        status, uid = pod['status'], pod['metadata']['uid']
+        disruptions = [c for c in status.get('conditions') or [] if type(c) is dict
+                       and c.get('type') == 'DisruptionTarget' and c.get('status') == 'True']
+        reason = disruptions[0].get('reason') if len(disruptions) == 1 else status.get('reason')
+        containers = status.get('containerStatuses') or [{}]
+        terminated = (containers[0].get('state') or {}).get('terminated') or {}
+        return dict(pod_uid=uid, pod_phase=status.get('phase'), disruption_reason=reason,
+                    container_exit_code=terminated.get('exitCode'), container_reason=terminated.get('reason'))
+    except (TypeError, KeyError, AttributeError, IndexError):
+        return None
+
+
+def _interruption_findings(path, start, pod):
+    """Every reason the retained pod record does NOT establish an interruption of this attempt; [] when it does. The
+    record must be the ORIGINAL pod's (the UID in the start record), terminal (phase Failed) with a Kubernetes disruption
+    reason, its container killed or terminated by a signal (or not reported), with no other container reason (an
+    out-of-memory kill, a clean exit or a deadline is not an interruption); and the attempt's process must NOT have
+    exited under its supervisor (any recorded exit contradicts an interruption)."""
+    from pokezero import v2_gate_refusal
+    e = _pod_evidence(pod)
+    if e is None:
+        return ['the pod record does not have the expected shape']
+    findings = []
+    if type(e['pod_uid']) is not str or e['pod_uid'] != start['pod_uid']:
+        findings.append("the pod record is not the attempt's original pod")
+    if type(e['pod_phase']) is not str or e['pod_phase'] != 'Failed':
+        findings.append('the pod is not terminal (phase Failed)')
+    if type(e['disruption_reason']) is not str or e['disruption_reason'] not in _INTERRUPTION_REASONS:
+        findings.append('no Kubernetes disruption reason names the stop')
+    code = e['container_exit_code']
+    if not (code is None or type(code) is int and code in _SIGNAL_EXITS):
+        findings.append('the container exit is not a signal stop')
+    if not (e['container_reason'] is None or type(e['container_reason']) is str
+            and e['container_reason'] in _CONTAINER_REASONS):
+        findings.append('the container reports another reason')
+    if (path / v2_gate_refusal.EXIT_RECORD).exists():
+        findings.append("the attempt's process exited under its supervisor (an exit record exists)")
+    return findings
+
+
+def _exit_record(path, start):
+    """The supervisor's raw exit record for this attempt, checked (v2_gate_refusal.read_exit_record) and bound to the
+    start record's owner; None while there is none."""
+    from pokezero import v2_gate_refusal
+    if not (path / v2_gate_refusal.EXIT_RECORD).exists():
+        return None
+    record = v2_gate_refusal.read_exit_record(path)
+    if record['attempt'] != start['owner'] or record['world_size'] != 1 or set(record['codes']) != {'0'}:
+        raise DeclaredEvaluationError(f'{path.name}: its exit record is not its own supervisor\'s')
+    return record
 
 
 def _decision(path, start):
-    """The attempt's committed terminal decision, checked against its own staging; None while it has none."""
+    """The attempt's committed terminal decision, reconciled with ALL its evidence; None while it has none.
+    'contradicted' when the evidence disagrees with the decision (the match is then quarantined)."""
+    staged = {name for name in ('receipt.json', 'failure.json') if (path / name).exists()}
+    exit_record = _exit_record(path, start)
     if not (path / _TERMINAL).exists():
+        if exit_record is not None:
+            raise DeclaredEvaluationError(f'{path.name}: its process exited with code {exit_record["coordinator_exit"]} '
+                                          f'and committed no decision; it stops for investigation')
         return None
     decision = _read(path / _TERMINAL)
     if (type(decision) is not dict or decision.get('schema') != _ATTEMPT_SCHEMA
             or decision.get('attempt') != start['attempt'] or type(decision.get('attempt')) is not int
             or decision.get('decision') not in _DECISIONS or type(decision.get('decision')) is not str):
         raise DeclaredEvaluationError(f'{path.name}: its terminal decision is malformed')
-    staged = {name for name in ('receipt.json', 'failure.json') if (path / name).exists()}
     kind = decision['decision']
     if kind == 'interrupted':
-        if set(decision) != {'schema', 'attempt', 'decision', 'evidence'}:
+        if set(decision) != {'schema', 'attempt', 'decision', 'evidence_sha256'} or not _hex(decision['evidence_sha256']):
             raise DeclaredEvaluationError(f'{path.name}: its terminal decision is malformed')
-        if not _eligible_interruption(decision['evidence'], start):
-            raise DeclaredEvaluationError(f'{path.name}: its interruption is not eligible evidence')
-        if staged:
-            return 'contradicted'   # the writer was not stopped: a late outcome in an interrupted attempt
+        if (not (path / _EVIDENCE_FILE).is_file()
+                or _file_sha(path / _EVIDENCE_FILE) != decision['evidence_sha256']):
+            raise DeclaredEvaluationError(f'{path.name}: its interruption decision has no retained evidence of that '
+                                          f'digest')
+        if staged or _interruption_findings(path, start, _read(path / _EVIDENCE_FILE)):
+            return 'contradicted'   # a late outcome, an exit record, or evidence that no longer classifies
         return kind
     name = 'receipt.json' if kind == 'complete' else 'failure.json'
     if (set(decision) != {'schema', 'attempt', 'decision', 'staged_sha256'} or staged != {name}
             or decision['staged_sha256'] != _file_sha(path / name)):
         return 'contradicted'
+    if exit_record is not None and (exit_record['coordinator_exit'] == 0) != (kind == 'complete'):
+        raise DeclaredEvaluationError(f'{path.name}: it is {kind} but its process exited with code '
+                                      f'{exit_record["coordinator_exit"]}; it stops for investigation')
     return kind
 
 
@@ -1099,21 +1173,44 @@ def supervise(command, match_dir, *, owner, pod_uid, env=None):
         _write_once(mine[0] / v2_gate_refusal.EXIT_RECORD,
                     dict(attempt=owner, world_size=1, codes={'0': code}, coordinator_exit=code, wall_seconds=elapsed))
         v2_gate_refusal.read_exit_record(mine[0])   # the record reads back in the trainer's strict shape
+        if code != 0 or not (mine[0] / _TERMINAL).exists():
+            # an unsuccessful exit, or a clean exit with no committed decision: the match stops for a person
+            refusals = match_dir / 'refusals'
+            refusals.mkdir(exist_ok=True)
+            try:
+                _write_once(refusals / f'{mine[0].name}-exit-{code}.json',
+                            dict(schema=_ATTEMPT_SCHEMA, attempt=mine[0].name, exit=code,
+                                 decided=(mine[0] / _TERMINAL).exists()))
+            except FileExistsError:
+                pass
     return code
 
 
-def classify_interruption(match_dir, number, evidence):
-    """The classifier's side of the race: commit attempt ``number``'s terminal decision 'interrupted' from cluster
-    evidence bound to its start record's pod UID. Refused when the evidence is not eligible, when anything is already
-    staged, or when a decision is already committed. Run only where the match lock is free (its holder is gone)."""
+def classify_interruption(match_dir, number, pod):
+    """The classifier's side of the race: commit attempt ``number``'s terminal decision 'interrupted' from the RAW pod
+    record the operator read from the cluster (``kubectl get pod -o json``), reconciled with every piece of evidence
+    the attempt holds (_interruption_findings). The pod record is retained create-once beside the decision, which binds
+    its digest. Refused when anything contradicts an interruption, when an outcome is staged, or when a decision is
+    already committed. Run only where the match lock is free (its holder is gone)."""
     match_dir = Path(match_dir)
     path = match_dir / f'attempt-{number:04d}'
     start = _read(path / 'start.json')
-    if type(start) is not dict or set(start) != set(_START_KEYS) or not _eligible_interruption(evidence, start):
-        raise DeclaredEvaluationError(f'{path.name}: not eligible interruption evidence for its original pod')
-    if any((path / name).exists() for name in ('receipt.json', 'failure.json')):
-        raise DeclaredEvaluationError(f'{path.name}: an outcome is staged; this attempt stops for a person')
-    _commit(path, dict(schema=_ATTEMPT_SCHEMA, attempt=number, decision='interrupted', evidence=dict(evidence)))
+    if type(start) is not dict or set(start) != set(_START_KEYS):
+        raise DeclaredEvaluationError(f'{path.name}: its start record is malformed')
+    findings = _interruption_findings(path, start, pod)
+    if findings:
+        raise DeclaredEvaluationError(f'{path.name}: not eligible interruption evidence ({"; ".join(findings)}); it '
+                                      f'stops for investigation')
+    if any((path / name).exists() for name in ('receipt.json', 'failure.json', _TERMINAL)):
+        raise DeclaredEvaluationError(f'{path.name}: an outcome is staged or its decision is already committed; it '
+                                      f'stops for investigation')
+    try:
+        _write_once(path / _EVIDENCE_FILE, pod)
+    except FileExistsError:
+        raise DeclaredEvaluationError(f'{path.name}: interruption evidence is already retained; it stops for '
+                                      f'investigation') from None
+    _commit(path, dict(schema=_ATTEMPT_SCHEMA, attempt=number, decision='interrupted',
+                       evidence_sha256=_file_sha(path / _EVIDENCE_FILE)))
 
 
 def _checked_games(games, cells, first_cluster, cap):
@@ -1150,16 +1247,59 @@ def _score(games, cells, first_cluster, cap, block):
     return dict(result, caps=scorer.caps(played), games=len(played))
 
 
-_RECEIPT_KEYS = ('attempt', 'candidate', 'clusters', 'declared_games', 'games', 'gpu_seconds', 'identity', 'max_requests',
+_RECEIPT_KEYS = ('attempt', 'candidate', 'clusters', 'declared_games', 'games', 'identity', 'max_requests',
                  'opponent', 'result', 'schema', 'scorer', 'wall_seconds', 'world')
 
 
-def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, world=None, sides=None):
-    """The match's completed receipt, re-admitted at CONSUMPTION as evidence against the EXPECTED match the caller
-    reconstructed (schedule, cap, scorer, world, sides), never against the receipt's own: the whole attempt chain is
-    revalidated (interrupted attempts with committed eligible interruptions before one committed complete last attempt;
-    contradictory evidence quarantines the match), the committed decision names exactly the staged receipt, the
-    receipt carries every field, and its result re-scores from its terminals checked cell by cell. None while no
+def _same(a, b):
+    """Exactly equal, with exact types at every level (True is not 1, a list is not a tuple, keys are strs)."""
+    if type(a) is not type(b):
+        return False
+    if type(a) is dict:
+        return (set(a) == set(b) and all(type(k) is str for k in a) and all(_same(a[k], b[k]) for k in a))
+    if type(a) in (list, tuple):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def _plain(value):
+    """``value`` as JSON reads it back (tuples become lists), for exact comparison with a stored record."""
+    return json.loads(json.dumps(value, sort_keys=True, allow_nan=False))
+
+
+def _expected_world(expected):
+    """The match world as the receipt records it, reconstructed from the CHECKED expectations alone (no runtime, no
+    tables): every expectation and the belief source the set source's lineage names. A fresh match reaches it only
+    after the runtime world was verified binding by binding against those same expectations."""
+    from pokezero import set_source as declared_source
+    return dict({name: expected[name] for name in _EXPECTATION_FIELDS},
+                belief_source_hash=declared_source.lineage(expected['set_source']).source_hash)
+
+
+def _receipt_findings(receipt, *, number, owner, identity, declared_games, world, sides, cells, first_cluster, cap,
+                      block):
+    """Every way ``receipt`` is not the receipt of the EXPECTED match (all exact, nested types included); [] when it
+    is. Its result must re-score from its own terminals, each checked against its scheduled cell."""
+    if type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS):
+        return ['it does not carry exactly the receipt fields']
+    clusters = [first_cluster, first_cluster + len({cell.offset for cell in cells})]
+    expected = dict(schema=_DECLARED_RECEIPT_SCHEMA, identity=identity, attempt=dict(number=number, owner=owner),
+                    declared_games=declared_games, max_requests=cap, scorer=block, clusters=clusters, world=world,
+                    candidate=sides[0], opponent=sides[1])
+    findings = [f'its {key} is not the expected one' for key, value in expected.items()
+                if not _same(receipt[key], _plain(value))]
+    if not findings:
+        try:
+            if not _same(_score(receipt['games'], cells, first_cluster, cap, block), receipt['result']):
+                findings.append('its result does not re-score from its terminal evidence')
+        except ValueError as error:
+            findings.append(f'its terminals are not valid evidence ({error})')
+    return findings
+
+
+def _completed_receipt(match_dir, identity, **expected):
+    """The last attempt's committed complete receipt checked against the expected match (chain, decision, every
+    field), WITHOUT release evidence: what a match's own process confirms right after committing. None while no
     attempt is complete; a failed or quarantined match refuses."""
     match_dir = Path(match_dir)
     if not match_dir.is_dir():
@@ -1172,17 +1312,34 @@ def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, wor
         raise DeclaredEvaluationError(f'match {match_dir.name}: attempt {number} failed; a failed match is never '
                                       f'reused or rerun without a person')
     receipt = _read(path / 'receipt.json')
-    clusters = [first_cluster, first_cluster + len({cell.offset for cell in cells})]
-    if (type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS)
-            or receipt['schema'] != _DECLARED_RECEIPT_SCHEMA or receipt['identity'] != identity
-            or receipt['attempt'] != dict(number=number, owner=start['owner'])
-            or type(receipt['max_requests']) is not int or receipt['max_requests'] != cap
-            or receipt['scorer'] != block or receipt['clusters'] != clusters
-            or (world is not None and receipt['world'] != world)
-            or (sides is not None and (receipt['candidate'], receipt['opponent']) != sides)):
-        raise DeclaredEvaluationError(f'{path.name}: is not a receipt of this expected match')
-    if _score(receipt['games'], cells, first_cluster, cap, block) != receipt['result']:
-        raise DeclaredEvaluationError(f'{path.name}: its result does not re-score from its terminal evidence')
+    findings = _receipt_findings(receipt, number=number, owner=start['owner'], identity=identity, **expected)
+    if findings:
+        raise DeclaredEvaluationError(f'{path.name}: is not a receipt of this expected match ({"; ".join(findings)})')
+    return number, path, start, receipt
+
+
+def scored_attempt(match_dir, identity, *, admitted_sha256, declared_games, world, sides, cells, first_cluster, cap,
+                   block):
+    """The match's score, RELEASED only on complete evidence, re-admitted at CONSUMPTION against the EXPECTED match the
+    caller reconstructed (milestone, world, sides, schedule, cap, scorer), never against the receipt's own: the whole
+    attempt chain revalidated (contradictions quarantine the match), the committed decision naming exactly the staged
+    receipt, every receipt field exactly the expected one, its result re-scored from its terminals; and the release
+    evidence: the attempt's admission record carries the admission digest reconstructed from the expected match, and
+    its supervisor recorded a successful exit (code 0). None while no attempt is complete; a complete attempt without
+    that evidence stops for investigation."""
+    got = _completed_receipt(match_dir, identity, declared_games=declared_games, world=world, sides=sides, cells=cells,
+                             first_cluster=first_cluster, cap=cap, block=block)
+    if got is None:
+        return None
+    number, path, start, receipt = got
+    admission = _read(path / 'admission.json') if (path / 'admission.json').is_file() else None
+    if not _same(admission, dict(schema=_ATTEMPT_SCHEMA, attempt=number, admitted_sha256=admitted_sha256)):
+        raise DeclaredEvaluationError(f'{path.name}: its admission record is not the expected match\'s; it stops for '
+                                      f'investigation')
+    exit_record = _exit_record(path, start)
+    if exit_record is None or exit_record['coordinator_exit'] != 0 or exit_record['codes'] != {'0': 0}:
+        raise DeclaredEvaluationError(f'{path.name}: complete, but its supervisor recorded no successful exit; it is '
+                                      f'not released and stops for investigation')
     return receipt
 
 
@@ -1278,6 +1435,25 @@ def _plan_match(plan, panel_id, declared_games, opponent_games):
     return panel, cap, engine.get('scorer'), document.get('bank_e')
 
 
+def _model_commitments(document, declaration, request, anchor, expected):
+    """The verified plan's world and model commitments are the expectations, value for value with exact types (an open,
+    null, commitment refuses); the run declaration's model and both sides' committed snapshots are that model."""
+    from pokezero import v5_run
+    from pokezero.v5_model import V5ModelConfig
+    checks = []
+    for field, block, key in _PLAN_COMMITMENTS:
+        part = document.get(block) if type(document) is dict else None
+        if type(part) is not dict or key not in part or part[key] is None:
+            raise DeclaredEvaluationError(f'declared evaluation: the verified plan does not commit {block}.{key}')
+        checks.append(('verified plan', f'{block}.{key}', part[key], expected[field]))
+    _require_equal(checks)
+    model = V5ModelConfig.from_metadata(declaration['model'])
+    sides = [('candidate', request)] + ([] if anchor is None else [('anchor', anchor)])
+    _require_equal([('run declaration', 'model_sha256', v5_run._sha(model.metadata()), expected['model_sha256'])]
+                   + [(f'{role} snapshot', 'model_sha256', side.snapshot.model_sha256, expected['model_sha256'])
+                      for role, side in sides])
+
+
 def _refuse_law_prior_override(source_hash):
     """Refuse before any model load while the process holds a registered law-prior override for the run's source: the
     device law tables must come from the registered prior of the verified source, never from process state."""
@@ -1308,6 +1484,7 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_bytes, pla
         raise DeclaredEvaluationError('declared evaluation: the verified plan is not the registered plan')
     record = _ruleset(evaluation_plan.ruleset(plan), expected['ruleset_sha256'], context='declared plan rule set')
     _require_equal([('declared plan', 'rule set', record['name'], expected['ruleset'])])
+    _model_commitments(evaluation_plan.document(plan), declaration, request, anchor, expected)
     panel, cap, block, plan_bank = _plan_match(plan, panel_id, request.declared_games,
                                                None if anchor is None else anchor.declared_games)
     ScorerSpec.from_plan(block)   # refuse a malformed scorer before anything is built
@@ -1319,7 +1496,8 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_bytes, pla
                                  ruleset_tree=expected['compiled_tree_sha256'], panel_start=panel['cluster_start'],
                                  panel_stop=panel['cluster_stop'])
     sides = _recheck_sides(request, anchor)
-    admitted = dict(panel=panel_id, cap=cap, scorer=block, clusters=[first, first + len(bank)], sides=list(sides))
+    admitted = dict(panel=panel_id, declared_games=request.declared_games, cap=cap, scorer=block,
+                    clusters=[first, first + len(bank)], sides=list(sides), world=_expected_world(expected))
     return SimpleNamespace(anchor=anchor, declaration=declaration, cap=cap, block=block, bank=bank, first=first,
                            cells=_declared_schedule(bank), sides=sides, config=config,
                            sha256=hashlib.sha256(_canon(admitted).encode()).hexdigest())
@@ -1332,9 +1510,12 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
     dispatch), on the panel's slice of the registered bank (``bank_sha256``, from the caller's registration), capped
     and scored as the plan states.
 
-    A complete match is re-admitted (the same admission, then the whole chain and receipt at consumption) and returned,
-    with no attempt created; a re-admission failure is recorded under readmissions/. Otherwise the next attempt is
-    opened (its start record before admission), admitted, played and committed with one terminal decision.
+    A complete match is re-admitted (the same admission, then the whole chain, the receipt against the expected
+    milestone, world and sides, and its release evidence) and returned, with no attempt created; any failure on that
+    path is recorded under readmissions/. Otherwise the next attempt is opened (its start record before admission),
+    admitted (its admission digest recorded), played, checked against the expected match and committed with one
+    terminal decision; the returned receipt is released for consumption only once the supervisor records this
+    process's successful exit.
 
     ``plan_bytes`` is the plan; it is verified here (evaluation_plan.verify) for this request and declaration and its
     digest must be ``plan_sha256``, the execution registration's. INTERIM: the match lock is not yet taken here.
@@ -1367,30 +1548,44 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_byt
                     expectations=dict(expected), bindings=bindings)
     admit = partial(_admit, request, dispatch, opponent, config_ref, expected=expected, plan_bytes=plan_bytes,
                     plan_sha256=plan_sha256, panel_id=panel_id, bank_sha256=bank_sha256)
-    chain = _chain(match_dir, identity) if match_dir.is_dir() else []
-    if chain and chain[-1][3] == 'complete':
-        try:
+    world = _expected_world(expected)
+
+    def expected_match(match):
+        return dict(declared_games=request.declared_games, world=world, sides=match.sides, cells=match.cells,
+                    first_cluster=match.first, cap=match.cap, block=match.block)
+
+    try:
+        chain = _chain(match_dir, identity) if match_dir.is_dir() else []
+        if chain and chain[-1][3] == 'complete':
+            # a cache hit is admitted exactly as a fresh run is, then read only with its release evidence
             match = admit()
-            receipt = scored_attempt(match_dir, identity, cells=match.cells, first_cluster=match.first, cap=match.cap,
-                                     block=match.block, sides=match.sides)
+            receipt = scored_attempt(match_dir, identity, admitted_sha256=match.sha256, **expected_match(match))
             if _recheck_sides(request, match.anchor) != match.sides:
                 raise DeclaredEvaluationError('declared evaluation: a milestone changed while its receipt was '
                                               're-admitted')
-        except ValueError as error:
+            return receipt
+    except Exception as error:
+        if match_dir.is_dir():
             _record_readmission_failure(match_dir, error)
-            raise
-        return receipt
+        raise
     attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
     try:
         match = admit()
         record_admission(attempt, match.sha256)
         receipt = _play_declared(match, request, expected, identity, attempt, batch_size, progress, start)
+        number, attempt_owner = _attempt_slots(attempt).number, _attempt_slots(attempt).owner
+        findings = _receipt_findings(receipt, number=number, owner=attempt_owner, identity=identity,
+                                     **expected_match(match))
+        if findings:
+            raise DeclaredEvaluationError(f'declared evaluation: the receipt is not the expected match\'s '
+                                          f'({"; ".join(findings)})')
     except Exception as error:
         fail_attempt(attempt, error)
         raise
     finish_attempt(attempt, receipt)
-    return scored_attempt(match_dir, identity, cells=match.cells, first_cluster=match.first, cap=match.cap,
-                          block=match.block, world=receipt['world'], sides=match.sides)
+    # Committed and confirmed; RELEASED for consumption (scored_attempt) only after the supervisor records this
+    # process's successful exit.
+    return _completed_receipt(match_dir, identity, **expected_match(match))[3]
 
 
 def _play_declared(match, request, expected, identity, attempt, batch_size, progress, start):
@@ -1417,9 +1612,9 @@ def _play_declared(match, request, expected, identity, attempt, batch_size, prog
     elapsed = time.perf_counter() - start
     return dict(schema=_DECLARED_RECEIPT_SCHEMA, identity=identity,
                 attempt=(lambda a: dict(number=a.number, owner=a.owner))(_attempt_slots(attempt)), declared_games=request.declared_games,
-                candidate=match.sides[0], opponent=match.sides[1], world=world.identity, max_requests=match.cap,
+                candidate=match.sides[0], opponent=match.sides[1], world=_expected_world(expected), max_requests=match.cap,
                 clusters=[first, first + len(match.bank)], scorer=match.block, games=games, result=result,
-                wall_seconds=elapsed, gpu_seconds=elapsed)
+                wall_seconds=elapsed)   # wall time of this one invocation; the resource envelope is the driver's
 
 
 # ---- smoke mode: an unscored functional qualification, structurally separate from counted matches
@@ -1509,32 +1704,48 @@ def _smoke_registration(blob, *, registration_sha256, schema, plan_sha256):
     return dict(r, candidate=candidate, opponent=opponent, declaration_sha256=declaration, bank=dict(bank))
 
 
-def _smoke_committed(values):
-    """Part B's admission of one side: the side's run, read through its COMMITTED state (v2_fused_state.read_state),
-    holds exactly one committed snapshot with the registered checkpoint digest, and that snapshot is the registered
-    archive (its path and digest) and model. Returns the side as the actor builder reads it: the committed archive path
-    and the committed snapshot. (Part A's initializer fixture has no committed snapshot: declared_games is null, and its
-    admission is its archive digest, checkpoint and model digests and the registered declaration only.)"""
-    from pokezero import v2_fused_state
-    from pokezero.v5_run import Snapshot
-    run = Path(values['run_directory'])
-    state = v2_fused_state.read_state(run, include_full_reports=False)
-    payloads = state.get('snapshots') if type(state) is dict else None
-    names = ('iteration', 'checkpoint', 'checkpoint_sha256', 'archive', 'archive_sha256', 'model_sha256')
-    if type(payloads) is not list or not all(type(p) is dict and set(p) == set(names) for p in payloads):
-        raise DeclaredEvaluationError('smoke: the committed state carries no exact snapshot list')
-    matches = [p for p in payloads if type(p['checkpoint_sha256']) is str
-               and p['checkpoint_sha256'] == values['checkpoint_sha256']]
-    if len(matches) != 1:
-        raise DeclaredEvaluationError('smoke: the registered checkpoint is not exactly one committed snapshot of its run')
-    payload = matches[0]
-    archive = payload['archive']
-    path = (Path(archive) if type(archive) is str and Path(archive).is_absolute() else run / str(archive)).resolve()
-    if (type(payload['archive_sha256']) is not str or payload['archive_sha256'] != values['archive_sha256']
-            or type(payload['model_sha256']) is not str or payload['model_sha256'] != values['model_sha256']
-            or path != Path(values['archive_path']).resolve()):
-        raise DeclaredEvaluationError('smoke: the committed snapshot is not the registered archive and model')
-    return SimpleNamespace(archive_path=path, snapshot=Snapshot(**{name: payload[name] for name in names}))
+def _smoke_milestone(values, declaration_sha256):
+    """Part B's admission of one side, joined to the trainer's own records: the run's owned milestone dispatch for the
+    registered milestone (read_owned_milestone) names the registered run declaration and the registered checkpoint,
+    archive and model, and its snapshot is exactly one COMMITTED snapshot of the run (_committed_snapshot). Returns
+    the milestone request (its committed iteration, archive path and snapshot). Part A's initializer fixture has no
+    committed snapshot: declared_games is null, and its admission is its digests and the registered declaration only."""
+    from pokezero import v5_deferred_evaluation as deferred
+    path = deferred._milestone_path(Path(values['run_directory']), values['declared_games'])
+    request = deferred.read_owned_milestone(SimpleNamespace(
+        path=path, document=lambda: _strict_json(path.read_bytes(), context='smoke milestone dispatch')))
+    snapshot = request.snapshot
+    _require_equal([
+        ('smoke milestone', 'declared_games', request.declared_games, values['declared_games']),
+        ('smoke milestone', 'run declaration', request.declaration_sha256, declaration_sha256),
+        ('smoke milestone', 'checkpoint_sha256', snapshot.checkpoint_sha256, values['checkpoint_sha256']),
+        ('smoke milestone', 'archive_sha256', snapshot.archive_sha256, values['archive_sha256']),
+        ('smoke milestone', 'model_sha256', snapshot.model_sha256, values['model_sha256'])])
+    if Path(request.archive_path).resolve() != Path(values['archive_path']).resolve():
+        raise DeclaredEvaluationError('smoke: the registered archive is not the milestone\'s archive')
+    _committed_snapshot(request)
+    return request
+
+
+def _smoke_sides(reg, expected):
+    """(candidate side, opponent side or None, anchor refusals) of a smoke, admitted before any cache lookup or batch.
+    Part B: both sides are milestones of the same run (_smoke_milestone), the opponent strictly earlier in both its
+    milestone and its committed iteration, and the registered anchor cases are refused by the anchor rule on the real
+    sides' values before anything is batched."""
+    if reg['part'] == 'A':
+        values = reg['candidate']
+        return (SimpleNamespace(archive_path=values['archive_path'], snapshot=_SmokeSnapshot(
+            values['archive_sha256'], values['checkpoint_sha256'], values['model_sha256'])), None, {})
+    candidate = _smoke_milestone(reg['candidate'], reg['declaration_sha256'])
+    opponent = _smoke_milestone(reg['opponent'], reg['declaration_sha256'])
+    if not (opponent.run_directory == candidate.run_directory
+            and opponent.declared_games < candidate.declared_games
+            and opponent.snapshot.iteration < candidate.snapshot.iteration):
+        raise DeclaredEvaluationError('smoke: the opponent is not an earlier committed milestone of the same run')
+    pair = (expected['set_source'], expected['mechanics_revision'])
+    refusals = _smoke_anchor_cases(candidate.declared_games, candidate.declaration_sha256, opponent.declared_games,
+                                   opponent.declaration_sha256, pair, expected)
+    return candidate, opponent, refusals
 
 
 def _anchor_rule(candidate_games, candidate_declaration, opponent_games, opponent_declaration, opponent_pair,
@@ -1549,28 +1760,31 @@ def _anchor_rule(candidate_games, candidate_declaration, opponent_games, opponen
         raise DeclaredEvaluationError('declared evaluation: the anchor is not built on the match world')
 
 
-def _smoke_anchor_cases(candidate, opponent, declaration, pair, expected):
-    """Part B's refusal cases, run before batching on the real sides: each must refuse."""
-    other = 'f' * 64 if declaration != 'f' * 64 else 'e' * 64
-    cases = dict(wrong=(opponent['declared_games'], other, pair),
-                 same_age=(candidate['declared_games'], declaration, pair),
-                 later=(candidate['declared_games'] + 1, declaration, pair),
-                 incompatible_world=(opponent['declared_games'], declaration, (pair[0], 'f' * 40)))
+def _smoke_anchor_cases(candidate_games, candidate_declaration, opponent_games, opponent_declaration, pair, expected):
+    """Part B's refusal cases on the real sides' values, run before batching: each must refuse; the real opponent must
+    then pass the same rule."""
+    other = 'f' * 64 if candidate_declaration != 'f' * 64 else 'e' * 64
+    cases = dict(wrong=(opponent_games, other, pair),
+                 same_age=(candidate_games, candidate_declaration, pair),
+                 later=(candidate_games + 1, candidate_declaration, pair),
+                 incompatible_world=(opponent_games, candidate_declaration, (pair[0], 'f' * 40)))
     refused = {}
     for name, (games, decl, world) in cases.items():
         try:
-            _anchor_rule(candidate['declared_games'], declaration, games, decl, world, expected)
+            _anchor_rule(candidate_games, candidate_declaration, games, decl, world, expected)
         except DeclaredEvaluationError as error:
             refused[name] = str(error)
             continue
         raise DeclaredEvaluationError(f'smoke: the {name} anchor case was not refused')
-    _anchor_rule(candidate['declared_games'], declaration, opponent['declared_games'], declaration, pair, expected)
+    _anchor_rule(candidate_games, candidate_declaration, opponent_games, opponent_declaration, pair, expected)
     return refused
 
 
-def _smoke_receipt(match_dir, identity, *, cells, first_cluster, cap):
-    """A smoke match's receipt re-admitted against the expected smoke (chain, decision, every terminal against its
-    cell). None while no attempt is complete. Never a counted receipt."""
+def _smoke_receipt(match_dir, identity, *, cells, first_cluster, cap, expected):
+    """A smoke match's receipt re-admitted against the expected smoke: chain and decision, every terminal against its
+    cell, and every identity field exactly the one the registration and the checked expectations give (candidate,
+    opponent, world, batches, the registered anchor cases). None while no attempt is complete. Never a counted
+    receipt."""
     match_dir = Path(match_dir)
     if not match_dir.is_dir():
         return None
@@ -1583,13 +1797,21 @@ def _smoke_receipt(match_dir, identity, *, cells, first_cluster, cap):
     receipt = _read(path / 'receipt.json')
     names = ('schema', 'identity', 'attempt', 'games', 'caps', 'clusters', 'max_requests', 'batches', 'anchor_refusals',
              'world', 'candidate', 'opponent', 'unscored', 'wall_seconds')
-    if (type(receipt) is not dict or set(receipt) != set(names) or receipt['schema'] != _SMOKE_RECEIPT_SCHEMA
-            or receipt['identity'] != identity or receipt['attempt'] != dict(number=number, owner=start['owner'])
-            or receipt['unscored'] is not True or receipt['max_requests'] != cap
-            or receipt['clusters'] != [first_cluster, first_cluster + len(cells) // 2]):
+    if type(receipt) is not dict or set(receipt) != set(names):
         raise DeclaredEvaluationError(f'{path.name}: is not a receipt of this smoke')
+    fixed = dict(schema=_SMOKE_RECEIPT_SCHEMA, identity=identity, attempt=dict(number=number, owner=start['owner']),
+                 unscored=True, max_requests=cap, clusters=[first_cluster, first_cluster + len(cells) // 2],
+                 batches=expected['batches'], world=expected['world'], candidate=expected['candidate'],
+                 opponent=expected['opponent'])
+    wrong = [key for key, value in fixed.items() if not _same(receipt[key], _plain(value))]
+    refusals = receipt['anchor_refusals']
+    if (type(refusals) is not dict or sorted(refusals) != sorted(expected['anchor_cases'])
+            or not all(type(v) is str and v for v in refusals.values())):
+        wrong.append('anchor_refusals')
+    if wrong:
+        raise DeclaredEvaluationError(f'{path.name}: is not a receipt of this smoke ({", ".join(wrong)})')
     played = _checked_games(receipt['games'], cells, first_cluster, cap)
-    if receipt['caps'] != sum(game.status == 'CAPPED' for game in played):
+    if not _same(receipt['caps'], sum(game.status == 'CAPPED' for game in played)):
         raise DeclaredEvaluationError(f'{path.name}: its cap count is not its terminals\'')
     return receipt
 
@@ -1635,7 +1857,12 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
                                  set_source=expected['set_source'], ruleset_tree=expected['compiled_tree_sha256'],
                                  panel_start=reg['bank']['cluster_start'], panel_stop=reg['bank']['cluster_stop'])
     cells, cap, batch = _declared_schedule(rows), reg['max_requests'], reg['batches'][0]
-    if (got := _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap)) is not None:
+    candidate_side, opponent_side, refusals = _smoke_sides(reg, expected)   # admitted before any cache lookup
+    expected_receipt = dict(
+        batches=list(reg['batches']), world=_expected_world(expected), anchor_cases=list(reg['anchor_refusal_cases']),
+        candidate=asdict(candidate_side.snapshot), opponent=None if opponent_side is None else asdict(opponent_side.snapshot))
+    if (got := _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap,
+                              expected=expected_receipt)) is not None:
         return got
     attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
     try:
@@ -1643,21 +1870,10 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
         if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
             raise ValueError('the smoke requires one GPU')
         world = _declared_prepare(config, expected, declaration)
-        pair = (expected['set_source'], expected['mechanics_revision'])
-        refusals = {} if reg['part'] == 'A' else _smoke_anchor_cases(
-            reg['candidate'], reg['opponent'], reg['declaration_sha256'], pair, expected)
         cache = _TableCache(_compile_declared_tables)
-
-        def side(values):
-            if values['kind'] in ('milestone', 'checkpoint'):
-                return _smoke_committed(values)   # part B: both sides admitted through their committed snapshots
-            # part A's initializer fixture: no committed snapshot exists; its digests and declaration are its admission
-            return SimpleNamespace(archive_path=values['archive_path'], snapshot=_SmokeSnapshot(
-                values['archive_sha256'], values['checkpoint_sha256'], values['model_sha256']))
-
-        candidate = _declared_actor(side(reg['candidate']), world, cache, role='candidate')
-        rival = (_max_damage_side(world) if reg['opponent']['kind'] == 'max_damage'
-                 else _declared_actor(side(reg['opponent']), world, cache, role='anchor'))
+        candidate = _declared_actor(candidate_side, world, cache, role='candidate')
+        rival = (_max_damage_side(world) if opponent_side is None
+                 else _declared_actor(opponent_side, world, cache, role='anchor'))
         execute = _declared_batch(world, candidate, rival, max_requests=cap)
         arrays, gender_policy = _declared_decode(rows, metadata=world.metadata, show=world.show)
         outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch,
@@ -1669,13 +1885,13 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
                        attempt=(lambda a: dict(number=a.number, owner=a.owner))(_attempt_slots(attempt)), games=games,
                        caps=sum(game.status == 'CAPPED' for game in played), clusters=[first, first + len(rows)],
                        max_requests=cap, batches=list(reg['batches']), anchor_refusals=refusals,
-                       world=world.identity, candidate=candidate.snapshot, opponent=rival.snapshot, unscored=True,
-                       wall_seconds=time.perf_counter() - start)
+                       world=_expected_world(expected), candidate=candidate.snapshot, opponent=rival.snapshot,
+                       unscored=True, wall_seconds=time.perf_counter() - start)
     except Exception as error:
         fail_attempt(attempt, error)
         raise
     finish_attempt(attempt, receipt)
-    return _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap)
+    return _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap, expected=expected_receipt)
 
 
 def main(argv=None):

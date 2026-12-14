@@ -41,9 +41,27 @@ BLOCK = dict(bootstrap_draws=200, bootstrap_generator='python_random.Random', bo
 
 
 CAP = 250
+MODEL_META = {'unit': 'model'}   # the declared model's metadata in these tests (V5ModelConfig is stood in)
 
 
-def _plan(**engine_overrides):
+def _model_sha():
+    from pokezero import v5_run
+    return v5_run._sha(MODEL_META)
+
+
+def _bindings(**overrides):
+    """A non-empty model-binding block: the expectations' own values."""
+    record = set_source.LINEAGES[DEC]
+    block = dict(category_vocabulary_sha256=record.category_vocabulary_sha256,
+                 category_vocabulary_binding=record.category_vocabulary_binding,
+                 category_vocab_size=record.category_vocab_size, label_vocabulary_sha256=record.label_vocabulary_sha256,
+                 set_posterior_law=3, set_posterior_law_sha256=law.run_declaration(3, DEC)[1], self_moves=True,
+                 v5_calc_sha256=CALC, model_sha256=_model_sha(), expectations_from='unit')
+    block.update(overrides)
+    return block
+
+
+def _plan(bank_e=None, model_bindings=None, **engine_overrides):
     """A complete plan instance of the evaluation-plan schema with made-up values: one max-damage panel and one
     earlier-milestone panel on a December world; its roster written out from the panels."""
     panels = [dict(id='P-MAX', opponent_kind='max_damage', opponent_declared_games=None, first_declared_games=1000,
@@ -66,18 +84,19 @@ def _plan(**engine_overrides):
         'roster': {'in_engine': rows, 'foulplay': [['milestone', 3000, 8]],
                    'totals': {'in_engine_matches': len(rows), 'in_engine_games': sum(r[3] for r in rows),
                               'foulplay_points': 1, 'foulplay_games': 8}},
-        'analysis': {}, 'authority': {}, 'bank_e': {'builder': 'gpu_engine/regenerate_packed.cjs'},
-        'model_bindings': {}, 'preflight': {}, 'receipts': {}, 'unresolved': [],
+        'analysis': {}, 'authority': {}, 'bank_e': bank_e or {'builder': 'gpu_engine/regenerate_packed.cjs'},
+        'model_bindings': _bindings() if model_bindings is None else model_bindings, 'preflight': {}, 'receipts': {},
+        'unresolved': [],
     }
 
 
-def _plan_bytes(**engine_overrides):
-    return json.dumps(_plan(**engine_overrides), sort_keys=True).encode()
+def _plan_bytes(**overrides):
+    return json.dumps(_plan(**overrides), sort_keys=True).encode()
 
 
-def _loaded(**engine_overrides):
+def _loaded(**overrides):
     from pokezero import evaluation_plan
-    blob = _plan_bytes(**engine_overrides)
+    blob = _plan_bytes(**overrides)
     with tempfile.NamedTemporaryFile(suffix='.json', delete=False) as stream:
         stream.write(blob)
     try:
@@ -98,10 +117,12 @@ def _registered(*revisions):
 def _expectations(revision=REV, **overrides):
     record = set_source.LINEAGES[DEC]
     values = dict(ruleset=RULESET, ruleset_sha256=PIN, set_source=DEC, mechanics_revision=revision, compiled_tree_sha256=TREE, dex_sha256='d' * 64,
+                  category_vocabulary_sha256=record.category_vocabulary_sha256,
                   category_vocabulary_binding=record.category_vocabulary_binding,
                   category_vocab_size=record.category_vocab_size,
                   label_vocabulary_sha256=record.label_vocabulary_sha256, set_posterior_law=3,
-                  set_posterior_law_sha256=law.run_declaration(3, DEC)[1], self_moves=True, v5_calc_sha256=CALC)
+                  set_posterior_law_sha256=law.run_declaration(3, DEC)[1], self_moves=True, v5_calc_sha256=CALC,
+                  model_sha256=_model_sha())
     values.update(overrides)
     return runner.DeclaredExpectations.make(**values)
 
@@ -269,18 +290,21 @@ class ExpectationTests(unittest.TestCase):
             self.assertEqual(runner._shown(object()), 'a object')
             self.assertEqual(runner._shown('x'), "'x'")
 
-    def test_expectations_from_the_plan_blocks(self):
+    def test_expectations_from_a_verified_plan(self):
         with _registered(REV):
             expected = _expectations()
-            world = dict(ruleset=RULESET, set_source=DEC, mechanics_revision=REV, simulator_compiled_tree_sha256=TREE)
-            bindings = {k: getattr(expected, k) for k in ('category_vocabulary_binding', 'category_vocab_size',
-                        'label_vocabulary_sha256', 'set_posterior_law', 'set_posterior_law_sha256', 'self_moves',
-                        'v5_calc_sha256')}
-            self.assertEqual(runner.DeclaredExpectations.from_plan(world, bindings, dex_sha256='d' * 64,
-                                                                   ruleset_sha256=PIN), expected)
-            with self.assertRaises(ValueError):   # a plan whose revision is not yet filled in
-                runner.DeclaredExpectations.from_plan(dict(world, mechanics_revision=None), bindings,
-                                                      dex_sha256='d' * 64, ruleset_sha256=PIN)
+            self.assertEqual(runner.DeclaredExpectations.from_plan(_loaded(), dex_sha256='d' * 64, ruleset_sha256=PIN),
+                             expected)
+            for label, plan in (('an open model commitment', _loaded(model_bindings=_bindings(model_sha256=None))),
+                                ('no ordered-token vocabulary digest', _loaded(model_bindings={
+                                    k: v for k, v in _bindings().items() if k != 'category_vocabulary_sha256'}))):
+                with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'does not commit'):
+                    runner.DeclaredExpectations.from_plan(plan, dex_sha256='d' * 64, ruleset_sha256=PIN)
+            with self.assertRaises(ValueError):   # detached dicts are no longer accepted
+                runner.DeclaredExpectations.from_plan(_plan(), dex_sha256='d' * 64, ruleset_sha256=PIN)
+            with self.assertRaisesRegex(ValueError, "the vocabularies are not set source"):
+                runner.DeclaredExpectations.from_plan(_loaded(model_bindings=_bindings(
+                    category_vocabulary_sha256='0' * 64)), dex_sha256='d' * 64, ruleset_sha256=PIN)
 
 
 class WorldVerificationTests(_Checkouts):
@@ -465,12 +489,12 @@ class RoutingTests(unittest.TestCase):
                 self.assertEqual((again, runner._declared_schedule(again[0])), ((rows, first, addresses), cells))
 
 
-def _bank(clusters=4, cluster_start=100, address_start=5000, seed_base=900, **header):
+def _bank(clusters=4, cluster_start=100, address_start=5000, seed_base=900, builder='tools/unit-builder', **header):
     """A synthetic registered bank (bytes) and the plan block registering it, built for the December set source."""
     generator = set_source.set_generator(DEC)
     starts = [dict(offset=k, seed=seed_base + cluster_start + k, teams=dict(p1=f'team-{2 * k}', p2=f'team-{2 * k + 1}'))
               for k in range(clusters)]
-    document = dict(builder=dict(path='tools/unit-builder', sha256='c' * 64),
+    document = dict(builder=dict(path=builder, sha256='c' * 64),
                     root_identity=dict(executed_sha256=generator['executed_sha256'],
                                        source_hash=set_source.lineage(DEC).source_hash, dist_tree=TREE),
                     seed_domain=generator['seed_domain'], cluster_start=cluster_start,
@@ -478,7 +502,7 @@ def _bank(clusters=4, cluster_start=100, address_start=5000, seed_base=900, **he
                     address_stop=address_start + 2 * clusters, battle_seed_base=seed_base, starts=starts)
     document.update(header)
     blob = json.dumps(document).encode()
-    plan = dict(bank_sha256=hashlib.sha256(blob).hexdigest(), battle_seed_base=seed_base, builder='tools/unit-builder',
+    plan = dict(bank_sha256=hashlib.sha256(blob).hexdigest(), battle_seed_base=seed_base, builder=builder,
                 builder_sha256='c' * 64, cluster_start=cluster_start, cluster_stop=cluster_start + clusters,
                 constructor_address_start=address_start, constructor_address_stop=address_start + 2 * clusters,
                 generator_executed_sha256=generator['executed_sha256'], seat_rule=runner._SEAT_RULE,
@@ -726,55 +750,223 @@ class PlanAdmissionTests(unittest.TestCase):
                     runner._plan_match(plan, 'P-MAX', 3000, None)
 
 
-class EntryVerificationTests(unittest.TestCase):
-    """The entry verifies the plan itself for the request and declaration and compares its digest with the execution
-    registration's; a plan handle (even a verified one) or a plan of another digest is never accepted."""
+class _Counted(unittest.TestCase):
+    """evaluate_declared, the PRODUCTION entry, on real files: the registered plan (a NON-EMPTY model-binding block),
+    the run declaration, the run's committed state, the registered bank and the match folder. Stood in: the milestone
+    dispatch reader (it returns this request), the run declaration reader, the VOID check, the model-config parser
+    (V5ModelConfig.from_metadata) and the device play (_play_declared returns the receipt a correct play gives)."""
 
     def setUp(self):
-        from pokezero import v5_run as run
+        from dataclasses import asdict
+        from pokezero import v5_run
         registered = _registered(REV)
         registered.start()
         self.addCleanup(registered.stop)
-        self.blob = _plan_bytes()
-        self.digest = hashlib.sha256(self.blob).hexdigest()
-        declaration = {'run_id': 'unit-run', 'evaluation': {'protocol_sha256': self.digest, 'interval_games': 1000},
-                       'model': {'unit': True}}
-        set_source.write_declaration(declaration, DEC)
-        mechanics_revision.write_declaration(declaration, REV)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name).resolve()
+        self.run = self.dir / 'run'
+        self.run.mkdir()
+        blob, self.plan_bank, _ = _bank(builder=TEAM_BUILDER)
+        (self.dir / 'bank.json').write_bytes(blob)
+        self.model_meta = dict(MODEL_META)
+        self.set_plan()
+        self.snapshot = v5_run.Snapshot(iteration=2, checkpoint='c2.pt', checkpoint_sha256='1' * 64,
+                                        archive='a2.npz', archive_sha256='2' * 64, model_sha256=_model_sha())
+        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=[asdict(self.snapshot)])))
+        self.config = dict(schema=runner._DECLARED_CONFIG_SCHEMA, constructor_metadata={}, runtime={},
+                           bank=dict(path=str(self.dir / 'bank.json'), sha256=self.plan_bank['bank_sha256']))
+        self.match = self.dir / 'match'
+        self.receipt_changes = {}
+
+    def set_plan(self, **overrides):
+        self.plan_bytes = _plan_bytes(bank_e=self.plan_bank, **overrides)
+        self.plan_sha = hashlib.sha256(self.plan_bytes).hexdigest()
+        declaration = _declaration(REV)
+        declaration.update(run_id='unit-run', evaluation={'protocol_sha256': self.plan_sha, 'interval_games': 1000})
         self.declaration = declaration
-        snapshot = run.Snapshot(iteration=2, checkpoint='c.pt', checkpoint_sha256='1' * 64, archive='a.npz',
-                                archive_sha256='2' * 64, model_sha256='3' * 64)
-        self.request = run.EvaluationRequest(declared_games=3000, protocol_sha256=self.digest, snapshot=snapshot,
-                                             declaration_sha256=run._sha(declaration), run_directory=Path('/unit/run'),
-                                             checkpoint_path=Path('/unit/run/c.pt'),
-                                             archive_path=Path('/unit/run/a.npz'))
 
-    def admit(self, plan_bytes, plan_sha256):
+    def request(self):
+        from pokezero import v5_run
+        return _request(self.run, 3000, self.snapshot, v5_run._sha(self.declaration), protocol=self.plan_sha)
+
+    def play(self, match, request, expected, identity, attempt, batch_size, progress, start):
+        games = _games(match.cells, first=match.first)
+        receipt = dict(schema=runner._DECLARED_RECEIPT_SCHEMA, identity=identity,
+                       attempt=dict(number=attempt.number, owner=attempt.owner), declared_games=request.declared_games,
+                       candidate=match.sides[0], opponent=match.sides[1], world=runner._expected_world(expected),
+                       max_requests=match.cap, clusters=[match.first, match.first + len(match.bank)],
+                       scorer=match.block, games=games, result=runner._score(games, match.cells, match.first,
+                                                                              match.cap, match.block),
+                       wall_seconds=1.0)
+        receipt.update(self.receipt_changes)
+        return receipt
+
+    def evaluate(self, *, plan_bytes=None, plan_sha=None, owner='job-1', batch_size=4):
         from pokezero import v5_deferred_evaluation as deferred
-        config = NS(sha256='c' * 64, document=mock.Mock(side_effect=AssertionError('admitted up to the config')))
-        with mock.patch.object(deferred, 'read_evaluation_declaration', return_value=self.declaration):
-            return runner._admit(self.request, NS(sha256='a' * 64), None, config,
-                                 expected=runner._expected(_expectations()), plan_bytes=plan_bytes,
-                                 plan_sha256=plan_sha256, panel_id='P-MAX', bank_sha256='b' * 64)
+        from pokezero.v5_model import V5ModelConfig
+        request = self.request()
+        with mock.patch.object(deferred, 'read_owned_milestone', return_value=request), \
+                mock.patch.object(deferred, 'read_evaluation_declaration', return_value=self.declaration), \
+                mock.patch.object(deferred, 'require_live_milestone', return_value=None), \
+                mock.patch.object(V5ModelConfig, 'from_metadata',
+                                  side_effect=lambda meta: NS(metadata=lambda: dict(self.model_meta))), \
+                mock.patch.object(runner, '_play_declared', side_effect=self.play):
+            return runner.evaluate_declared(
+                NS(sha256='a' * 64), NS(sha256='c' * 64, document=lambda: self.config), self.match,
+                expectations=_expectations(), plan_bytes=self.plan_bytes if plan_bytes is None else plan_bytes,
+                plan_sha256=self.plan_sha if plan_sha is None else plan_sha, panel_id='P-MAX',
+                bank_sha256=self.plan_bank['bank_sha256'], source_sha='c' * 40, batch_size=batch_size, owner=owner,
+                pod_uid=UID)
 
-    def test_the_registered_plan_is_verified_and_admitted(self):
-        with self.assertRaisesRegex(AssertionError, 'admitted up to the config'):
-            self.admit(self.blob, self.digest)
+    def attempt_path(self, number=1):
+        return self.match / f'attempt-{number:04d}'
+
+
+class EntryVerificationTests(_Counted):
+    """The entry verifies the plan itself and compares its digest with the execution registration's."""
+
+    def test_the_registered_plan_is_verified_admitted_and_played(self):
+        receipt = self.evaluate()
+        self.assertEqual((receipt['declared_games'], receipt['clusters']), (3000, [100, 102]))
+        admission = json.loads((self.attempt_path() / 'admission.json').read_bytes())
+        self.assertTrue(runner._hex(admission['admitted_sha256']))
 
     def test_a_plan_of_another_digest_or_a_handle_is_refused(self):
         from pokezero import evaluation_plan
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not the registered plan'):
-            self.admit(self.blob, '0' * 64)
-        for handle in (_loaded(), evaluation_plan.verify(self.blob, self.request, self.declaration)):
-            with self.subTest(handle=type(handle).__name__), self.assertRaises(evaluation_plan.EvaluationPlanError):
-                self.admit(handle, self.digest)
-        other = _plan_bytes(max_requests=CAP + 1)
-        with self.assertRaises(evaluation_plan.EvaluationPlanError):   # another plan than the request binds
-            self.admit(other, hashlib.sha256(other).hexdigest())
+            self.evaluate(plan_sha='0' * 64)
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'the plan is its bytes'):
-            runner.evaluate_declared(NS(sha256='a' * 64), NS(sha256='a' * 64), '/unused',
-                                     expectations=_expectations(), **dict(PLAN_ARGS, plan_bytes=_loaded()),
-                                     source_sha='c' * 40, batch_size=1, owner='unit')
+            self.evaluate(plan_bytes=_loaded())
+        other = _plan_bytes(bank_e=self.plan_bank, max_requests=CAP + 1)
+        with self.assertRaises(evaluation_plan.EvaluationPlanError):   # not the plan the request binds
+            self.evaluate(plan_bytes=other, plan_sha=hashlib.sha256(other).hexdigest())
+
+
+class ModelCommitmentTests(_Counted):
+    """Correction 6: the verified plan's model commitments constrain the evaluated model (production entry)."""
+
+    def other_snapshot_model(self):
+        from dataclasses import asdict, replace
+        self.snapshot = replace(self.snapshot, model_sha256='0' * 64)
+        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=[asdict(self.snapshot)])))
+
+    def test_the_plan_model_must_be_the_declared_and_committed_model(self):
+        for label, change, message in (
+                ('the plan commits another model', lambda: self.set_plan(model_bindings=_bindings(model_sha256='0' * 64)),
+                 'model_bindings.model_sha256'),
+                ('the plan leaves the model open', lambda: self.set_plan(model_bindings=_bindings(model_sha256=None)),
+                 'does not commit model_bindings.model_sha256'),
+                ('the plan commits another token vocabulary',
+                 lambda: self.set_plan(model_bindings=_bindings(category_vocabulary_sha256='0' * 64)),
+                 'category_vocabulary_sha256'),
+                ('the declaration is another model', lambda: self.model_meta.update(other=True),
+                 'run declaration has model_sha256'),
+                ('the committed snapshot is another model', self.other_snapshot_model, 'candidate snapshot')):
+            with self.subTest(label=label):
+                self.setUp()
+                change()
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, message):
+                    self.evaluate()
+                self.assertEqual(json.loads((self.attempt_path() / runner._TERMINAL).read_bytes())['decision'],
+                                 'failed')
+
+
+class CachedReceiptTests(_Counted):
+    """Corrections 1 and 3 on the production entry: a cached score is read only for the expected milestone and world,
+    with exact types, and only with its release evidence (the admission digest and a successful supervisor exit);
+    any failure on that path is recorded under readmissions/."""
+
+    def release(self, code=0):
+        _exit(self.attempt_path(), 'job-1', code)
+
+    def test_a_released_cached_receipt_is_returned_without_another_attempt(self):
+        first = self.evaluate()
+        self.release()
+        self.assertEqual(self.evaluate(owner='job-2'), first)
+        self.assertEqual(sorted(p.name for p in self.match.iterdir()), ['attempt-0001'])
+
+    def test_a_complete_attempt_is_not_released_without_its_evidence(self):
+        for label, prepare, message in (
+                ('no supervisor exit', lambda: None, 'no successful exit'),
+                ('a failed supervisor exit', lambda: self.release(3), 'stops for investigation'),
+                ('no admission record', lambda: (self.release(), (self.attempt_path() / 'admission.json').unlink()),
+                 'admission record'),
+                ('another admission digest', lambda: (self.release(), self.rewrite_admission('0' * 64)),
+                 'admission record')):
+            with self.subTest(label=label):
+                self.setUp()
+                self.evaluate()
+                prepare()
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, message):
+                    self.evaluate(owner='job-2')
+                self.assertTrue(any((self.match / 'readmissions').iterdir()))
+
+    def rewrite_admission(self, digest):
+        path = self.attempt_path() / 'admission.json'
+        record = json.loads(path.read_bytes())
+        path.chmod(0o644)
+        path.write_text(json.dumps(dict(record, admitted_sha256=digest)))
+
+    def committed(self, **changes):
+        """A committed complete attempt whose receipt carries ``changes``, with its admission digest and a successful
+        exit: everything a release needs except a receipt of the expected match."""
+        self.evaluate()
+        expected = json.loads((self.attempt_path() / 'receipt.json').read_bytes())
+        admission = json.loads((self.attempt_path() / 'admission.json').read_bytes())
+        identity = json.loads((self.attempt_path() / 'start.json').read_bytes())['identity']
+        match = self.dir / 'match-2'
+        attempt = runner.open_attempt(match, identity, owner='job-1', pod_uid=UID)
+        runner.record_admission(attempt, admission['admitted_sha256'])
+        runner.finish_attempt(attempt, dict(expected, **changes))
+        _exit(attempt.path, 'job-1', 0)
+        self.match = match
+        return expected
+
+    def test_a_cached_receipt_of_another_milestone_or_world_is_refused(self):
+        for label, changes in (('another milestone', dict(declared_games=6000)), ('an empty world', dict(world={})),
+                               ('another world binding', 'world'), ('another candidate snapshot', 'candidate')):
+            with self.subTest(label=label):
+                self.setUp()
+                if label == 'another world binding':
+                    expected = runner._plain(runner._expected_world(runner._expected(_expectations())))
+                    changes = dict(world=dict(expected, dex_sha256='0' * 64))
+                elif label == 'another candidate snapshot':
+                    changes = dict(candidate=dict(json.loads(json.dumps(
+                        __import__('dataclasses').asdict(self.snapshot))), archive_sha256='0' * 64))
+                self.committed(**changes)
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not a receipt of this expected match'):
+                    self.evaluate(owner='job-2')
+                self.assertTrue(any((self.match / 'readmissions').iterdir()))
+
+    def test_a_bool_where_the_identity_has_an_int_is_refused(self):
+        self.evaluate(batch_size=1)
+        self.release()
+        start = self.attempt_path() / 'start.json'
+        record = json.loads(start.read_bytes())
+        record['identity']['batch_size'] = True
+        start.chmod(0o644)
+        start.write_text(json.dumps(record))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'different evaluator or milestone'):
+            self.evaluate(owner='job-2', batch_size=1)
+
+    def test_the_fresh_path_checks_its_receipt_against_the_expected_match(self):
+        for label, changes in (('another milestone', dict(declared_games=6000)), ('an empty world', dict(world={}))):
+            with self.subTest(label=label):
+                self.setUp()
+                self.receipt_changes = changes
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not the expected match'):
+                    self.evaluate()
+                self.assertEqual(json.loads((self.attempt_path() / runner._TERMINAL).read_bytes())['decision'],
+                                 'failed')
+
+    def test_a_quarantined_match_is_recorded_on_the_cache_path(self):
+        self.evaluate()
+        self.release()
+        runner._write_once(self.match / runner._QUARANTINE, dict(reason='unit'))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
+            self.evaluate(owner='job-2')
+        self.assertTrue(any((self.match / 'readmissions').iterdir()))
 
 
 class LawPriorTests(unittest.TestCase):
@@ -907,11 +1099,20 @@ class FinalRecheckTests(unittest.TestCase):
                                          owner='unit')
 
 
-def _evidence(uid=UID, **overrides):
-    evidence = dict(pod_uid=uid, pod_phase='Failed', disruption_reason='PreemptionByScheduler',
-                    container_exit_code=137, container_reason='Error', raw_sha256='e' * 64)
-    evidence.update(overrides)
-    return evidence
+def _pod(uid=UID, phase='Failed', disruption='PreemptionByScheduler', exit_code=137, reason='Error'):
+    """A raw pod record as ``kubectl get pod -o json`` returns it (the parts the classifier reads)."""
+    terminated = {} if exit_code is None and reason is None else dict(exitCode=exit_code, reason=reason)
+    conditions = [] if disruption is None else [dict(type='DisruptionTarget', status='True', reason=disruption)]
+    return dict(metadata=dict(uid=uid, name='scott-unit'),
+                status=dict(phase=phase, conditions=conditions,
+                            containerStatuses=[dict(state=dict(terminated=terminated) if terminated else {})]))
+
+
+def _exit(attempt_path, owner, code):
+    """The supervisor's raw exit record for one attempt, in v2_gate_refusal's shape (as supervise writes it)."""
+    from pokezero import v2_gate_refusal
+    runner._write_once(Path(attempt_path) / v2_gate_refusal.EXIT_RECORD,
+                       dict(attempt=owner, world_size=1, codes={'0': code}, coordinator_exit=code, wall_seconds=1.0))
 
 
 class AttemptTests(unittest.TestCase):
@@ -922,7 +1123,7 @@ class AttemptTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.match = Path(temp.name).resolve() / 'match'
-        self.identity = dict(dispatch_sha256='a' * 64, config='unit')
+        self.identity = dict(dispatch_sha256='a' * 64, config='unit', batch_size=1)
         self.cells = runner.schedule(_rows())
         self.world = dict(ruleset_sha256='1' * 64)
 
@@ -936,14 +1137,21 @@ class AttemptTests(unittest.TestCase):
                        attempt=dict(number=opened.number, owner=opened.owner), clusters=[10, 12], scorer=BLOCK,
                        games=games, result=result, max_requests=CAP,
                        declared_games=3000, candidate=dict(path='unit'), opponent=dict(kind='max_damage'),
-                       world=self.world, wall_seconds=1.0, gpu_seconds=1.0)
+                       world=self.world, wall_seconds=1.0)
         receipt.update(overrides)
         return receipt
 
-    def scored(self, identity=None, **overrides):
-        values = dict(cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK, world=self.world)
+    def expected(self, **overrides):
+        values = dict(declared_games=3000, world=self.world, sides=(dict(path='unit'), dict(kind='max_damage')),
+                      cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK)
         values.update(overrides)
-        return runner.scored_attempt(self.match, self.identity if identity is None else identity, **values)
+        return values
+
+    def scored(self, identity=None, match=None, **overrides):
+        """The completed receipt as the chain and receipt checks read it (release evidence is tested apart)."""
+        got = runner._completed_receipt(match or self.match, self.identity if identity is None else identity,
+                                        **self.expected(**overrides))
+        return None if got is None else got[3]
 
     def test_a_complete_attempt_is_immutable_scored_and_never_rerun(self):
         attempt = self.open()
@@ -967,7 +1175,7 @@ class AttemptTests(unittest.TestCase):
             with self.subTest(owner=owner), self.assertRaisesRegex(runner.DeclaredEvaluationError,
                                                                    'needs its committed eligible interruption'):
                 self.open(owner)
-        runner.classify_interruption(self.match, 1, _evidence())
+        runner.classify_interruption(self.match, 1, _pod())
         second = self.open('job-2')
         self.assertEqual(second.number, 2)
         self.assertTrue((self.match / 'attempt-0001' / 'start.json').exists())   # kept, never merged
@@ -994,7 +1202,7 @@ class AttemptTests(unittest.TestCase):
 
     def test_interruption_first_then_the_finalizer_commits_nothing_and_the_match_is_quarantined(self):
         attempt = self.open()
-        runner.classify_interruption(self.match, 1, _evidence())
+        runner.classify_interruption(self.match, 1, _pod())
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'already committed'):
             runner.finish_attempt(attempt, self.receipt(attempt))
         self.assertEqual(json.loads((attempt.path / runner._TERMINAL).read_bytes())['decision'], 'interrupted')
@@ -1008,12 +1216,12 @@ class AttemptTests(unittest.TestCase):
         attempt = self.open()
         runner.finish_attempt(attempt, self.receipt(attempt))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'outcome is staged'):
-            runner.classify_interruption(self.match, 1, _evidence())
+            runner.classify_interruption(self.match, 1, _pod())
         self.assertEqual(self.scored()['attempt']['number'], 1)
 
     def test_a_late_publication_after_the_successor_completed_quarantines_both(self):
         first = self.open()
-        runner.classify_interruption(self.match, 1, _evidence())
+        runner.classify_interruption(self.match, 1, _pod())
         second = self.open('job-2')
         runner.finish_attempt(second, self.receipt(second))
         self.assertEqual(self.scored()['attempt']['number'], 2)   # released
@@ -1025,21 +1233,66 @@ class AttemptTests(unittest.TestCase):
         self.assertEqual(record['attempts'], ['attempt-0001', 'attempt-0002'])
         self.assertTrue((first.path / 'receipt.json').exists() and (second.path / 'receipt.json').exists())
 
-    def test_only_eligible_evidence_for_the_original_pod_classifies_an_interruption(self):
-        self.open()
-        for label, evidence in {'another pod': _evidence(uid='00000000-0000-0000-0000-000000000000'),
-                                'NotReady only': _evidence(pod_phase='Running', disruption_reason='NodeNotReady'),
-                                'a clean exit': _evidence(container_exit_code=0),
-                                'an unclassified reason': _evidence(disruption_reason='OOMKilled'),
-                                'a bool exit code': _evidence(container_exit_code=True),
-                                'a missing field': {k: v for k, v in _evidence().items() if k != 'raw_sha256'},
-                                'no evidence': None}.items():
+    def test_only_a_pod_record_that_classifies_an_interruption_of_the_original_pod_is_accepted(self):
+        attempt = self.open()
+        for label, pod in {'another pod': _pod(uid='00000000-0000-0000-0000-000000000000'),
+                           'NotReady only': _pod(phase='Running', disruption='NodeNotReady'),
+                           'a clean exit': _pod(exit_code=0, reason='Completed'),
+                           'an out-of-memory kill with an accepted disruption': _pod(reason='OOMKilled'),
+                           'another exit code': _pod(exit_code=1),
+                           'an unclassified disruption': _pod(disruption='OOMKilled'),
+                           'no disruption': _pod(disruption=None),
+                           'a bool exit code': _pod(exit_code=True),
+                           'not a pod record': dict(status={}),
+                           'no record': None}.items():
             with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible'):
-                runner.classify_interruption(self.match, 1, evidence)
-        self.assertFalse((self.match / 'attempt-0001' / runner._TERMINAL).exists())
-        runner.classify_interruption(self.match, 1, _evidence(container_exit_code=None))
+                runner.classify_interruption(self.match, 1, pod)
+        self.assertFalse((attempt.path / runner._TERMINAL).exists())
+        runner.classify_interruption(self.match, 1, _pod(exit_code=None, reason=None))
+        decision = json.loads((attempt.path / runner._TERMINAL).read_bytes())
+        retained = attempt.path / runner._EVIDENCE_FILE
+        self.assertEqual(decision['evidence_sha256'], hashlib.sha256(retained.read_bytes()).hexdigest())
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'already committed'):
-            runner.classify_interruption(self.match, 1, _evidence())
+            runner.classify_interruption(self.match, 1, _pod())
+
+    def test_a_recorded_exit_contradicts_an_interruption(self):
+        # the supervisor recorded a clean exit for a process that committed nothing: the match stops for a person,
+        # and no later classification opens another attempt
+        attempt = self.open()
+        _exit(attempt.path, 'job-1', 0)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible.*exited under its supervisor'):
+            runner.classify_interruption(self.match, 1, _pod(exit_code=None, reason=None))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'committed no decision; it stops'):
+            self.open('job-2')
+
+    def test_an_exit_recorded_after_an_interruption_quarantines(self):
+        attempt = self.open()
+        runner.classify_interruption(self.match, 1, _pod())
+        _exit(attempt.path, 'job-1', 137)   # the process was in fact still under its supervisor
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'quarantined'):
+            self.open('job-2')
+
+    def test_retained_evidence_must_be_the_decisions(self):
+        attempt = self.open()
+        runner.classify_interruption(self.match, 1, _pod())
+        retained = attempt.path / runner._EVIDENCE_FILE
+        retained.chmod(0o644)
+        retained.write_text(json.dumps(_pod(uid='00000000-0000-0000-0000-000000000000')))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no retained evidence of that digest'):
+            self.open('job-2')
+
+    def test_a_decision_and_an_exit_that_disagree_stop_for_investigation(self):
+        for label, finish, code in (('complete with a failed exit', True, 3), ('failed with a clean exit', False, 0)):
+            with self.subTest(label=label):
+                match = self.match.parent / ('x-' + label.replace(' ', '-'))
+                attempt = runner.open_attempt(match, self.identity, owner='job-1', pod_uid=UID)
+                if finish:
+                    runner.finish_attempt(attempt, self.receipt(attempt))
+                else:
+                    runner.fail_attempt(attempt, ValueError('x'))
+                _exit(attempt.path, 'job-1', code)
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'stops for investigation'):
+                    self.scored(match=match)
 
     def test_a_failed_attempt_stops_the_match_for_a_person(self):
         from pokezero import v2_gate_refusal
@@ -1112,6 +1365,9 @@ class AttemptTests(unittest.TestCase):
         two_games = _games(self.cells)[:2]
         for label, change, expected in (
                 ('a two-game receipt for a two-cluster match', dict(games=two_games, clusters=[10, 11]), {}),
+                ('another milestone', dict(declared_games=6000), {}),
+                ('an empty world', dict(world={}), {}),
+                ('a bool where an int is expected', dict(identity=dict(self.identity, batch_size=True)), {}),
                 ('its own smaller cluster range', dict(clusters=[10, 11]), {}),
                 ('another cap', dict(max_requests=CAP + 1), {}),
                 ('a bool cap', {}, dict(cap=True)),
@@ -1134,10 +1390,8 @@ class AttemptTests(unittest.TestCase):
                 if drop:
                     receipt.pop(drop)
                 runner.finish_attempt(attempt, receipt)
-                values = dict(cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK, world=self.world)
-                values.update(expected)
                 with self.assertRaises(ValueError):
-                    runner.scored_attempt(match, self.identity, **values)
+                    self.scored(match=match, **expected)
         attempt = self.open()
         runner.finish_attempt(attempt, self.receipt(attempt))
         self.assertEqual(self.scored(sides=(dict(path='unit'), dict(kind='max_damage')))['attempt']['number'], 1)
@@ -1158,6 +1412,11 @@ class AttemptTests(unittest.TestCase):
                 record = v2_gate_refusal.read_exit_record(match / 'attempt-0001')
                 self.assertEqual((record['attempt'], record['codes'], record['coordinator_exit']),
                                  ('job-1', {'0': code}, code))
+                # an unsuccessful exit, or a clean exit with no committed decision, stops the match for a person
+                self.assertEqual(v2_gate_refusal.uncleared_entries(match), [f'attempt-0001-exit-{code}.json'])
+                with self.assertRaises(v2_gate_refusal.UnclearedRefusal):
+                    runner.open_attempt(match, {"dispatch_sha256": "a" * 64, "config": "unit"}, owner='job-2',
+                                        pod_uid=UID)
         nothing = self.match.parent / 'never-opened'
         self.assertEqual(runner.supervise([sys.executable, '-c', 'raise SystemExit(5)'], nothing, owner='job-1',
                                           pod_uid=UID), 5)
@@ -1242,48 +1501,182 @@ class SmokeRegistrationTests(unittest.TestCase):
                 self.check(*args)
 
 
-class SmokeCommittedAdmissionTests(unittest.TestCase):
-    """Part B admits both sides through their run's COMMITTED snapshots; part A's initializer fixture has none."""
+TEAM_BUILDER = 'gpu_engine/regenerate_packed.cjs'   # the December rule set's team builder
+
+
+def _request(run, games, snapshot, declaration_sha256, protocol='9' * 64):
+    from pokezero import v5_run
+    return v5_run.EvaluationRequest(declared_games=games, protocol_sha256=protocol, snapshot=snapshot,
+                                    declaration_sha256=declaration_sha256, run_directory=run,
+                                    checkpoint_path=run / snapshot.checkpoint, archive_path=run / snapshot.archive)
+
+
+class _Smoke(unittest.TestCase):
+    """evaluate_smoke END TO END on a test-only registration: the registered plan, declaration, smoke bank and (part B)
+    the run's committed state and milestone dispatches are real files; the device, the actors and the engine are
+    stood in (jax.devices, _declared_prepare, _declared_actor, _declared_batch, _declared_decode, _play)."""
 
     def setUp(self):
         from dataclasses import asdict
+        from pokezero import v5_run
+        registered = _registered(REV)
+        registered.start()
+        self.addCleanup(registered.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.run = Path(temp.name).resolve()
-        self.snaps = [_snapshot(-1, '1'), _snapshot(0, '2'), _snapshot(1, '3')]
-        self.payloads = [asdict(x) for x in self.snaps]
-        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=self.payloads)))
-        snap = self.snaps[2]
-        self.side = dict(kind='milestone', run_directory=str(self.run), archive_path=str(self.run / snap.archive),
-                         archive_sha256=snap.archive_sha256, checkpoint_sha256=snap.checkpoint_sha256,
-                         model_sha256=snap.model_sha256, declared_games=2000)
+        self.dir = Path(temp.name).resolve()
+        self.run = self.dir / 'run'
+        self.run.mkdir()
+        _, plan_bank, _ = _bank(builder=TEAM_BUILDER)
+        self.plan_bytes = _plan_bytes(bank_e=plan_bank)
+        self.plan_sha = hashlib.sha256(self.plan_bytes).hexdigest()
+        smoke_blob, smoke_bank, _ = _bank(cluster_start=200, address_start=7000, builder=TEAM_BUILDER)
+        (self.dir / 'smoke-bank.json').write_bytes(smoke_blob)
+        self.smoke_bank = smoke_bank
+        declaration = _declaration(REV)
+        self.declaration_bytes = json.dumps(declaration, sort_keys=True).encode()
+        self.declaration_sha = hashlib.sha256(self.declaration_bytes).hexdigest()
+        model = _model_sha()
+        self.snaps = [v5_run.Snapshot(iteration=i, checkpoint=f'c{i}.pt', checkpoint_sha256=d * 64,
+                                      archive=f'a{i}.npz', archive_sha256=d * 63 + '0', model_sha256=model)
+                      for i, d in ((3, '4'), (4, '5'))]
+        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=[asdict(x) for x in self.snaps])))
+        self.requests = {4000: _request(self.run, 4000, self.snaps[0], self.declaration_sha),
+                         5000: _request(self.run, 5000, self.snaps[1], self.declaration_sha)}
+        self.config = dict(schema=runner._DECLARED_CONFIG_SCHEMA, constructor_metadata={}, runtime={},
+                           bank=dict(path=str(self.dir / 'smoke-bank.json'), sha256=smoke_bank['bank_sha256']))
 
-    def test_a_committed_side_is_its_committed_snapshot(self):
-        side = runner._smoke_committed(self.side)
-        self.assertEqual((side.archive_path, side.snapshot), (self.run / self.snaps[2].archive, self.snaps[2]))
+    def side(self, kind, games=None, snapshot=None):
+        if snapshot is None:
+            return dict(kind=kind, run_directory=None, archive_path='/unit/init.npz', archive_sha256='1' * 64,
+                        checkpoint_sha256='2' * 64, model_sha256=_model_sha(), declared_games=games)
+        return dict(kind=kind, run_directory=str(self.run), archive_path=str(self.run / snapshot.archive),
+                    archive_sha256=snapshot.archive_sha256, checkpoint_sha256=snapshot.checkpoint_sha256,
+                    model_sha256=snapshot.model_sha256, declared_games=games)
 
-    def test_a_side_that_is_not_one_committed_snapshot_is_refused(self):
-        for label, change in (('another archive digest', dict(archive_sha256='9' * 64)),
-                              ('another model', dict(model_sha256='9' * 64)),
-                              ('another archive path', dict(archive_path=str(self.run / 'other.npz'))),
-                              ('an uncommitted checkpoint', dict(checkpoint_sha256='9' * 64))):
-            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
-                runner._smoke_committed(dict(self.side, **change))
-        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=self.payloads + self.payloads[2:])))
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'exactly one committed snapshot'):
-            runner._smoke_committed(self.side)
+    def registration(self, part, **overrides):
+        if part == 'A':
+            candidate = dict(self.side('initializer_fixture'), declaration_sha256=self.declaration_sha)
+            opponent = dict(kind='max_damage', run_directory=None, archive_path=None, archive_sha256=None,
+                            checkpoint_sha256=None, model_sha256=None, declared_games=None)
+            cases = []
+        else:
+            candidate = dict(self.side('milestone', 5000, self.snaps[1]), declaration_sha256=self.declaration_sha)
+            opponent = self.side('checkpoint', 4000, self.snaps[0])
+            cases = ['wrong', 'same_age', 'later', 'incompatible_world']
+        document = dict(schema=SMOKE_SCHEMA, part=part, plan_sha256=self.plan_sha, ruleset=RULESET, ruleset_sha256=PIN,
+                        candidate=candidate, opponent=opponent, anchor_refusal_cases=cases,
+                        bank=dict(bank_sha256=self.smoke_bank['bank_sha256'], attestation_sha256='a' * 64,
+                                  cluster_start=200, cluster_stop=204, constructor_address_start=7000,
+                                  constructor_address_stop=7008),
+                        batches=[5, 3], max_requests=CAP, output_root=str(self.dir / 'smoke'), gpu=dict(count=1),
+                        unscored=True)
+        document.update(overrides)
+        blob = json.dumps(document).encode()
+        return blob, hashlib.sha256(blob).hexdigest()
+
+    def evaluate(self, blob, sha, *, owner='job-1'):
+        from dataclasses import asdict
+        from gpu_engine.v2_engine_evaluation import Terminal
+        from pokezero import v5_deferred_evaluation as deferred
+        played = []
+
+        def play(cells, arrays, policy, execute, candidate, opponent, batch, *, progress=None):
+            played.append(batch)
+            return [Terminal(c.seed, c.seat, 3, False, 0) for c in cells]
+
+        def milestone(reference):
+            games = int(Path(reference.path).parent.name)
+            if Path(reference.path) != deferred._milestone_path(self.run, games):
+                raise AssertionError('another dispatch path')
+            return self.requests[games]
+
+        world = NS(identity={}, metadata={}, show={})
+        with mock.patch('jax.devices', return_value=[NS(platform='gpu')]), \
+                mock.patch.object(deferred, 'read_owned_milestone', side_effect=milestone), \
+                mock.patch.object(runner, '_declared_prepare', return_value=world), \
+                mock.patch.object(runner, '_declared_actor',
+                                  side_effect=lambda side, w, c, role: NS(params=role, snapshot=asdict(side.snapshot))), \
+                mock.patch.object(runner, '_max_damage_side', return_value=NS(params='max', snapshot=None)), \
+                mock.patch.object(runner, '_declared_batch', return_value='execute'), \
+                mock.patch.object(runner, '_declared_decode', return_value=({}, {})), \
+                mock.patch.object(runner, '_play', side_effect=play):
+            receipt = runner.evaluate_smoke(blob, NS(sha256='c' * 64, document=lambda: self.config),
+                                            registration_sha256=sha, schema=SMOKE_SCHEMA,
+                                            expectations=_expectations(), plan_bytes=self.plan_bytes,
+                                            plan_sha256=self.plan_sha, declaration_bytes=self.declaration_bytes,
+                                            source_sha='c' * 40, owner=owner, pod_uid=UID)
+        return receipt, played
+
+
+class SmokeEndToEndTests(_Smoke):
+    def test_part_a_runs_end_to_end_with_a_partial_batch_and_reads_back(self):
+        from dataclasses import asdict
+        blob, sha = self.registration('A')
+        receipt, played = self.evaluate(blob, sha)
+        self.assertEqual(played, [5])   # one batch width; _play pads the second, partial batch (3 of 5)
+        self.assertEqual((len(receipt['games']), receipt['batches'], receipt['opponent']), (8, [5, 3], None))
+        self.assertEqual(receipt['candidate'], asdict(runner._SmokeSnapshot('1' * 64, '2' * 64, _model_sha())))
+        self.assertEqual(receipt['world'], runner._plain(runner._expected_world(runner._expected(_expectations()))))
+        again, played = self.evaluate(blob, sha)   # read back: no second attempt, nothing played
+        self.assertEqual((again, played), (receipt, []))
+
+    def test_part_b_runs_end_to_end_with_both_sides_joined_to_their_committed_milestones(self):
+        from dataclasses import asdict
+        blob, sha = self.registration('B')
+        receipt, _ = self.evaluate(blob, sha)
+        self.assertEqual((receipt['candidate'], receipt['opponent']),
+                         (asdict(self.snaps[1]), asdict(self.snaps[0])))
+        self.assertEqual(sorted(receipt['anchor_refusals']), ['incompatible_world', 'later', 'same_age', 'wrong'])
+
+    def test_part_b_refuses_sides_that_are_not_their_registered_earlier_milestones(self):
+        swapped_candidate = dict(self.side('milestone', 5000, self.snaps[0]), declaration_sha256=self.declaration_sha)
+        swapped_opponent = self.side('checkpoint', 4000, self.snaps[1])
+        later = dict(self.side('milestone', 5000, self.snaps[1]), declaration_sha256=self.declaration_sha)
+        for label, overrides in (
+                ('the two archive identities exchanged under the same labels',
+                 dict(candidate=swapped_candidate, opponent=swapped_opponent)),
+                ('a candidate archive under the opponent label', dict(opponent=self.side('checkpoint', 4000, self.snaps[1]))),
+                ('another run declaration', dict(candidate=dict(later, declaration_sha256='f' * 64)))):
+            with self.subTest(label=label):
+                blob, sha = self.registration('B', **overrides)
+                with self.assertRaises(runner.DeclaredEvaluationError):
+                    self.evaluate(blob, sha)
+        self.requests[4000] = _request(self.run, 4000, self.snaps[1], self.declaration_sha)   # an earlier label on a
+        self.requests[5000] = _request(self.run, 5000, self.snaps[0], self.declaration_sha)   # later iteration
+        blob, sha = self.registration('B', candidate=swapped_candidate, opponent=swapped_opponent)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not an earlier committed milestone'):
+            self.evaluate(blob, sha)
+
+    def test_a_smoke_read_back_checks_every_identity_field(self):
+        from dataclasses import asdict
+        blob, sha = self.registration('A')
+        receipt, _ = self.evaluate(blob, sha)
+        for field, value in (('candidate', asdict(runner._SmokeSnapshot('9' * 64, '2' * 64, _model_sha()))),
+                             ('world', {}), ('batches', [4, 4]), ('anchor_refusals', {'wrong': 'x'}),
+                             ('opponent', {'kind': 'max_damage'})):
+            with self.subTest(field=field):
+                output = self.dir / f'other-{field}'
+                blob2, sha2 = self.registration('A', output_root=str(output))
+                identity = json.loads((self.dir / 'smoke' / 'smoke-A' / 'attempt-0001' / 'start.json').read_bytes())
+                identity = dict(identity['identity'], registration_sha256=sha2)
+                attempt = runner.open_attempt(output / 'smoke-A', identity, owner='job-1', pod_uid=UID)
+                runner.finish_attempt(attempt, dict(receipt, identity=identity, **{field: value},
+                                                    attempt=dict(number=1, owner='job-1')))
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, f'is not a receipt of this smoke.*{field}'):
+                    self.evaluate(blob2, sha2)
 
 
 class AnchorRuleTests(unittest.TestCase):
     def test_each_registered_anchor_case_is_refused_before_batching(self):
         expected = dict(set_source=DEC, mechanics_revision=REV)
-        reg = json.loads(_smoke('B')[0])
-        candidate, opponent = reg['candidate'], reg['opponent']
-        refused = runner._smoke_anchor_cases(candidate, opponent, '4' * 64, (DEC, REV), expected)
+        refused = runner._smoke_anchor_cases(5000, '4' * 64, 4000, '4' * 64, (DEC, REV), expected)
         self.assertEqual(sorted(refused), ['incompatible_world', 'later', 'same_age', 'wrong'])
         self.assertIn('match world', refused['incompatible_world'])
         with self.assertRaises(runner.DeclaredEvaluationError):   # a real pair off the match world refuses too
-            runner._smoke_anchor_cases(candidate, opponent, '4' * 64, (DEC, OTHER_REV), expected)
+            runner._smoke_anchor_cases(5000, '4' * 64, 4000, '4' * 64, (DEC, OTHER_REV), expected)
+        with self.assertRaises(runner.DeclaredEvaluationError):   # a real opponent of another declaration refuses
+            runner._smoke_anchor_cases(5000, '4' * 64, 4000, '5' * 64, (DEC, REV), expected)
 
 
 class SmokeReceiptTests(unittest.TestCase):
@@ -1295,6 +1688,7 @@ class SmokeReceiptTests(unittest.TestCase):
         self.match = Path(temp.name).resolve() / 'smoke-A'
         self.identity = dict(kind='smoke', registration_sha256='1' * 64)
         self.cells = runner.schedule(_rows())
+        self.expected = dict(batches=[3, 1], world={}, anchor_cases=[], candidate={}, opponent=None)
 
     def smoke_receipt(self, attempt, **overrides):
         games = _games(self.cells)
@@ -1305,16 +1699,21 @@ class SmokeReceiptTests(unittest.TestCase):
         receipt.update(overrides)
         return receipt
 
+    def read(self, match=None):
+        return runner._smoke_receipt(match or self.match, self.identity, cells=self.cells, first_cluster=10, cap=CAP,
+                                     expected=self.expected)
+
     def test_a_smoke_receipt_is_read_only_as_a_smoke(self):
         attempt = runner.open_attempt(self.match, self.identity, owner='job-1', pod_uid=UID)
         runner.finish_attempt(attempt, self.smoke_receipt(attempt))
-        got = runner._smoke_receipt(self.match, self.identity, cells=self.cells, first_cluster=10, cap=CAP)
-        self.assertIs(got['unscored'], True)
+        self.assertIs(self.read()['unscored'], True)
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not a receipt of this expected match'):
-            runner.scored_attempt(self.match, self.identity, cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK)
+            runner._completed_receipt(self.match, self.identity, declared_games=None, world={}, sides=({}, None),
+                                      cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK)
 
     def test_a_smoke_receipt_with_a_wrong_cap_count_or_terminal_is_refused(self):
-        for label, change in (('cap count', dict(caps=1)), ('scored', dict(unscored=False)),
+        for label, change in (('cap count', dict(caps=1)), ('a bool cap count', dict(caps=False)),
+                              ('scored', dict(unscored=False)),
                               ('a counted schema', dict(schema=runner._DECLARED_RECEIPT_SCHEMA)),
                               ('a padded terminal', dict(games=_games(self.cells) + _games(self.cells)[:1]))):
             with self.subTest(label=label):
@@ -1322,7 +1721,7 @@ class SmokeReceiptTests(unittest.TestCase):
                 attempt = runner.open_attempt(match, self.identity, owner='job-1', pod_uid=UID)
                 runner.finish_attempt(attempt, self.smoke_receipt(attempt, **change))
                 with self.assertRaises(runner.DeclaredEvaluationError):
-                    runner._smoke_receipt(match, self.identity, cells=self.cells, first_cluster=10, cap=CAP)
+                    self.read(match)
 
 
 class DeclaredDecodeTests(unittest.TestCase):
