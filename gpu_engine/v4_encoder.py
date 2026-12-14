@@ -365,7 +365,7 @@ def compile_encoder(source,dex,vocabulary,*,simulator_revision,checkpoint_sha256
     refresh=public_belief_refresh.compile_refresh(source,moves)
     lifecycle=public_belief_lifecycle.compile_lifecycle(species,abilities,moves,sleep)
     clause=public_sleep_clause.compile_clause(sleep)
-    switches=public_switch_evidence.compile_switch_evidence(source,species,abilities)
+    switches=public_switch_evidence.compile_switch_evidence(source,species,abilities,simulator_revision=simulator_revision)
     nonproc=public_item_nonproc.compile_nonproc(source,species,items,sleep)
     mudshot=public_mudshot.compile_mudshot(source,species,abilities)
     context=public_context.compile_context(source,abilities,moves,items=items,

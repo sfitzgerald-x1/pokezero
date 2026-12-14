@@ -64,6 +64,26 @@ def sleep_refund_at_departure(revision: Any) -> bool:
     return rules.sleep_skipped_time_refund == "refund_at_switch_out"
 
 
+def _entry_ability_waits_for_replacement(revision: Any) -> bool:
+    """The one reader of replay rule ``entry_ability_after_hazard_ko`` for this ledger: True where a faster entrant's
+    Intimidate targets the replacement of a foe entrant that an entry hazard knocked out, so it prints only after that
+    replacement (24c80eef), False where it targets the doomed entrant at once (f76228a1). Read from the registry record
+    of the revision this ledger replays; a missing or unregistered revision refuses."""
+
+    from .replay_rules import ReplayRuleError, described_rules
+
+    if revision is None:
+        raise SimulatorRevisionError(
+            "Intimidate's switch-in timing differs between the registered simulator revisions; construct the belief "
+            "engine with the simulator_revision of the world it replays"
+        )
+    try:
+        rules = described_rules(revision)
+    except ReplayRuleError as error:
+        raise SimulatorRevisionError(str(error)) from None
+    return rules.entry_ability_after_hazard_ko == "replacement"
+
+
 @dataclass(frozen=True)
 class BeliefEvidence:
     kind: str
@@ -2245,7 +2265,12 @@ class PublicBattleBeliefEngine:
 
     def _can_queue_intimidate_non_trigger(self, belief: RevealedPokemonBelief) -> bool:
         abilities = {_normalize_identifier(ability) for ability in belief.possible_abilities}
-        return "intimidate" in abilities and any(ability != "intimidate" for ability in abilities)
+        if "intimidate" not in abilities or not any(ability != "intimidate" for ability in abilities):
+            return False
+        # Only a species with Intimidate plus another possible ability reaches here; no admitted source has one
+        # (tests/test_december_rule_reachability.py). Where an entrant's Intimidate can wait for the replacement of a
+        # foe entrant knocked out by an entry hazard, the next boundary does not prove it absent: nothing is queued.
+        return not _entry_ability_waits_for_replacement(self._simulator_revision)
 
     def _can_rule_out_intimidate(self, belief: RevealedPokemonBelief) -> bool:
         abilities = {_normalize_identifier(ability) for ability in belief.possible_abilities}
