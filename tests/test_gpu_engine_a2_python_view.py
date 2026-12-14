@@ -62,7 +62,7 @@ class CompareTests(unittest.TestCase):
         p['attention_mask'][2] = False
         diffs = pv.compare_PW(p, w)
         self.assertEqual([(d['field'], d['token'], d['column']) for d in diffs],
-                         [('attention_mask', 2, None), ('legal_action_mask', None, 4), ('categorical_ids', 8, 5)])
+                         [('attention_mask', 2, None), ('legal_action_mask', 4, None), ('categorical_ids', 8, 5)])
         self.assertTrue(all(d['view_pair'] == 'PW' for d in diffs))
         self.assertEqual((diffs[2]['p'], diffs[2]['w']), (11, 0))
 
@@ -143,6 +143,39 @@ class OwnerTests(unittest.TestCase):
         with self.assertRaises(pv.PRefused) as error:
             o.feed([])
         self.assertEqual(error.exception.reason['stage'], 'construct')
+
+
+class FactsTests(unittest.TestCase):
+    def test_facts_map_the_ledger_by_species_and_index_sleep_clause_by_victim_side(self):
+        from pokezero.belief import RevealedPokemonBelief as B
+        own = [B('p1', 'Gengar', active=True, revealed_moves=('Hypnosis',), move_uses=(('hypnosis', 1),))]
+        opp = [B('p2', 'Suicune'), B('p2', 'Snorlax', active=True, status='slp', sleep_turns=2,
+                                     revealed_moves=('Rest', 'Body Slam'), move_uses=(('bodyslam', 2),),
+                                     revealed_item='Leftovers')]
+        engine = SimpleNamespace(resolved_player_view=lambda slot: SimpleNamespace(self_pokemon=own, opponent_pokemon=opp),
+                                 sleep_clause_holders={'p1': 'p2:snorlax', 'p2': None})
+        parser = SimpleNamespace(volatiles={'p1': set(), 'p2': {'encore'}}, encore_elapsed={'p1': 0, 'p2': 1},
+                                 induced_sleep_victims={'p1': {'p2:snorlax'}, 'p2': set()})
+        owner = SimpleNamespace(owner_side=0, owner='p1', refusal=None, step=3,
+                                backend=SimpleNamespace(env=SimpleNamespace(_parser=parser, _belief_engine=engine)))
+        physical = (('gengar', 'a', 'b', 'c', 'd', 'e'), ('f', 'snorlax', 'g', 'h', 'suicune', 'i'))
+        catalog = SimpleNamespace(vocabulary=SimpleNamespace(tokens=()))
+        facts = pv.facts_P(owner, view(), physical, catalog, item_held_written=False)
+        self.assertEqual((facts.reader, facts.observer, facts.refusal), ('P', 0, None))
+        snorlax = facts.opponent[1]
+        self.assertEqual((snorlax.species, snorlax.moves, snorlax.shown_item, snorlax.sleep_raw[0], snorlax.knocked_mark),
+                         ('snorlax', (('rest', 0), ('bodyslam', 2)), 'leftovers', 2, None))
+        self.assertEqual(facts.opponent[4].species, 'suicune')
+        self.assertEqual(facts.own[0].moves, (('hypnosis', 1),))
+        self.assertEqual(facts.sleep_clause[1], (1, (False, True, False, False, False, False)))
+        self.assertEqual(facts.sleep_clause[0], (-1, (False,) * 6))
+        self.assertEqual((facts.active[1].volatiles, facts.active[1].encore_elapsed), (('encore',), 1))
+
+    def test_refused_owner_gives_only_the_refusal(self):
+        owner = SimpleNamespace(owner_side=1, owner='p2', refusal=dict(reason='ValueError: x', first_step=2), step=4)
+        facts = pv.facts_P(owner, None, (('a',) * 6, ('b',) * 6), None, item_held_written=False)
+        self.assertEqual(facts.refusal, dict(reason='ValueError: x', first_step=2))
+        self.assertEqual(facts.opponent, (None,) * 6)
 
 
 if __name__ == '__main__':
