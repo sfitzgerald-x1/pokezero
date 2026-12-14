@@ -1104,7 +1104,7 @@ def _pod(uid=UID, phase='Failed', disruption='PreemptionByScheduler', exit_code=
     """A raw pod record as ``kubectl get pod -o json`` returns it (the parts the classifier reads)."""
     terminated = {} if exit_code is None and reason is None else dict(exitCode=exit_code, reason=reason)
     conditions = [] if disruption is None else [dict(type='DisruptionTarget', status='True', reason=disruption)]
-    return dict(metadata=dict(uid=uid, name='scott-unit'),
+    return dict(metadata=dict(uid=uid, name='unit-pod'),
                 status=dict(phase=phase, conditions=conditions,
                             containerStatuses=[dict(state=dict(terminated=terminated) if terminated else {})]))
 
