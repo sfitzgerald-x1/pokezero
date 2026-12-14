@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 import hashlib
 from importlib import import_module
+
+from pokezero.search_world import require_native_oracle_revision
 import json
 from pathlib import Path
 
@@ -59,7 +61,7 @@ DOMAIN_PINS = {
 MAPPING_PINS = {
     'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e',
     'chance_consumers.py': '78f661c0326d0bd350a5a3f20dbfb827782f983b792a3d8f7b186c59eda47915',
-    'conditioned_future.py': 'bee60d69d535f4d9982c027f75ea6c49906787fc6c1754a9ac4d1a4548c2b8d6',
+    'conditioned_future.py': '959eb8dd38bd804f65e16f1783fcabbe48d7d8c86fc79c278e408ecb82856d2d',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
     'finite_law.py': '6adba87e46cc027d0b45fe4e4d5602dd36ac3bb00e66156774e0705fcabb8231',
     'future_state.py': 'c89b3aeddb28fe34a924d46d7de17d3233ba56014624ee9830d1de83041eb042',
@@ -253,7 +255,9 @@ ROOT_DOMAIN_REFUSALS = frozenset({'STEP_UNSUPPORTED_FIELD_CONTEXT','STEP_UNSUPPO
     'ORDINARY_LIVE_REQUEST_REQUIRED','STEP_UNSUPPORTED_INCOMING_CONTEXT'})
 
 
-def _native_requirements(native_input,actions):
+def _native_requirements(native_input,actions,*,rules=None):
+    # The crate's oracle implements the champion's rules only (pokezero.search_world).
+    require_native_oracle_revision('ordinary_law._native_requirements',rules)
     module=import_module('pokezero_search')
     report=json.loads(module.conditioned_step_requirements(native_input.raw_native,json.dumps(actions)))
     if set(report)!={'version','schema','requirements'} or report['version']!=1 or report['schema']!='pokezero.native-step-consumers':
@@ -331,6 +335,7 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
         # Keep only the current batch instead of materializing the full grid.
         cells=algebra.execution_cells(plan.law,cap=cap)
         execute=JaxCaseExecutor(state,actions,table,plan,batch_size=batch_size)
+        require_native_oracle_revision('ordinary_law.compare_plan')
         reference=[];native=[];emissions=[];module=import_module('pokezero_search')
         for batch in chunks(iter(cells),batch_size):
             outputs=execute(tuple(cell.case for cell in batch))
