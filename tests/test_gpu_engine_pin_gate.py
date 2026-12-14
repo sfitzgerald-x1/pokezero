@@ -275,22 +275,29 @@ class TriggerDetectionTests(unittest.TestCase):
         res = gate.detect_step_triggers(b, b, log, {'p1': 0, 'p2': 0}, [], gs)
         self.assertEqual(res['triggers']['grudge_recoil_ko'], 1)
 
-    def test_cause10_trace_copies_truant_switch_in_and_next_turn_attribution(self):
+    def test_cause10_sleep_skipped_time_switch_out(self):
         gs = gate.new_game_tracker_state()
-        b = _battle([_mon('Gardevoir', ability='truant')], [_mon('Slaking', ability='truant')])
-        log_trace = [
-            '|switch|p1a: Gardevoir|Gardevoir, L79, F|237/237',
-            '|-ability|p1a: Gardevoir|Truant|Trace|[from] ability: Trace|[of] p2a: Slaking',
+        pre_snorlax = dict(_mon('Snorlax', ability='thickfat'), status='slp', statusState={'id': 'slp', 'time': 2, 'skippedTime': 1})
+        post_snorlax = dict(_mon('Snorlax', ability='thickfat'), status='slp', statusState={'id': 'slp', 'time': 3, 'skippedTime': 0})
+        pre = _battle([pre_snorlax, _mon('Starmie')], [_mon('Blissey')])
+        post = _battle([_mon('Starmie'), post_snorlax], [_mon('Blissey')])
+        log = [
+            '|split|p1',
+            '|switch|p1a: Starmie|Starmie, L75|210/210',
+            '|switch|p1a: Starmie|Starmie, L75|210/210',
+            '|move|p2a: Blissey|Splash|p2a: Blissey',
         ]
-        res = gate.detect_step_triggers(b, b, log_trace, {'p1': 4}, [], gs)
-        self.assertEqual(res['triggers']['trace_copies_truant_switch_in'], 1)
-        self.assertTrue(gs['traced_truant'][0])
+        res = gate.detect_step_triggers(pre, post, log, {'p1': 4, 'p2': 1}, [], gs)
+        self.assertEqual(res['triggers']['sleep_skipped_time_switch_out'], 1)
+        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:status_counter', showdown=3, gpu=2)])
+        self.assertEqual(gate.attribute_mismatch(row, res['triggers'], gs), 'sleep_skipped_time_switch_out')
 
-        # Next turn: Gardevoir acts in December vs loafs in April (pair 3805 pattern).
-        res_next = gate.detect_step_triggers(b, b, ['|move|p1a: Gardevoir|Psychic|p2a: Torkoal'], {'p1': 0, 'p2': 4}, [], gs)
-        self.assertTrue(gs['traced_truant_followup'][0])
-        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:1:pp', showdown=[15], gpu=[16])])
-        self.assertEqual(gate.attribute_mismatch(row, res_next['triggers'], gs), 'trace_copies_truant_switch_in')
+        # Negative control: sleeping mon with skippedTime == 0 switches out (no refund difference).
+        pre_zero = dict(_mon('Snorlax', ability='thickfat'), status='slp', statusState={'id': 'slp', 'time': 2, 'skippedTime': 0})
+        pre2 = _battle([pre_zero, _mon('Starmie')], [_mon('Blissey')])
+        post2 = _battle([_mon('Starmie'), pre_zero], [_mon('Blissey')])
+        res_neg = gate.detect_step_triggers(pre2, post2, log, {'p1': 4, 'p2': 1}, [], gate.new_game_tracker_state())
+        self.assertEqual(res_neg['triggers']['sleep_skipped_time_switch_out'], 0)
 
 
 class AttributionAndReceiptTests(unittest.TestCase):
@@ -518,7 +525,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'knock_off_then_trick',
             'equal_speed_switch_in',
             'grudge_recoil_ko',
-            'trace_copies_truant_switch_in',
+            'sleep_skipped_time_switch_out',
         )
         self.assertEqual(pgr.CAUSE_IDS, expected_cause_ids)
         self.assertEqual(pgr.REGISTERED_CONSTRUCTOR_RANGE, (3508000000, 3508020000))
@@ -630,7 +637,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
 class DirectedScenarioSuiteTests(unittest.TestCase):
     def test_directed_scenarios_cover_all_9_implemented_causes_with_at_least_20_cases(self):
         scenarios = gate.discover_directed_scenarios(gate.DEFAULT_SCENARIO_DIR)
-        self.assertGreaterEqual(len(scenarios), 27)
+        self.assertGreaterEqual(len(scenarios), 30)
         self.assertEqual(len(pgr.CAUSE_IDS), 10)
         counts = gate.empty_trigger_counts()
         for path, sc in scenarios:

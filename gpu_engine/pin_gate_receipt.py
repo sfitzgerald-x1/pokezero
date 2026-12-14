@@ -133,8 +133,8 @@ DeclaredMismatches = _immutable_record(
 )
 
 # Fixed, enumerated list of the ten April -> December (24c80eef) root causes.
-# Cause 10 (trace_copies_truant_switch_in) was discovered by N5's 4,000-pair validation (pair 3805)
-# and promoted to the fixed list by Captain ruling (2026-12-14 01:38Z).
+# Cause 10 (sleep_skipped_time_switch_out) is Gen 3 slp moving skippedTime refund from onSwitchIn
+# to onSwitchOut (data/mods/gen3/conditions.ts:20-23, upstream 437926906).
 CAUSES = (
     CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
     CauseSpec('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
@@ -145,7 +145,7 @@ CAUSES = (
     CauseSpec('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
     CauseSpec('equal_speed_switch_in', 'Equal-Speed switch-ins'),
     CauseSpec('grudge_recoil_ko', 'Grudge on a recoil KO'),
-    CauseSpec('trace_copies_truant_switch_in', 'Trace copying Truant loaf clock on switch-in'),
+    CauseSpec('sleep_skipped_time_switch_out', 'Gen 3 sleep skippedTime refund on switch-out'),
 )
 CAUSE_IDS = tuple(spec.id for spec in CAUSES)
 CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})
