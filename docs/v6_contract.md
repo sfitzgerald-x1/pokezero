@@ -121,13 +121,13 @@ The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declarat
   - `quotient_table()` returns a fresh read-only copy. Altering an array a caller holds cannot change a projection.
   - Both projectors read the same bytes, so they are bitwise equal, eager or under `jax.jit`, with no division at run time.
 - **Boundary.** Revalidation happens when a projector is called from Python, or traced under `jax.jit`. It does not happen on each call of a compiled executable. As in the contract itself, surgery on private module state is outside the guarantee: `object.__setattr__`, or rebinding module attributes such as `FACTS`, `SCOPE_TOKENS`, the byte constant or the private cache.
-- **Bounds.** Each projectable divisor is the most the pinned simulator allows: side timers 5, Stockpile 3, the hail flag 1. A legitimate state therefore never exceeds it.
-- **Three of six blocks are projectable today**: `state.hail.v1`, `state.side_timers.v1` and `state.stockpile.v1`. A fact of `state.delayed.v1`, `state.restrict.v1` or `state.locked.v1`, whose divisors are open, is refused.
+- **Bounds.** Each divisor is the most the pinned simulator allows: side timers 5, Stockpile 3, the hail flag 1, the delayed-attack countdown 3, Taunt 2, Disable 6, locked-move turns 5, chain count 5, own move disabled 1. A legitimate state therefore never exceeds it.
+- **All six catalogue STATE blocks are projectable.** A declaration whose STATE block is still open refuses that block's facts; the tests keep that mechanism by reopening a block in a test-local declaration.
 - **Extending.** A new STATE block is a new contract descriptor plus one `FACTS` entry naming the fact each of its columns reads. A new scope needs a new `SCOPE_TOKENS` entry.
 
-### Filling the open divisors
+### Filling a duration divisor
 
-The three open divisors are maximum durations or counts at the simulator pin the owner chooses. `python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT` is an **inspection aid**, not a source of values. For each listed Gen 3 move or condition it prints the static `duration` and the source of every function handler on the move, on `move.self`, on the move's condition and on the condition itself (`onTry`, `onStart`, `onRestart`, `basePowerCallback`, `durationCallback`, `onResidual`, ...). It also says what it does not print: handlers of other effects, and the battle engine itself.
+The three duration blocks were filled at Showdown 24c80eef (see below). A later fill, or a re-read at another pin (a new block version), follows the same procedure. A divisor is a maximum duration or count at the simulator pin. `python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT` is an **inspection aid**, not a source of values. For each listed Gen 3 move or condition it prints the static `duration` and the source of every function handler on the move, on `move.self`, on the move's condition and on the condition itself (`onTry`, `onStart`, `onRestart`, `basePowerCallback`, `durationCallback`, `onResidual`, ...). It also says what it does not print: handlers of other effects, and the battle engine itself.
 
 A person reads those handlers at the chosen pin, considering:
 - restart behaviour;
@@ -142,7 +142,41 @@ Known cases where a static duration alone would mislead:
 4. Disable's duration is `random(2, 6)`.
 5. Disable's `onStart` can add one turn (`duration++`).
 
-Filling a divisor is a descriptor change. It moves the catalogue digest, as filling any open field does, and changes the tests that pin three projectable blocks.
+Filling a divisor is a descriptor change. It moves the catalogue digest, as filling any open field does.
+
+### Before any v6 block is switched on
+
+These must be done first, each in its own pull request:
+1. **Immutable records.** `V6BlockDescriptor` and `V6Declaration` are frozen dataclasses, and the catalogue accessor returns the registered descriptor; re-running a dataclass initialiser can refresh a descriptor's stored bytes together with its fields. Migrate both to immutable value records, with the four mutation regressions of the worker rules.
+2. **Executable no-leak tests** on both duration producers (device and reference), once they exist. Identical public histories with different hidden rolls must give identical block values, including called moves (Sleep Talk and the like) and mid-turn requests. Silent expiry of an ordinary lock must not leak: Own Tempo can suppress the confusion that marks the end, so the absence of a public end event does not reveal that the lock ended. The producer either fails closed or defines an observable surrogate; it never reads concealed state.
+3. **Distinguishable locks.** A test that Uproar, Bide and an ordinary lock are told apart at the same token position (volatile name rows for Uproar and Bide, the last-move column for the ordinary lock).
+
+### The duration fills at Showdown 24c80eef
+
+`state.delayed.v1`, `state.restrict.v1` and `state.locked.v1` were filled at Showdown `24c80eefdadc02bbcac1d3a3e69c9f89dad244f7`, the accepted mechanics target. Each block's rules record the convention, the bounds and the pin.
+
+| Column | Divisor | What it counts |
+|---|---|---|
+| `own_side_turns_until_delayed_attack`, `opponent_side_turns_until_delayed_attack` | 3 | A **countdown**: turns until the attack lands on that side, counting the current turn. It reads 3 on the turn Future Sight or Doom Desire is used (a mid-turn request included), then 2, then 1 on the turn it lands, and 0 when none is pending. |
+| `taunt_turns` | 2 | Turns active, 1-based |
+| `disable_turns` | 6 | Turns active, 1-based: a 2 to 5 roll, plus one when the target has no move still queued that turn (ordinarily because it has already moved; `!this.queue.willMove(pokemon)` in Disable's `onStart`) |
+| `own_move_disabled` | 1 | A 0 or 1 flag |
+| `locked_move_turns` | 5 | Turns active, 1-based. It folds the ordinary lock (Outrage, Thrash, Petal Dance: at most 3), Bide (at most 3) and Uproar (at most 5). Bide and Uproar have their own volatile name rows; the ordinary lock has none and is told apart by the last-move name column. |
+| `chain_count` | 5 | Rollout and Ice Ball: the uses so far in the current chain, as the simulator counts them (1 to 5). Fury Cutter: the consecutive successful hits so far, capped at 5, because its power stops rising after the fourth; a hit on a substitute does not advance it. |
+
+**Convention.** Every turn column other than the delayed attack is a 1-based count of turns active as seen at the request. The turn on which the condition starts reads 1, including at a mid-turn request before any residual. 0 means absent, and only absent. The delayed attack is a countdown instead, because its length is fixed and public.
+
+**Producer notes.**
+- The delayed-attack countdown starts on the successful use (the public `-start` line, which names the user), not on every attempted use. A second use into a slot that already has a pending attack fails without refreshing it. The pending attack belongs to the target side's slot, not to a Pokemon: it stays when the target switches.
+- A hit on a substitute does not advance a Fury Cutter chain.
+
+**Requirements on the producers.** These are recorded in the rules and tested by the PRs that build the Disable, lock and Uproar fact producers. Today the contract records them as rule text only; no test in this repository executes them yet.
+- **No leak.** The columns are counted from public information only. Two states with the same public history and different hidden remaining lengths give byte-identical columns, on both the device and the reference producer.
+- **Mid-turn creation.** A condition created this turn and seen at a mid-turn request (Baton Pass, Explosion, a KO) reads 1. This is a named test on both producers.
+
+**Evidence.** The scenario pack was run at the pin, and its traces were checked by a separate script. Two claims are read from source rather than executed:
+- a Disable that gains its extra turn (the target has already moved that turn, as when the Disable user is slower) is never observed at remaining duration 6 at a request (this does not affect the bound under the turns-active convention);
+- no other Gen 3 effect extends these counters.
 
 ## The v5-over-v6 identity
 
