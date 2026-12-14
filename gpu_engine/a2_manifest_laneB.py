@@ -343,7 +343,7 @@ LAW_CONFLICT_WITNESS = dict(case='a2_witnesses/a2_belief_law3_conflict/base', st
                             expected='1 where every variant of the struck species omits the true set and the strike fits none; '
                                      '0 on its control that adds the true set back')
 PLANNED = {'a2_rb_coverage_opponent_2/base/1': dict(case='effect_probes/a2_rb_coverage_opponent_2/base', step=1, seat=0,
-                                                   status='pending: scenario EXACT and randbat legality not yet confirmed')}
+                                                   status='EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)')}
 PP_REACH = 8   # largest bucket position any reveal can take in sets-24c80eef (a2_source_buckets, run a2b/20261214T165656Z)
 SOURCE_REACH = ('bound source sets-24c80eef (source_hash c77b19b6990ed2e5, source_rows_sha256 b0149a82118d14cefd5f0d66'
                 '35b7bf994302efd82773a7f7f10347793c68781c): per-species unions are at most 2 abilities, 5 items '
