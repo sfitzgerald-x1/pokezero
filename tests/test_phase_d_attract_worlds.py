@@ -29,7 +29,7 @@ class TypedAttractTests(unittest.TestCase):
             self.assertFalse(mapped.refusals)
             self.assertEqual(np.asarray(mapped.state.volatile).tolist(), [[[0, ATTRACT, 0, 0, 0, 0], [0]*6]])
             original = replace(spec, side_two=replace(spec.side_two, pokemon=(replace(mon, hp=0), mon)))
-            facts = dict(replacement=dict(pending_residual=False, queued_actor=-1, turn=1, ages=(1, 1), queued_run_switch=(False, False)),
+            facts = dict(replacement=dict(pending_residual=False, queued_actor=-1, turn=1, ages=(1, 1), queued_run_switch=(False, False), forced_seats=(False, True)),
                          fresh_substitutes={}, substitute_origins={}, wish_set_turns={}, turn=2)
             projected, cursors = tail.mapping_spec(original, facts['replacement'])
             pending = mapping.map_spec(projected, held_volatiles=True,

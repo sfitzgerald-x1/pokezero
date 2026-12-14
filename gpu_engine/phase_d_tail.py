@@ -1,31 +1,20 @@
 """Final bounded Phase D tail: positive public facts, no truth donor."""
 from dataclasses import replace
-from types import MappingProxyType
 
 import numpy as np
 from pokezero.dex import normalize_id
 
 
-# Whether a Spikes KO during a simultaneous replacement leaves the other side's replacement queued, per registered
-# simulator revision (the April champion's contract revision, then the engine's mechanics revision; tests bind both).
-#   f76228a1: switchIn queues each entrant's runSwitch, which carries Spikes, so both replacements install before any
-#     Spikes damage, and no replacement is requested while a switch is still queued.
-#   24c80eef: switchIn runs EntryHazard per entrant before the next one installs (sim/battle-actions.ts:195-206), and
-#     Gen 3 checkFainted requests the fainted side's next replacement while the other side's switch is still queued
-#     (data/mods/gen3/scripts.ts:16-33); the queued switch then runs after the new one (sim/battle.ts:3080-3095,
-#     commitChoices: the new choices are inserted before the saved queue). The engine carries the two queue leaves
-#     (gpu_engine/state.py queued_switch_target, queued_run_switch; transition.py replacement batch).
-_SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE = MappingProxyType({
-    'f76228a1354b5d0f307ca2d16101294ad3a2308b': False,
-    '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7': True,
-})
-
-
 def spikes_ko_suspends_replacement_queue(simulator_revision):
-    """The one reader of the rule above: an exact registered revision string, else refused by name."""
-    if type(simulator_revision) is not str or simulator_revision not in _SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE:
-        raise ValueError('PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED')
-    return _SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE[simulator_revision]
+    """The one reader of the Spikes-KO replacement rule: whether a Spikes KO during a simultaneous replacement leaves
+    the other side's replacement queued (replay rule ``spikes_ko_replacement``: 'queued_replacement' at 24c80eef,
+    'skips_other_entry' at f76228a1; src/pokezero/replay_rules.py cites the simulator source). The revision is the
+    one the root's ledger replays, which its actor contract bound when the root was captured. An unregistered or
+    missing revision is refused by name."""
+    from pokezero import replay_rules
+    try:rules=replay_rules.described_rules(simulator_revision)
+    except replay_rules.ReplayRuleError:raise ValueError('PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED') from None
+    return rules.spikes_ko_replacement=='queued_replacement'
 
 
 def _replacement_queue(window,owner,payload,simulator_revision):
@@ -97,7 +86,12 @@ def replacement_phase(request,payload,lines,*,simulator_revision=None):
         elif len(p)>1 and p[1]=='turn':ages=[None if age is None else age+1 for age in ages]
     if any(age is None for age in ages):raise ValueError('PUBLIC_REPLACEMENT_AGE_UNAVAILABLE')
     queued_run_switch=_replacement_queue(window,owner,payload,simulator_revision)
-    return dict(pending_residual=not paid,queued_actor=-1,turn=payload['turn'],ages=tuple(ages),queued_run_switch=queued_run_switch)
+    # The seats this boundary requests, from public facts: the owner (its own forceSwitch request), and the other side
+    # when its active has fainted too (an ordinary double replacement; a suspended one was refused above).
+    dead={side:str([r for r in payload['sides'][side]['pokemon'] if r.get('active')is True][0].get('condition','')).split()==['0','fnt'] for side in ('p1','p2')}
+    forced_seats=tuple(side==owner or dead[side] for side in ('p1','p2'))
+    return dict(pending_residual=not paid,queued_actor=-1,turn=payload['turn'],ages=tuple(ages),queued_run_switch=queued_run_switch,
+        forced_seats=forced_seats)
 
 
 def fresh_substitutes(payload,lines,origins=None):
@@ -222,6 +216,25 @@ def _put(array,index,value):
     return array.at[index].set(value)
 
 
+def _check_requests(state,phase,j):
+    """The replacement root's requests, read from the request law (gpu_engine/request_law.py), must be the boundary
+    public history shows: exactly phase['forced_seats'] forced and requested, any other seat waiting, nothing suspended
+    or refused, and a legal switch for every forced seat. Refused by name otherwise."""
+    from .request_law import RequestBoundaryError,check_boundary,seat_requests
+    from .state import legal_actions
+    expected=phase['forced_seats']
+    if type(expected) is not tuple or len(expected)!=2 or any(type(x) is not bool for x in expected) or not any(expected):
+        raise ValueError('PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT')
+    law=seat_requests(state,done=j.asarray(state.done),xp=j)
+    forced=tuple(bool(x) for x in np.asarray(law.forced)[0]);requested=tuple(bool(x) for x in np.asarray(law.requested)[0])
+    suspended=law.suspended is not None and bool(np.asarray(law.suspended).any())
+    refused=law.refused is not None and bool(np.asarray(law.refused).any())
+    if forced!=expected or requested!=expected or suspended or refused or not bool(np.asarray(law.replacement)[0]):
+        raise ValueError('PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT')
+    try:check_boundary(law,np.asarray(legal_actions(state)),live=~np.asarray(state.done),xp=np)
+    except RequestBoundaryError:raise ValueError('PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT') from None
+
+
 def restore(state,original_spec,cursors,tail,*,metadata,checks):
     import jax.numpy as jnp
     j=np if isinstance(state.hp,np.ndarray) else jnp   # the host build keeps NumPy (same values and dtypes)
@@ -254,6 +267,7 @@ def restore(state,original_spec,cursors,tail,*,metadata,checks):
         state=state._replace(forced_switch=(hp<=0)&alive,pending_residual=j.array([phase['pending_residual']]),
             queued_actor=j.array([-1],j.int32),queued_actions=j.zeros_like(state.queued_actions),queued_stall=j.zeros_like(state.queued_stall),
             turn=j.array([phase['turn']],j.int32),active_turns=j.array([phase['ages']],j.int32))
+        _check_requests(state,phase,j)
         if phase['pending_residual']:
             # Unchanged finite law, same kernel key. This is a hypothetical
             # future capsule; it is NEVER labeled recovered original draws.
