@@ -19,7 +19,8 @@ from typing import Collection, TYPE_CHECKING, Any, Mapping, Optional, Sequence, 
 if TYPE_CHECKING:
     from .category_vocab import CategoryVocabulary
 
-from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief, SimulatorRevisionError, sleep_refund_at_departure
+from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief
+from .replay_rules import ReplayRuleError, described_rules
 from .bridge_error_sites import safe_bridge_error_origin, safe_bridge_error_reason, safe_bridge_error_sites
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
 from .dex import load_showdown_dex_cached, normalize_id
@@ -105,9 +106,10 @@ def _git_ref_value(git_dir: Path, common_dir: Path, ref: str) -> Optional[str]:
 
 
 def _reference_sleep_refund_at_departure(revision: Any) -> bool:
-    """The sleep-refund rule a reference sleep reconstruction meets at ``revision`` (one lookup)."""
+    """The sleep-refund rule a reference sleep reconstruction meets at ``revision``: the registry's
+    sleep_skipped_time_refund (refuses a missing or unregistered revision)."""
 
-    return sleep_refund_at_departure(revision)
+    return described_rules(revision).sleep_skipped_time_refund == "refund_at_switch_out"
 
 
 def _require_reference_sleep_revisions(server_revision: Any, source_revision: Any) -> None:
@@ -124,7 +126,7 @@ def _require_reference_sleep_revisions(server_revision: Any, source_revision: An
     for role, revision in (("server", server_revision), ("source world", source_revision)):
         try:
             departs = _reference_sleep_refund_at_departure(revision)
-        except SimulatorRevisionError:
+        except ReplayRuleError:
             departs = True
         if departs:
             raise LocalShowdownError(

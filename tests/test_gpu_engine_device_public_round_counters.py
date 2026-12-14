@@ -54,9 +54,10 @@ class PublicRoundCounterTests(unittest.TestCase):
         self.assertEqual(int(value(c,'toxic_stage',physical=1)[0]),parser.toxic_stage['p1'])
 
     def test_sleep_talk_cant_skips_are_refunded_only_on_public_reentry(self):
-        # April revision (f76228a1): the hooks follow the engine's revision, so this runs them under an f76228a1
-        # engine revision. The 24c80eef twin is test_sleep_talk_cant_skips_are_refunded_at_departure.
-        with mock.patch.object(h,'ENGINE_MECHANICS_REVISION',APRIL):self._april_sleep_talk_refunds()
+        # April revision (f76228a1): the hooks follow the engine's rules, so this runs them under the registry's
+        # f76228a1 record. The 24c80eef twin is test_sleep_talk_cant_skips_are_refunded_at_departure.
+        from pokezero.replay_rules import described_rules
+        with mock.patch.object(h,'engine_rules',lambda:described_rules(APRIL)):self._april_sleep_talk_refunds()
 
     def _april_sleep_talk_refunds(self):
         s=raw_state();c=h.initialize(s,tables());use=j.ones(1,bool)
@@ -90,7 +91,7 @@ class PublicRoundCounterTests(unittest.TestCase):
     def test_sleep_talk_cant_skips_are_refunded_at_departure(self):
         # 24c80eef (the engine's revision; entry.depart): Rest time 3, two Sleep Talk attempts (time 1, skippedTime
         # 2); the departure gives both back (time 3) before the sleeper reaches the bench: 0 net attempts there.
-        self.assertEqual(h.ENGINE_MECHANICS_REVISION,DECEMBER)
+        self.assertEqual(h.engine_rules().sleep_skipped_time_refund,'refund_at_switch_out')
         s=raw_state();c=h.initialize(s,tables());use=j.ones(1,bool)
         engine=PublicBattleBeliefEngine(format_id='gen3randombattle',simulator_revision=DECEMBER)
         def line(text):engine.ingest_event(reference._public_event_from_line(text))

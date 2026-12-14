@@ -1850,28 +1850,25 @@ class SleepRefundAtDepartureTest(unittest.TestCase):
             self.engine(lines + _OUT, None)
 
     def test_rule_lookup_reads_the_registered_rules(self) -> None:
-        from types import MappingProxyType
-
         from pokezero import belief as belief_module
+        from pokezero import replay_rules
         from pokezero.belief import sleep_refund_at_departure
 
-        table = belief_module._SLEEP_REFUND_AT_DEPARTURE
-        self.assertIs(type(table), MappingProxyType)
-        self.assertEqual(dict(table), {APRIL_REVISION: False, DECEMBER_REVISION: True})
-        with self.assertRaises(TypeError):
-            table[APRIL_REVISION] = True  # type: ignore[index]
+        # The ledger keeps no copy of the rule: it reads the registry's field for the world's revision.
+        self.assertFalse(hasattr(belief_module, "_SLEEP_REFUND_AT_DEPARTURE"))
+        for revision, value in ((APRIL_REVISION, "refund_at_switch_in"), (DECEMBER_REVISION, "refund_at_switch_out")):
+            self.assertEqual(replay_rules.described_rules(revision).sleep_skipped_time_refund, value)
+        self.assertIs(sleep_refund_at_departure(APRIL_REVISION), False)
+        self.assertIs(sleep_refund_at_departure(DECEMBER_REVISION), True)
+        for bad in (None, "24c80eef", b"x"):
+            with self.subTest(bad=bad), self.assertRaises(SimulatorRevisionError):
+                sleep_refund_at_departure(bad)
         # The rule rows keep their three fields, which the device PP ledger's row check counts.
         self.assertEqual(len(belief_module._SimulatorRules._fields), 3)
         import importlib.util
 
         if importlib.util.find_spec("jax"):
             import gpu_engine.public_moves  # noqa: F401  (imports against these rows)
-
-        self.assertIs(sleep_refund_at_departure(APRIL_REVISION), False)
-        self.assertIs(sleep_refund_at_departure(DECEMBER_REVISION), True)
-        for bad in (None, "24c80eef", b"x"):
-            with self.subTest(bad=bad), self.assertRaises(SimulatorRevisionError):
-                sleep_refund_at_departure(bad)
 
 
 class SimulatorRevisionLedgerTest(unittest.TestCase):
