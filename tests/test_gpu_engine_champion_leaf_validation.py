@@ -86,7 +86,7 @@ def readable_champion(precision='float32', gain=2., channel=0, cls=ce.ChampionEv
     c = CE.tiny_config();p = {k: np.zeros(s, np.float32) for k, s in champion.shapes(c).items()}
     p['numeric_projection.weight'][0, channel] = 1.;p['numeric_projection.weight'][1, 2] = .25;p['numeric_projection.weight'][1, 4] = .125
     p['value_head.weight'][0, 0] = gain;p['policy_head.weight'][0, :2] = (.5, 1.)
-    meta = dict(weights_archive_sha256='b' * 64, checkpoint_sha256=CE.CHECKPOINT, parameter_count=int(sum(x.size for x in p.values())))
+    meta = CE._declare_december(dict(weights_archive_sha256='b' * 64, checkpoint_sha256=CE.CHECKPOINT, parameter_count=int(sum(x.size for x in p.values()))))
     return cls({k: j.asarray(x) for k, x in p.items()}, c, meta, precision)
 
 
