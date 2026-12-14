@@ -6,7 +6,7 @@ None marks a pair still to classify.
 """
 
 HAND = {
-    ('spikes_ko_replacement', 'gpu_engine/phase_d_tail.py'): ('reads the registry or the law', "spikes_ko_suspends_replacement_queue reads spikes_ko_replacement from the registry record of the root ledger's revision: a suspended Spikes knock-out replacement root refuses by name, an installed peer's runSwitch is carried as queued_run_switch", 'tests.test_phase_d_tail.SpikesKoReplacementQueue.test_the_rule_is_read_from_the_replay_rule_registry_for_both_described_revisions'),
+    ('spikes_ko_replacement', 'gpu_engine/phase_d_tail.py'): ('reads the registry or the law', "_replacement_queue compares the registry record's spikes_ko_replacement (replay_rules_of, the root ledger's revision) with 'queued_replacement': a suspended Spikes knock-out replacement root refuses by name, an installed peer's runSwitch is carried as queued_run_switch", 'tests.test_phase_d_tail.SpikesKoReplacementQueue.test_the_rule_is_read_from_the_replay_rule_registry_for_both_described_revisions'),
     ('revision', 'gpu_engine/phase_d_protocol_constructor.py'): ('identity', 'compares the checkout head with the contract revision and refuses a mismatch; an April-only carve-out to classify, not relax'),
     ('encore_without_queued_move', 'gpu_engine/chance_consumers.py'): ('identity', 'pins the engine kernel modules (DOMAIN_MODULES, line 61) and names their draws (lines 31-40, 233-244); no duration rule'),
     ('encore_without_queued_move', 'gpu_engine/chance_hooks.cjs'): ('off-model audit', "gate tape hook binds Showdown's Encore duration draw to the engine coordinate (lines 176-347)"),
