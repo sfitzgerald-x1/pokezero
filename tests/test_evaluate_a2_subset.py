@@ -345,6 +345,8 @@ class EvaluatorTests(unittest.TestCase):
         near = json.loads(json.dumps(want));near['weights']['0'] = 0.75 + 2 ** -25
         self.assertTrue(ev.same_posterior(near, want))
         self.assertEqual(ev.AUTHORED_LAW_ULPS, 4)
+        prior_off = json.loads(json.dumps(want));prior_off['prior']['64'] = 0.5 + 2 ** -25
+        self.assertFalse(ev.same_posterior(prior_off, want))   # prior lanes are exact
         far = json.loads(json.dumps(want));far['weights']['0'] = 0.75 + 2 ** -18
         self.assertFalse(ev.same_posterior(far, want))
         listed = json.loads(json.dumps(want));listed['weights'] = [0.75, 0.25] + [0.0] * 62
@@ -355,11 +357,12 @@ class EvaluatorTests(unittest.TestCase):
         tok = json.loads(json.dumps(want));tok['token'] = 24
         self.assertFalse(ev.same_posterior(tok, want))
 
-    def test_authored_law_posterior_refuses_until_registered(self):
+    def test_authored_law_posterior_refuses_without_the_registered_plan(self):
         want = {'token': 23, 'support': [0], 'weights': {'0': 1.0}, 'prior': {'64': 1.0}, 'prior_valid_count': 1,
                 'support_count': 1, 'conflict': 0}
         rc, v = self.run_belief(lambda fx: self.belief(fx, 'law_posterior', want))
         self.assertEqual(rc, 2)
+        self.assertEqual(ev.REGISTERED_PLAN_SHA256, '4c91b8a40413aa0ce52a2765996c58be19de1935a6fce54133975ac77f716d54')
 
     def test_posterior_ulps_reports_the_largest_difference_per_lane(self):
         want = {'token': 23, 'support': [0, 1], 'weights': {'0': 0.75, '1': 0.25}, 'prior': {'64': 0.5, '65': 0.5},
@@ -404,29 +407,46 @@ class EvaluatorTests(unittest.TestCase):
         rc, v = self.run_extra(m, self.cells_files());self.assertEqual(rc, 1)
         self.assertIn('skipped_cells', {f['check'] for f in v['failures']})
 
-    def expected(self, cases):
-        return {'--expected-w-refusals': ('w.json', json.dumps({'schema': 'pokezero.a2.expected_refusals.v1',
-                                                                'adaptation_sha256': 'x', 'cases': cases}))}
+    def expected(self, events):
+        return {'--expected-dup-species': ('dup.json', json.dumps({'schema': 'pokezero.a2.expected_dup_species.v1',
+                                                                   'events': events}))}
 
-    def test_witness_w_refusals_match_exactly(self):
-        def m(fx):
-            # Every run of the witness shows the same frozen refusal.
-            for run in fx.runs.values():
-                for r in run['rows']:
-                    if r['case'] == WIT and r['step'] == 1 and r['seat'] == 0:
-                        r.update({'class': 'W_REFUSED', 'w_refusal': {'kind': 'MALFORMED_LINE', 'reason': 'r', 'first_step': 1}})
-        rc, v = self.run_extra(m, self.expected({WIT: {'MALFORMED_LINE': {'count': 1, 'first_step': 1}}}))
-        self.assertNotIn('w_refusals', {f['check'] for f in v['failures']}, v['failures'])
-        self.assertNotIn('refusals', {f['check'] for f in v['failures']})
-        rc, v = self.run_extra(m, self.expected({WIT: {'MALFORMED_LINE': {'count': 2, 'first_step': 1}}}))
-        self.assertIn('w_refusals', {f['check'] for f in v['failures']})
-        rc, v = self.run_extra(lambda fx: None, self.expected({WIT: {'request': {'count': 1, 'first_step': 0}}}))
-        self.assertIn('w_refusals', {f['check'] for f in v['failures']})
+    EVENT = {'case': WIT, 'owner': 0, 'first_step': 1, 'reason': 'ambiguous_own_species', 'admitted_positive': PPW}
+
+    def refuse_from(self, fx, step=1, reason='ambiguous_own_species', gap=False):
+        for run in fx.runs.values():
+            for r in run['rows']:
+                if r['case'] == WIT and r['seat'] == 0 and r['step'] >= step and r['class'] != 'TERMINAL_BOUNDARY':
+                    if gap and r['step'] > step:
+                        r.update({'class': 'COMPARED'});r.pop('w_refusal', None);continue
+                    r.update({'class': 'W_REFUSED', 'w_refusal': {'kind': 'k', 'reason': reason, 'first_step': step}})
+
+    def checks(self, v):return {f['check'] for f in v['failures']}
+
+    def test_expected_refusal_event_matches(self):
+        rc, v = self.run_extra(lambda fx: self.refuse_from(fx), self.expected([self.EVENT]))
+        self.assertNotIn('w_refusals', self.checks(v), v['failures']);self.assertNotIn('refusals', self.checks(v))
+
+    def test_refusal_event_differences_fail(self):
+        for mutate, events in ((lambda fx: self.refuse_from(fx, step=0), [self.EVENT]),
+                               (lambda fx: self.refuse_from(fx, reason='ability'), [self.EVENT]),
+                               (lambda fx: None, [self.EVENT]),
+                               (lambda fx: self.refuse_from(fx), []),
+                               (lambda fx: self.refuse_from(fx, step=0, gap=True), [dict(self.EVENT, first_step=0)])):
+            rc, v = self.run_extra(mutate, self.expected(events))
+            self.assertIn('w_refusals', self.checks(v))
+
+    def test_admitted_positive_must_run_clean(self):
+        rc, v = self.run_extra(lambda fx: self.refuse_from(fx), self.expected([dict(self.EVENT, admitted_positive='nowhere/base')]))
+        self.assertIn('w_refusals', self.checks(v))
+
+    def test_refuses_malformed_expected_event(self):
+        rc, _ = self.run_extra(lambda fx: None, self.expected([{'case': WIT}]));self.assertEqual(rc, 2)
 
     def test_bridge_w_refusals_never_exempt(self):
-        def m(fx):fx.runs['clean']['rows'][-1].update({'class': 'W_REFUSED', 'w_refusal': {'kind': 'request'}})
-        rc, v = self.run_extra(m, self.expected({}))
-        self.assertIn('refusals', {f['check'] for f in v['failures']})
+        def m(fx):fx.runs['clean']['rows'][-1].update({'class': 'W_REFUSED', 'w_refusal': {'kind': 'request', 'reason': 'x'}})
+        rc, v = self.run_extra(m, self.expected([]))
+        self.assertIn('refusals', self.checks(v))
 
     def test_a_conflict_in_a_clean_run_fails(self):
         def m(fx):fx.runs['clean']['facts'][2]['facts']['W'][0]['own'][0]['belief_conflicts'] = 1

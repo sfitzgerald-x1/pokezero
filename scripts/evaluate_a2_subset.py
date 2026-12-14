@@ -37,9 +37,12 @@ Checks, applied to the PRE-START surface (the witness families, the controls and
   10 skipped P/W cells: on a custom-set witness run, run.json pw_skipped_cells == the expanded frozen
                  a2_p_setsource_cells.json == a2_manifest.p_setsource_cells(manifest), exactly; on any run with slice or
                  bridge rows, pw_skipped_cells is empty and no row has pw_skip_applied
-  11 W refusals  on witness runs, the W_REFUSED rows equal the frozen a2_expected_w_refusals.json exactly per case and
-                 kind: count = the number of W_REFUSED rows of that kind in the case, first_step = their first step.
-                 Bridge and slice rows stay at zero W_REFUSED; P_REFUSED is never exempt
+  11 W refusals  refusal EVENTS (one per refusing owner stream: case, owner seat, first W_REFUSED step, reason) on
+                 witness runs equal EXACTLY the frozen a2_expected_dup_species.json events (ambiguous own species, the
+                 only permitted kind); every later W_REFUSED row of the stream is contiguous to the end of the case
+                 (a terminal boundary may close it) with the same reason; each event's admitted positive case appears
+                 in some run with no W refusal. Any other refusal, anywhere, fails; bridge and slice rows stay at zero
+                 W_REFUSED; P_REFUSED is never exempt
   9 controls     a fault run: all three readers agree on its family and an anchor in its family fails on a declared
                  witness; the overlay run: S-PP fails independently in D, in W and in P on a PP witness, and its
                  companion passes; the seat control: an ownership diff on the suspended-seat case
@@ -133,13 +136,13 @@ SIDE_FIELD = {'sleep_clause_holder': 0, 'sleep_clause_victims': 1}
 # weights and prior lanes against the authored value (AUTHORED_LAW_ULPS, once registered); D and W agree exactly.
 BELIEF_FIELD = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
                 'law_posterior')
-# The authored-against-reader tolerance on law_posterior's float lanes. It is NOT in force until a ruling registers it:
-# the evaluator refuses to judge an authored law_posterior fact unless --plan hashes to REGISTERED_PLAN_SHA256 (set when
-# the ruling is registered). D against W on law_posterior is always exact.
+# The authored-against-reader tolerance on law_posterior's WEIGHT lanes 0..63 only (registered in extension 5): the
+# evaluator refuses to judge an authored law_posterior fact unless --plan hashes to REGISTERED_PLAN_SHA256. Prior lanes
+# 64..127, support, zero lanes and the discrete outputs are exact, and D against W is always exact.
 AUTHORED_LAW_ULPS = 4
 # The belief readers: the device and wire records carry the belief fields (a2_records v1.3, opponent Pokemon only).
 BELIEF_READERS = ('D', 'W')
-REGISTERED_PLAN_SHA256 = None
+REGISTERED_PLAN_SHA256 = '4c91b8a40413aa0ce52a2765996c58be19de1935a6fce54133975ac77f716d54'   # extension 5
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -184,10 +187,10 @@ def _lanes(value, offset):
 
 
 def same_posterior(got, want):
-    """law_posterior against an authored value: token, support, counts and conflict exact; weights (lanes 0..63, unlisted
-    lanes exactly 0) and prior lanes within AUTHORED_LAW_ULPS float32 ulps."""
+    """law_posterior against an authored value: token, support, counts and conflict exact; weight lanes 0..63 within
+    AUTHORED_LAW_ULPS float32 ulps (unlisted lanes exactly 0); prior lanes 64..127 exact."""
     ulps = posterior_ulps(got, want)
-    return ulps is not None and all(u <= AUTHORED_LAW_ULPS for u in ulps.values())
+    return ulps is not None and all(u <= (AUTHORED_LAW_ULPS if lane < 64 else 0) for lane, u in ulps.items())
 
 
 def victim_indices(value):
@@ -511,12 +514,12 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                         if control == 'wrong_weight':
                             # A deliberately wrong authored value: the comparison must reject it; report the margin.
                             v.counts[f'law_wrong_weight.{case}.{step}.{reader}.margin_ulps'] = worst if worst != float('inf') else 'structural'
-                            if worst <= AUTHORED_LAW_ULPS:v.fail(run.name, 'controls', f'{where}: the wrong-weight control passed {reader}')
+                            if same_posterior(got, fact['value']):v.fail(run.name, 'controls', f'{where}: the wrong-weight control passed {reader}')
                             continue
                         for lane, u in (ulps or {}).items():
                             key = f'law_ulps.{reader}.{lane}'
                             if u != float('inf'):v.counts[key] = max(v.counts.get(key, 0.0), u)
-                        ok = worst <= AUTHORED_LAW_ULPS
+                        ok = same_posterior(got, fact['value'])
                     else:ok = got == fact['value']
                     if not ok:v.fail(run.name, 'authored', f'{where}: {reader}={canonical(got)[:200]}, expected {canonical(fact["value"])[:200]}')
             elif field in SIDE_FIELD:
@@ -584,21 +587,42 @@ def check_skipped_cells(run, frozen, recomputed, v):
     v.counts[f'skipped_cells.{run.name}'] = len(reported)
 
 
-def check_w_refusals(run, expected, v):
-    """Witness W_REFUSED rows against the frozen expected refusals, exactly per case and kind."""
-    observed = {}
+def refusal_events(run):
+    """{(case, owner seat): (first step, reason, contiguous)} of the run's witness W refusals."""
+    out = {}
+    cases = {}
+    for (source, case, step, seat) in run.by_key:
+        if source == 'witness':cases[case] = max(cases.get(case, 0), step)
     for (source, case, step, seat), r in sorted(run.by_key.items()):
-        if source != 'witness' or r['class'] != 'W_REFUSED':continue
+        if source != 'witness' or r['class'] != 'W_REFUSED' or (case, seat) in out:continue
         info = r.get('w_refusal')
-        if not isinstance(info, dict) or 'kind' not in info:raise Refuse(f'{run.name}: {case} step {step}: W_REFUSED without w_refusal.kind')
-        o = observed.setdefault(case, {}).setdefault(info['kind'], {'count': 0, 'first_step': step})
-        o['count'] += 1;o['first_step'] = min(o['first_step'], step)
+        if not isinstance(info, dict) or 'reason' not in info:raise Refuse(f'{run.name}: {case} step {step}: W_REFUSED without w_refusal.reason')
+        tail = [run.by_key.get(('witness', case, s, seat)) for s in range(step, cases[case] + 1)]
+        contiguous = all(t is not None and ((t['class'] == 'W_REFUSED' and (t.get('w_refusal') or {}).get('reason') == info['reason'])
+                                            or (s == cases[case] and t['class'] == 'TERMINAL_BOUNDARY'))
+                         for s, t in zip(range(step, cases[case] + 1), tail))
+        out[(case, seat)] = (step, info['reason'], contiguous)
+    return out
+
+
+def check_w_refusals(run, expected, v):
+    """Witness refusal events against the frozen expected duplicate-species events, exactly."""
+    events = refusal_events(run)
     cases = {c for (s, c, _, _) in run.by_key if s == 'witness'}
-    want = {c: k for c, k in expected['cases'].items() if c in cases}
-    if observed != want:
-        for case in sorted(set(observed) | set(want)):
-            if observed.get(case) != want.get(case):
-                v.fail(run.name, 'w_refusals', f'{case}: observed {observed.get(case)}, expected {want.get(case)}')
+    observed = {(c, seat, step, reason) for (c, seat), (step, reason, _) in events.items()}
+    want = {(e['case'], e['owner'], e['first_step'], e['reason']) for e in expected['events'] if e['case'] in cases}
+    for e in sorted(observed - want, key=str):v.fail(run.name, 'w_refusals', f'unexpected refusal event {e}')
+    for e in sorted(want - observed, key=str):v.fail(run.name, 'w_refusals', f'expected refusal event missing {e}')
+    for (c, seat), (step, reason, contiguous) in sorted(events.items()):
+        if not contiguous:v.fail(run.name, 'w_refusals', f'{c} owner {seat}: refusal from step {step} is not contiguous with one reason')
+
+
+def check_admitted_positives(runs, expected, v):
+    for e in expected['events']:
+        positive = e['admitted_positive']
+        clean = [r for r in runs if any(k[1] == positive for k in r.by_key)
+                 and not any(k[1] == positive and row['class'] in REFUSAL_CLASSES for k, row in r.by_key.items())]
+        if not clean:v.fail('-', 'w_refusals', f'{e["case"]}: admitted positive {positive!r} is not run without refusal')
 
 
 def check_no_conflicts(run, v):
@@ -727,13 +751,15 @@ def evaluate(args):
     if not expects:raise Refuse('no expect files')
     collector = read_json(args.collector) if args.collector else None
     expected_w = None
-    if args.expected_w_refusals:
-        expected_w = read_json(args.expected_w_refusals, 'pokezero.a2.expected_refusals.v1')
-        if not isinstance(expected_w.get('cases'), dict):raise Refuse('expected refusals: no cases object')
-        for case, kinds in expected_w['cases'].items():
-            for kind, rec in (kinds.items() if isinstance(kinds, dict) else [(None, None)]):
-                if not isinstance(rec, dict) or type(rec.get('count')) is not int or type(rec.get('first_step')) is not int:
-                    raise Refuse(f'expected refusals: {case} {kind}: count and first_step integers required')
+    if args.expected_dup_species:
+        expected_w = read_json(args.expected_dup_species)
+        events = expected_w.get('events') if isinstance(expected_w, dict) else None
+        if not isinstance(events, list):raise Refuse('expected duplicate-species refusals: an events list required')
+        for e in events:
+            if (not isinstance(e, dict) or not isinstance(e.get('case'), str) or e.get('owner') not in (0, 1)
+                    or type(e.get('first_step')) is not int or not isinstance(e.get('reason'), str)
+                    or not isinstance(e.get('admitted_positive'), str)):
+                raise Refuse(f'expected duplicate-species refusals: malformed event {e!r}')
     frozen_cells = None
     if args.p_setsource_cells or args.manifest_module or args.manifest:
         if not (args.p_setsource_cells and args.manifest_module and args.manifest):
@@ -773,6 +799,7 @@ def evaluate(args):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
         if module is not None:check_unanchored(run, module, capabilities, v)
     check_controls(runs, v)
+    if expected_w is not None:check_admitted_positives(runs, expected_w, v)
     if module is None:v.fail('-', 'classified', 'the classified-cell enumeration was not run (--applicability)')
     digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
     inputs.update(bridge_rows_sha256=digest(args.bridge_rows), slice_pairs=slice_pairs,
@@ -792,7 +819,7 @@ def main(argv=None):
     ap.add_argument('--slice-pairs', required=True)
     ap.add_argument('--expect-dir', action='append', default=[], required=True)
     ap.add_argument('--collector')
-    ap.add_argument('--expected-w-refusals', help='a2_expected_w_refusals.json (witness runs only)')
+    ap.add_argument('--expected-dup-species', help='a2_expected_dup_species.json: the only permitted W refusal events (witnesses)')
     ap.add_argument('--p-setsource-cells', help='a2_p_setsource_cells.json, the frozen P/W skipped cells')
     ap.add_argument('--manifest-module', help='gpu_engine/a2_manifest.py, loaded by path')
     ap.add_argument('--manifest', help='a2_manifest.json')
