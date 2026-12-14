@@ -1,5 +1,6 @@
-"""Set-list versions (src/pokezero/set_versions.py): the registry, the default version built by the rule port, and a
-non-default version built from a recorded exact enumeration.
+"""Set-list versions (src/pokezero/set_versions.py): the registered path (the committed registry, which holds the April
+version only, and the default version built by the rule port), and the authoring path (the December head, a CANDIDATE
+built from a recorded exact enumeration; it is not registered).
 
 Oracles that do not use the module under test:
 - the default version's source hash, row-census binding and K1 prior hash, recorded earlier by other code and tests
@@ -56,7 +57,8 @@ DECEMBER_SETS = 1178
 DECEMBER_MAXIMUM = (40, ('swalot',))
 DECEMBER_SETS_PER_SPECIES_SHA256 = '9ba4a6a90c40b282f3a0ae8a2416cd93587d8094317099ad401581511f8ff501'
 COMPILER_SHA256 = 'd85596c06c7a5d95c39b16b3be706ab825febcdbc3936a2136716d36986efc3a'   # gen3_generator_weights.cjs
-# The December registry entry, authored once from the fixture and the pin's team-context counts.
+# The December candidate entry (authoring path; not registered), authored once from the fixture and the pin's
+# team-context counts.
 DECEMBER_ENUMERATION_SHA256 = '62b3ec0ee9bbcf11de9539fa9d186b5dee2ccd4409db35e7f90cb57a09acb89a'
 DECEMBER_ROWS_SHA256 = 'b350493034c6d83ecf0d7d7678b2bc542dd430fda38d18eaa70142c6a0af2378'
 DECEMBER_PRIOR_SHA256 = 'e0dbfd278317ca73cffddacbbf4a73de239f7f1326fc1d682ffb22eb6e418041'
@@ -64,7 +66,7 @@ DECEMBER_PRIOR_SHA256 = 'e0dbfd278317ca73cffddacbbf4a73de239f7f1326fc1d682ffb22e
 # table and the April generator table. oracle_table_sha256 below recomputes both from the plain files.
 APRIL_TABLE_SHA256 = 'fdd60c00a86c6fbd822821e894b2fec836964cf042a1e772666210b776006451'
 DECEMBER_TABLE_SHA256 = 'a4c5af0725a37938855f794e228da7a278ce57970340b5b0306960d5d5a82308'
-DECEMBER_ENTRY = V.set_version(
+DECEMBER_ENTRY = V.candidate_version(
     index=2, name='24c80eef', origin='enumeration', showdown_commit=DECEMBER_COMMIT, executed_sha256=DECEMBER_EXECUTED,
     sets_sha256=DECEMBER_SETS_SHA256, source_hash=DECEMBER_ENUMERATION_SHA256, rows_sha256=DECEMBER_ROWS_SHA256,
     weights_sha256=DECEMBER_ENUMERATION_SHA256,
@@ -159,19 +161,60 @@ def rehash(payload: dict) -> dict:
 
 
 def registry(version) -> tuple:
-    return V.set_version_registry((V.APRIL, version))
+    """A candidate registry (authoring path) of the April fields and ``version``."""
+    return V.candidate_registry((replaced(V.APRIL), version))
 
 
-def replaced(version, **changes) -> V.SetVersion:
-    """A validated entry equal to ``version`` but for ``changes`` (built afresh by ``set_version``)."""
-    return V.set_version(**{**{field: getattr(version, field) for field in V.FIELDS}, **changes})
+def replaced(version, **changes) -> V.CandidateVersion:
+    """A validated CANDIDATE entry with ``version``'s fields but for ``changes`` (built afresh by ``candidate_version``)."""
+    return V.candidate_version(**{**{field: getattr(version, field) for field in V.FIELDS}, **changes})
+
+
+def unregistered(version, **changes) -> V.SetVersion:
+    """A raw SetVersion with ``version``'s fields but for ``changes``: the registered type, not built by the registry (every
+    registered reader validates it, and refuses it unless it is the registry's own entry)."""
+    return V.SetVersion(**{**{field: getattr(version, field) for field in V.FIELDS}, **changes})
+
+
+def with_registry(reg, call=lambda: V.registered_version(1)):
+    """A registered-path call with ``reg`` standing in for the committed registry (which every read validates again)."""
+    with mock.patch.object(V, 'DEFAULT_REGISTRY', reg):
+        return call()
+
+
+def check_candidate(value):
+    return V._check_built(value, V.CandidateSetList)
+
+
+def check_registered(value):
+    return V._check_built(value, V.SetList)
+
+
+_PORT_BUILT = []
+
+
+def port_built():
+    """April's registered set list, built once per process from the checkout (needs ROOT)."""
+    if not _PORT_BUILT:
+        _PORT_BUILT.append(V.build_set_list('f76228a1', showdown_root=ROOT))
+    return _PORT_BUILT[0]
 
 
 class RegistryTests(unittest.TestCase):
     def test_default_registry_holds_april_only(self):
         self.assertEqual(V.DEFAULT_REGISTRY, (V.APRIL,))
-        self.assertIs(V.registry_version(V.DEFAULT_REGISTRY, 1), V.APRIL)
+        self.assertIs(V.registered_version(1), V.APRIL)
+        self.assertIs(V.registered_version('f76228a1'), V.APRIL)
         self.assertEqual((V.APRIL.index, V.APRIL.origin, V.APRIL.showdown_commit), (1, 'port', APRIL_COMMIT))
+        self.assertEqual([v['name'] for v in V.registry_identity()], ['f76228a1'])
+
+    def test_december_is_a_candidate_not_a_registered_entry(self):
+        self.assertIs(type(DECEMBER_ENTRY), V.CandidateVersion)
+        for name in ('24c80eef', 2):
+            with self.subTest(name=name):
+                with self.assertRaises(Exception) as caught:
+                    V.registered_version(name)
+                self.assertIn('unknown set-list version', str(caught.exception))
 
     def test_april_entry_equals_todays_recorded_identities(self):
         from pokezero.generator_weights import EXECUTED_PIN, SHOWDOWN_PIN
@@ -193,22 +236,26 @@ class RegistryTests(unittest.TestCase):
 
     def test_version_zero_means_no_list(self):
         self.assertEqual(V.NO_LIST, 0)
-        self.assertIsNone(V.registry_version(V.DEFAULT_REGISTRY, 0))
-        self.assertIsNone(V.build_set_list(V.DEFAULT_REGISTRY, 0))
+        self.assertIsNone(V.registered_version(0))
+        self.assertIsNone(V.build_set_list(0))
 
     def test_unknown_version_indices_refuse(self):
-        for index in (-1, 2, True, '1', 1.0, None):
+        from collections import UserString
+        for index in (-1, 2, True, '1', 1.0, None, '24c80eef', 'F76228A1', UserString('f76228a1'), b'f76228a1'):
             with self.subTest(index=index):
                 with self.assertRaises(Exception) as caught:
-                    V.registry_version(V.DEFAULT_REGISTRY, index)
+                    V.registered_version(index)
                 self.assertIn('unknown set-list version', str(caught.exception))
 
     def test_malformed_registries_and_entries_refuse(self):
         other = replaced(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
         cases = (
-            (lambda: V.set_version_registry((other,)), 'numbered 1..n'),
-            (lambda: V.set_version_registry((V.APRIL, replaced(other, name=V.APRIL.name))), 'names are unique'),
-            (lambda: V.set_version_registry(()), 'nonempty tuple'),
+            (lambda: V.candidate_registry((other,)), 'numbered 1..n'),
+            (lambda: V.candidate_registry((replaced(V.APRIL), replaced(other, name=V.APRIL.name))), 'names are unique'),
+            (lambda: V.candidate_registry(()), 'nonempty tuple'),
+            (lambda: with_registry((unregistered(other),)), 'numbered 1..n'),
+            (lambda: with_registry((V.APRIL, unregistered(other, name=V.APRIL.name))), 'names are unique'),
+            (lambda: with_registry(()), 'nonempty tuple'),
             (lambda: replaced(V.APRIL, index=0), '0 means no list'),
             (lambda: replaced(V.APRIL, origin='latest'), 'unknown set-list origin'),
             (lambda: replaced(V.APRIL, showdown_commit='f76228a1'), 'full upstream commit'),
@@ -223,6 +270,7 @@ class RegistryTests(unittest.TestCase):
             (lambda: replaced(V.APRIL, source_hash='a' * 64), 'source_hash: a randbat source hash'),
             (lambda: replaced(V.APRIL, source_hash='F5A5265143D423AF'), 'source_hash: a randbat source hash'),
             (lambda: replaced(DECEMBER_ENTRY, source_hash='G' * 64), 'source_hash: a randbat source hash'),
+            (lambda: with_registry((unregistered(V.APRIL, name='Not An Id'),)), 'a version name is a canonical id'),
         )
         for make, message in cases:
             with self.subTest(message=message):
@@ -231,7 +279,8 @@ class RegistryTests(unittest.TestCase):
                 self.assertIn(message, str(caught.exception))
 
     def test_a_second_build_of_one_commit_refuses(self):
-        """A version is one upstream commit: another build (or any other entry) of a registered commit is refused."""
+        """A version is one upstream commit: another build (or any other entry) of a registered commit is refused, in a
+        candidate registry and in the committed registry."""
         second = replaced(V.APRIL, index=2, name='rebuilt', executed_sha256='1' * 64, sets_sha256='2' * 64)
         with self.assertRaises(Exception) as caught:
             registry(second)
@@ -239,40 +288,89 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             registry(replaced(DECEMBER_ENTRY, showdown_commit=V.APRIL.showdown_commit))
         self.assertIn('each commit is registered once', str(caught.exception))
+        with self.assertRaises(Exception) as caught:
+            with_registry((V.APRIL, unregistered(second)))
+        self.assertIn('a version is one upstream commit: each commit is registered once', str(caught.exception))
         self.assertEqual(len(registry(DECEMBER_ENTRY)), 2)
 
-    def test_the_port_builds_the_default_version_only(self):
-        other = replaced(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
+    def test_the_registered_path_builds_the_default_port_version_only(self):
+        """build_set_list builds only the committed registry's port entries, from a checkout: a root of None refuses, an
+        enumeration entry placed in the registry refuses, and a port entry other than the default refuses."""
         with self.assertRaises(Exception) as caught:
-            V.build_set_list(registry(other), 2, showdown_root='/nonexistent')
+            V.build_set_list(1)
+        self.assertIn('showdown_root is required', str(caught.exception))
+        other = unregistered(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
+        with self.assertRaises(Exception) as caught:
+            with_registry((V.APRIL, other), lambda: V.build_set_list(2, showdown_root='/nonexistent'))
         self.assertIn('only the default version is built by the rule port', str(caught.exception))
         with self.assertRaises(Exception) as caught:
-            V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root='/nonexistent', enumeration=FIXTURE, contexts={})
-        self.assertIn('built from a checkout only', str(caught.exception))
-        with self.assertRaises(Exception) as caught:
-            V.build_set_list(registry(DECEMBER_ENTRY), 2, showdown_root='/nonexistent')
-        self.assertIn('built from its enumeration file and team-context counts', str(caught.exception))
+            with_registry((V.APRIL, unregistered(DECEMBER_ENTRY)), lambda: V.build_set_list(2, showdown_root='/nonexistent'))
+        self.assertIn('the registered path builds port versions only', str(caught.exception))
+        with self.assertRaises(TypeError):
+            V.build_set_list(1, showdown_root='/nonexistent', enumeration=FIXTURE)   # no enumeration on the registered path
 
     def test_the_port_refuses_any_entry_but_the_default_one(self):
         """The default entry's build under another index or name is not the default entry: refused before any file is read."""
-        renamed = (V.set_version_registry((replaced(V.APRIL, name='renamed'),)), 1)
-        moved = (V.set_version_registry((replaced(DECEMBER_ENTRY, index=1), replaced(V.APRIL, index=2))), 2)
+        renamed = ((unregistered(V.APRIL, name='renamed'),), 1)
+        moved = ((unregistered(DECEMBER_ENTRY, index=1), unregistered(V.APRIL, index=2)), 2)
         for (reg, index), label in ((renamed, 'renamed'), (moved, 'index 2')):
             with self.subTest(label):
                 with self.assertRaises(Exception) as caught:
-                    V.build_set_list(reg, index, showdown_root='/nonexistent')
+                    with_registry(reg, lambda: V.build_set_list(index, showdown_root='/nonexistent'))
                 self.assertIn('only the default version is built by the rule port', str(caught.exception))
 
     def test_the_port_check_compares_against_a_value_of_its_own(self):
         """The port's expected entry is constructed anew from its literals, not read from the registered object: with the
-        module's APRIL name pointing at a renamed entry, a registry holding that entry is still refused."""
+        module's APRIL name and its registry pointing at a renamed entry, the build is still refused."""
         self.assertEqual(V._default_entry(), V.APRIL)
         self.assertIsNot(V._default_entry(), V.APRIL)
-        renamed = replaced(V.APRIL, name='renamed')
+        renamed = unregistered(V.APRIL, name='renamed')
         with mock.patch.object(V, 'APRIL', renamed):
             with self.assertRaises(Exception) as caught:
-                V.build_set_list(V.set_version_registry((renamed,)), 1, showdown_root='/nonexistent')
+                with_registry((renamed,), lambda: V.build_set_list(1, showdown_root='/nonexistent'))
         self.assertIn('only the default version is built by the rule port', str(caught.exception))
+
+    def test_candidates_are_distinct_types_that_no_registered_taker_accepts(self):
+        """A candidate shares no base with a registered value, no function converts it, and every registered taker refuses
+        it at its exact-type check."""
+        built = V.author_set_list(DECEMBER_ENTRY, enumeration=FIXTURE, contexts=december_contexts())
+        for candidate, registered in ((V.CandidateVersion, V.SetVersion), (V.CandidateSetList, V.SetList)):
+            self.assertEqual(set(candidate.__mro__) & set(registered.__mro__), {tuple, object})
+            self.assertFalse(issubclass(candidate, registered) or issubclass(registered, candidate))
+        cases = (
+            (lambda: V.SetVersion.identity(DECEMBER_ENTRY), 'a registry entry is a SetVersion'),
+            (lambda: V.SetVersion.sha256.fget(DECEMBER_ENTRY), 'a registry entry is a SetVersion'),
+            (lambda: V.SetVersion.__hash__(DECEMBER_ENTRY), 'a registry entry is a SetVersion'),
+            (lambda: V.SetVersion.__eq__(DECEMBER_ENTRY, V.APRIL), 'a registry entry is a SetVersion'),
+            (lambda: V.APRIL == replaced(V.APRIL), 'a set version is compared only with a set version'),
+            (lambda: V.SetList.census(built), 'a set list is a SetList'),
+            (lambda: V.SetList.__eq__(built, built), 'a set list is a SetList'),
+            (lambda: V.SetList.__hash__(built), 'a set list is a SetList'),
+            (lambda: check_registered(V.SetList(*built)), 'a registry entry is a SetVersion'),
+            (lambda: V.registered_version(DECEMBER_ENTRY), 'unknown set-list version'),
+            (lambda: V.build_set_list(DECEMBER_ENTRY, showdown_root='/nonexistent'), 'unknown set-list version'),
+            (lambda: with_registry((replaced(V.APRIL),)), 'a registry entry is a SetVersion'),
+            (lambda: with_registry((replaced(V.APRIL),), V.registry_sha256), 'a registry entry is a SetVersion'),
+        )
+        for call, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaises(Exception) as caught:
+                    call()
+                self.assertIs(type(caught.exception), V.SetVersionError, repr(caught.exception))
+                self.assertIn(message, str(caught.exception))
+        self.assertTrue(built.candidate_census()['candidate'])
+        self.assertNotEqual(replaced(V.APRIL).candidate_sha256, V.APRIL.sha256)   # a candidate's digest is marked as one
+
+    def test_a_well_formed_self_consistent_entry_that_is_not_registered_refuses(self):
+        """April's fields under another name, and December's fields, each a valid SetVersion: every method refuses."""
+        for entry in (unregistered(V.APRIL, name='renamed'), unregistered(V.APRIL, table_sha256='0' * 64),
+                      unregistered(DECEMBER_ENTRY, index=1)):
+            for call in (entry.identity, lambda: entry.sha256, lambda: hash(entry), lambda: entry == V.APRIL,
+                         lambda: V.APRIL == entry):
+                with self.subTest(entry=entry.name, call=call):
+                    with self.assertRaises(Exception) as caught:
+                        call()
+                    self.assertIn('is not a registered entry', str(caught.exception))
 
     def test_no_existing_module_imports_the_registry(self):
         """The plain path cannot reach the new module: no other source file imports it (import statements, parsed)."""
@@ -289,6 +387,50 @@ class RegistryTests(unittest.TestCase):
                     if any('set_versions' in name for name in names):
                         found.append(str(path.relative_to(REPO)))
         self.assertEqual(found, [])
+
+
+@unittest.skipUnless(ROOT, 'needs a built Showdown checkout at the default pin (POKEZERO_SHOWDOWN_ROOT)')
+class RegisteredRootTests(unittest.TestCase):
+    """build_set_list's root is caller-supplied, so it is held to the entry's pinned commit and files on every build: the
+    right name with a root at another commit, or with an altered file, refuses."""
+
+    def refused(self, root, message):
+        with self.assertRaises(Exception) as caught:
+            V.build_set_list('f76228a1', showdown_root=root)
+        self.assertIs(type(caught.exception), V.SetVersionError, repr(caught.exception))
+        self.assertIn(message, str(caught.exception))
+
+    def files(self, folder, alter=None):
+        for relative in (ST.SETS, ST.GENERATOR, ST.BUILT_GENERATOR):
+            target = Path(folder) / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = (Path(ROOT) / relative).read_bytes()
+            target.write_bytes(alter(data) if alter and relative == ST.SETS else data)
+
+    def test_a_root_with_an_altered_file_refuses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.files(folder, alter=lambda data: data + b'\n')
+            self.refused(folder, 'differs from the pinned file')
+
+    def test_a_root_at_another_commit_refuses(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as folder:
+            self.files(folder)   # the pinned files, byte for byte, in a repository at another commit
+            git = ['git', '-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid']
+            subprocess.run(git[:3] + ['init', '-q'], check=True)
+            subprocess.run(git + ['add', '-A'], check=True)
+            subprocess.run(git + ['commit', '-q', '-m', 'other'], check=True)
+            self.refused(folder, f'checkout is not commit {APRIL_COMMIT}')
+
+    @unittest.skipUnless(DECEMBER_ROOT, 'needs the December checkout (POKEZERO_SEARCH_TABLES_ROOT_24C80EEF)')
+    def test_the_december_checkout_refuses(self):
+        self.refused(DECEMBER_ROOT, "the checkout is not the version's pinned commit and files")
+
+    def test_no_root_and_a_missing_root_refuse(self):
+        with self.assertRaises(Exception) as caught:
+            V.build_set_list('f76228a1')
+        self.assertIn('showdown_root is required', str(caught.exception))
+        self.refused('/nonexistent', "the checkout is not the version's pinned commit and files")
 
 
 class _EqualsAnything(type):
@@ -322,7 +464,7 @@ class ImmutableRegistryTests(unittest.TestCase):
         self.other = replaced(DECEMBER_ENTRY, index=9)
 
     def tearDown(self):
-        self.assertIs(V.registry_version(V.DEFAULT_REGISTRY, 1), V.APRIL)
+        self.assertIs(V.registered_version(1), V.APRIL)
         self.assertEqual({f: getattr(V.APRIL, f) for f in V.FIELDS}, APRIL_VALUES)
         self.assertEqual([[getattr(v, f) for f in V.FIELDS] for v in V.DEFAULT_REGISTRY], [list(APRIL_VALUES.values())])
 
@@ -330,7 +472,7 @@ class ImmutableRegistryTests(unittest.TestCase):
         self.assertEqual({f: getattr(self.entry, f) for f in V.FIELDS}, APRIL_VALUES)
         self.assertEqual(len(self.registry), 1)
         self.assertIs(self.registry[0], self.entry)
-        self.assertEqual(V.registry_version(self.registry, 1).name, 'f76228a1')
+        self.assertEqual(V.registered_version(1).name, 'f76228a1')
 
     def test_a_vars_update_changes_neither_the_entry_nor_the_registry(self):
         with self.assertRaises(TypeError):
@@ -371,7 +513,7 @@ class ImmutableRegistryTests(unittest.TestCase):
                 self.assertIs(type(getattr(V.APRIL, field)), V.FIELD_TYPES[field])
 
     def test_a_registry_or_entry_not_built_by_the_constructors_is_refused_when_read(self):
-        bad_entry = V.SetVersion(**dict(APRIL_VALUES, name='Not An Id'))   # the raw type, bypassing set_version
+        bad_entry = V.SetVersion(**dict(APRIL_VALUES, name='Not An Id'))   # the raw type, not the registry's
         cases = (
             ([V.APRIL], 'a registry is a nonempty tuple of versions'),
             ((tuple(V.APRIL),), 'a registry entry is a SetVersion'),
@@ -381,10 +523,10 @@ class ImmutableRegistryTests(unittest.TestCase):
         for reg, message in cases:
             with self.subTest(message=message):
                 with self.assertRaises(Exception) as caught:
-                    V.registry_version(reg, 1)
+                    with_registry(reg)
                 self.assertIn(message, str(caught.exception))
         with self.assertRaises(Exception) as caught:
-            V.set_version(**{k: v for k, v in APRIL_VALUES.items() if k != 'payload_sha256'})
+            V.candidate_version(**{k: v for k, v in APRIL_VALUES.items() if k != 'payload_sha256'})
         self.assertIn('a version has exactly the fields', str(caught.exception))
 
 
@@ -394,11 +536,11 @@ LISTED_SET_VALUES = ('venusaur', 81, ('leechseed', 'sleeppowder', 'sludgebomb', 
 class ValidatorChecklistTests(unittest.TestCase):
     """The warp's validator checklist, run against every reader: exact type, then exact length before any field is read,
     then the exact primitive type of every field, then the values; for the entry (through the registry reader), the
-    registry container, a listed set and a built set list. Values are written out in this file."""
+    registry container, a listed set and a built (candidate) set list. Values are written out in this file."""
 
     @classmethod
     def setUpClass(cls):
-        cls.built = V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=FIXTURE, contexts=december_contexts())
+        cls.built = V.author_set_list(DECEMBER_ENTRY, enumeration=FIXTURE, contexts=december_contexts())
 
     def refused(self, call, message):
         with self.assertRaises(Exception) as caught:
@@ -406,7 +548,7 @@ class ValidatorChecklistTests(unittest.TestCase):
         self.assertIn(message, str(caught.exception))
 
     def read(self, entry):
-        return lambda: V.registry_version((entry,), 1)
+        return lambda: with_registry((entry,))
 
     def test_a_str_like_or_bool_in_any_entry_field_is_refused(self):
         from collections import UserString
@@ -418,7 +560,7 @@ class ValidatorChecklistTests(unittest.TestCase):
         origin = UserString('port')
         entry = V.SetVersion(**dict(APRIL_VALUES, origin=origin))
         self.refused(self.read(entry), 'origin: an exact str is required')
-        self.refused(lambda: V.set_version(**dict(APRIL_VALUES, origin=UserString('port'))), 'origin: an exact str is required')
+        self.refused(lambda: V.candidate_version(**dict(APRIL_VALUES, origin=UserString('port'))), 'origin: an exact str is required')
 
     def test_an_over_long_entry_is_refused_even_after_its_extra_element_changes(self):
         extra = []
@@ -428,15 +570,17 @@ class ValidatorChecklistTests(unittest.TestCase):
         self.refused(self.read(entry), 'a registry entry has exactly 13 fields')
         extra.append('changed')
         self.refused(self.read(entry), 'a registry entry has exactly 13 fields')
-        self.refused(lambda: V.set_version_registry((entry,)), 'a registry entry has exactly 13 fields')
-        self.refused(lambda: V.registry_sha256((entry,)), 'a registry entry has exactly 13 fields')
+        self.refused(lambda: with_registry((entry,), V.registry_sha256), 'a registry entry has exactly 13 fields')
+        self.refused(lambda: with_registry((entry,), V.registry_identity), 'a registry entry has exactly 13 fields')
+        candidate = tuple.__new__(V.CandidateVersion, (*APRIL_VALUES.values(), extra))
+        self.refused(lambda: V.candidate_registry((candidate,)), 'an authored entry has exactly 13 fields')
 
     def test_a_shortened_entry_is_refused_not_an_index_error(self):
         for length in (12, 1, 0):
             entry = tuple.__new__(V.SetVersion, tuple(APRIL_VALUES.values())[:length])
             with self.subTest(length=length):
                 with self.assertRaises(Exception) as caught:
-                    V.registry_version((entry,), 1)
+                    with_registry((entry,))
                 self.assertIs(type(caught.exception), V.SetVersionError, repr(caught.exception))
                 self.assertIn('a registry entry has exactly 13 fields', str(caught.exception))
 
@@ -446,7 +590,8 @@ class ValidatorChecklistTests(unittest.TestCase):
         class Registry(tuple):
             pass
         self.refused(self.read(Entry(**APRIL_VALUES)), 'a registry entry is a SetVersion')
-        self.refused(lambda: V.registry_version(Registry((V.APRIL,)), 1), 'a registry is a nonempty tuple of versions')
+        self.refused(lambda: with_registry(Registry((V.APRIL,))), 'a registry is a nonempty tuple of versions')
+        self.refused(lambda: V.candidate_registry(Registry((replaced(V.APRIL),))), 'a registry is a nonempty tuple of versions')
 
     def test_replace_with_an_invalid_value_is_refused_when_read(self):
         from collections import UserString
@@ -504,15 +649,17 @@ class ValidatorChecklistTests(unittest.TestCase):
         self.assertIs(V.check_listed_set(good), good)
 
     def test_a_set_list_of_another_shape_is_refused(self):
-        self.assertIs(V.check_set_list(self.built), self.built)
-        class Sub(V.SetList):
+        self.assertIs(check_candidate(self.built), self.built)
+        class Sub(V.CandidateSetList):
             pass
-        cases = ((tuple(self.built), 'a set list is a SetList'), (Sub(*self.built), 'a set list is a SetList'),
-                 (tuple.__new__(V.SetList, (*self.built, [])), 'a set list has exactly 7 fields'),
-                 (tuple.__new__(V.SetList, tuple(self.built)[:6]), 'a set list has exactly 7 fields'))
+        cases = ((tuple(self.built), 'a candidate set list is a CandidateSetList'),
+                 (Sub(*self.built), 'a candidate set list is a CandidateSetList'),
+                 (V.SetList(*self.built), 'a candidate set list is a CandidateSetList'),
+                 (tuple.__new__(V.CandidateSetList, (*self.built, [])), 'a candidate set list has exactly 7 fields'),
+                 (tuple.__new__(V.CandidateSetList, tuple(self.built)[:6]), 'a candidate set list has exactly 7 fields'))
         for value, message in cases:
             with self.subTest(message=message, length=len(value)):
-                self.refused(lambda: V.check_set_list(value), message)
+                self.refused(lambda: check_candidate(value), message)
 
     def test_a_set_list_with_a_mutable_table_a_foreign_source_or_a_bad_entry_is_refused(self):
         built = self.built
@@ -525,7 +672,7 @@ class ValidatorChecklistTests(unittest.TestCase):
                   'listed set level: an exact int'))
         for value, message in cases:
             with self.subTest(message=message):
-                self.refused(lambda: V.check_set_list(value), message)
+                self.refused(lambda: check_candidate(value), message)
 
     def test_each_content_check_refuses_with_its_own_message(self):
         """Each check on a set list's mapping contents and digests, with a case only that check's message names."""
@@ -591,11 +738,13 @@ class ValidatorChecklistTests(unittest.TestCase):
         ]
         for value, message in cases:
             with self.subTest(message=message):
-                self.refused(lambda: V.check_set_list(value), message)
+                self.refused(lambda: check_candidate(value), message)
 
     def test_the_census_checks_the_set_list_first(self):
-        self.refused(lambda: tuple.__new__(V.SetList, (*self.built, [])).census(), 'a set list has exactly 7 fields')
-        self.refused(lambda: self.built._replace(weights=dict(self.built.weights)).census(), 'set list weights: a read-only mapping')
+        self.refused(lambda: tuple.__new__(V.CandidateSetList, (*self.built, [])).candidate_census(),
+                     'a candidate set list has exactly 7 fields')
+        self.refused(lambda: self.built._replace(weights=dict(self.built.weights)).candidate_census(),
+                     'set list weights: a read-only mapping')
 
 
 # The adversary test's exemptions: each public name of the module or of a record type that it does not feed malformed
@@ -609,27 +758,53 @@ ADVERSARY_EXEMPT = {
     'load_enumeration': 'takes a file path; no record',
     'validate_enumeration': 'takes an enumeration payload; no record',
     'SetVersionError': 'the exception type',
-    'SetVersion': "the record type: calling it is the raw named-tuple constructor, whose result every reader validates "
-                  "(set_version is the validating constructor, driven below)",
+    'SetVersion': 'the record type: calling it is the raw named-tuple constructor, whose result every registered reader '
+                  'validates and holds to the committed registry',
+    'CandidateVersion': 'the record type (raw named-tuple constructor); candidate_version is the validating constructor, '
+                        'driven below, and every reader validates its result',
     'ListedSet': 'the record type (raw named-tuple constructor); every reader validates its result',
-    'SetList': 'the record type (raw named-tuple constructor); every reader validates its result',
+    'SetList': 'the record type (raw named-tuple constructor); every reader checks its result in full',
+    'CandidateSetList': 'the record type (raw named-tuple constructor); every reader checks its result in full',
 }
 # Public attributes of the record types that are not methods of this module: the named tuple's field getters (raw
 # positional reads, the data every validator gates before use) and tuple's own sequence methods.
 RECORD_EXEMPT = {'count': "tuple's sequence method: counts equal elements; reads no identity",
-                 'index': "tuple's sequence method (and SetVersion's index field): a position or a raw field read"}
+                 'index': "tuple's sequence method (and the entries' index field): a position or a raw field read"}
+# The path column: which path each driven callable belongs to. Registered takers work against the committed registry
+# and get the "well-formed, self-consistent, not registered" probe and the candidate probe; authoring takers return
+# candidates; structural takers check a value's own form (a listed set is not an authority).
+PATHS = {
+    'registered_version': 'registered', 'registry_identity': 'registered', 'registry_sha256': 'registered',
+    'build_set_list': 'registered',
+    'SetVersion.identity': 'registered', 'SetVersion.sha256': 'registered', 'SetVersion.__eq__': 'registered',
+    'SetVersion.__hash__': 'registered', 'SetVersion.__eq__ (right operand)': 'registered',
+    'SetList.census': 'registered', 'SetList.__eq__': 'registered', 'SetList.__hash__': 'registered',
+    'SetList.__eq__ (right operand)': 'registered',
+    'candidate_version': 'authoring', 'candidate_registry': 'authoring', 'author_enumeration_version': 'authoring',
+    'author_set_list': 'authoring',
+    'CandidateVersion.candidate_identity': 'authoring', 'CandidateVersion.candidate_sha256': 'authoring',
+    'CandidateVersion.__eq__': 'authoring', 'CandidateVersion.__hash__': 'authoring',
+    'CandidateVersion.__eq__ (right operand)': 'authoring',
+    'CandidateSetList.candidate_census': 'authoring', 'CandidateSetList.__eq__': 'authoring',
+    'CandidateSetList.__hash__': 'authoring', 'CandidateSetList.__eq__ (right operand)': 'authoring',
+    'check_listed_set': 'structural', 'ListedSet.key': 'structural', 'ListedSet.__eq__': 'structural',
+    'ListedSet.__hash__': 'structural', 'ListedSet.__eq__ (right operand)': 'structural',
+}
+RECORD_TYPES = ('SetVersion', 'CandidateVersion', 'ListedSet', 'SetList', 'CandidateSetList')
 
 
 class AdversaryTests(unittest.TestCase):
-    """One introspective adversary: every public callable of the module and every public method and property of the three
+    """One introspective adversary: every public callable of the module and every public method and property of the five
     record types, fed every malformed generator for each record-typed argument (including self). Each call must raise
     SetVersionError: never another exception and never a returned value. Exemptions only through ADVERSARY_EXEMPT and
-    RECORD_EXEMPT, each with its reason."""
+    RECORD_EXEMPT, each with its reason. Every driven callable has a path (PATHS); every registered taker is also fed
+    well-formed, self-consistent values that are not registered, and candidates."""
 
     @classmethod
     def setUpClass(cls):
         cls.payload, cls.contexts = fixture(), december_contexts()
-        cls.built = V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=cls.payload, contexts=cls.contexts)
+        cls.built = V.author_set_list(DECEMBER_ENTRY, enumeration=cls.payload, contexts=cls.contexts)
+        cls.port = port_built() if ROOT else None
 
     # -------------------------------------------------------------- malformed generators (values written out here)
     @staticmethod
@@ -645,16 +820,36 @@ class AdversaryTests(unittest.TestCase):
         yield 'subclass', type('Sub', (cls,), {})(*good)
         yield 'plain tuple', tuple(good)
 
-    def entries(self):
+    def malformed_entries(self, cls):
         from collections import UserString
-        good = V.SetVersion(**APRIL_VALUES)
-        yield from self.shapes(good, V.SetVersion)
+        good = cls(**APRIL_VALUES)
+        yield from self.shapes(good, cls)
         for field, value in APRIL_VALUES.items():
             yield f'{field} {"bool" if field == "index" else "str-like"}', good._replace(
                 **{field: True if field == 'index' else UserString(value)})
         for changes in (dict(origin='latest'), dict(index=0), dict(name='Not An Id'), dict(prior_sha256='x'),
-                        dict(source_hash='a' * 64), dict(showdown_commit='f76228a1')):
+                        dict(source_hash='a' * 64), dict(showdown_commit='f76228a1'), dict(table_sha256='x')):
             yield f'_replace {changes}', good._replace(**changes)
+
+    def unregistered_entries(self):
+        """Well-formed, self-consistent SetVersions that are not the registry's: April renamed, April with another table
+        commitment, December's fields."""
+        yield 'not registered: April renamed', unregistered(V.APRIL, name='renamed')
+        yield 'not registered: April with another table commitment', unregistered(V.APRIL, table_sha256='0' * 64)
+        yield "not registered: December's fields", unregistered(DECEMBER_ENTRY, index=1)
+
+    def entries(self):
+        """For registered entry takers: malformed SetVersions, unregistered ones, and candidates."""
+        yield from self.malformed_entries(V.SetVersion)
+        yield from self.unregistered_entries()
+        yield 'a candidate (April fields)', replaced(V.APRIL)
+        yield 'a candidate (December)', DECEMBER_ENTRY
+
+    def candidate_entries(self):
+        """For candidate entry takers: malformed CandidateVersions, and registered SetVersions (the other type)."""
+        yield from self.malformed_entries(V.CandidateVersion)
+        yield 'a registered entry (the other type)', V.APRIL
+        yield 'an unregistered SetVersion (the other type)', unregistered(DECEMBER_ENTRY)
 
     def listed_sets(self):
         from collections import UserString
@@ -674,9 +869,10 @@ class AdversaryTests(unittest.TestCase):
             yield label, good._replace(**changes)
         yield '_replace level 0', good._replace(level=0)
 
-    def set_lists(self):
-        built = self.built
-        yield from self.shapes(built, V.SetList)
+    def table_lists(self, built, cls):
+        """Malformed derivatives of a good built list (its type ``cls``) that apply to either origin."""
+        from pokezero.generator_weights import SpeciesWeights
+        yield from self.shapes(built, cls)
         first = next(iter(built.sets))
         for field in ('sets', 'weights', 'prior', 'contexts'):
             table = dict(getattr(built, field))
@@ -692,27 +888,40 @@ class AdversaryTests(unittest.TestCase):
             {**built.sets, others[0]: built.sets[others[1]]}))
         yield 'every table with its first species removed', built._replace(**{
             field: MappingProxyType({k: v for k, v in getattr(built, field).items() if k != first}) for field in ('sets', 'weights', 'prior')})
-        yield '_replace version substituted (the default entry)', built._replace(version=V.APRIL)
-        yield '_replace version invalid', built._replace(version=built.version._replace(origin='latest'))
-        yield '_replace source foreign', built._replace(source=NS(universes={}))
         yield '_replace contexts substituted', built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': ()}))
         yield '_replace prior reversed', built._replace(prior=MappingProxyType({k: tuple(reversed(r)) for k, r in built.prior.items()}))
-        from pokezero.generator_weights import SpeciesWeights
         w = built.weights[first]
         for label, row in (('a float denominator', SpeciesWeights(float(w.denominator), w.variant_ids, w.contexts)),
                            ('list context rows', SpeciesWeights(w.denominator, w.variant_ids, list(w.contexts))),
                            ('a row off its denominator', SpeciesWeights(w.denominator + 1, w.variant_ids, w.contexts)),
-                           ('variant ids whose type equals tuple', SpeciesWeights(w.denominator, LooksLikeTuple(w.variant_ids), w.contexts))):
+                           ('variant ids whose type equals tuple', SpeciesWeights(w.denominator, LooksLikeTuple(w.variant_ids), w.contexts)),
+                           ('variant ids reversed', SpeciesWeights(w.denominator, tuple(reversed(w.variant_ids)), w.contexts)),
+                           ('a negative weight', SpeciesWeights(w.denominator, w.variant_ids,
+                                                                tuple((r[0] - 1,) + r[1:-1] + (r[-1] + 1,) if len(r) > 1 else (-1,) for r in w.contexts)))):
             yield f'weights: {label}', built._replace(weights=MappingProxyType({**built.weights, first: row}))
-        for label, seeds in (('a nested list', list(built.contexts['seeds'])), ('a nested list whose type equals tuple',
-                                                                               LooksLikeTuple(built.contexts['seeds']))):
-            yield f'contexts: {label}', built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': seeds}))
+        seeds = built.contexts['seeds']
+        for label, value in (('a nested list', list(seeds)), ('a nested list whose type equals tuple', LooksLikeTuple(seeds))):
+            yield f'contexts: {label}', built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': value}))
+        yield 'sets: a row tuple whose type equals tuple', built._replace(sets=MappingProxyType(
+            {**built.sets, first: LooksLikeTuple(built.sets[first])}))
+        for label, row in self.listed_sets():
+            yield f'a listed set: {label}', built._replace(sets=MappingProxyType({**built.sets, first: (row,) + built.sets[first][1:]}))
+
+    def candidate_lists(self):
+        """For candidate list takers: malformed derivatives of December's candidate list, the reviewer's substitutions,
+        the enumeration-file probes, and registered-type lists (the other type)."""
+        from pokezero.generator_weights import SpeciesWeights
+        built = self.built
+        yield from self.table_lists(built, V.CandidateSetList)
         a = built.weights['absol']
         for label, row in (("Absol's variant ids reversed", SpeciesWeights(a.denominator, tuple(reversed(a.variant_ids)), a.contexts)),
                            ("Absol's contexts (2, 0)", SpeciesWeights(a.denominator, a.variant_ids, ((2, 0),) * 16)),
                            ("Absol's contexts (-1, 3)", SpeciesWeights(a.denominator, a.variant_ids, ((-1, 3),) * 16))):
             yield f'weights: {label}', built._replace(weights=MappingProxyType({**built.weights, 'absol': row}))
         yield 'version: sets_sha256 zeroes', built._replace(version=built.version._replace(sets_sha256='0' * 64))
+        yield 'version: the registered April entry (the other type)', built._replace(version=V.APRIL)
+        yield 'version: a port candidate', built._replace(version=replaced(V.APRIL))
+        yield '_replace source foreign', built._replace(source=NS(universes={}))
         yield 'enumeration: removed', built._replace(enumeration=None)
         yield 'enumeration: a mutable dict', built._replace(enumeration=dict(self.payload))
         broken = fixture()
@@ -720,28 +929,86 @@ class AdversaryTests(unittest.TestCase):
         yield 'enumeration: content changed under its recorded hash', built._replace(enumeration=V._frozen(broken))
         yield 'enumeration: a nested mutable list', built._replace(enumeration=MappingProxyType(
             {**built.enumeration, 'context_keys': list(built.enumeration['context_keys'])}))
-        yield 'sets: a row tuple whose type equals tuple', built._replace(sets=MappingProxyType(
-            {**built.sets, first: LooksLikeTuple(built.sets[first])}))
-        for label, entry in self.entries():
+        for label, entry in self.malformed_entries(V.CandidateVersion):
             yield f'version: {label}', built._replace(version=entry)
-        for label, row in self.listed_sets():
-            yield f'a listed set: {label}', built._replace(sets=MappingProxyType({**built.sets, first: (row,) + built.sets[first][1:]}))
+        yield 'a registered-type list holding the candidate', V.SetList(*built)
+
+    def registered_lists(self):
+        """For registered list takers: the shapes, the not-registered probe (December's candidate tables under an
+        unregistered SetVersion, self-consistent), a candidate list, and, with a checkout, every malformed derivative
+        of April's registered list, including malformed sources."""
+        unreg = V.SetList(*self.built._replace(version=unregistered(DECEMBER_ENTRY, index=1)))
+        yield from self.shapes(unreg, V.SetList)
+        yield "not registered: December's tables under an unregistered SetVersion", unreg
+        yield 'a candidate list (the other type)', self.built
+        if self.port is None:
+            return
+        built = self.port
+        yield from self.table_lists(built, V.SetList)
+        first = next(iter(built.sets))
+        universes = built.source.universes
+        source = lambda **u: built._replace(source=dataclasses.replace(built.source, universes=u))
+        yield 'source: a species missing', source(**{k: v for k, v in universes.items() if k != first})
+        yield 'source: a universe None', source(**{**universes, first: None})
+        yield 'source: a universe a mapping', source(**{**universes, first: dict(vars(universes[first]))})
+        yield 'source: a variant replaced', source(**{**universes, first: dataclasses.replace(
+            universes[first], variants=(NS(**vars(universes[first].variants[0])),) + universes[first].variants[1:])})
+        yield 'source: variants a list', source(**{**universes, first: dataclasses.replace(
+            universes[first], variants=list(universes[first].variants))})
+        yield 'source: universes a read-only mapping', built._replace(source=dataclasses.replace(
+            built.source, universes=MappingProxyType(dict(universes))))
+        yield 'source: metadata a namespace', built._replace(source=dataclasses.replace(
+            built.source, metadata=NS(**vars(built.source.metadata))))
+        yield 'source: a variant level changed', source(**{**universes, first: dataclasses.replace(
+            universes[first], variants=(dataclasses.replace(universes[first].variants[0], level=1),) + universes[first].variants[1:])})
+        yield 'source: removed', built._replace(source=None)
+        for label, entry in self.unregistered_entries():
+            yield f'version: {label}', built._replace(version=entry)
+        yield 'version: a candidate', built._replace(version=replaced(V.APRIL))
+        for label, entry in self.malformed_entries(V.SetVersion):
+            yield f'version: {label}', built._replace(version=entry)
+        yield 'enumeration: added', built._replace(enumeration=self.built.enumeration)
 
     def registries(self):
+        """Stand-ins for the committed registry: malformed, unregistered-but-valid, and candidate registries."""
         yield 'a list', [V.APRIL]
         yield 'a tuple subclass', type('Registry', (tuple,), {})((V.APRIL,))
         yield 'empty', ()
         yield 'a plain tuple entry', (tuple(V.APRIL),)
         yield 'a non-record entry', (None,)
-        for label, entry in self.entries():
+        yield 'a candidate registry', registry(DECEMBER_ENTRY)
+        for label, entry in self.malformed_entries(V.SetVersion):
+            yield f'entry: {label}', (entry,)
+
+    def candidate_registries(self):
+        yield 'a list', [replaced(V.APRIL)]
+        yield 'a tuple subclass', type('Registry', (tuple,), {})((replaced(V.APRIL),))
+        yield 'empty', ()
+        yield 'a non-record entry', (None,)
+        yield 'the committed registry (the other type)', V.DEFAULT_REGISTRY
+        for label, entry in self.malformed_entries(V.CandidateVersion):
             yield f'entry: {label}', (entry,)
 
     def port_registries(self):
         """The registries above, and registries whose default entry is substituted: valid entries, refused where the
         port compares them with its independently constructed expected value."""
         yield from self.registries()
-        yield 'the default entry renamed (substituted)', (V.APRIL._replace(name='renamed'),)
-        yield 'the December entry at index 1 (substituted)', (DECEMBER_ENTRY._replace(index=1),)
+        yield 'the default entry renamed (substituted)', (unregistered(V.APRIL, name='renamed'),)
+
+    def names(self):
+        """Names and indices that are not a committed entry's, including values of other types."""
+        from collections import UserString
+        for value in (-1, 2, True, 1.0, None, '24c80eef', 'F76228A1', '1', UserString('f76228a1'), b'f76228a1',
+                      V.APRIL, DECEMBER_ENTRY, LooksLikeTuple(['f76228a1'])):
+            yield f'name {value!r:.40}', value
+
+    def roots(self):
+        """Roots for the right name that are not the pinned checkout (without one: none, missing, empty, not a path)."""
+        empty = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, empty)
+        for label, root in (('no root', None), ('a missing root', '/nonexistent'), ('an empty folder', empty),
+                            ('a file', str(FIXTURE)), ('an int', 1), ('a list', [ROOT or '/nonexistent'])):
+            yield label, root
 
     def authoring_arguments(self):
         from collections import UserString
@@ -764,39 +1031,54 @@ class AdversaryTests(unittest.TestCase):
     # -------------------------------------------------------------- what each public callable is fed
     def drivers(self):
         payload, contexts = self.payload, self.contexts
-        def as_registry(f):
-            return lambda reg: f(reg)
+        good_listed = V.ListedSet(*LISTED_SET_VALUES)
+        good_list = self.port   # April's registered list (with a checkout); without one the right operand is any list
         return {
-            'set_version': (('fields', lambda x: V.set_version(**x)),),
-            'set_version_registry': (('registry', V.set_version_registry),),
-            'registry_version': (('registry', lambda x: V.registry_version(x, 1)),),
-            'registry_identity': (('registry', V.registry_identity),),
-            'registry_sha256': (('registry', V.registry_sha256),),
-            'build_set_list': (('port_registry', lambda x: V.build_set_list(x, 1, showdown_root='/nonexistent')),),
-            'check_listed_set': (('listed', V.check_listed_set),),
-            'check_set_list': (('setlist', V.check_set_list),),
-            'enumeration_version': (('authoring', lambda x: V.enumeration_version(x['index'], x['name'], x.get('enumeration', payload),
-                                                                                  contexts)),),
-            'SetVersion.__eq__': (('entry', lambda x: V.SetVersion.__eq__(x, V.APRIL)),),
-            'SetVersion.__hash__': (('entry', lambda x: V.SetVersion.__hash__(x)),),
-            'ListedSet.__eq__': (('listed', lambda x: V.ListedSet.__eq__(x, V.ListedSet(*LISTED_SET_VALUES))),),
-            'ListedSet.__hash__': (('listed', lambda x: V.ListedSet.__hash__(x)),),
-            'SetList.__eq__': (('setlist', lambda x: V.SetList.__eq__(x, self.built)),),
-            'SetList.__hash__': (('setlist', lambda x: V.SetList.__hash__(x)),),
-            'SetVersion.__eq__ (right operand)': (('entry', lambda x: V.SetVersion.__eq__(V.APRIL, x)),),
-            'ListedSet.__eq__ (right operand)': (('listed', lambda x: V.ListedSet.__eq__(V.ListedSet(*LISTED_SET_VALUES), x)),),
-            'SetList.__eq__ (right operand)': (('setlist', lambda x: V.SetList.__eq__(self.built, x)),),
+            # registered path
+            'registered_version': (('name', V.registered_version), ('registry', with_registry)),
+            'registry_identity': (('registry', lambda reg: with_registry(reg, V.registry_identity)),),
+            'registry_sha256': (('registry', lambda reg: with_registry(reg, V.registry_sha256)),),
+            'build_set_list': (('name', lambda x: V.build_set_list(x, showdown_root='/nonexistent')),
+                               ('port_registry', lambda reg: with_registry(reg, lambda: V.build_set_list(1, showdown_root='/nonexistent'))),
+                               ('root', lambda root: V.build_set_list('f76228a1', showdown_root=root))),
             'SetVersion.identity': (('entry', lambda x: V.SetVersion.identity(x)),),
             'SetVersion.sha256': (('entry', lambda x: V.SetVersion.sha256.fget(x)),),
-            'ListedSet.key': (('listed', lambda x: V.ListedSet.key.fget(x)),),
+            'SetVersion.__eq__': (('entry', lambda x: V.SetVersion.__eq__(x, V.APRIL)),),
+            'SetVersion.__hash__': (('entry', lambda x: V.SetVersion.__hash__(x)),),
+            'SetVersion.__eq__ (right operand)': (('entry', lambda x: V.SetVersion.__eq__(V.APRIL, x)),),
             'SetList.census': (('setlist', lambda x: V.SetList.census(x)),),
+            'SetList.__eq__': (('setlist', lambda x: V.SetList.__eq__(x, good_list if good_list is not None else x)),),
+            'SetList.__hash__': (('setlist', lambda x: V.SetList.__hash__(x)),),
+            'SetList.__eq__ (right operand)': (('setlist', lambda x: V.SetList.__eq__(good_list, x) if good_list is not None
+                                                else V.SetList.__eq__(x, x)),),
+            # authoring path
+            'candidate_version': (('fields', lambda x: V.candidate_version(**x)),),
+            'candidate_registry': (('candidate_registry', V.candidate_registry),),
+            'author_enumeration_version': (('authoring', lambda x: V.author_enumeration_version(
+                x['index'], x['name'], x.get('enumeration', payload), contexts)),),
+            'author_set_list': (('candidate_entry', lambda x: V.author_set_list(x, enumeration=payload, contexts=contexts)),),
+            'CandidateVersion.candidate_identity': (('candidate_entry', lambda x: V.CandidateVersion.candidate_identity(x)),),
+            'CandidateVersion.candidate_sha256': (('candidate_entry', lambda x: V.CandidateVersion.candidate_sha256.fget(x)),),
+            'CandidateVersion.__eq__': (('candidate_entry', lambda x: V.CandidateVersion.__eq__(x, DECEMBER_ENTRY)),),
+            'CandidateVersion.__hash__': (('candidate_entry', lambda x: V.CandidateVersion.__hash__(x)),),
+            'CandidateVersion.__eq__ (right operand)': (('candidate_entry', lambda x: V.CandidateVersion.__eq__(DECEMBER_ENTRY, x)),),
+            'CandidateSetList.candidate_census': (('candidate_list', lambda x: V.CandidateSetList.candidate_census(x)),),
+            'CandidateSetList.__eq__': (('candidate_list', lambda x: V.CandidateSetList.__eq__(x, self.built)),),
+            'CandidateSetList.__hash__': (('candidate_list', lambda x: V.CandidateSetList.__hash__(x)),),
+            'CandidateSetList.__eq__ (right operand)': (('candidate_list', lambda x: V.CandidateSetList.__eq__(self.built, x)),),
+            # structural (not an authority)
+            'check_listed_set': (('listed', V.check_listed_set),),
+            'ListedSet.key': (('listed', lambda x: V.ListedSet.key.fget(x)),),
+            'ListedSet.__eq__': (('listed', lambda x: V.ListedSet.__eq__(x, good_listed)),),
+            'ListedSet.__hash__': (('listed', lambda x: V.ListedSet.__hash__(x)),),
+            'ListedSet.__eq__ (right operand)': (('listed', lambda x: V.ListedSet.__eq__(good_listed, x)),),
         }
 
     def test_every_public_callable_refuses_every_malformed_record(self):
         drivers = self.drivers()
         public = {name for name, value in vars(V).items()
                   if not name.startswith('_') and callable(value) and getattr(value, '__module__', None) == V.__name__}
-        for cls in (V.SetVersion, V.ListedSet, V.SetList):
+        for cls in (getattr(V, name) for name in RECORD_TYPES):
             for name in dir(cls):
                 if not name.startswith('_') and name not in cls._fields and name not in RECORD_EXEMPT:
                     public.add(f'{cls.__name__}.{name}')
@@ -805,13 +1087,19 @@ class AdversaryTests(unittest.TestCase):
         unclassified = sorted(public - set(drivers) - set(ADVERSARY_EXEMPT))
         self.assertEqual(unclassified, [], 'public callables neither driven nor exempted with a reason')
         self.assertEqual(sorted(set(drivers) - public), [], 'drivers for names that are not public callables')
-        generators = dict(entry=self.entries, listed=self.listed_sets, setlist=self.set_lists, registry=self.registries,
-                          fields=self.field_sets, port_registry=self.port_registries, authoring=self.authoring_arguments)
-        failures, probes = [], 0
+        self.assertEqual(sorted(set(drivers) ^ set(PATHS)), [], 'every driven callable has exactly one path')
+        self.assertEqual(set(PATHS.values()), {'registered', 'authoring', 'structural'})
+        generators = dict(entry=self.entries, candidate_entry=self.candidate_entries, listed=self.listed_sets,
+                          setlist=self.registered_lists, candidate_list=self.candidate_lists, registry=self.registries,
+                          candidate_registry=self.candidate_registries, port_registry=self.port_registries,
+                          fields=self.field_sets, authoring=self.authoring_arguments, name=self.names, root=self.roots)
+        failures, probes, per_path, probed = [], 0, {}, {}
         for name, feeds in sorted(drivers.items()):
             for kind, call in feeds:
                 for label, value in generators[kind]():
                     probes += 1
+                    per_path[PATHS[name]] = per_path.get(PATHS[name], 0) + 1
+                    probed.setdefault(name, set()).add(label)
                     try:
                         returned = call(value)
                     except V.SetVersionError as error:
@@ -821,13 +1109,21 @@ class AdversaryTests(unittest.TestCase):
                         failures.append((name, label, f'raised {type(error).__name__}: {str(error)[:120]}'))
                     else:
                         failures.append((name, label, f'returned {type(returned).__name__}'))
+        # Every registered taker of a record got a not-registered probe and a candidate probe.
+        for name, path in sorted(PATHS.items()):
+            if path == 'registered' and name not in ('registered_version', 'registry_identity', 'registry_sha256', 'build_set_list'):
+                with self.subTest(name=name):
+                    self.assertTrue(any(label.startswith(('not registered', 'version: not registered')) for label in probed[name]))
+                    self.assertTrue(any('candidate' in label for label in probed[name]))
         # A named tuple is not a dataclass: dataclasses.replace refuses it before any record is made.
-        import dataclasses
-        for record in (V.APRIL, V.ListedSet(*LISTED_SET_VALUES), self.built):
+        for record in (V.APRIL, DECEMBER_ENTRY, V.ListedSet(*LISTED_SET_VALUES), self.built):
             with self.assertRaises(TypeError):
                 dataclasses.replace(record, source=None)
         print('ADVERSARY ' + json.dumps(dict(callables=len(drivers), exempt=len(ADVERSARY_EXEMPT) + len(RECORD_EXEMPT), probes=probes,
-                                              failures=len(failures))), file=sys.stderr, flush=True)
+                                              failures=len(failures), paths=per_path,
+                                              path_callables={p: sum(1 for v in PATHS.values() if v == p) for p in sorted(set(PATHS.values()))},
+                                              registered_list_content=self.port is not None)),
+              file=sys.stderr, flush=True)
         self.assertEqual(failures, [], f'{len(failures)} of {probes} probes did not refuse with SetVersionError: {failures[:25]}')
 
 
@@ -839,10 +1135,11 @@ class PortRefusalTests(unittest.TestCase):
               contexts=None, prior=None, rows='0' * 64, table=V.APRIL.table_sha256):
         from pokezero import generator_weights, set_posterior_tables, v5_contract
         from pokezero.generator_weights import SpeciesWeights
-        from pokezero.randbat import Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant
+        from pokezero.randbat import Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant, RandbatSourceMetadata
         variant = Gen3RandbatVariant('venusaur-1-variant-1', 'venusaur-1', 'Venusaur', 'Staller', 81,
                                      ('leechseed', 'sludgebomb'), 'Overgrow', 'Leftovers')
-        source = Gen3RandbatSource(metadata=NS(source_hash=source_hash),   # a one-species stand-in of the exact type
+        metadata = RandbatSourceMetadata('gen3randombattle', 3, None, None, None, source_hash)
+        source = Gen3RandbatSource(metadata=metadata,   # a one-species stand-in of the exact types
                                    universes={'venusaur': Gen3RandbatSpeciesUniverse('Venusaur', 81, (variant,))})
         species = MappingProxyType({'venusaur': SpeciesWeights(1, ('venusaur-1-variant-1',), ((1,),) * 16)})
         patches = [mock.patch.object(V, '_fresh_port_source', lambda *a, **k: source),
@@ -857,7 +1154,7 @@ class PortRefusalTests(unittest.TestCase):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        return V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root='/nonexistent')
+        return V.build_set_list('f76228a1', showdown_root='/nonexistent')
 
     def refused(self, message, **kw):
         with self.assertRaises(Exception) as caught:
@@ -896,9 +1193,8 @@ class EnumerationTests(unittest.TestCase):
         cls.payload = V.load_enumeration(FIXTURE)
         cls.raw = fixture()   # plain JSON, not through the loader
         cls.contexts = december_contexts()
-        cls.registry = registry(DECEMBER_ENTRY)
         try:
-            cls.built = V.build_set_list(cls.registry, 2, enumeration=FIXTURE, contexts=cls.contexts)
+            cls.built = V.author_set_list(DECEMBER_ENTRY, enumeration=FIXTURE, contexts=cls.contexts)
         except V.SetVersionError as error:
             cls.built, cls.refusal = None, str(error)
 
@@ -920,16 +1216,16 @@ class EnumerationTests(unittest.TestCase):
         self.assertEqual(self.payload['recorder_sha256'],
                          hashlib.sha256((REPO / 'scripts' / 'set_versions_enumerate.cjs').read_bytes()).hexdigest())
 
-    def test_the_registry_entry_is_authored_from_the_files(self):
-        self.assertEqual(V.enumeration_version(2, '24c80eef', FIXTURE, self.contexts), DECEMBER_ENTRY)
+    def test_the_candidate_entry_is_authored_from_the_files(self):
+        self.assertEqual(V.author_enumeration_version(2, '24c80eef', FIXTURE, self.contexts), DECEMBER_ENTRY)
 
     def test_the_table_literals_are_the_pinned_files_commitments(self):
         """The registered table commitments are literals. Recomputed here from the plain files, without the module, they
-        equal the literals; and admission from the file (enumeration_version, the second route) gives the same December
+        equal the literals; and admission from the file (author_enumeration_version, the second route) gives the same December
         commitment. The fixture's own self-hash is unchanged."""
         self.assertEqual(oracle_table_sha256(december_table_rows(fixture())), DECEMBER_TABLE_SHA256)
         self.assertEqual(oracle_table_sha256(april_table_rows()), APRIL_TABLE_SHA256)
-        self.assertEqual(V.enumeration_version(2, '24c80eef', FIXTURE, self.contexts).table_sha256, DECEMBER_TABLE_SHA256)
+        self.assertEqual(V.author_enumeration_version(2, '24c80eef', FIXTURE, self.contexts).table_sha256, DECEMBER_TABLE_SHA256)
         self.assertEqual(V.APRIL.table_sha256, APRIL_TABLE_SHA256)
         self.assertEqual(fixture()['sha256'], DECEMBER_ENUMERATION_SHA256)
 
@@ -947,7 +1243,7 @@ class EnumerationTests(unittest.TestCase):
             self.assertEqual(len(row), len(built.sets[name]))
             self.assertEqual(sum(row), 1)
         # Oracle 1: the earlier census of the real generator (a separate tool).
-        census = built.census()
+        census = built.candidate_census()
         counts = dict(census['species_variants'])
         self.assertEqual(census['variant_rows'], DECEMBER_SETS)
         self.assertEqual((census['maximum'], census['maximum_species']), DECEMBER_MAXIMUM)
@@ -992,7 +1288,7 @@ class EnumerationTests(unittest.TestCase):
 
     def test_a_caller_owned_count_changed_after_a_build_does_not_change_the_record(self):
         contexts = december_contexts()
-        built = V.build_set_list(self.registry, 2, enumeration=FIXTURE, contexts=contexts)
+        built = V.author_set_list(DECEMBER_ENTRY, enumeration=FIXTURE, contexts=contexts)
         before = thaw(built.contexts)
         self.assertEqual(before, december_contexts())
         self.assertEqual(V.contexts_sha256(before), DECEMBER_ENTRY.contexts_sha256)
@@ -1049,8 +1345,8 @@ class EnumerationRefusalTests(unittest.TestCase):
     def refused(self, message, payload=None, *, version=None, contexts=None):
         payload = self.base if payload is None else payload
         with self.assertRaises(Exception) as caught:
-            V.build_set_list(registry(version or DECEMBER_ENTRY), 2, enumeration=payload,
-                             contexts=self.contexts if contexts is None else contexts)
+            V.author_set_list(version or DECEMBER_ENTRY, enumeration=payload,
+                              contexts=self.contexts if contexts is None else contexts)
         self.assertIn(message, str(caught.exception))
 
     def edited(self, edit, *, hashed=True):
@@ -1215,12 +1511,12 @@ class EnumerationRefusalTests(unittest.TestCase):
         name, live = found
         changed = copy.deepcopy(self.contexts)
         changed['counts'][name] = [0 if c in live else n for c, n in enumerate(changed['counts'][name])]
-        version = V.enumeration_version(2, '24c80eef', self.base, changed)
+        version = V.author_enumeration_version(2, '24c80eef', self.base, changed)
         self.refused('a generated set has no prior weight', version=version, contexts=changed)
 
 
 class AuthoringTests(unittest.TestCase):
-    """enumeration_version: what authoring an entry from the files can and cannot catch."""
+    """author_enumeration_version: what authoring an entry from the files can and cannot catch."""
 
     @classmethod
     def setUpClass(cls):
@@ -1260,12 +1556,12 @@ class AuthoringTests(unittest.TestCase):
         for payload, contexts, message in cases:
             with self.subTest(message=message):
                 with self.assertRaises(Exception) as caught:
-                    V.enumeration_version(2, '24c80eef', payload, contexts)
+                    V.author_enumeration_version(2, '24c80eef', payload, contexts)
                 self.assertIn(message, str(caught.exception))
 
     def test_authoring_cannot_see_what_is_missing_but_the_pinned_entry_refuses_it(self):
         """A removed species, the species in reverse order, and a removed set with the denominator repaired are each a
-        well-formed file: enumeration_version authors an entry for each, and that entry builds. The pinned December entry
+        well-formed file: author_enumeration_version authors an entry for each, and that entry builds. The pinned December entry
         refuses each one. Completeness of a newly authored file needs an independent census or re-execution."""
         gone = self.free_species()
         name = self.free_species(lambda row: sum(1 for w in row['rows'][0] if int(w)) > 1)
@@ -1283,12 +1579,12 @@ class AuthoringTests(unittest.TestCase):
                            (reverse_species, DECEMBER_SETS), (remove_set, DECEMBER_SETS - 1)):
             with self.subTest(edit=edit.__name__):
                 payload = self.edited(edit)
-                entry = V.enumeration_version(2, '24c80eef', payload, self.contexts)
+                entry = V.author_enumeration_version(2, '24c80eef', payload, self.contexts)
                 self.assertNotEqual(entry, DECEMBER_ENTRY)
-                built = V.build_set_list(registry(entry), 2, enumeration=payload, contexts=self.contexts)
-                self.assertEqual(built.census()['variant_rows'], sets)
+                built = V.author_set_list(entry, enumeration=payload, contexts=self.contexts)
+                self.assertEqual(built.candidate_census()['variant_rows'], sets)
                 with self.assertRaises(Exception) as caught:
-                    V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=payload, contexts=self.contexts)
+                    V.author_set_list(DECEMBER_ENTRY, enumeration=payload, contexts=self.contexts)
                 self.assertIn("the enumeration file is not the version's", str(caught.exception))
 
 
@@ -1304,7 +1600,7 @@ class DecemberPortOracleTests(unittest.TestCase):
         cls.contexts = december_contexts()
         try:
             cls.tables = ST.world_tables('sets-24c80eef', DECEMBER_ROOT, cache_dir=cls.cache.name)
-            cls.built = V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=FIXTURE, contexts=cls.contexts)
+            cls.built = V.author_set_list(DECEMBER_ENTRY, enumeration=FIXTURE, contexts=cls.contexts)
         except Exception as error:   # reported by setUp as a failure, not an error
             cls.tables, cls.refusal = None, f'{type(error).__name__}: {error}'
 
@@ -1405,7 +1701,7 @@ class DefaultVersionTests(unittest.TestCase):
         cls.today = _today(ROOT, cls.cache.name)
         cls.dex = load_showdown_dex_cached(ROOT)
         try:
-            cls.built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=ROOT)
+            cls.built = port_built()
         except V.SetVersionError as error:
             cls.built, cls.refusal = None, str(error)
 
@@ -1475,16 +1771,39 @@ class DefaultVersionTests(unittest.TestCase):
         name = next(k for k, rows in built.sets.items() if len(set(rows)) > 1)
         swapped = MappingProxyType({**built.sets, name: tuple(reversed(built.sets[name]))})
         with self.assertRaises(Exception) as caught:
-            V.check_set_list(built._replace(sets=swapped))
+            check_registered(built._replace(sets=swapped))
         self.assertIn("set list sets: not exactly the source's species and rows, in order", str(caught.exception))
-        self.assertIs(V.check_set_list(built), built)
+        self.assertIs(check_registered(built), built)
 
     def test_a_port_list_holding_another_entry_is_refused(self):
-        """A port list's entry is compared with the default entry constructed anew: the same list under a renamed entry
-        keeps every table and digest the entry names, and is refused by that check alone."""
+        """A port list's entry must be the registry's own and the default entry constructed anew: the same list under a
+        renamed entry is refused as not registered; under another entry the registry holds, by the default-entry check."""
         with self.assertRaises(Exception) as caught:
-            V.check_set_list(self.built._replace(version=V.APRIL._replace(name='renamed')))
+            check_registered(self.built._replace(version=V.APRIL._replace(name='renamed')))
+        self.assertIn("set version 'renamed' is not a registered entry", str(caught.exception))
+        other = unregistered(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
+        with self.assertRaises(Exception) as caught:
+            with_registry((V.APRIL, other), lambda: check_registered(self.built._replace(version=other)))
         self.assertIn('set list version: a port list holds only the default entry', str(caught.exception))
+
+    def test_a_malformed_port_source_refuses_with_the_named_error(self):
+        """A port list's source is checked (its shape, then its whole payload) before any species or variant of it is
+        read: a source with a species missing, or with a universe of None, refuses with SetVersionError, not KeyError or
+        AttributeError."""
+        built = self.built
+        universes = built.source.universes
+        first = next(iter(universes))
+        cases = ((dataclasses.replace(built.source, universes={k: v for k, v in universes.items() if k != first}),
+                  "set list source: its contents are not the version's (payload_sha256)"),
+                 (dataclasses.replace(built.source, universes={**universes, first: None}), 'set list source: a malformed source'),
+                 (dataclasses.replace(built.source, universes=MappingProxyType(dict(universes))), 'set list source: a malformed source'),
+                 (dataclasses.replace(built.source, metadata=NS(**vars(built.source.metadata))), 'set list source: a malformed source'))
+        for source, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaises(Exception) as caught:
+                    check_registered(built._replace(source=source))
+                self.assertIs(type(caught.exception), V.SetVersionError, repr(caught.exception))
+                self.assertIn(message, str(caught.exception))
 
     def test_a_port_list_whose_source_changed_after_the_build_is_refused(self):
         """A port list's source is held to the entry's payload_sha256 on every check: the same source with one move's
@@ -1495,7 +1814,7 @@ class DefaultVersionTests(unittest.TestCase):
         moves[first] = dict(moves[first], basePower=1)
         changed = dataclasses.replace(built.source, move_metadata=moves)
         with self.assertRaises(Exception) as caught:
-            V.check_set_list(built._replace(source=changed))
+            check_registered(built._replace(source=changed))
         self.assertIn("set list source: its contents are not the version's (payload_sha256)", str(caught.exception))
 
     def test_the_records_counts_are_a_frozen_copy(self):
@@ -1507,7 +1826,7 @@ class DefaultVersionTests(unittest.TestCase):
             read.append(real())
             return read[-1]
         with mock.patch.object(T, 'load_p1_contexts', spy):
-            built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=ROOT)
+            built = V.build_set_list('f76228a1', showdown_root=ROOT)
         self.assertEqual(len(read), 1)
         before = thaw(built.contexts)
         self.assertEqual(before, real())
@@ -1595,7 +1914,7 @@ if mode == 'warm':
 else:
     out['cached'] = probe(ST.load_source(ST.DEFAULT_SEARCH_TABLES, root))   # reads it
     try:
-        built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=root)
+        built = V.build_set_list('f76228a1', showdown_root=root)
         out['built'] = probe(built.source)
         out['built_payload'] = V.source_payload_sha256(built.source)
     except Exception as error:

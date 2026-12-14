@@ -12,21 +12,53 @@ alone.
 A set-list version selects and certifies a set list and its prior only. It does **not** select or certify battle
 mechanics: the simulator that plays a battle is pinned separately, and nothing here reads or changes that pin.
 
+## Two paths: registered and authoring
+
+The module has two paths that never mix. The committed registry (`DEFAULT_REGISTRY`) holds **the April version only**;
+the December head (`24c80eef`) stays a **candidate** on the authoring path.
+
+| Path | Functions | Takes | Returns |
+|---|---|---|---|
+| Registered | `registered_version`, `registry_identity`, `registry_sha256`, `build_set_list` | a version name or index only; `build_set_list` also a checkout | `SetVersion`, `SetList` |
+| Authoring | `candidate_version`, `candidate_registry`, `author_enumeration_version`, `author_set_list` | fields, an enumeration file and its team-context counts | `CandidateVersion`, `CandidateSetList` |
+| Structural (not an authority) | `check_listed_set` | a listed set | the listed set |
+
+**Registered path: names in, records out.** No registered function takes a caller-supplied entry or set list as
+authority. `build_set_list(name_or_index, *, showdown_root=None)` is the boundary: it looks the entry up in the
+committed registry, then loads, derives and checks the set list itself. Its root is caller-supplied, so it is held to
+the entry's pinned commit and files on every build (the checkout's table and generator files byte for byte, its git
+commit, its executed generator build); a root at another commit or with an altered file refuses. A root of `None`
+refuses: there is no default checkout. Every method of a `SetVersion` or `SetList` a caller holds (`identity`, `sha256`,
+`census`, equality and hash) first establishes that the value is the registered one: the whole entry must equal the
+committed registry's entry of its name, and a set list's stored table must match that entry's `table_sha256` literal.
+A well-formed, self-consistent value that is not registered refuses.
+
+**Authoring path.** Computing an entry for a set list not yet registered is a separate, explicitly named path. Its
+outputs are `CandidateVersion` and `CandidateSetList`: distinct types that share no base with `SetVersion` or `SetList`,
+which every registered function refuses at its exact-type check. Their digest and census have distinct names
+(`candidate_identity`, `candidate_sha256`, `candidate_census`, each marked `candidate`), so a candidate's digest cannot be
+mistaken for a registered version's. No function converts a candidate into a registered value: a candidate becomes
+registered only as a reviewed literal committed to the registry in the module's source.
+
+**A listed set is not an authority.** A single row cannot be shown to be registered on its own. Its key identifies its
+content, and its methods check only its stored form (canonical ids, one to four sorted distinct moves, the ability and
+item rules). Whether a row belongs to a version is established only by the set list that holds it, which is checked.
+
 ## The registry
 
 A version is one upstream Showdown commit, and a registry holds each commit at most once: a second entry for a
 registered commit (another build of it, or any other entry) is refused. Entries and registries are immutable values: an
-entry is a `SetVersion` named tuple of primitives built by `set_version`, which validates it, and a registry is a tuple
-of entries built by `set_version_registry`. `registry_version` validates the registry and every entry again on each
-read, in this order: the exact type (a subclass is refused), the exact length before any field is read (an over-long or
-shortened instance is refused), the exact primitive type of every field (`index` an `int`, not a `bool`; every other
-field a `str`, not a str-like), then the values. A listed set and a built set list are checked the same way
-(`check_listed_set`, `check_set_list`). Every public method and property of the three record types (`identity`,
-`sha256`, `key`, `census`) validates its own record first. A set list's contents are checked too: every table a
-non-empty read-only mapping keyed by exact `str` species; each species' rows a non-empty tuple of checked listed sets
-under their own key; the weights and the prior keyed exactly like the sets, with one column and one probability per
-listed set; a port list's rows exactly its source's variants; and the computed row census, the team-context counts and
-the prior held to the entry's hashes. Each entry records:
+entry is a named tuple of primitives, and a registry is a tuple of entries. The committed registry is validated again on
+every read, and a candidate registry when it is built, in this order: the exact type (a subclass, or the other path's
+type, is refused), the exact length before any field is read (an over-long or shortened instance is refused), the exact
+primitive type of every field (`index` an `int`, not a `bool`; every other field a `str`, not a str-like), then the
+values. A listed set and a built set list are checked the same way. Every public method and property of the five record
+types validates its own record first. A set list's contents are checked too: for a port list, its entry and its source
+(the source's shape by exact type, then its whole payload, then its rows) before any species or variant of the source is
+read; every table a non-empty read-only mapping keyed by exact `str` species; each species' rows a non-empty tuple of
+checked listed sets under their own key; the weights and the prior keyed exactly like the sets, with one column and one
+probability per listed set; and the computed row census, the team-context counts and the prior held to the entry's
+hashes. Each entry records:
 
 - the commit and its executed generator build (`search_tables.executed_digest`);
 - the upstream `sets.json` hash;
@@ -37,10 +69,10 @@ the prior held to the entry's hashes. Each entry records:
 - the row census binding (`source_rows_sha256`);
 - the per-context weight table, the team-context counts and the prior (`set_posterior_law.prior_sha256`).
 
-Entries are numbered from 1. Index 0 means "no list": `registry_version(registry, 0)` and `build_set_list(registry, 0)` return
-`None`. `DEFAULT_REGISTRY` holds one entry, the April default pin (`f76228a1`), whose hashes are written out in the module
-and checked against today's constants and a fresh build in `tests/test_set_versions.py`. The December head (`24c80eef`)
-is a tested example built from its recorded enumeration; it is not a member of the default registry.
+Entries are numbered from 1. Index 0 means "no list": `registered_version(0)` and `build_set_list(0)` return `None`.
+`DEFAULT_REGISTRY` holds one entry, the April default pin (`f76228a1`), whose hashes are written out in the module and
+checked against today's constants and a fresh build in `tests/test_set_versions.py`. The December head (`24c80eef`) is
+a candidate built from its recorded enumeration; it is not a member of the registry.
 
 ## What each recorded digest is checked against
 
@@ -62,8 +94,8 @@ recomputed on every read:
 The variant ids of the stored weight table are also held to the listed sets (enumeration) or the source's variants
 (port), in order, and no weight may be negative. A port list's entry must equal the default entry constructed anew, so
 no caller-supplied entry stands in for it. An enumeration list carries its enumeration file, which is validated again
-on every read and must be the entry's file and build. The December entry (a tested example, not a registry member)
-reaches its fixture only through literal digests: the file's own hash (`source_hash`) and the table commitment
+on every read and must be the entry's file and build. The December candidate (not a registry member) reaches its
+fixture only through literal digests: the file's own hash (`source_hash`) and the table commitment
 (`table_sha256`); a test checks that admission from the file gives the same commitment as the literal.
 
 Every digest field is also syntax-checked on each read: 64 lowercase hex characters (the commit 40, a port source hash
@@ -71,16 +103,17 @@ Every digest field is also syntax-checked on each read: 64 lowercase hex charact
 
 ## Two ways to build a set list
 
-- **Rule port** (the default version only). `build_set_list(DEFAULT_REGISTRY, 1, showdown_root=ROOT)` checks the
+- **Rule port** (registered; the default version only). `build_set_list('f76228a1', showdown_root=ROOT)` checks the
   checkout's files, commit and executed build as `search_tables.load_source` does, then loads the source **fresh from the
   checkout**. It never reads or writes the on-disk source cache, which accepts a cached object on its embedded hash
   alone. It then checks the source hash and the whole source payload (`payload_sha256`), builds the default weight table,
   context counts and `set_posterior_tables.k1_prior`, and checks every recorded hash. The listed sets are the port's rows
   in source order, including rows the generator never produces.
-- **Exact enumeration** (any other version). `build_set_list(registry, i, enumeration=FILE, contexts=COUNTS)` reads a file
-  recorded from that commit's own generator. The set list is every set the generator produces in any of the 16 team
-  contexts, in set-key order; the prior is `k1_prior` over the file's exact per-context weights and that version's own
-  team-context counts. No rule port is involved. `enumeration_version` authors a registry entry from the two files.
+- **Exact enumeration** (authoring; any other version). `author_set_list(candidate, enumeration=FILE, contexts=COUNTS)`
+  reads a file recorded from that commit's own generator. The set list is every set the generator produces in any of the
+  16 team contexts, in set-key order; the prior is `k1_prior` over the file's exact per-context weights and that
+  version's own team-context counts. No rule port is involved. `author_enumeration_version` computes a candidate entry
+  from the two files.
 
 Record an enumeration from a clean, built checkout (`npm ci && node build`) of the commit:
 
@@ -97,19 +130,19 @@ given.
 
 ## Authoring a new entry
 
-`enumeration_version` writes an entry's hashes from a file and its counts. It refuses what the files themselves show to
+`author_enumeration_version` writes a candidate entry's hashes from a file and its counts. It refuses what the files themselves show to
 be wrong (everything `validate_enumeration` checks, counts of another build, counts that do not cover exactly the
 context-dependent species). It cannot tell a complete file from an incomplete one that is still well formed: a file with
 a species removed, with the species in another order, or with a set removed and its denominator repaired (and the
-self-hash recomputed) authors an entry, and that entry builds. Once an entry is pinned, `build_set_list` refuses each of
-those edits, because the file no longer has the entry's hash.
+self-hash recomputed) authors a candidate, and its set list builds. Once a candidate is recorded, `author_set_list` refuses
+each of those edits for it, because the file no longer has the recorded hash.
 
-So the loader does not prove completeness for a newly authored file. Authoring a new entry needs one of:
+So authoring does not prove completeness for a newly authored file. Authoring a new entry needs one of:
 
 - an independent census of the same generator build (per-species set counts and build digests from a separate tool), or
 - a re-execution of the recorder on a fresh clean build of the commit that reproduces the file byte for byte.
 
-The December entry was checked both ways before it was recorded in the tests.
+The December candidate was checked both ways before it was recorded in the tests.
 
 `tests/fixtures/set_versions/enumeration-24c80eef.json` is the December head (`24c80eef`) recorded this way. It is
 checked against an earlier census of the real generator (per-species set counts, build digests) and against the
