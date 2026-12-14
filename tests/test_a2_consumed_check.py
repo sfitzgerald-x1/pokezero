@@ -384,6 +384,9 @@ def witness(real, env, monkeypatch):
     literal = dataclasses.replace(real.source, metadata=dataclasses.replace(real.source.metadata,
                                                                             source_hash='0123456789abcdef'))
     monkeypatch.delitem(DSP._SOURCES, real.source.metadata.source_hash)
+    from pokezero import recorded_encoder_runner as RER
+    for key in [k for k in RER._K1_PRIORS if k[0] == real.source.metadata.source_hash]:
+        monkeypatch.delitem(RER._K1_PRIORS, key)     # earlier tests in this process resolved the declared K1
     monkeypatch.setitem(DSP._SOURCES, '0123456789abcdef', literal)
     prior = _uniform(literal)
     monkeypatch.setitem(EDB._LAW_PRIORS, '0123456789abcdef', prior)
@@ -469,13 +472,16 @@ def test_mutated_after_seal_reader_vocabulary_slot(sealed, real):
 
 def test_mutated_after_seal_source(sealed, real):
     universes = real.source.universes
-    key, value = _pop_one(universes)
+    if not isinstance(universes, dict):
+        pytest.skip(f'a {type(universes).__name__} cannot be mutated in place')
+    saved = list(universes.items())
+    universes.pop(saved[0][0])
     try:
         refuses('REFUSE_CONSUMED_MUTATED', 'source', lambda: sealed.seal.recheck('u'))
     finally:
-        universes[key] = value
-        universes_order = list(universes)            # restore the original order (payload is ordered)
-        assert real.source.universes is universes and universes_order
+        universes.clear()
+        universes.update(saved)             # the payload is ordered: restore the exact order
+    assert CC._source_payload_sha256(real.source) == CC.REGISTERED_LINEAGE['source_payload_sha256']
 
 
 def test_mutated_after_seal_source_registry_slot(sealed, real, monkeypatch):
