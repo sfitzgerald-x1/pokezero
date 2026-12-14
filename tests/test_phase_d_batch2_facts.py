@@ -178,7 +178,7 @@ class ProductionTransport(unittest.TestCase):
         teams={seat:']'.join('|'.join([n]+['']*11) for n in names) for seat,names in (('p1','abcdef'),('p2','ghijkl'))}
         start=BattleStartOverride(teams)
         world=NS(spec=NS(side_one=NS(pokemon=(None,)*6),side_two=NS(pokemon=(None,)*6)),party_species={'p1':tuple('abcdef'),'p2':tuple('ghijkl')})
-        inputs=protocol.ProtocolInputs(detached,lines,catalog,meta,object())
+        inputs=protocol.ProtocolInputs(detached,lines,catalog,meta,NS(original=NS(universes={})))   # a bound world source with no always-Pressure species
         return public,start,inputs,physical,world
 
     def test_production_restores_before_rebase_and_reports_nonfatal_pp(self):

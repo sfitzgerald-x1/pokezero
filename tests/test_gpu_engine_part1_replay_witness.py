@@ -32,7 +32,7 @@ ENABLED = os.environ.get('POKEZERO_PART1_WITNESS') == '1'
 NODE = os.environ.get('A_NODE') or shutil.which('node')
 PP_BATTLES = int(os.environ.get('POKEZERO_PART1_PP_BATTLES', '60'))
 ENCORE_BATTLES = int(os.environ.get('POKEZERO_PART1_ENCORE_BATTLES', '120'))
-MAX_PP = {'sleeptalk': 16, 'bodyslam': 24, 'swordsdance': 48, 'splash': 64}
+MAX_PP = {'sleeptalk': 16, 'bodyslam': 24, 'protect': 16, 'splash': 64}
 _PLAYED = {}
 
 
@@ -118,7 +118,7 @@ class SleepTalkPressureWitness(unittest.TestCase):
         cases = sleep_talk_battles(revision)
         self.assertGreaterEqual(len(cases), 10, f'too few battles reached the case at {revision[:8]}')
         called = {move for _, move, _ in cases}
-        self.assertTrue({'Body Slam', 'Swords Dance'} <= called, called)
+        self.assertTrue({'Body Slam', 'Protect'} <= called, called)
         return cases
 
     def test_the_simulators_own_charge_differs_between_the_revisions(self):
@@ -270,7 +270,7 @@ class DevicePressureWitness(unittest.TestCase):
         fixtures.DeviceObservationTests.setUpClass()
         fixture = fixtures.DeviceObservationTests()
         meta = deepcopy(fixture.metadata)
-        names = ['_none', 'sleeptalk', 'bodyslam', 'swordsdance', 'struggle']
+        names = ['_none', 'sleeptalk', 'bodyslam', 'protect', 'struggle']
         meta['vocabulary']['moves'] = names
         tables = obs.compile_tables(meta, catalog=fixture.catalog)
         self.assertEqual(replay_rules.engine_rules().revision, DECEMBER)

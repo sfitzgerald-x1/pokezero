@@ -15,11 +15,11 @@ const SCENARIOS = {
   // p1 Snorlax is put to sleep, uses Sleep Talk into Dusclops's Pressure, and is dragged out by Roar before its next
   // request; it comes back on turn 3, and its turn-4 request shows Sleep Talk's PP.
   sleep_talk_pressure: {
-    p1: [mon('Snorlax', 'Thick Fat', ['Sleep Talk', 'Body Slam', 'Swords Dance']), mon('Chansey', 'Natural Cure', ['Splash']),
+    p1: [mon('Snorlax', 'Thick Fat', ['Sleep Talk', 'Body Slam', 'Protect']), mon('Chansey', 'Natural Cure', ['Splash']),
       mon('Blissey', 'Natural Cure', ['Splash']), mon('Wobbuffet', 'Shadow Tag', ['Splash']),
       mon('Lapras', 'Water Absorb', ['Splash']), mon('Lanturn', 'Volt Absorb', ['Splash'])],
     p2: [mon('Dusclops', 'Pressure', ['Spore', 'Roar', 'Splash'])],
-    turns: [['move 3', 'move 1'], ['move 1', 'move 2'], ['switch 2', 'move 3']],
+    turns: [['move 2', 'move 1'], ['move 1', 'move 2'], ['switch 2', 'move 3']],
   },
   // The target (p2 Jolteon) moves first, then p1 Clefable's Encore starts: the target had already acted.
   encore_target_acted: {
