@@ -844,6 +844,9 @@ HAND = {
     ('white_herb_entry_drop', 'src/pokezero/v5_calc_reference.py'): ('unrelated match', "ko_case (line 70) models White Herb on a repeated move's drops; not the entry drop"),
 }
 
+# Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
+TEST_ORACLES = ()
+
 # The stack parts that have landed on this tree, in order; each part adds itself when it lands.
 LANDED_PARTS = ('part 1', 'part 2', 'part 3')   # this tree integrates all three parts (each signal holds)
 

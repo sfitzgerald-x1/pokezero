@@ -63,6 +63,14 @@ def _hand():
     return replay_rule_enrolment.HAND, replay_rule_enrolment.REQUIRED_PRESENT
 
 
+def _test_oracles():
+    """Test modules declared as oracles: each states every revision's expectation by name, so it may branch on one."""
+    from tests import replay_rule_enrolment
+    oracles = tuple(getattr(replay_rule_enrolment, 'TEST_ORACLES', ()))
+    assert all(type(o) is str and o.startswith('tests/') for o in oracles), 'TEST_ORACLES lists test modules only'
+    return oracles
+
+
 def _declared_landed():
     from tests import replay_rule_enrolment
     return tuple(getattr(replay_rule_enrolment, 'LANDED_PARTS', ()))
@@ -205,7 +213,7 @@ class EnrolmentTests(unittest.TestCase):
             row = hand.get(pair)
             if row is not None and row[0] == PENDING:
                 continue                        # the pending part removes it; its witness names the case
-            if row is not None and row[0] == AUDIT and pair[1].startswith('tests/'):
+            if pair[1].startswith('tests/') and ((row is not None and row[0] == AUDIT) or pair[1] in _test_oracles()):
                 continue                        # a test oracle that states each revision's expectation by name
             findings[pair] = v
         self.assertEqual(findings, {})
@@ -236,6 +244,22 @@ class GuardTests(unittest.TestCase):
 
     def test_a_membership_test_on_a_data_key_is_not_a_rule_comparison(self):
         self.assertEqual(rs.guard("def f(data):\n    return 'phazed_via_queued_run_switch' in data\n"), [])
+
+    def test_a_stale_value_compared_with_its_field_is_found(self):
+        stale = "def f(rules):\n    return rules.pressure_extra_pp == 'pp_bearing_caller'\n"
+        self.assertTrue(rs.guard(stale))
+        self.assertTrue(rs.guard("def f(rules):\n    return rules.pressure_extra_pp in ('pp_bearing_caller',)\n"))
+        current = "def f(rules):\n    return rules.pressure_extra_pp == 'charged_to_pp_bearing_caller'\n"
+        self.assertEqual(rs.guard(current), [])
+
+    def test_a_presence_test_on_a_revision_is_not_a_branch_on_one(self):
+        text = "def f(r, a, b):\n    return a if simulator_revision is None else b\n"
+        self.assertEqual(rs.guard(text), [])
+        self.assertTrue(rs.guard("def f(a, b):\n    return a if simulator_revision is None or simulator_revision == CHAMPION_REVISION else b\n"))
+
+    def test_only_listed_test_modules_are_oracles(self):
+        from tests import replay_rule_enrolment as table
+        self.assertTrue(all(o.startswith('tests/') for o in getattr(table, 'TEST_ORACLES', ())))
 
     def test_a_bare_rule_value_comparison_is_found(self):
         self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))

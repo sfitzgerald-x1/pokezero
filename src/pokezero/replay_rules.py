@@ -159,8 +159,8 @@ FIELDS: tuple[FieldSpec, ...] = (
         Markers(names=('weather setter', 'weather order', 'drizzle', 'drought', 'sand stream'), leaves=('weather', 'weather_counter'), events=('|-weather|',)),
         'On a turn after the first, the last surviving weather setter to execute sets the weather.'),
     FieldSpec(
-        'forecast_with_suppressor', REPLAYED, ('on_switch_in', 'after_entry_hazard'),
-        {A: 'on_switch_in', S: 'after_entry_hazard'},
+        'forecast_with_suppressor', REPLAYED, ('reformed_on_switch_in', 'reformed_after_entry_hazard'),
+        {A: 'reformed_on_switch_in', S: 'reformed_after_entry_hazard'},
         {A: (_src(_G3A, 'onAfterEntryHazard(pokemon) {', False),),
          S: (_src(_G3A, 'onAfterEntryHazard(pokemon) {'),)},
         Markers(names=('forecast', 'castform', 'air lock', 'cloud nine'), events=('-formechange',)),
