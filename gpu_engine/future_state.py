@@ -22,6 +22,8 @@ import operator
 import struct
 from typing import Any
 
+from pokezero.replay_rules import engine_rules
+
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -171,6 +173,7 @@ CONDITIONS = ("aurora_veil", "crafty_shield", "healing_wish", "light_screen", "l
     "spikes", "stealth_rock", "sticky_web", "tailwind", "toxic_count", "toxic_spikes", "wide_guard")
 DURATIONS = ("confusion", "encore", "lockedmove", "slowstart", "taunt", "yawn")
 VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain", 64: "destinybond", 128: "attract", 256: "truant"}
+TRUANT_BIT = 256
 MON_FIELDS = ("id", "level", "type0", "type1", "base_type0", "base_type1", "hp", "maxhp",
     "ability", "base_ability", "item", "nature", "evs", "attack", "defense", "special_attack",
     "special_defense", "speed", "status", "rest_turns", "sleep_turns", "weight_kg")
@@ -333,8 +336,12 @@ def _move(metadata, data, side, slot, move):
 
 
 def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
-             original_static=None, original_genders=None):
-    """Make complete expected native fields, or enumerate named mapping gaps."""
+             original_static=None, original_genders=None, rules=None):
+    """Make complete expected native fields, or enumerate named mapping gaps.
+
+    ``rules``: the replay-rule record of the battle the state belongs to; None is the engine's own
+    (pokezero.replay_rules.engine_rules). A described record is for evidence at a stated revision."""
+    record = engine_rules() if rules is None else rules
     # coupled-output is only for independently executed complete ordinary
     # outputs. It is not a constructor or a promise that the next requested
     # continuation is executable. Its caller binds the full external capsule.
@@ -578,8 +585,24 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         volatiles = {name for bit, name in VOLATILES.items() if bits & bit}
         if data["substitute_hp"][side][active] > 0:
             volatiles.add("substitute")
-        if data.get("truant_loaf", ((False,)*6,)*2)[side][active] and mons[active]["ability"] == "truant":
-            volatiles.add("truant")
+        if mons[active]["ability"] == "truant":
+            # Native Truant is one volatile: the holder loafs while it is present and the residual flips it.
+            # truant_state decides which engine leaf is that state. clock_only: the before-move check reads the
+            # clock truant_loaf, and the engine's TRUANT bit carries nothing of its own. clock_and_volatile: it
+            # reads the TRUANT bit, and the residual sets the bit from the flipped clock, so one native volatile
+            # carries the holder only while the two agree.
+            clock = bool(data.get("truant_loaf", ((False,)*6,)*2)[side][active])
+            held = bool(bits & TRUANT_BIT)
+            volatiles.discard("truant")
+            if record.truant_state == "clock_only":
+                loafs = clock
+            else:
+                if clock != held:
+                    add(side_name+".truant", "TRUANT_CLOCK_VOLATILE_SPLIT",
+                        "The Truant clock and its before-move volatile differ; one native volatile cannot carry both")
+                loafs = held
+            if loafs:
+                volatiles.add("truant")
         charge, ticks = data["charge_move"][side][active], data["charge_counter"][side][active]
         if charge or ticks:
             if _vocab(metadata, "moves", charge) != "solarbeam" or ticks != 1:
