@@ -1398,5 +1398,77 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
                 env.close()
 
 
+
+class DeclarableRegistrationTests(unittest.TestCase):
+    """Registering the engine's mechanics revision in ``pokezero.mechanics_revision.DECLARABLE`` is the engine stack's
+    statement that this engine implements those mechanics. Without it every declared route refuses by name; with it
+    they are admitted; and the registry is exactly the engine's pin, so neither can move alone."""
+
+    def _declared_routes(self):
+        from gpu_engine.v2_distributed import Distribution
+        from pokezero import v2_trainer
+        from test_v2_trainer import configurations
+        model, loss, train = configurations()
+        plan = NS(model=model, loss=loss, train=train, iterations=(), set_source=DEC_SOURCE, mechanics_revision=DEC_REV)
+        # Past its mechanics check, bind's next refusal is the row order (no device preparation is needed to get there).
+        args = NS(row_order='random', order='ordered', mode='eager')
+
+        def bind():
+            try:
+                Distribution(0, 1, None).bind(dict(plan=plan), args)
+            except ValueError as error:
+                if 'distributed V2 requires file row order' not in str(error):
+                    raise
+                return 'past the mechanics check'
+            raise AssertionError('bind passed its row-order check')
+        return (
+            ('mechanics_revision.check', lambda: mr.check(DEC_REV)),
+            ('mechanics_revision.read_declaration', lambda: mr.read_declaration({'mechanics_revision': DEC_REV})),
+            ('ActorContract.for_set_source', lambda: ActorContract.for_set_source(DEC_SOURCE, DEC_REV)),
+            ('require_engine_mechanics_revision', lambda: require_engine_mechanics_revision(DEC_REV, context='unit')),
+            ('require_metadata_engine_mechanics',
+             lambda: require_metadata_engine_mechanics({'mechanics_revision': DEC_REV}, context='unit')),
+            ('v2_trainer.create', lambda: v2_trainer.create(model, loss, train, enable_v5=True, device='cpu',
+                                                            set_source=DEC_SOURCE, mechanics_revision=DEC_REV)),
+            ('Distribution.bind', bind),
+        )
+
+    def test_declared_routes_refuse_by_name_before_the_registration_and_are_admitted_after(self):
+        routes = self._declared_routes()
+        with mock.patch.object(mr, 'DECLARABLE', ()):          # the guard without the registration
+            for name, route in routes:
+                with self.assertRaises(ValueError, msg=f'{name}: admitted without the registration') as caught:
+                    route()
+                self.assertIn('no declarable mechanics revision', str(caught.exception), name)
+                self.assertIn(DEC_REV, str(caught.exception), name)
+        self.assertEqual(mr.DECLARABLE, (DEC_REV,))
+        for name, route in routes:                              # the registration: every route is admitted
+            try:
+                route()
+            except ValueError as error:
+                self.fail(f'{name}: refused with the registration: {error}')
+
+    def test_the_registry_is_exactly_the_engine_pin(self):
+        """DECLARABLE is exactly (ENGINE_MECHANICS_REVISION,), read from both modules now: moving either alone fails."""
+        from gpu_engine import mechanics_pin
+
+        def agree():
+            pin = mechanics_pin.ENGINE_MECHANICS_REVISION
+            try:
+                admitted = mr.check(pin) == pin
+            except mr.MechanicsRevisionError:
+                admitted = False
+            return mr.DECLARABLE == (pin,) and admitted and mg.ENGINE_MECHANICS_REVISION == pin
+        self.assertEqual(mr.DECLARABLE, (mechanics_pin.ENGINE_MECHANICS_REVISION,))
+        self.assertEqual(mg.ENGINE_MECHANICS_REVISION, mechanics_pin.ENGINE_MECHANICS_REVISION)
+        self.assertTrue(agree())
+        with mock.patch.object(mr, 'DECLARABLE', (OTHER_REV,)):
+            self.assertFalse(agree(), 'the registry moved alone')
+        with mock.patch.object(mechanics_pin, 'ENGINE_MECHANICS_REVISION', OTHER_REV):
+            self.assertFalse(agree(), 'the engine pin moved alone')
+        with mock.patch.object(mr, 'DECLARABLE', (DEC_REV, OTHER_REV)):
+            self.assertFalse(agree(), 'a second registered revision')
+
+
 if __name__ == '__main__':
     unittest.main()
