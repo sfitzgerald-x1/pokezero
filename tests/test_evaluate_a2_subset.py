@@ -70,6 +70,11 @@ def anchor(case, step, name='S-SLEEP.raw', status='ok', d=1, w=1, p=1, expected=
     a.update(kw);return a
 
 
+VOCAB = {'vocabulary_verified': True, 'vocabulary_sha256': 'a1' * 32, 'vocabulary_aliases_sha256': 'b2' * 32}
+DEX_RECORD = {'schema': 'pokezero.a2.dex_root_record.v1', 'head': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
+              'compiled_tree_sha256': 'f' * 64, 'paths': ['/srv/showdown', '/srv/other']}
+
+
 class Fixture:
     """A passing set of runs: clean (slice + witnesses), a sleep fault, the overlay and its companion, the seat control."""
 
@@ -149,9 +154,10 @@ class Fixture:
                               removed_line_kinds={'debug': 1}, request_law_refused_boundaries=0,
                               first_activation={'D|7:numeric:3': [case, 1]}, d_execution='compiled_gpu',
                               node_path='/usr/local/bin/node', node_sha256='c' * 64, node_version='v22.22.2', arch='x86-64',
-                              dex_root=dict(path='/srv/showdown', head='24c80eef' + '0' * 32, compiled_tree_sha256='f' * 64,
+                              dex_root=dict(path='/srv/showdown', head=ev.DEX_ROOT_HEAD, compiled_tree_sha256='f' * 64,
                                             node_path='/usr/local/bin/node', node_sha256='c' * 64),
-                              w_constructed={'vocabulary_verified': True}, p_constructed={'vocabulary_verified': True},
+                              dex_root_configured=dict(path='/srv/showdown', head=ev.DEX_ROOT_HEAD, compiled_tree_sha256='f' * 64),
+                              w_constructed=dict(VOCAB), p_constructed=dict(VOCAB),
                               lowering_id=f'lowering-{name}'),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
@@ -203,11 +209,13 @@ class Fixture:
         (self.root / 'nseat.json').write_text(json.dumps({'schema': 'pokezero.a2.nseat_expected.v1',
                                                           'rows': self.nseat_rows}))
         (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
+        (self.root / 'dex.json').write_text(json.dumps(DEX_RECORD))
         (self.root / 'allow.json').write_text(json.dumps({'schema': ev.CONTROL_ALLOWLIST_SCHEMA, 'patches': self.allowlist}))
         return ['--bridge-rows', str(self.root / 'bridge.jsonl'), '--slice-pairs', ','.join(map(str, SLICE)),
                 '--expect-dir', str(e), '--applicability', str(self.root / 'app.py'),
                 '--capabilities', str(self.root / 'caps.json'), '--plan', str(self.root / 'plan.md'),
                 '--nseat-expected', str(self.root / 'nseat.json'), '--control-allowlist', str(self.root / 'allow.json'),
+                '--dex-root-record', str(self.root / 'dex.json'),
                 '--roster', str(self.root / 'roster.json'), '--manifest-module', str(self.root / 'mm.py'),
                 '--manifest', str(self.root / 'mm.json')] + [x for d in dirs for x in ('--run', d)]
 
@@ -224,15 +232,17 @@ class EvaluatorTests(unittest.TestCase):
         cls._dup = ev.REGISTERED_DUP_SPECIES_SHA256;ev.REGISTERED_DUP_SPECIES_SHA256 = ''
         # The fixture's roster and manifest stand in for the registered files.
         ev.check_frozen = lambda label, got, v: None
-        cls._dex = ev.REGISTERED_DEX_ROOT
-        ev.REGISTERED_DEX_ROOT = dict(path='/srv/showdown', head='24c80eef' + '0' * 32, compiled_tree_sha256='f' * 64)
+        cls._dex = (ev.REGISTERED_DEX_ROOT_RECORD_SHA256, ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256)
+        ev.REGISTERED_DEX_ROOT_RECORD_SHA256 = hashlib.sha256(json.dumps(DEX_RECORD).encode()).hexdigest()
+        ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256 = 'a1' * 32, 'b2' * 32
         cls._node = dict(ev.REGISTERED_NODE_SHA256);ev.REGISTERED_NODE_SHA256.update({'x86-64': 'c' * 64, 'arm64': 'd' * 64})
 
     @classmethod
     def tearDownClass(cls):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix;ev.REGISTERED_DUP_SPECIES_SHA256 = cls._dup
         ev.check_frozen = ORIGINAL_CHECK_FROZEN
-        ev.REGISTERED_NODE_SHA256.clear();ev.REGISTERED_NODE_SHA256.update(cls._node);ev.REGISTERED_DEX_ROOT = cls._dex
+        ev.REGISTERED_NODE_SHA256.clear();ev.REGISTERED_NODE_SHA256.update(cls._node);(ev.REGISTERED_DEX_ROOT_RECORD_SHA256, ev.REGISTERED_VOCABULARY_SHA256,
+         ev.REGISTERED_VOCABULARY_ALIASES_SHA256) = cls._dex
 
     def test_refuses_unregistered_applicability(self):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = self._prefix
@@ -968,14 +978,25 @@ class EvaluatorTests(unittest.TestCase):
             return both
         self.assert_refuses(q(dex(compiled_tree_sha256='1' * 64)), 'REFUSE_DEX_ROOT')
         self.assert_refuses(q(dex(head='deadbeef' + '0' * 32)), 'REFUSE_DEX_ROOT')
+        def other_path(fx):
+            for k in ('dex_root', 'dex_root_configured'):fx.runs['clean']['meta'][k]['path'] = '/srv/other'
+        rc, v, err = self.run_eval(q(other_path))                                          # any registered path
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        self.assert_refuses(q(dex(path='/srv/other')), 'dex_root_configured')              # consumed != configured
         self.assert_refuses(q(dex(node_sha256='e' * 64)), 'REFUSE_DEX_ROOT')
         self.assert_fails('trial_deviation', dex(path='/elsewhere'))                         # TRIAL: labelled, continues
         self.assert_refuses(lambda fx: fx.runs['nseat']['meta'].pop('p_constructed'), 'vocabulary_verified')
         self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(w_constructed={'vocabulary_verified': False}),
                             'vocabulary_verified')
-        saved = ev.REGISTERED_DEX_ROOT;ev.REGISTERED_DEX_ROOT = None
+        saved = ev.REGISTERED_DEX_ROOT_RECORD_SHA256;ev.REGISTERED_DEX_ROOT_RECORD_SHA256 = None
         try:self.assert_fails('frozen_inputs', q(lambda fx: None))
-        finally:ev.REGISTERED_DEX_ROOT = saved
+        finally:ev.REGISTERED_DEX_ROOT_RECORD_SHA256 = saved
+        def vocab(reader, **kw):
+            def m(fx):fx.runs['clean']['meta'][reader] = dict(VOCAB, **kw)
+            return m
+        self.assert_refuses(vocab('w_constructed', vocabulary_sha256='c3' * 32), 'not the registered')
+        self.assert_refuses(vocab('p_constructed', vocabulary_aliases_sha256='c3' * 32), 'not the registered')
+        self.assert_refuses(vocab('p_constructed', vocabulary_sha256=None), 'vocabulary_sha256')
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
