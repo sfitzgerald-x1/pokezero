@@ -57,7 +57,12 @@ is served exactly as before (the default, pinned). A declared archive needs --se
 separate argument from --showdown-root, the mechanics checkout; neither is inferred from the other), and --set-source, when
 given, must equal the declaration. The constructor then encodes with the home's tables (phase_d_protocol_constructor
 .load_home_inputs), the worlds default to the home's own source (--search-tables naming the home itself is refused), READY
-records set_source, every request must name it, and the compilation cache is a home-specific subdirectory.
+records set_source, every request must name it, and the compilation cache is a home-specific subdirectory. The archive's
+declared mechanics revision (pokezero.mechanics_revision; absent: the champion's) is read beside it (archive_mechanics): it
+joins the constructor's contract (for_set_source(home, revision)), so --showdown-root must be checked out at that revision
+(refused by name both ways), it is passed to the archive's loader, and only when declared it joins the set_source object
+READY, requests and responses carry and the compilation-cache subdirectory; the default set source on a declared revision is
+refused by name.
 Per-request modes (--search-depths 1,2[,3] and/or --reply-model NAME ARCHIVE SHA256 CHECKPOINT_SHA256, repeatable; off by default):
 a request may name its search_depth and reply_model (O, the evaluator's own policy, is always served), each defaulting to
 --default-search-depth / --default-reply-model (depthn_live_search's module docstring, Modes). Serial prepare only. Depth 3 prices
@@ -663,6 +668,19 @@ def archive_home(path):
     return read_declaration(metadata,context='v5 archive')[0]
 
 
+def archive_mechanics(path):
+    """The mechanics revision a V2 actor archive's metadata declares (None: the champion's), read like archive_home (numpy
+    only, before anything heavy loads; the same read as gpu_engine.v5_live_protocol.archive_mechanics_revision, which
+    imports JAX) and only to choose the constructor's contract: the archive's loader later binds the digest and refuses any
+    other revision (champion_evaluator.load_v2's expected_mechanics_revision)."""
+    import numpy as np
+    from pokezero.mechanics_revision import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    if type(metadata) is not dict:raise ValueError('a V2 archive metadata object required')
+    return read_declaration(metadata,context='v5 archive')
+
+
 def check_set_source_arguments(p,args):
     """--set-source and --set-source-root go with --v2-archive (the champion archive is built on the default set source);
     --set-source, when given, names a declarable set source. The archive itself is read by resolve_set_source."""
@@ -681,11 +699,15 @@ def resolve_set_source(args):
     """The home set source: the --v2-archive's declaration (archive_home), read before the constructor is built (main, before
     the prepare workers start and before build). Sets args.set_source to it (None: the default) and returns it. --set-source,
     when given, must equal it (refused naming both); a declared archive needs --set-source-root and an undeclared one refuses
-    it; a declared home refuses an inherited compilation cache and naming itself as --search-tables. ValueError otherwise."""
+    it; a declared home refuses an inherited compilation cache and naming itself as --search-tables. The archive's declared
+    mechanics revision (archive_mechanics) is set as args.mechanics_revision (None: the champion's); the default set source
+    on a declared revision is refused by name. ValueError otherwise."""
     if not getattr(args,'v2_archive',None):return None
-    from pokezero import set_source as declared
+    from pokezero import set_source as declared, mechanics_revision as declared_mechanics
     given=getattr(args,'set_source',None);root=getattr(args,'set_source_root',None)
     home=archive_home(args.v2_archive)
+    mechanics=archive_mechanics(args.v2_archive)
+    declared_mechanics.require_supported(home,mechanics,context='--v2-archive')
     if given is not None:declared.require_equal(home,given,context='--v2-archive')
     if home is None and root is not None:
         raise ValueError('--set-source-root needs a --v2-archive that declares a set source')
@@ -697,6 +719,7 @@ def resolve_set_source(args):
     if home is not None and getattr(args,'search_tables','pinned')==home:
         raise ValueError(f"--search-tables {home} is the home set source's own: omit it (the worlds are the home's own source)")
     args.set_source=home
+    args.mechanics_revision=mechanics
     return home
 
 
@@ -933,13 +956,15 @@ def build_constructor(args):
         eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         world_prior=getattr(args,'world_prior','archived'),
         experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False),
-        **({} if getattr(args,'set_source',None) is None else dict(set_source=args.set_source)))
+        **({} if getattr(args,'set_source',None) is None else dict(set_source=args.set_source)),
+        **({} if getattr(args,'mechanics_revision',None) is None else dict(mechanics_revision=args.mechanics_revision)))
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
     'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds')
 SEARCH_TABLE_ARGUMENTS=('search_tables','search_tables_root')   # optional constructor arguments: absent means the default pin   # the served law and self_moves (load_inputs' catalog masks)
 SET_SOURCE_ARGUMENTS=('set_source','set_source_root')   # optional constructor arguments: absent means the default home
+MECHANICS_ARGUMENTS=('mechanics_revision',)   # optional constructor argument: absent means the champion's mechanics revision
 
 
 def worker_constructor(payload):
@@ -974,6 +999,8 @@ def make_pool(args):
         payload.update(search_tables=args.search_tables,search_tables_root=args.search_tables_root)
     if getattr(args,'set_source',None) is not None:   # a declared home and its checkout travel together; absent for the default
         payload.update(set_source=args.set_source,set_source_root=args.set_source_root)
+    if getattr(args,'mechanics_revision',None) is not None:   # a declared mechanics revision travels too; absent for the champion's
+        payload.update(mechanics_revision=args.mechanics_revision)
     payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
@@ -995,13 +1022,18 @@ def search_tables_pin_field(args):
 def compilation_cache_dir(args):
     """The persistent JAX compilation directory: --compilation-cache for the default search tables and home, unchanged; a
     home-specific subdirectory of it for a declared home set source, and within that a pin-specific subdirectory for another
-    pin, so no compiled entry is shared across homes or pins."""
+    pin, so no compiled entry is shared across homes or pins. A declared mechanics revision joins the home's subdirectory
+    name (absent: the name is exactly as before), so no entry is shared across mechanics revisions either."""
     if not args.compilation_cache:return None
     name=getattr(args,'search_tables','pinned');home=getattr(args,'set_source',None)
+    mechanics=getattr(args,'mechanics_revision',None)
     base=args.compilation_cache
+    from pokezero import mechanics_revision as declared_mechanics
+    declared_mechanics.require_supported(home,mechanics,context='--compilation-cache')
     if home is not None:
         from gpu_engine.search_world_source import home_identity
-        base=str(Path(base)/f'set-source-{home}-{home_identity(home)["sha256"][:16]}')
+        base=str(Path(base)/(f'set-source-{home}-{home_identity(home)["sha256"][:16]}'
+            +('' if mechanics is None else f'-mechanics-{declared_mechanics.check(mechanics,context="--compilation-cache")}')))
     if name=='pinned':return base
     from pokezero import search_tables
     pin=search_tables.search_table_pin(name)
@@ -1032,12 +1064,12 @@ def world_prior_record(args,search):
 
 
 def set_source_field(args):
-    """The request field naming a declared home set source ({name, sha256}: search_world_source.home_identity), {} for the
-    default home."""
-    home=getattr(args,'set_source',None)
-    if home is None:return {}
+    """The request field naming a declared home set source ({name, sha256}: search_world_source.home_identity, with the
+    archive's mechanics revision only when declared), {} for the default home."""
+    home=getattr(args,'set_source',None);mechanics=getattr(args,'mechanics_revision',None)
+    if home is None and mechanics is None:return {}
     from gpu_engine.search_world_source import home_field
-    return home_field(home)
+    return home_field(home,mechanics)   # the default set source on a declared revision refuses by name
 
 
 def set_source_record(args):

@@ -55,7 +55,7 @@ class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
                  rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
                  team_producer='shared-battle',joint_generator=False,allow_oracle=False,world_prior='archived',
-                 experimental_public_level_worlds=False,encoder_source=None,set_source=None):
+                 experimental_public_level_worlds=False,encoder_source=None,set_source=None,mechanics_revision=None):
         if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
         if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
@@ -76,6 +76,11 @@ class ProtocolConstructor:
         # modes not verified for a declared home refuse by name.
         from pokezero import set_source as declared_source
         self.set_source=declared_source.check(set_source,context='protocol constructor')
+        # The served archive's declared mechanics revision (pokezero.mechanics_revision; None: the champion's, everything as
+        # before). The default set source on a declared revision is refused by name.
+        from pokezero import mechanics_revision as declared_mechanics
+        self.mechanics_revision=declared_mechanics.check(mechanics_revision,context='protocol constructor')
+        declared_mechanics.require_supported(self.set_source,self.mechanics_revision,context='protocol constructor')
         declared_source.require_equal(search_world_source.home_name(self.encoder_source),self.set_source,
             context='protocol constructor encoder source')
         if self.set_source is not None:
@@ -115,7 +120,8 @@ class ProtocolConstructor:
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
         from pokezero.live_protocol_actor import _mask_values
-        self.actor_contract=ActorContract.champion() if self.set_source is None else ActorContract.for_set_source(self.set_source)
+        self.actor_contract=(ActorContract.champion() if self.set_source is None and self.mechanics_revision is None
+            else ActorContract.for_set_source(self.set_source,self.mechanics_revision))
         if getattr(getattr(catalog,'masks',None),'set_posterior_narrowing',False):
             self.actor_contract=replace(self.actor_contract,feature_masks=_mask_values(catalog.masks))
 
@@ -137,7 +143,7 @@ class ProtocolConstructor:
             raise worlds.Refusal('MALFORMED_SEARCH_REQUEST')
         problem=search_world_source.request_problem(request,self.source)   # the request names exactly the tables served
         if problem is not None:raise worlds.Refusal(*problem.split(': ',1))
-        problem=search_world_source.home_problem(request,home)   # a declared home's requests name exactly it (None: never asked)
+        problem=search_world_source.home_problem(request,home,getattr(self,'mechanics_revision',None))   # a declared home's requests name exactly it (None: never asked)
         if problem is not None:raise worlds.Refusal(*problem.split(': ',1))
         if 'oracle' in request:
             phase_d_oracle.validate(request['oracle'],request['owner'])
@@ -307,7 +313,7 @@ class ProtocolConstructor:
         diagnostics, never server responses; a non-default search-table pin's receipts name it (search_tables)."""
         started=time.monotonic();made=None
         pin={}if getattr(self,'search_pin',None)is None else{search_world_source.REQUEST_KEY:self.search_pin.identity()}
-        pin.update(search_world_source.home_field(getattr(self,'set_source',None)))   # a declared home's receipts name it
+        pin.update(search_world_source.home_field(getattr(self,'set_source',None),getattr(self,'mechanics_revision',None)))   # a declared home's receipts name it
         try:
             detached,made,legal=self.prepare(request,index)
             if not made.fully_constructed:
@@ -377,6 +383,9 @@ def load_inputs(args):
     # A declared home set source (args.set_source, the served archive's): its own inputs (load_home_inputs). Absent: below,
     # exactly as before.
     home=getattr(args,'set_source',None)
+    # A declared mechanics revision goes with a declared home only (the default set source is read from the mechanics checkout).
+    from pokezero import mechanics_revision as declared_mechanics
+    declared_mechanics.require_supported(home,getattr(args,'mechanics_revision',None),context='protocol constructor')
     if home is not None:return load_home_inputs(args,home)
     if getattr(args,'set_source_root',None) is not None:raise ValueError('a set-source checkout needs a declared set source')
     import subprocess
@@ -413,13 +422,14 @@ def load_inputs(args):
 def load_home_inputs(args,home):
     """load_inputs for a declared home set source `home`: every table from set_source.load(home) on the set-source checkout
     (args.set_source_root), never the shared cached loader; dex, engine metadata and battle mechanics from the mechanics
-    checkout (args.showdown_root, still the champion's clean revision). The two checkouts are separate arguments and
+    checkout (args.showdown_root, clean and at the contract's showdown_revision: the champion's, or the archive's declared
+    mechanics revision, args.mechanics_revision, refused by name either way). The two checkouts are separate arguments and
     neither is inferred from the other. One call, search_world_source.bind_home(home, roots), loads the tables (one
     set_source.load), recomputes the lineage's vocabulary document from the vocabulary just loaded, and binds the home's
     source; the --vocabulary document must equal that document (_lineage_vocabulary), and the owning config's belief source
     is the verified source itself (local_showdown.DeclaredSourceConfig)."""
     import subprocess
-    from pokezero import set_source as declared_source
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.dex import load_showdown_dex_cached
     from pokezero.local_showdown import DeclaredSourceConfig
@@ -430,9 +440,15 @@ def load_home_inputs(args,home):
     root=getattr(args,'set_source_root',None)
     if home is None:raise ValueError('load_home_inputs needs a declared set source')
     if root is None:raise ValueError(f"set source '{home}' needs its own checkout (set_source_root)")
-    contract=ActorContract.for_set_source(home);revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
+    mechanics=declared_mechanics.check(getattr(args,'mechanics_revision',None),context='protocol constructor')
+    contract=ActorContract.for_set_source(home,mechanics);revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
+    # The mechanics checkout is at the declared contract's revision, both ways: a declared revision's server on the champion's
+    # checkout and an undeclared server on another revision's checkout are refused, naming both.
+    if revision!=contract.showdown_revision:
+        raise ValueError(f'--showdown-root: the mechanics checkout is at {revision!r}, but the server is built on mechanics '
+                         f'revision {declared_mechanics.describe(mechanics)}')
     dirty=subprocess.check_output(['git','-C',args.showdown_root,'status','--porcelain','--untracked-files=no'],text=True)
-    if revision!=contract.showdown_revision or dirty:raise ValueError('original clean pinned Showdown required')
+    if dirty:raise ValueError('original clean pinned Showdown required')
     document=read_bound(args.vocabulary,args.expected_vocabulary_sha256)
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
     tables,expected,bound=search_world_source.bind_home(home,set_source_root=root,mechanics_root=args.showdown_root,metadata=metadata)

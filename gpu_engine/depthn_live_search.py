@@ -612,7 +612,7 @@ class DepthNLiveSearch:
         pin=None if source is None else pin_of(source)
         if pin is not None:field=dict(field,search_tables=pin.identity())
         from .search_world_source import home_field   # a declared home's responses name it ({} for the default)
-        field=dict(field,**home_field(getattr(constructor,'set_source',None)))
+        field=dict(field,**home_field(getattr(constructor,'set_source',None),getattr(constructor,'mechanics_revision',None)))
         self._world_prior_memo=(constructor,field)
         return field
 
@@ -666,7 +666,7 @@ class DepthNLiveSearch:
             problem=request_problem(request,getattr(getattr(self,'constructor',None),'source',None))
         if problem is None:   # a declared home's requests name exactly it (None: never asked)
             from .search_world_source import home_problem
-            problem=home_problem(request,home)
+            problem=home_problem(request,home,getattr(getattr(self,'constructor',None),'mechanics_revision',None))
         if problem is None:
             mode,problem=self._mode(request)
             # The oracle prices the root opponent decision only, at any served depth and under any served reply model (O
@@ -1079,7 +1079,8 @@ class DepthNLiveSearch:
         from .search_world_source import request_field
         pin_field=request_field(getattr(getattr(self,'constructor',None),'source',None))   # {} for the default search tables
         from .search_world_source import home_field
-        pin_field=dict(pin_field,**home_field(getattr(getattr(self,'constructor',None),'set_source',None)))   # a declared home's
+        constructor=getattr(self,'constructor',None)   # a declared home's (and its declared mechanics revision's)
+        pin_field=dict(pin_field,**home_field(getattr(constructor,'set_source',None),getattr(constructor,'mechanics_revision',None)))
         for r in requests:
             if not isinstance(r,dict)or any(k not in r for k in keys):raise ValueError('saved requests with '+', '.join(keys)+' required')
             pool.append(dict({k:r[k]for k in keys},**pin_field))   # every warmup request names the served search tables

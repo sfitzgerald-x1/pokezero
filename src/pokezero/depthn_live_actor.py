@@ -272,11 +272,11 @@ class Client:
     oracle_lambda=None
     reply_scope=None
     search_tables=None   # the request's search-table pin identity {name, sha256}; None sends no field (the default pin)
-    set_source=None   # the request's home set source identity {name, sha256}; None sends no field (the default home)
+    set_source=None   # the request's home set source identity {name, sha256[, mechanics_revision]}; None sends no field (the default home)
 
     def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
                  reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None,ladder_timer=False,
-                 search_tables=None,set_source=None):
+                 search_tables=None,set_source=None,mechanics_revision=None):
         if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
@@ -317,7 +317,7 @@ class Client:
         self.oracle_lambda = oracle_lambda
         self.reply_scope = reply_scope
         self.search_tables = request_search_tables(search_tables)
-        self.set_source = request_set_source(set_source)
+        self.set_source = request_set_source(set_source, mechanics_revision)
         self._oracle_lock = threading.Lock()
         self._bound_oracle = None
         # A slow lookup or a second dead address must never spend a decision's budget:
@@ -570,14 +570,21 @@ def request_search_tables(name):
     return MappingProxyType(dict(name=pin.name,sha256=pin.sha256))
 
 
-def request_set_source(name):
+def request_set_source(name, mechanics_revision=None):
     """A client's set_source field: None (the default home: no field, so a default client's requests are unchanged) or a
-    declared set source's compact {name, sha256} identity (the pin and its lineage digest, from the lineage registry),
-    which a server whose root encoder is built on that home requires exactly."""
+    declared set source's compact {name, sha256} identity (the pin and its lineage digest, from the lineage registry), with
+    its declared mechanics revision (pokezero.mechanics_revision) only when there is one, which a server whose root encoder
+    is built on that home under that revision requires exactly. The default set source on a declared revision is refused by
+    name."""
+    from . import mechanics_revision as declared_mechanics
+    mechanics=declared_mechanics.check(mechanics_revision,context='search client')
+    declared_mechanics.require_supported(name,mechanics,context='search client')
     if name is None:return None
     from . import set_source as declared
     record=declared.lineage(declared.check(name,context='search client'))
-    return MappingProxyType(dict(name=record.pin,sha256=record.sha256))
+    identity=dict(name=record.pin,sha256=record.sha256)
+    if mechanics is not None:identity[declared_mechanics.KEY]=mechanics
+    return MappingProxyType(identity)
 
 
 def request_kind(legal_action_mask):

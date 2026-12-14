@@ -143,6 +143,15 @@ including `pinned` encoder + another pin's worlds). For a declared archive:
   carry exactly it (`SET_SOURCE_REQUIRED` otherwise). A default server's request contract is unchanged (the key is
   unexpected there). `depthn_live_actor.Client(..., set_source=NAME)` sends it, and `websocket_owning.search_factory`
   takes it from the raw factory's contract. The compilation cache is a home-specific subdirectory.
+- A declared mechanics revision (`pokezero.mechanics_revision`) is read from the same archive. Absent, everything above is
+  unchanged byte for byte. Declared, the contract is `ActorContract.for_set_source(NAME, REVISION)`: `--showdown-root` must
+  be checked out at that revision, and a mismatch is refused by name in both directions. The archive's loader is held to
+  the revision, and `mechanics_revision` joins the `set_source` object that READY, requests, responses and the client's
+  echo carry. It also joins the name of the compilation-cache subdirectory. The default set source on a declared
+  revision is refused by name.
+- `HomePin` compares and hashes only after both operands pass full validation. A plain tuple of its fields refuses
+  rather than comparing equal, and every method calls the module's validation by name. No digest of a home record or
+  source is memoised by object identity. Each is recomputed from the content at every use.
 
 **What changes for the network.**
 - **Invariant by design:** B2's encoding of the root, which the root encoder produces from the owning lines and own request.

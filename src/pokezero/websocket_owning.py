@@ -269,36 +269,43 @@ def search_factory(raw_factory, *, host: str, port: int, rung: str, telemetry_pa
         raise Refused('not_local', 'a search server port in 1..65535 is required')
     numerics = _local_numerics(host, port, resolve)
     numeric = next((n for n in numerics if ':' not in n), numerics[0])
-    home = _search_home(raw_factory, client_options)
+    home, mechanics = _search_home(raw_factory, client_options)
     from .depthn_live_actor import Client
     from gpu_engine.v5_live_search import search_factory as build
     client = Client.for_ladder(numeric, port, rung=rung, search_tables=search_tables, **client_options,
-                               **({} if home is None else dict(set_source=home)))
+                               **({} if home is None else dict(set_source=home)),
+                               **({} if mechanics is None else dict(mechanics_revision=mechanics)))
     return build(raw_factory, client=client, telemetry_path=telemetry_path, cell=cell)
 
 
 def _search_home(raw_factory, client_options):
-    """The home set source a search arm's requests name: the raw factory's own declared set source (its contract's
-    set_source; None for the default, whose requests are unchanged), never a caller option. A declared contract must be
-    exactly ActorContract.for_set_source(home) but for the archive's checkpoint, model configuration and the declarations
-    the archive carries (self_moves, set_posterior_law, feature masks); anything else is refused."""
-    if 'set_source' in client_options:
-        raise Refused('set_source', "the search arm's set source is its raw factory's own; it is not a client option")
+    """(home, mechanics revision) a search arm's requests name: the raw factory's own declared set source and mechanics
+    revision (its contract's set_source and mechanics_revision; (None, None) for the default, whose requests are
+    unchanged), never caller options. A declared contract must be exactly ActorContract.for_set_source(home, mechanics)
+    but for the archive's checkpoint, model configuration and the declarations the archive carries (self_moves,
+    set_posterior_law, feature masks); anything else is refused (a declared mechanics revision without a declared set
+    source included)."""
+    for option in ('set_source', 'mechanics_revision'):
+        if option in client_options:
+            raise Refused('set_source', f"the search arm's {option} is its raw factory's own; it is not a client option")
     contract = getattr(raw_factory, 'contract', None)
     home = getattr(contract, 'set_source', None)
+    mechanics = getattr(contract, 'mechanics_revision', None)
+    if home is None and mechanics is not None:
+        raise Refused('set_source', f'the raw factory declares mechanics revision {mechanics!r} on the default set source')
     if home is None:
-        return None
+        return None, None
     from dataclasses import replace
     from .live_protocol_actor import ActorContract
     try:
-        expected = replace(ActorContract.for_set_source(home), checkpoint_sha256=contract.checkpoint_sha256,
+        expected = replace(ActorContract.for_set_source(home, mechanics), checkpoint_sha256=contract.checkpoint_sha256,
                            model_config_sha256=contract.model_config_sha256, feature_masks=contract.feature_masks,
                            self_moves=contract.self_moves, set_posterior_law=contract.set_posterior_law)
     except ValueError as error:
         raise Refused('set_source', f'the raw factory declares set source {home!r}: {error}') from None
     if type(contract) is not ActorContract or contract != expected:
         raise Refused('set_source', f"the raw factory's contract is not set source '{home}''s (ActorContract.for_set_source)")
-    return home
+    return home, mechanics
 
 
 def _uri(numeric, port, path):

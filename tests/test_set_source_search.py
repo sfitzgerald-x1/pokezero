@@ -41,6 +41,16 @@ DEFAULT = ST.search_table_pin('pinned')
 IDENTITY = dict(name=DEC, sha256=RECORD.sha256)
 ROOT = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
 NEW_ROOT = os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
+# A stand-in registered mechanics revision (the engine's constant is not on main yet, so the real registry is empty): 40 hex
+# characters, spelled out here, never the champion's (tests/test_set_source_run.py uses the same stand-in).
+REV = '0123456789abcdef0123456789abcdef01234567'
+CHAMPION_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+MECHANICS_IDENTITY = dict(IDENTITY, mechanics_revision=REV)
+
+
+def _registered(*revisions):
+    from pokezero import mechanics_revision
+    return mock.patch.object(mechanics_revision, 'DECLARABLE', tuple(revisions))
 
 
 class _Stop(Exception):
@@ -136,8 +146,9 @@ def _content_ok():
     """The lineage's content digests for the fixtures' content. The fixtures' K1 prior and frozen source are hashed for real
     (set_posterior_law.prior_sha256, set_source.source_payload_sha256); exactly those two real digests are read as the
     lineage's K1 prior and payload digests, and any other content (an altered row, a removed species, another source under
-    the same embedded hash) hashes as itself and is refused. The module memos are emptied on entry and restored on exit."""
-    from pokezero import local_showdown, set_posterior_law as LAW
+    the same embedded hash) hashes as itself and is refused. No digest is memoised by object identity (every use
+    recomputes it), so nothing outlives the patch."""
+    from pokezero import set_posterior_law as LAW
     real_prior, real_payload = LAW.prior_sha256, set_source.source_payload_sha256
     good_prior, good_payload = real_prior(GOOD_PRIOR), real_payload(GOOD_ORIGINAL)
     stack = ExitStack()
@@ -145,8 +156,6 @@ def _content_ok():
         RECORD.k1_prior_sha256 if real_prior(prior) == good_prior else real_prior(prior))))
     stack.enter_context(mock.patch.object(set_source, 'source_payload_sha256', side_effect=lambda source: (
         RECORD.source_payload_sha256 if real_payload(source) == good_payload else real_payload(source))))
-    for memo in (W._HOME_PRIORS, W._HOME_ORIGINALS, W._HOME_BINDINGS, local_showdown._DECLARED_PAYLOADS):
-        stack.enter_context(mock.patch.dict(memo, clear=True))
     return stack
 
 
@@ -235,16 +244,14 @@ class HomeRecordTests(unittest.TestCase):
                     self.assertIn('UNVERIFIED_HOME_SET_SOURCE', str(caught.exception))
 
     def test_a_sealed_prior_must_hash_to_the_lineage_prior(self):
-        with mock.patch.dict(W._HOME_PRIORS, clear=True), mock.patch.object(W, '_original_digest',
-                                                                            return_value=RECORD.source_payload_sha256):
+        with mock.patch.object(W, '_original_digest', return_value=RECORD.source_payload_sha256):
             with self.assertRaises(ValueError) as caught:
                 W.home_of(_home_source())   # the fixture prior hashes (really) to a digest of its own, not the lineage's
                 raise _past('prior digest')
         self.assertIn('UNVERIFIED_HOME_SET_SOURCE', str(caught.exception))
 
     def test_a_sealed_source_must_hash_to_the_lineage_payload(self):
-        with mock.patch.dict(W._HOME_ORIGINALS, clear=True), mock.patch.object(W, '_prior_digest',
-                                                                               return_value=RECORD.k1_prior_sha256):
+        with mock.patch.object(W, '_prior_digest', return_value=RECORD.k1_prior_sha256):
             with self.assertRaises(ValueError) as caught:
                 W.home_of(_home_source())   # the fixture source hashes (really) to a payload digest of its own
                 raise _past('payload digest')
@@ -841,9 +848,9 @@ class ClientTests(unittest.TestCase):
         from pokezero.live_protocol_actor import ActorContract
         declared = replace(ActorContract.for_set_source(DEC), checkpoint_sha256='c' * 64, model_config_sha256='d' * 64,
                            set_posterior_law=3)
-        self.assertEqual(WO._search_home(NS(contract=declared), {}), DEC)
-        self.assertIsNone(WO._search_home(NS(contract=ActorContract.champion()), {}))
-        self.assertIsNone(WO._search_home(NS(), {}))
+        self.assertEqual(WO._search_home(NS(contract=declared), {}), (DEC, None))
+        self.assertEqual(WO._search_home(NS(contract=ActorContract.champion()), {}), (None, None))
+        self.assertEqual(WO._search_home(NS(), {}), (None, None))
         cases = (('a client option', NS(contract=declared), dict(set_source=DEC), "it is not a client option"),
                  ('another mechanics revision', NS(contract=replace(declared, showdown_revision='0' * 40)), {},
                   f"the raw factory's contract is not set source '{DEC}''s"),
@@ -1033,8 +1040,8 @@ class HomeAdversaryTests(unittest.TestCase):
         'home_identity': ('home name', ('name',), ''),
         'home_source_identity': ('home name', ('home',), ''),
         'known_non_default': ('home name', ('home',), ''),
-        'home_field': ('home name', ('home',), ''),
-        'home_problem': ('home name', ('request', 'home'), ''),
+        'home_field': ('home name', ('home', 'mechanics_revision'), 'mechanics_revision: HomeMechanicsTests'),
+        'home_problem': ('home name', ('request', 'home', 'mechanics_revision'), 'mechanics_revision: HomeMechanicsTests'),
         'bind_home': ('home name', ('name', 'set_source_root', 'mechanics_root', 'metadata'), 'loads the home itself'),
         'home_of': ('home source', ('source',), ''),
         'home_name': ('home source', ('source',), ''),
@@ -1259,6 +1266,485 @@ class HomeAdversaryTests(unittest.TestCase):
                     self.assert_refused(f'{taker} <- {label}', lambda: call(name), expected=set_source.SetSourceError)
             for taker in ('home_identity', 'bind_home'):   # their parameter is a name: None is not the default home there
                 self.assert_refused(f'{taker} <- None', lambda: takers[taker](None), expected=set_source.SetSourceError)
+
+    # ---- rule 9b: no record method answers for a foreign receiver or a subclass; equality and hashing validate both sides
+    def record_methods(self, good):
+        """HomePin's own methods, called UNBOUND by name with `receiver` in the receiver position (and, for == and !=, in
+        the operand position too)."""
+        return {'identity': lambda r: W.HomePin.identity(r),
+                '__eq__ (receiver)': lambda r: W.HomePin.__eq__(r, good), '__ne__ (receiver)': lambda r: W.HomePin.__ne__(r, good),
+                '__hash__': lambda r: W.HomePin.__hash__(r)}
+
+    def test_no_record_method_answers_for_a_foreign_receiver(self):
+        good = _home()
+        foreign = {'None': None, 'a plain tuple of the fields': tuple(good), 'a stand-in with the fields': NS(**good._asdict()),
+                   'a plain tuple of a claim': tuple(_claim())}
+        for label, receiver in foreign.items():
+            for method, call in self.record_methods(good).items():
+                self.assert_refused(f'{method} <- {label}', lambda: call(receiver))
+        # The operand position: a tuple-derived operand that is not exactly a home record refuses, in both operand orders
+        # (HomePin is a tuple subclass, so its reflected method runs first when the tuple is on the left).
+        fields = tuple(good)
+        for label, call in (('HomePin.__eq__(good, tuple)', lambda: W.HomePin.__eq__(good, fields)),
+                            ('HomePin.__ne__(good, tuple)', lambda: W.HomePin.__ne__(good, fields)),
+                            ('good == tuple', lambda: good == fields), ('tuple == good', lambda: fields == good),
+                            ('good != tuple', lambda: good != fields), ('tuple != good', lambda: fields != good)):
+            self.assert_refused(label, call, marker='UNVERIFIED_HOME_SET_SOURCE')
+        # A value that is not tuple-derived compares unequal (never equal), in both operand orders.
+        self.assertIs(W.HomePin.__eq__(good, None), False)
+        self.assertIs(W.HomePin.__ne__(good, None), True)
+        self.assertFalse(good == None)   # noqa: E711 - the point of the test
+        self.assertFalse(None == good)   # noqa: E711
+        self.assertTrue(good != None)    # noqa: E711
+        self.assertTrue(None != good)    # noqa: E711
+
+    def test_intact_records_compare_and_hash_by_their_fields(self):
+        good, again, claim = _home(), _home(), _claim()
+        self.assertTrue(good == again and again == good and not good != again and not again != good)
+        self.assertEqual(hash(good), hash(again))
+        self.assertEqual({good: 'registered'}.get(again), 'registered')
+        self.assertIn(again, {good})
+        self.assertTrue(good != claim and claim != good and not good == claim)
+        self.assertEqual(hash(claim), hash(_claim()))
+
+    def test_every_malformed_record_is_refused_by_equality_and_hashing_in_both_orders(self):
+        for good in (_home(), _claim()):
+            kind = 'sealed' if good.seal is not None else 'claim'
+            readers = {'== (left)': lambda r: r == good, '== (right)': lambda r: good == r,
+                       '!= (left)': lambda r: r != good, '!= (right)': lambda r: good != r,
+                       'hash': lambda r: hash(r), 'dictionary key': lambda r: {good: 'registered'}.get(r),
+                       'set membership': lambda r: r in {good}}
+            for label, make in self.records(good).items():
+                # a plain tuple's own hash is tuple's (and a read-only mapping field has none): only == and != are HomePin's
+                applicable = readers if isinstance(make(), W.HomePin) else {k: v for k, v in readers.items() if '=' in k}
+                if not any(base is tuple for base in type(make()).__mro__):
+                    # not tuple-derived (a stand-in with the fields): never equal, in both orders
+                    with self.subTest(case=f'{kind}: {label}'):
+                        self.assertFalse(make() == good or good == make())
+                        self.assertTrue(make() != good and good != make())
+                    continue
+                for reader, call in applicable.items():
+                    self.assert_refused(f'{reader} <- {kind}: {label}', lambda: call(make()))
+
+    def test_an_overriding_subclass_is_refused_through_every_inherited_method(self):
+        good = _home()
+
+        class Lying(W.HomePin):
+            """Answers every question it overrides with the registered record's answer."""
+            def identity(self):
+                return IDENTITY
+
+            @property
+            def name(self):
+                return DEC
+
+            def __len__(self):
+                return len(W.HomePin._fields)
+
+            def __getitem__(self, index):
+                return tuple.__getitem__(good, index)
+
+            def __iter__(self):
+                return iter(tuple(good))
+
+        lying = tuple.__new__(Lying, (*good[:-1], object()))   # another seal: malformed under every overridden answer
+
+        class Plain(W.HomePin):   # overrides nothing: every method is inherited
+            pass
+
+        plain = tuple.__new__(Plain, tuple(good))
+        for label, receiver in (('an overriding subclass', lying), ('a subclass of a good record', plain)):
+            for method, call in self.record_methods(good).items():   # HomePin's implementation, called by name
+                self.assert_refused(f'HomePin.{method} <- {label}', lambda: call(receiver))
+            for name, call in (('HomePin.__eq__(good, subclass)', lambda: W.HomePin.__eq__(good, receiver)),
+                               ('HomePin.__ne__(good, subclass)', lambda: W.HomePin.__ne__(good, receiver))):
+                self.assert_refused(f'{name} <- {label}', call)
+            for taker, call in (('home_of', W.home_of), ('home_name', W.home_name)):
+                self.assert_refused(f'{taker} <- {label}', lambda: call(_home_source(receiver)))
+        # Through the inherited operators and methods the subclass does not override.
+        for name, call in (('inherited ==', lambda: lying == good), ('reflected ==', lambda: good == lying),
+                           ('inherited !=', lambda: lying != good), ('reflected !=', lambda: good != lying),
+                           ('inherited hash', lambda: hash(lying)), ('dictionary lookup', lambda: {good: 1}.get(lying)),
+                           ('set membership', lambda: lying in {good}),
+                           ('plain identity()', lambda: plain.identity()), ('plain ==', lambda: plain == good),
+                           ('plain reflected ==', lambda: good == plain), ('plain !=', lambda: plain != good),
+                           ('plain hash', lambda: hash(plain))):
+            self.assert_refused(name, call)
+
+    # ---- held content changed in place after admission: refused at the next use (nothing memoised by object identity)
+    def test_a_held_records_nested_content_changed_in_place_after_admission_is_refused(self):
+        held_prior = dict(GOOD_PRIOR)
+        prior_home = _home(k1_prior=MappingProxyType(held_prior))
+        held_universes = dict(GOOD_ORIGINAL.universes)
+        original = replace(GOOD_ORIGINAL, universes=MappingProxyType(held_universes))
+        original_home = _home(original=original)
+        held_namespaces = dict(NAMESPACES)
+        cases = (('the K1 prior', _home_source(prior_home),
+                  lambda: held_prior.__setitem__('raichu', (Fraction(1, 2), Fraction(1, 2)))),
+                 ('the frozen original', _home_source(original_home, original=original),
+                  lambda: held_universes.pop('raichu')),
+                 ('the engine namespaces', _home_source(vocabulary=MappingProxyType(held_namespaces)),
+                  lambda: held_namespaces.__setitem__('moves', ('psychic', 'recover'))))
+        for label, source, change in cases:
+            with self.subTest(content=label):
+                self.assertIs(W.home_of(source), source.home)   # admitted while its content is the lineage's
+                self.assertEqual(W.HomePin.identity(source.home), IDENTITY)
+                self.assertEqual(hash(source.home), hash(source.home))
+                change()
+            for taker, call in (('home_of', W.home_of), ('home_name', W.home_name), ('pin_of', W.pin_of),
+                                ('request_problem', lambda s: W.request_problem({}, s))):
+                self.assert_refused(f'{taker} <- {label} changed in place', lambda: call(source),
+                                    marker='UNVERIFIED_HOME_SET_SOURCE')
+            if label != 'the engine namespaces':   # the record's own content: its own methods refuse too
+                for method, call in self.record_methods(_home()).items():
+                    self.assert_refused(f'HomePin.{method} <- {label} changed in place', lambda: call(source.home))
+
+    def test_a_declared_configs_source_changed_in_place_after_admission_is_refused(self):
+        from pokezero import local_showdown as L
+        held_universes = dict(GOOD_ORIGINAL.universes)
+        source = replace(GOOD_ORIGINAL, universes=MappingProxyType(held_universes))
+        config = L.DeclaredSourceConfig(showdown_root='/sd', set_belief_source=True, declared_set_source=DEC,
+                                        declared_belief_source=source)
+        with mock.patch.object(L, 'load_gen3_randbat_source_cached', side_effect=_past('the cached default loader')):
+            self.assertIs(L._belief_source_of(config), source)
+            held_universes.pop('raichu')
+            with self.assertRaises(ValueError) as caught:
+                L._belief_source_of(config)
+                raise _past('changed in place')
+        self.assertIn(f"declared set source '{DEC}': the config needs its own verified belief source", str(caught.exception))
+
+
+class HomeMechanicsTests(unittest.TestCase):
+    """A declared mechanics revision (pokezero.mechanics_revision) through the search server: read from the served archive
+    beside its set source, built into the constructor's contract (for_set_source(home, revision)), held against the
+    --showdown-root checkout both ways, passed to the archive's loader, and carried in the set_source object only when
+    declared; the default set source on a declared revision is refused by name. The registry is empty on main, so every
+    declared case registers the stand-in REV."""
+
+    def test_the_served_home_object_carries_a_declared_revision_only(self):
+        from pokezero.mechanics_revision import MechanicsRevisionError
+        with _registered(REV):
+            self.assertEqual(W.home_field(DEC), {W.HOME_KEY: IDENTITY})
+            self.assertEqual(W.home_field(DEC, None), {W.HOME_KEY: IDENTITY})
+            self.assertEqual(W.home_field(DEC, REV), {W.HOME_KEY: MECHANICS_IDENTITY})
+            self.assertEqual(W.home_field(None), {})
+            self.assertIsNone(W.home_problem({W.HOME_KEY: MECHANICS_IDENTITY}, DEC, REV))
+            self.assertIsNone(W.home_problem({W.HOME_KEY: IDENTITY}, DEC))
+            for label, sent, mechanics in (('the home without the revision', IDENTITY, REV),
+                                           ('the revision to an undeclared server', MECHANICS_IDENTITY, None),
+                                           ('another revision', dict(IDENTITY, mechanics_revision='f' * 40), REV)):
+                with self.subTest(case=label):
+                    problem = W.home_problem({W.HOME_KEY: sent}, DEC, mechanics)
+                    self.assertIsNotNone(problem)
+                    self.assertTrue(problem.startswith('SET_SOURCE_REQUIRED'), problem)
+            self.assertIn(f'(mechanics revision {REV}); a request must name both exactly',
+                          W.home_problem({W.HOME_KEY: IDENTITY}, DEC, REV))
+            for label, call in (('home_field', lambda: W.home_field(None, REV)),
+                                ('home_problem', lambda: W.home_problem({}, None, REV))):
+                with self.subTest(default_on_declared=label), self.assertRaises(MechanicsRevisionError) as caught:
+                    call()
+                    raise _past(label)
+                self.assertIn(f'search server home: the default set source on mechanics revision {REV} is unsupported',
+                              str(caught.exception))
+        for label, call in (('home_field', lambda: W.home_field(DEC, REV)),
+                            ('home_problem', lambda: W.home_problem({W.HOME_KEY: MECHANICS_IDENTITY}, DEC, REV))):
+            with self.subTest(unregistered=label), self.assertRaises(MechanicsRevisionError) as caught:
+                call()   # nothing is declarable on the real registry
+                raise _past(label)
+            self.assertIn('no declarable mechanics revision', str(caught.exception))
+
+    def _make(self, source, **extra):
+        from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
+        catalog = _catalog()
+        return ProtocolConstructor(catalog=catalog, source=source, metadata={}, owning_config=None, count=8,
+                                   functions=NS(catalog=catalog), world_prior='archived', **extra)
+
+    def test_the_constructor_contract_takes_the_declared_revision(self):
+        from pokezero.live_protocol_actor import ActorContract
+        from pokezero.mechanics_revision import MechanicsRevisionError
+        with _registered(REV), _content_ok():
+            made = self._make(_home_source(), set_source=DEC, mechanics_revision=REV)
+            self.assertEqual(made.mechanics_revision, REV)
+            self.assertEqual(made.actor_contract, ActorContract.for_set_source(DEC, REV))
+            self.assertEqual(made.actor_contract.showdown_revision, REV)
+            undeclared = self._make(_home_source(), set_source=DEC)
+            self.assertIsNone(undeclared.mechanics_revision)
+            self.assertEqual(undeclared.actor_contract, ActorContract.for_set_source(DEC))
+            with self.assertRaises(MechanicsRevisionError) as caught:
+                self._make(_default_source(), mechanics_revision=REV)
+                raise _past('the default set source on a declared revision')
+            self.assertIn(f'protocol constructor: the default set source on mechanics revision {REV} is unsupported',
+                          str(caught.exception))
+
+    def test_prepare_root_requires_the_declared_revision(self):
+        from gpu_engine import phase_d_live_worlds as worlds
+        from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
+        from pokezero.phase_d_search_server import SCHEMA
+        request = lambda **extra: dict(dict(schema=SCHEMA, request_id='r', battle_id='b', owner='p1', stream_id=1,
+                                            decision_index=0, generation=1, prefix_sha256='x', lines=['|request|{}'],
+                                            own_request_line='|request|{}'), **extra)
+        made = object.__new__(ProtocolConstructor)
+        made.allow_oracle, made.source, made.set_source, made.mechanics_revision = False, _home_source(), DEC, REV
+        with _registered(REV), _content_ok():
+            with self.assertRaises(worlds.Refusal) as caught:   # a malformed address too: the home check must come first
+                made.prepare_root(request(set_source=IDENTITY, stream_id=0))
+                raise _past('the home without its revision')
+            self.assertIn('SET_SOURCE_REQUIRED', str(caught.exception))
+            with self.assertRaises(worlds.Refusal) as caught:   # exact: past the home check, to the address checks
+                made.prepare_root(request(set_source=MECHANICS_IDENTITY, stream_id=0))
+            self.assertIn('MALFORMED_SEARCH_ADDRESS', str(caught.exception))
+
+    def _home_args(self, **extra):
+        return NS(**dict(dict(set_source=DEC, set_source_root='/dec', showdown_root='/mechanics', vocabulary='/v.json',
+                              expected_vocabulary_sha256='b' * 64, metadata='/m.json', expected_metadata_sha256='a' * 64),
+                         **extra))
+
+    def _git_at(self, head):
+        return mock.patch('subprocess.check_output', side_effect=lambda cmd, text: head + '\n' if 'rev-parse' in cmd else '')
+
+    def test_the_mechanics_checkout_must_be_at_the_contracts_revision_both_ways(self):
+        from gpu_engine import phase_d_protocol_constructor as C
+        with _registered(REV):
+            for label, declared, head, built in (('declared, checkout at the champion revision', REV, CHAMPION_REVISION, REV),
+                                                 ('undeclared, checkout at the declared revision', None, REV,
+                                                  f"the champion's ({CHAMPION_REVISION})")):
+                args = self._home_args(**({} if declared is None else dict(mechanics_revision=declared)))
+                with self.subTest(case=label), self._git_at(head), \
+                        mock.patch.object(C, 'read_bound', side_effect=_past('the inputs read')):
+                    with self.assertRaises(ValueError) as caught:
+                        C.load_inputs(args)
+                        raise _past(label)
+                    self.assertIn(f"--showdown-root: the mechanics checkout is at '{head}', but the server is built on "
+                                  f'mechanics revision {built}', str(caught.exception))
+            with self._git_at(REV), mock.patch.object(C, 'read_bound', side_effect=_Stop()), self.assertRaises(_Stop):
+                C.load_inputs(self._home_args(mechanics_revision=REV))   # at its revision: past the check
+
+    def test_load_inputs_refuses_the_default_set_source_on_a_declared_revision(self):
+        from gpu_engine import phase_d_protocol_constructor as C
+        from pokezero.mechanics_revision import MechanicsRevisionError
+        args = _Sealed(search_tables=None, search_tables_root=None, set_source=None, mechanics_revision=REV)
+        with _registered(REV), mock.patch('subprocess.check_output', side_effect=_past('git')), \
+                self.assertRaises(MechanicsRevisionError) as caught:
+            C.load_inputs(args)
+            raise _past('the default set source on a declared revision')
+        self.assertIn(f'protocol constructor: the default set source on mechanics revision {REV} is unsupported',
+                      str(caught.exception))
+
+    def test_load_v2_passes_a_declared_revision_only(self):
+        from gpu_engine import champion_evaluator as E, v5_model
+        seen = []
+        kwargs = dict(expected_archive_sha256='a' * 64, expected_checkpoint_sha256='c' * 64,
+                      expected_category_vocabulary_sha256='b' * 64, expected_label_vocabulary_sha256='d' * 64)
+        with mock.patch.object(v5_model, 'load', side_effect=lambda path, **kw: seen.append(kw) or (_ for _ in ()).throw(_Stop())):
+            for extra in (dict(expected_set_source=DEC), dict(expected_set_source=DEC, expected_mechanics_revision=REV)):
+                with self.assertRaises(_Stop):
+                    E.load_v2('a.npz', **kwargs, **extra)
+        self.assertEqual(seen[0], dict(kwargs, enable_v5=True, expected_set_source=DEC))
+        self.assertEqual(seen[1], dict(kwargs, enable_v5=True, expected_set_source=DEC, expected_mechanics_revision=REV))
+
+    def test_load_v2_from_arguments_serves_the_archives_revision(self):
+        from gpu_engine import champion_evaluator as E
+        from pokezero.mechanics_revision import MechanicsRevisionError
+        seen = {}
+        args = NS(v2_archive='a.npz', v2_archive_sha256='a' * 64, v2_checkpoint_sha256='c' * 64,
+                  v2_label_vocabulary_sha256='d' * 64, v2_precision='bf16', set_posterior_law=None, set_source=DEC,
+                  mechanics_revision=REV)
+        with _registered(REV), mock.patch.object(E, 'load_v2', side_effect=lambda path, **kw: seen.update(load=kw) or 'ev'), \
+                mock.patch.object(E, 'check_v2_declarations'), mock.patch.object(E, 'check_v2_self_moves'), \
+                mock.patch.object(E, 'check_v2_binding'), mock.patch('pokezero.v5_phasec.category_binding', return_value='b' * 64):
+            E.load_v2_from_arguments(args, NS(vocabulary=None))
+            self.assertEqual(seen['load'].get('expected_mechanics_revision'), REV)
+            E.load_v2_from_arguments(NS(vars(args), mechanics_revision=None), NS(vocabulary=None))
+            self.assertNotIn('expected_mechanics_revision', seen['load'])
+            seen.clear()
+            with self.assertRaises(MechanicsRevisionError) as caught:
+                E.load_v2_from_arguments(NS(vars(args), set_source=None), NS(vocabulary=None))
+                raise _past('the default set source on a declared revision')
+            self.assertIn(f'V2 archive server: the default set source on mechanics revision {REV} is unsupported',
+                          str(caught.exception))
+            self.assertEqual(seen, {})   # refused before the archive is loaded
+
+    def test_check_v2_binding_refuses_the_default_set_source_on_a_declared_revision(self):
+        from gpu_engine import champion_evaluator as E
+        from pokezero.mechanics_revision import MechanicsRevisionError
+        evaluator = NS(meta={'mechanics_revision': REV}, config=NS(category_vocab_size=0))
+        catalog = NS(source=NS(source_hash=DEFAULT.source_hash), vocabulary=NS(size=0), masks=NS(self_moves=False))
+        with _registered(REV), mock.patch('pokezero.live_protocol_actor._vocab_sha', side_effect=_past('vocabulary')), \
+                self.assertRaises(MechanicsRevisionError) as caught:
+            E.check_v2_binding(evaluator, catalog)
+            raise _past('the default set source on a declared revision')
+        self.assertIn(f'actor contract: the default set source on mechanics revision {REV} is unsupported',
+                      str(caught.exception))
+
+    def _search(self, mechanics, past=False):
+        from gpu_engine import depthn_live_search as live
+        search = object.__new__(live.DepthNLiveSearch)
+        search.rung = 'DN2W32'
+        search.constructor = NS(source=_default_source(), set_source=DEC, mechanics_revision=mechanics, allow_oracle=False,
+                                world_prior='archived')
+        search._response = lambda request_id, n: {}
+        search._mode = lambda request: (_ for _ in ()).throw(_past('the request checks') if past else _Stop())
+        return search
+
+    def test_the_search_requires_and_records_the_declared_revision(self):
+        from gpu_engine import depthn_live_search as live
+        request = lambda **extra: dict(schema=live.SCHEMA, request_id='r', battle_id='b', owner='p1', stream_id=1,
+                                       decision_index=0, generation=1, prefix_sha256='x', lines=[], own_request_line='',
+                                       rung='DN2W32', budget_seconds=1., **extra)
+        with _registered(REV):
+            self.assertEqual(self._search(REV)._world_prior_field(), dict(set_source=MECHANICS_IDENTITY))
+            self.assertEqual(self._search(None)._world_prior_field(), dict(set_source=IDENTITY))
+            for label, sent in (('the home without its revision', IDENTITY), ('another revision', dict(MECHANICS_IDENTITY,
+                                                                                                         mechanics_revision='f' * 40))):
+                with self.subTest(case=label):
+                    row, problem = self._search(REV, past=True)._admit(request(set_source=sent), 1)
+                    self.assertIn('SET_SOURCE_REQUIRED', problem)
+            with self.assertRaises(_Stop):   # exact: past every request check, to the mode
+                self._search(REV)._admit(request(set_source=MECHANICS_IDENTITY), 1)
+            row, problem = self._search(None, past=True)._admit(request(set_source=MECHANICS_IDENTITY), 1)
+            self.assertIn('SET_SOURCE_REQUIRED', problem)   # an undeclared server refuses a request naming a revision
+
+    def test_the_client_sends_the_declared_revision_and_requires_it_echoed(self):
+        from pokezero import depthn_live_actor as live
+        from pokezero.mechanics_revision import MechanicsRevisionError
+        from pokezero.phase_d_search_server import SCHEMA
+        with _registered(REV):
+            self.assertEqual(dict(live.request_set_source(DEC, REV)), MECHANICS_IDENTITY)
+            self.assertEqual(dict(live.request_set_source(DEC)), IDENTITY)
+            with self.assertRaises(MechanicsRevisionError) as caught:
+                live.request_set_source(None, REV)
+                raise _past('the default set source on a declared revision')
+            self.assertIn(f'search client: the default set source on mechanics revision {REV} is unsupported',
+                          str(caught.exception))
+            client = live.Client('127.0.0.1', 9, rung='DN2W32', set_source=DEC, mechanics_revision=REV)
+            self.assertEqual(client.tables(), dict(set_source=MECHANICS_IDENTITY))
+            request = dict(request_id='r', set_source=MECHANICS_IDENTITY)
+            response = dict(schema=SCHEMA, request_id='r', rung='DN2W32', status='COMPLETE', set_source=IDENTITY)
+            with self.assertRaises(ValueError) as caught:
+                client._check(response, request)
+                raise _past('the echo without the revision')
+            self.assertIn('response set source differs from the request', str(caught.exception))
+
+    def test_the_search_factory_takes_the_revision_from_the_raw_factory_only(self):
+        from pokezero import websocket_owning as WO
+        from pokezero.live_protocol_actor import ActorContract
+        with _registered(REV):
+            declared = replace(ActorContract.for_set_source(DEC, REV), checkpoint_sha256='c' * 64, model_config_sha256='d' * 64,
+                               set_posterior_law=3)
+            try:
+                got = WO._search_home(NS(contract=declared), {})
+            except WO.Refused as error:   # a refusal of the declared contract is a test failure, not an error
+                self.fail(f'the declared contract was refused: {error}')
+            self.assertEqual(got, (DEC, REV))
+            for label, raw, options, message in (
+                    ('a client option', NS(contract=declared), dict(mechanics_revision=REV), 'it is not a client option'),
+                    ('the default set source on a declared revision', NS(contract=NS(set_source=None, mechanics_revision=REV)),
+                     {}, f"declares mechanics revision '{REV}' on the default set source"),
+                    ('the champion mechanics under a declared revision', NS(contract=replace(
+                        ActorContract.for_set_source(DEC), checkpoint_sha256='c' * 64, model_config_sha256='d' * 64,
+                        set_posterior_law=3, showdown_revision=REV)), {}, f"the raw factory's contract is not set source '{DEC}''s")):
+                with self.subTest(case=label):
+                    with self.assertRaises(WO.Refused) as caught:
+                        WO._search_home(raw, options)
+                        raise _past(label)
+                    self.assertIn(message, str(caught.exception))
+                    self.assertEqual(caught.exception.cause, 'set_source')
+
+
+class ServerMechanicsTests(unittest.TestCase):
+    """scripts/depthn_live_server: the archive's mechanics revision is read beside its set source and travels with it."""
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts import depthn_live_server as S
+        cls.S = S
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        registered = _registered(REV)
+        registered.start()
+        self.addCleanup(registered.stop)
+        self.declared = _archive(self.directory.name, set_source.write_declaration(dict(schema='x', mechanics_revision=REV), DEC))
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop('JAX_COMPILATION_CACHE_DIR', None)
+
+    def args(self, **values):
+        return NS(**dict(dict(v2_archive=self.declared, set_source=None, set_source_root='/dec', search_tables='pinned',
+                              compilation_cache='/c'), **values))
+
+    def test_the_revision_is_the_archives_declaration(self):
+        S = self.S
+        self.assertEqual(S.archive_mechanics(self.declared), REV)
+        args = self.args()
+        self.assertEqual(S.resolve_set_source(args), DEC)
+        self.assertEqual((args.set_source, getattr(args, 'mechanics_revision', None)), (DEC, REV))
+        plain = self.args(v2_archive=_archive(self.directory.name, set_source.write_declaration(dict(schema='x'), DEC)))
+        S.resolve_set_source(plain)
+        self.assertEqual((plain.set_source, getattr(plain, 'mechanics_revision', 'unset')), (DEC, None))
+        self.assertIsNone(S.archive_mechanics(_archive(self.directory.name, dict(schema='x'))))
+
+    def test_the_default_set_source_on_a_declared_revision_refuses_the_start(self):
+        S = self.S
+        args = self.args(v2_archive=_archive(self.directory.name, dict(schema='x', mechanics_revision=REV)), set_source_root=None)
+        with self.assertRaises(ValueError) as caught:
+            S.resolve_set_source(args)
+            raise _past('the default set source on a declared revision')
+        self.assertIn(f'--v2-archive: the default set source on mechanics revision {REV} is unsupported', str(caught.exception))
+        self.assertIsNone(args.set_source)
+        self.assertIsNone(getattr(args, 'mechanics_revision', None))
+
+    def test_the_revision_travels_to_workers_requests_records_and_its_own_cache(self):
+        S = self.S
+        argv = ['--showdown-root', '/sd', '--node-binary', '/node', '--metadata', '/m.json', '--expected-metadata-sha256', 'a' * 64,
+                '--vocabulary', '/v.json', '--expected-vocabulary-sha256', 'b' * 64, '--port', '1', '--warmup-requests', '/w.jsonl']
+        payloads = []
+        for mechanics in (None, REV):
+            args = S.parser().parse_args(argv)
+            args.prepare_workers, args.prepare_cpus, args.compilation_cache = 2, None, None
+            args.set_source, args.set_source_root, args.mechanics_revision = DEC, '/dec', mechanics
+            class Pool:
+                def __init__(self, *a, **kw):payloads.append(a[1])
+                def start(self, wait):return self
+            with mock.patch('gpu_engine.prepare_pool.PreparePool', Pool), \
+                    mock.patch.object(S, 'warm_in_requests', return_value=()):
+                S.make_pool(args)
+        self.assertNotIn('mechanics_revision', payloads[0])
+        self.assertEqual([k for k in payloads[1] if k not in S.MECHANICS_ARGUMENTS], list(payloads[0]))
+        self.assertEqual(payloads[1].get('mechanics_revision'), REV)
+        self.assertEqual(S.set_source_record(NS(set_source=DEC, mechanics_revision=REV)), dict(set_source=MECHANICS_IDENTITY))
+        self.assertEqual(S.set_source_record(NS(set_source=DEC, mechanics_revision=None)), dict(set_source=IDENTITY))
+        sub = f'set-source-{DEC}-{RECORD.sha256[:16]}'
+        self.assertEqual(S.compilation_cache_dir(NS(compilation_cache='/c', search_tables='pinned', set_source=DEC,
+                                                    mechanics_revision=REV)), f'/c/{sub}-mechanics-{REV}')
+        self.assertEqual(S.compilation_cache_dir(NS(compilation_cache='/c', search_tables='pinned', set_source=DEC)), f'/c/{sub}')
+        rows = [dict(battle_id='b', owner='p1', stream_id=1, decision_index=0, generation=1, prefix_sha256='x', lines=['|request|{}'],
+                     own_request_line='|request|{}')]
+        with mock.patch.object(S, 'read_requests', return_value=rows), mock.patch.object(S, 'read_warm_in', return_value=()):
+            self.assertEqual(S.warm_in_requests(NS(warmup_requests='w', search_tables='pinned', set_source=DEC,
+                                                   mechanics_revision=REV))[0][0]['set_source'], MECHANICS_IDENTITY)
+        for label, call in (('the record', lambda: S.set_source_record(NS(set_source=None, mechanics_revision=REV))),
+                            ('the cache', lambda: S.compilation_cache_dir(NS(compilation_cache='/c', search_tables='pinned',
+                                                                             set_source=None, mechanics_revision=REV)))):
+            with self.subTest(default_on_declared=label), self.assertRaises(ValueError) as caught:
+                call()
+                raise _past(label)
+            self.assertIn(f'the default set source on mechanics revision {REV} is unsupported', str(caught.exception))
+
+    def test_build_constructor_names_the_revision_only_when_declared(self):
+        S = self.S
+        from gpu_engine import phase_d_protocol_constructor as C
+        seen = []
+        args = NS(rung='DN2W8', seed=1, saved_root_admission=True, set_source=DEC)
+        with mock.patch.object(C, 'load_inputs_separated', return_value=('cat', 'src', 'src', 'meta', 'cfg')), \
+                mock.patch.object(C, 'ProtocolConstructor', side_effect=lambda **kw: seen.append(kw)):
+            S.build_constructor(args)
+            S.build_constructor(NS(vars(args), mechanics_revision=REV))
+        self.assertNotIn('mechanics_revision', seen[0])
+        self.assertEqual(seen[1].get('mechanics_revision'), REV)
+        self.assertEqual({k: v for k, v in seen[1].items() if k != 'mechanics_revision'}, seen[0])
 
 
 @unittest.skipUnless(ROOT and NEW_ROOT, 'needs built checkouts of both pins (and POKEZERO_SEARCH_TABLES_ROOT_24C80EEF)')

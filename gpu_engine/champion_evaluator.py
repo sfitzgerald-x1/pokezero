@@ -292,17 +292,21 @@ class V2ArchiveEvaluator:
 
 
 def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False, expected_set_source=None):
+            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False, expected_set_source=None,
+            expected_mechanics_revision=None):
     """v5_model.load of a committed V2 actor archive (every binding explicit) as a V2ArchiveEvaluator. v5_model.load also checks
     the archive's own declarations for internal consistency (the law key with its hash, the calculator's layer against its
     tables) and refuses an archive whose declared set source is not `expected_set_source` (the server's home; None: the
-    default), naming both; what the server serves is check_v2_declarations'."""
+    default), naming both, and likewise one whose declared mechanics revision is not `expected_mechanics_revision` (None: the
+    champion's; passed to the loader only when declared, so an undeclared call is exactly as before); what the server serves
+    is check_v2_declarations'."""
     if precision not in PRECISIONS.values():raise ValueError(f'V2 evaluator precision in {tuple(PRECISIONS.values())} required')
     from . import v5_model
     params, config, meta = v5_model.load(path, expected_archive_sha256=expected_archive_sha256,
         expected_checkpoint_sha256=expected_checkpoint_sha256, expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True,
-        **({} if expected_set_source is None else dict(expected_set_source=expected_set_source)))
+        **({} if expected_set_source is None else dict(expected_set_source=expected_set_source)),
+        **({} if expected_mechanics_revision is None else dict(expected_mechanics_revision=expected_mechanics_revision)))
     return V2ArchiveEvaluator(params, config, meta, precision, search_calc13=search_calc13)
 
 
@@ -311,14 +315,15 @@ def check_v2_binding(evaluator, catalog):
     home (the declared set source whose lineage has the catalog source's hash; None: the default), by name; then the
     routing contract of the archive's own set source (ActorContract.for_set_source: the champion's for the default) for the
     category vocabulary (sha256 and the archive's size) and feature masks, and the archive's own self_moves declaration
-    equal to the catalog's. ValueError otherwise."""
-    from pokezero import set_source as declared_source
+    equal to the catalog's. The archive's declared mechanics revision joins that contract (for_set_source(set source,
+    revision)): the default set source on a declared revision is refused by name. ValueError otherwise."""
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
     from pokezero.live_protocol_actor import ActorContract, _mask_values, _vocab_sha
     from pokezero.checkpoint_self_moves import archive_self_moves
     archived = declared_source.read_declaration(evaluator.meta, context='V2 archive')[0]
     declared_source.require_equal(archived, declared_source.name_of_source_hash(getattr(getattr(catalog, 'source', None), 'source_hash', None)),
         context='the V2 archive against the search encoder catalog\'s home set source')
-    contract = ActorContract.for_set_source(archived)
+    contract = ActorContract.for_set_source(archived, declared_mechanics.read_declaration(evaluator.meta, context='V2 archive'))
     if _vocab_sha(catalog.vocabulary) != contract.category_vocab_sha256 or catalog.vocabulary.size != evaluator.config.category_vocab_size:
         raise ValueError('the search encoder catalog\'s category vocabulary is not the V2 archive\'s (sha256 or size)')
     if _mask_values(catalog.masks) != contract.feature_masks:
@@ -483,10 +488,16 @@ def load_v2_from_arguments(args, catalog):
     # The server's home set source (args.set_source: the archive's declaration, read before the constructor was built;
     # None: the default, every call below exactly as before).
     home = getattr(args, 'set_source', None)
+    # Its declared mechanics revision (args.mechanics_revision, the archive's, read with the home; None: the champion's, the
+    # loader called exactly as before). The default set source on a declared revision is refused by name before any load.
+    from pokezero import mechanics_revision as declared_mechanics
+    mechanics = declared_mechanics.check(getattr(args, 'mechanics_revision', None), context='V2 archive server')
+    declared_mechanics.require_supported(home, mechanics, context='V2 archive server')
     evaluator = load_v2(args.v2_archive, expected_archive_sha256=args.v2_archive_sha256, expected_checkpoint_sha256=args.v2_checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(catalog.vocabulary),
         expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'],
-        search_calc13=getattr(args, 'v2_search_calc13', False), **({} if home is None else dict(expected_set_source=home)))
+        search_calc13=getattr(args, 'v2_search_calc13', False), **({} if home is None else dict(expected_set_source=home)),
+        **({} if mechanics is None else dict(expected_mechanics_revision=mechanics)))
     check_v2_declarations(evaluator, catalog, set_posterior_law=getattr(args, 'set_posterior_law', None), k1=k1,
         **({} if home is None else dict(set_source=home)))
     check_v2_self_moves(evaluator, catalog, bool(getattr(args, 'self_moves', False)))

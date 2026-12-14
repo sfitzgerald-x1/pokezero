@@ -31,7 +31,10 @@ lineage's digests; home_of also recomputes the source's binding from its content
 default source, the known non-default hashes are every registered pin's but the home's (known_non_default), the genuine
 encoder is the home's (its source hash and variant-row digest taken from the lineage record), and the home's K1 prior and
 team model (search_tables.world_tables of the home pin) replace the module defaults (phase_d_protocol_world). A request
-to a declared home names it exactly (home_problem: HOME_KEY with home_identity); a default server's requests are unchanged.
+to a declared home names it exactly (home_problem: HOME_KEY with home_identity, plus the server's mechanics revision only
+when the served archive declares one, pokezero.mechanics_revision); a default server's requests are unchanged. HomePin's
+methods call the module's validation (and each other) by name, never through ``self``, and no digest of a home record or
+source is memoised by object identity: each is recomputed from the content at every use.
 
 Threat model. These checks protect against accidental misuse through the public constructors and entry points with
 honestly constructed objects. Deliberate in-process forgery is out of scope, not fixed: rewriting fields of verified
@@ -132,7 +135,32 @@ class HomePin(NamedTuple):
     def identity(self):
         """The compact identity a declared home's requests, responses and READY carry: {name, sha256 (lineage digest)}, read
         from the lineage registry after the record itself is re-validated in full (_verified_home; PinRefusal otherwise)."""
-        return home_identity(_verified_home(self).name)
+        return home_identity(tuple.__getitem__(_verified_home(self), 0))
+
+    # Rule 9b: no method reaches another through ``self`` (a subclass or a foreign receiver could answer instead); each
+    # calls the module's validation, or HomePin's own implementation, by name. Equality and hashing validate first (rule 9;
+    # set_source.SetSourceLineage is the precedent): both operands must be home records every reader may read (_home_ok,
+    # in full). A malformed record, or another tuple-derived value (a plain tuple of the fields included), REFUSES
+    # (PinRefusal); a value that is not tuple-derived compares unequal. A malformed record therefore never equals, hashes
+    # like, or finds the dictionary entry of a good one.
+    def __eq__(self, other):
+        _verified_home(self)
+        if type(other) is not HomePin:
+            if any(base is tuple for base in type(other).__mro__):
+                raise PinRefusal(_HOME_COMPARE_REFUSAL)
+            return False
+        _verified_home(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not HomePin.__eq__(self, other)
+
+    def __hash__(self):
+        # The digest and name fields only (the K1 prior is a read-only mapping, which has no hash): records equal field by
+        # field have equal digests and names, and a verified record's prior and original hash to its recorded digests.
+        record = _verified_home(self)
+        return hash(tuple(tuple.__getitem__(record, index) for index, field in enumerate(HomePin._fields)
+                          if field not in ('k1_prior', 'original', 'seal')))
 
 
 # A home record's digest fields and the exact length of each (lowercase hexadecimal); its other str fields are the name
@@ -140,6 +168,7 @@ class HomePin(NamedTuple):
 _HOME_HEX = MappingProxyType({'sha256': 64, 'lineage_sha256': 64, 'source_hash': 16, 'source_rows_sha256': 64,
                               'k1_prior_sha256': 64, 'team_model_sha256': 64})
 _HOME_RECORD_REFUSAL = 'UNVERIFIED_HOME_SET_SOURCE: not an intact home record of its declared set source'
+_HOME_COMPARE_REFUSAL = 'UNVERIFIED_HOME_SET_SOURCE: a home record is compared only with a home record'
 
 
 def _hex(value, length):
@@ -220,32 +249,25 @@ def _home_descriptor_ok(home):
             and type(home.k1_prior) is MappingProxyType)
 
 
-_HOME_PRIORS = {}   # id(prior) -> (prior, its LAW.prior_sha256): each sealed prior's digest computed once, the object held
+# No digest below is memoised by object identity: a held object's nested content can change in place (a read-only view of
+# a dict its caller still holds, a source whose attributes are reassigned), so every digest is recomputed from the content
+# at every use.
 
 
 def _prior_digest(prior):
+    """The K1 prior digest (set_posterior_law.prior_sha256) of a home's prior, recomputed from its content at every use."""
     from pokezero import set_posterior_law as LAW
-    held = _HOME_PRIORS.get(id(prior))
-    if held is None or held[0] is not prior:
-        held = _HOME_PRIORS[id(prior)] = (prior, LAW.prior_sha256(prior))
-    return held[1]
-
-
-_HOME_ORIGINALS = {}   # id(original) -> (original, its recomputed payload digest or None): once per object, the object held
+    return LAW.prior_sha256(prior)
 
 
 def _original_digest(original):
     """The payload digest (set_source.source_payload_sha256) of a sealed home's frozen source, recomputed from its content
-    once per object (the object is held; compile_source's copy is deeply frozen); None when its content cannot be read."""
-    held = _HOME_ORIGINALS.get(id(original))
-    if held is None or held[0] is not original:
-        from pokezero import set_source as declared
-        try:
-            digest = declared.source_payload_sha256(original)
-        except Exception:   # noqa: BLE001 - content that cannot be read is refused by the caller (no digest)
-            digest = None
-        held = _HOME_ORIGINALS[id(original)] = (original, digest)
-    return held[1]
+    at every use; None when its content cannot be read."""
+    from pokezero import set_source as declared
+    try:
+        return declared.source_payload_sha256(original)
+    except Exception:   # noqa: BLE001 - content that cannot be read is refused by the caller (no digest)
+        return None
 
 
 def _home_ok(home):
@@ -267,26 +289,18 @@ def _verified_home(home):
     return home
 
 
-_HOME_BINDINGS = {}   # (id(source), pin, lineage digest) -> (source, its recomputed binding or None), the source held
-
-
 def _binding_digest(source, home):
     """The binding compile_source records for a declared home's own source, recomputed from the source's content (its
-    engine namespaces, source hash and variant-row digest) and the home's verified name and lineage digest, once per source
-    object (held); None when the source's content cannot be read."""
-    key = (id(source), home.name, home.lineage_sha256)
-    held = _HOME_BINDINGS.get(key)
-    if held is None or held[0] is not source:
-        from .device_public_worlds import SCHEMA
-        try:
-            namespaces = {name: list(values) for name, values in source.vocabulary.items()}
-            document = (SCHEMA, source.source_hash, source.source_rows_sha256, namespaces,
-                        ('set_source', home.name, home.lineage_sha256))
-            digest = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-        except Exception:   # noqa: BLE001 - content that cannot be read is refused by the caller (no digest)
-            digest = None
-        held = _HOME_BINDINGS[key] = (source, digest)
-    return held[1]
+    engine namespaces, source hash and variant-row digest) and the home's verified name and lineage digest at every use
+    (never memoised: the source's namespaces can change in place); None when the source's content cannot be read."""
+    from .device_public_worlds import SCHEMA
+    try:
+        namespaces = {name: list(values) for name, values in source.vocabulary.items()}
+        document = (SCHEMA, source.source_hash, source.source_rows_sha256, namespaces,
+                    ('set_source', home.name, home.lineage_sha256))
+        return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    except Exception:   # noqa: BLE001 - content that cannot be read is refused by the caller (no digest)
+        return None
 
 
 def home_of(source):
@@ -589,19 +603,43 @@ def request_problem(request, source):
     return None
 
 
-def home_field(home):
-    """The request field a client of a server whose home is `home` sends: {} for the default home."""
-    return {} if home is None else {HOME_KEY: home_identity(home)}
-
-
-def home_problem(request, home):
-    """Why `request` may not be served by a server whose root encoder is built on `home` (None: the default), or None. A
-    declared home serves only requests naming it exactly (home_identity, from the lineage registry). The default home is
-    never asked: its servers keep their historical request contract (the key is unexpected there)."""
+def _served_home(home, mechanics_revision):
+    """The home object a server whose root encoder is built on `home` under `mechanics_revision` (pokezero
+    .mechanics_revision; None: the champion's) carries: None for the default home; else home_identity(home), plus the
+    mechanics revision only when declared, so an undeclared server's object is exactly as before. The default set source
+    on a declared mechanics revision is refused by name (mechanics_revision.require_supported) before anything is read."""
+    from pokezero import mechanics_revision as declared_mechanics
+    mechanics = declared_mechanics.check(mechanics_revision, context='search server home')
+    declared_mechanics.require_supported(home, mechanics, context='search server home')
     if home is None:
         return None
+    identity = home_identity(home)
+    if mechanics is not None:
+        identity[declared_mechanics.KEY] = mechanics
+    return identity
+
+
+def home_field(home, mechanics_revision=None):
+    """The request field a client of a server whose home is `home` (under `mechanics_revision`, None: the champion's)
+    sends: {} for the default home; the mechanics revision joins the home object only when declared."""
+    served = _served_home(home, mechanics_revision)
+    return {} if served is None else {HOME_KEY: served}
+
+
+def home_problem(request, home, mechanics_revision=None):
+    """Why `request` may not be served by a server whose root encoder is built on `home` (None: the default) under
+    `mechanics_revision` (None: the champion's), or None. A declared home serves only requests naming it exactly
+    (home_identity, from the lineage registry, and the declared mechanics revision, when there is one). The default home
+    is never asked: its servers keep their historical request contract (the key is unexpected there)."""
+    served = _served_home(home, mechanics_revision)
+    if served is None:
+        return None
     sent = request.get(HOME_KEY, _ABSENT) if isinstance(request, dict) else _ABSENT
-    if sent != home_identity(home):
-        return (f'SET_SOURCE_REQUIRED: this server\'s root encoder is built on set source {home}; a request must name it '
+    if sent != served:
+        from pokezero import mechanics_revision as declared_mechanics
+        return (f'SET_SOURCE_REQUIRED: this server\'s root encoder is built on set source {home} (mechanics revision '
+                f'{declared_mechanics.describe(mechanics_revision)}); a request must name both exactly'
+                if mechanics_revision is not None else
+                f'SET_SOURCE_REQUIRED: this server\'s root encoder is built on set source {home}; a request must name it '
                 'exactly')
     return None
