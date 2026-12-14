@@ -448,12 +448,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         &&group.every(x=>battle.findEventHandlers(x,eachEventId).every(h=>
           singles(battle)&&active(battle,x)&&(
             (eachEventId==='Update'&&ownUpdate(h,x))||
-            // Gen3 weather chip reaches both actives before faintMessages.
-            // Only the field's own sand/hail handler is covered; any other
-            // Weather handler must acquire its own commutation proof.
+            // Gen3 Weather/WeatherChange: field sand/hail chip before faintMessages; Forecast re-formes only its own holder.
             (eachEventId==='Weather'&&['sandstorm','hail'].includes(h.effect?.id)
-              &&h.effectHolder===battle.field&&originalCallback(h,'Weather')))))){
-        audit({kind:'INERT_EACH_EVENT_TIE',nonce:c?.nonce,phase:c?'turn':'initial',own_holder:eachEventId==='Update',event:eachEventId,sides:group.map(x=>x.side.n)});return;
+              &&h.effectHolder===battle.field&&originalCallback(h,'Weather'))||
+            (eachEventId==='WeatherChange'&&h.effect?.effectType==='Ability'&&h.effect.id==='forecast'
+              &&h.effectHolder===x&&originalCallback(h,'WeatherChange')))))){
+        audit({kind:'INERT_EACH_EVENT_TIE',nonce:c?.nonce,phase:c?'turn':'initial',own_holder:eachEventId==='Update'||eachEventId==='WeatherChange',event:eachEventId,sides:group.map(x=>x.side.n)});return;
       }
       // December's unified runSwitch sorts allActive to set battle.speedOrder before fieldEvent('SwitchIn').
       if(fromRunSwitch&&singles(battle)&&!eachEventId&&!fieldEventId&&!runEventId
