@@ -40,6 +40,20 @@ class ValidityTests(unittest.TestCase):
         self.assertEqual(results['effect_probes/a']['failures'][0]['scope'], 'registered set')
         self.assertEqual(results['effect_probes/b']['failures'][0]['scope'], 'witness')
 
+    def test_declared_universe_witnesses_use_their_own_universe(self):
+        universe = dict(schema='pokezero.a2.belief_universe.v1', scenarios=['law3'],
+                        species={'absol': [dict(ability='Pressure')], 'kangaskhan': [dict(ability='Early Bird')]})
+        witnesses = {'a2_witnesses/law3': team(('Absol', 'Super Luck')),       # authored set differs; the universe rules
+                     'effect_probes/a': team(('Absol', 'Pressure'))}
+        results = V.check(witnesses, BOUND, pressure_species, dict(u=universe))
+        self.assertEqual(results['a2_witnesses/law3']['status'], 'PASS')
+        self.assertEqual(results['effect_probes/a']['status'], 'PASS')      # not pooled with the declared one
+        universe['species']['absol'] = [dict(ability='Super Luck')]
+        self.assertEqual(V.check(witnesses, BOUND, pressure_species, dict(u=universe))['a2_witnesses/law3']['failures'][0]['scope'],
+                         'declared universe u')
+        with self.assertRaises(ValueError):
+            V.check(witnesses, BOUND, pressure_species, dict(u=universe, v=universe))
+
     def test_evaluator_gate_and_bound_type(self):
         doc = V.document({'effect_probes/a': team(('Absol', 'Pressure'))}, BOUND, pressure_species, source_hash='0' * 16, head='h')
         self.assertTrue(V.refuse_unless_pass(doc, 'effect_probes/a'))
