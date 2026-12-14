@@ -678,11 +678,6 @@ class PublicBattleMaterializationState:
 class LocalShowdownEnv:
     """Synchronous `PokeZeroEnv` backed by a one-battle Node BattleStream bridge."""
 
-
-    # Set only by live_protocol_actor.PythonReferenceBackend: this env's observations are a comparison's reference
-    # view under a declared law, never an actor's input (showdown.PythonLawNotThreaded).
-    _law_reference_only = False
-
     def __init__(self, config: LocalShowdownConfig | None = None) -> None:
         # An explicit None test: a config that is falsy is still the caller's config (a declared one is then checked
         # by name below), never silently replaced by a default.
@@ -1127,8 +1122,6 @@ class LocalShowdownEnv:
                 spec=self.config.observation_spec,
                 dex=self._mechanics_dex(root),
                 feature_masks=self.config.feature_masks,
-                # True only on a reference-only backend's env (live_protocol_actor.PythonReferenceBackend).
-                law_reference_only=self._law_reference_only,
             )
         finally:
             if encoding_started_at is not None:
