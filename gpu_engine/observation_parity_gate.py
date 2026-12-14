@@ -154,7 +154,8 @@ class Readers(NamedTuple):
 
 NODE_VERSION = 'v22.22.2'
 # The registered Node binary sha256 per architecture (filled at registration; None: version checked, sha recorded).
-REGISTERED_NODE_SHA256 = {'x86_64': None, 'aarch64': None}
+REGISTERED_NODE_SHA256 = {'x86-64': None, 'arm64': None}
+ARCH_NAMES = {'x86_64': 'x86-64', 'amd64': 'x86-64', 'aarch64': 'arm64', 'arm64': 'arm64'}
 
 
 def check_node_identity(node):
@@ -167,7 +168,7 @@ def check_node_identity(node):
         raise SystemExit(f'REFUSE_NODE_IDENTITY: --node must be an absolute path to the binary, not {node!r}')
     version = subprocess.run([str(path), '--version'], capture_output=True, text=True, timeout=60).stdout.strip()
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    arch = platform.machine()
+    arch = ARCH_NAMES.get(platform.machine(), platform.machine())
     registered = REGISTERED_NODE_SHA256.get(arch)
     if version != NODE_VERSION or (registered is not None and sha != registered):
         raise SystemExit(f'REFUSE_NODE_IDENTITY: {path} is {version} sha256 {sha} on {arch}; required {NODE_VERSION}'
@@ -2400,6 +2401,7 @@ def main(argv=None):
             mechanics_root=str(a.showdown_root), tree=a.tree,
             real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
+            arch=node_identity['arch'],
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
