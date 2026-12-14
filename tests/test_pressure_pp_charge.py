@@ -276,11 +276,19 @@ class NeverPressuredSetMatchesThePoolTest(unittest.TestCase):
         self.assertEqual(unresolved, [], "pool moves with no resolvable target")
 
         derived = {m for m in pool if effective_target(m) in ("self", "allyTeam")} | {"curse"}
+        # The silent-loss direction: every never-pressured move the pool implies must be in the hardcoded set.
         self.assertEqual(
-            derived,
-            set(_NEVER_PRESSURED_POOL_MOVES),
-            "the pool no longer implies the hardcoded never-pressured set; a move added to it "
-            "loses its Pressure double SILENTLY",
+            derived - set(_NEVER_PRESSURED_POOL_MOVES),
+            set(),
+            "the pool implies a never-pressured move the hardcoded set lacks; it would lose its Pressure double SILENTLY",
+        )
+        # The set may keep moves of another pool (the April and December random-battle pools differ: Tail Glow is in
+        # the April pool only), but never one that some move layer targets at a foe.
+        extra = set(_NEVER_PRESSURED_POOL_MOVES) - derived - {"curse"}
+        self.assertEqual(
+            sorted(m for m in extra if effective_target(m) not in ("self", "allyTeam")),
+            [],
+            "a hardcoded never-pressured move outside this pool is not self- or allyTeam-targeted here",
         )
 
     def test_every_pool_curse_carrier_is_still_non_ghost(self) -> None:
