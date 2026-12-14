@@ -139,11 +139,15 @@ class SetVersion(NamedTuple):
     payload_sha256: str
 
     def identity(self) -> dict[str, Any]:
+        """Every field by name; the entry is validated first (``_validate_version``), so an over-long, shortened or
+        wrong-typed instance is refused rather than summarised."""
+        _validate_version(self)
         return {field: getattr(self, field) for field in FIELDS}
 
     @property
     def sha256(self) -> str:
-        return _sha(self.identity())
+        _validate_version(self)
+        return _sha({field: getattr(self, field) for field in FIELDS})
 
 
 def _validate_version(v: Any) -> None:
@@ -281,6 +285,7 @@ class ListedSet(NamedTuple):
 
     @property
     def key(self) -> str:
+        check_listed_set(self)
         return set_key(self.species, self.level, self.moves, self.ability, self.item)
 
 
@@ -301,8 +306,14 @@ def check_listed_set(s: Any) -> Any:
 
 
 def check_set_list(result: Any) -> Any:
-    """A built set list: exact type, exact length, its entry (``_validate_version``), each table an exact read-only
-    mapping, every listed set (``check_listed_set``), and the source (None or exactly a randbat source). Returns it."""
+    """A built set list, in the checklist's order: exact type, exact length, its entry (``_validate_version``), each table
+    an exact read-only mapping, the source (None or exactly a randbat source); then the contents: every mapping non-empty
+    and keyed by exact str; the sets' rows non-empty tuples of checked listed sets (``check_listed_set``) under their own
+    species key; the weights and the prior keyed exactly like the sets, with one column and one probability per listed set;
+    for a port list, the sets exactly the source's species and row counts; and finally the computed row census, the
+    team-context counts and the prior against the entry's ``rows_sha256``, ``contexts_sha256`` and ``prior_sha256``.
+    Returns it."""
+    from .generator_weights import SpeciesWeights
     from .randbat import Gen3RandbatSource
     _require(type(result) is SetList, 'a set list is a SetList')
     _require(tuple.__len__(result) == len(SET_LIST_FIELDS), f'a set list has exactly {len(SET_LIST_FIELDS)} fields')
@@ -311,11 +322,57 @@ def check_set_list(result: Any) -> Any:
         _require(type(getattr(result, field)) is MappingProxyType, f'set list {field}: a read-only mapping is required')
     _require(result.source is None or type(result.source) is Gen3RandbatSource,
              'set list source: None or a randbat source is required')
-    for rows in result.sets.values():
-        _require(type(rows) is tuple, 'set list sets: each species a tuple of listed sets')
+    for field in ('sets', 'weights', 'prior', 'contexts'):
+        table = getattr(result, field)
+        _require(len(table) > 0, f'set list {field}: a non-empty mapping is required')
+        _require(all(type(key) is str for key in table), f'set list {field}: keys are exact str')
+    for key, rows in result.sets.items():
+        _require(type(rows) is tuple and len(rows) > 0, 'set list sets: each species a non-empty tuple of listed sets')
         for row in rows:
             check_listed_set(row)
+            _require(row.species == key, f'set list sets: a listed set of {row.species!r} under the key {key!r}')
+    species = list(result.sets)
+    for field in ('weights', 'prior'):
+        _require(list(getattr(result, field)) == species, f'set list {field}: keyed exactly like the sets, in order')
+    for key in species:
+        weights, prior, count = result.weights[key], result.prior[key], len(result.sets[key])
+        _require(type(weights) is SpeciesWeights and type(weights.variant_ids) is tuple and len(weights.variant_ids) == count,
+                 'set list weights: each species a SpeciesWeights with one column per listed set')
+        _require(type(prior) is tuple and len(prior) == count and all(type(p) is Fraction for p in prior),
+                 'set list prior: each species one Fraction per listed set')
+    if result.source is not None:
+        _require(list(result.sets.items()) == list(_port_sets(result.source).items()),
+                 'set list sets: not exactly the source\'s species and rows, in order')
+    _require(_raw_census(result)['source_rows_sha256'] == result.version.rows_sha256, 'the row census is not the version\'s')
+    _require(contexts_sha256(_thawed(result.contexts)) == result.version.contexts_sha256,
+             'set list contexts: not the version\'s team-context counts')
+    _require(hashlib.sha256(prior_bytes(result.prior)).hexdigest() == result.version.prior_sha256,
+             'set list prior: not the version\'s prior')
     return result
+
+
+def _thawed(value: Any) -> Any:
+    """A plain copy of a read-only value (mappings to dicts, tuples to lists), for hashing as the original JSON."""
+    if isinstance(value, Mapping):
+        return {key: _thawed(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thawed(item) for item in value]
+    return value
+
+
+def _port_sets(source: Any) -> Any:
+    """The listed sets of a port source: per species in source order, each variant as species key, level, sorted move ids,
+    ability id and item id."""
+    return MappingProxyType({key: tuple(ListedSet(key, v.level, tuple(sorted(_id(m) for m in v.moves)), _id(v.ability),
+                                                  _id(v.item)) for v in universe.variants)
+                             for key, universe in source.universes.items()})
+
+
+def _raw_census(result: Any) -> dict[str, Any]:
+    if result.source is not None:
+        from .v5_contract import source_variant_census
+        return source_variant_census(result.source)
+    return _enumeration_census(result.version, result.sets)
 
 
 class SetList(NamedTuple):
@@ -333,12 +390,9 @@ class SetList(NamedTuple):
     def census(self) -> dict[str, Any]:
         """The row census. For ``port`` it is ``v5_contract.source_variant_census`` of the source, unchanged; for an
         enumeration the same fields, bound to the enumeration's ordered set keys. The set list is checked first
-        (``check_set_list``)."""
+        (``check_set_list``, which also holds the computed row census to the entry's ``rows_sha256``)."""
         check_set_list(self)
-        if self.source is not None:
-            from .v5_contract import source_variant_census
-            return source_variant_census(self.source)
-        return _enumeration_census(self.version, self.sets)
+        return _raw_census(self)
 
 
 def _enumeration_census(version: SetVersion, sets: Mapping[str, tuple[ListedSet, ...]]) -> dict[str, Any]:
@@ -412,11 +466,9 @@ def _port_set_list(version: SetVersion, showdown_root: Any) -> SetList:
         prior = k1_prior(source, table=table, contexts=counts, expected_sha256=version.prior_sha256)
     except ValueError as error:
         raise SetVersionError(f'the prior is not the version\'s ({error})') from None
-    sets = MappingProxyType({key: tuple(ListedSet(key, v.level, tuple(sorted(_id(m) for m in v.moves)), _id(v.ability),
-                                                  _id(v.item)) for v in universe.variants)
-                             for key, universe in source.universes.items()})
+    sets = _port_sets(source)
     result = SetList(version, sets, table.species, MappingProxyType(prior), _frozen(counts), source)
-    _require(result.census()['source_rows_sha256'] == version.rows_sha256, 'the row census is not the version\'s')
+    check_set_list(result)   # every table and its contents, and the row census against the entry
     return result
 
 
@@ -555,7 +607,7 @@ def _enumeration_set_list(version: SetVersion, payload: Mapping[str, Any], conte
     prior = _k1(weights, contexts, version.prior_sha256)
     _require(all(p > 0 for row in prior.values() for p in row), 'a generated set has no prior weight')
     result = SetList(version, sets, weights, MappingProxyType(prior), _frozen(contexts))
-    _require(result.census()['source_rows_sha256'] == version.rows_sha256, 'the row census is not the version\'s')
+    check_set_list(result)   # every table and its contents, and the row census against the entry
     return result
 
 

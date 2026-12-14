@@ -21,7 +21,12 @@ of entries built by `set_version_registry`. `registry_version` validates the reg
 read, in this order: the exact type (a subclass is refused), the exact length before any field is read (an over-long or
 shortened instance is refused), the exact primitive type of every field (`index` an `int`, not a `bool`; every other
 field a `str`, not a str-like), then the values. A listed set and a built set list are checked the same way
-(`check_listed_set`, `check_set_list`), and a set list's census checks it first. Each entry records:
+(`check_listed_set`, `check_set_list`). Every public method and property of the three record types (`identity`,
+`sha256`, `key`, `census`) validates its own record first. A set list's contents are checked too: every table a
+non-empty read-only mapping keyed by exact `str` species; each species' rows a non-empty tuple of checked listed sets
+under their own key; the weights and the prior keyed exactly like the sets, with one column and one probability per
+listed set; a port list's rows exactly its source's variants; and the computed row census, the team-context counts and
+the prior held to the entry's hashes. Each entry records:
 
 - the commit and its executed generator build (`search_tables.executed_digest`);
 - the upstream `sets.json` hash;

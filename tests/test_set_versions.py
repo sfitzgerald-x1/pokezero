@@ -26,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 from types import MappingProxyType, SimpleNamespace as NS
 import unittest
@@ -458,9 +459,44 @@ class ValidatorChecklistTests(unittest.TestCase):
                  (built._replace(contexts=dict(built.contexts)), 'set list contexts: a read-only mapping'),
                  (built._replace(source=NS(metadata=None)), 'set list source: None or a randbat source'),
                  (built._replace(version=built.version._replace(origin='latest')), 'unknown set-list origin'),
-                 (built._replace(sets=MappingProxyType({'x': [V.ListedSet(*LISTED_SET_VALUES)]})), 'each species a tuple of listed sets'),
+                 (built._replace(sets=MappingProxyType({'x': [V.ListedSet(*LISTED_SET_VALUES)]})), 'each species a non-empty tuple of listed sets'),
                  (built._replace(sets=MappingProxyType({'x': (V.ListedSet(*LISTED_SET_VALUES[:1], True, *LISTED_SET_VALUES[2:]),)})),
                   'listed set level: an exact int'))
+        for value, message in cases:
+            with self.subTest(message=message):
+                self.refused(lambda: V.check_set_list(value), message)
+
+    def test_each_content_check_refuses_with_its_own_message(self):
+        """Each check on a set list's mapping contents and digests, with a case only that check's message names."""
+        from pokezero.generator_weights import SpeciesWeights
+        built = self.built
+        first, second = list(built.sets)[:2]
+        class Key(str):
+            pass
+        def keyed(table, key, value=None, drop=False):
+            items = {k: v for k, v in table.items() if not (drop and k == key)}
+            if value is not None:
+                items[key] = value
+            return MappingProxyType(items)
+        rekeyed = {field: MappingProxyType({(Key(k) if k == first else k): v for k, v in getattr(built, field).items()})
+                   for field in ('sets', 'weights', 'prior')}
+        w = built.weights[first]
+        cases = [(built._replace(**{field: MappingProxyType({})}), f'set list {field}: a non-empty mapping')
+                 for field in ('sets', 'weights', 'prior', 'contexts')]
+        cases += [
+            (built._replace(**rekeyed), 'set list sets: keys are exact str'),
+            (built._replace(sets=keyed(built.sets, first, ())), 'set list sets: each species a non-empty tuple of listed sets'),
+            (built._replace(sets=keyed(built.sets, first, built.sets[second])), f'a listed set of {second!r} under the key {first!r}'),
+            (built._replace(weights=keyed(built.weights, first, drop=True)), 'set list weights: keyed exactly like the sets'),
+            (built._replace(prior=keyed(built.prior, first, drop=True)), 'set list prior: keyed exactly like the sets'),
+            (built._replace(weights=keyed(built.weights, first, SpeciesWeights(w.denominator, w.variant_ids[:-1], w.contexts))),
+             'set list weights: each species a SpeciesWeights with one column per listed set'),
+            (built._replace(prior=keyed(built.prior, first, built.prior[first][:-1])), 'set list prior: each species one Fraction per listed set'),
+            (built._replace(**{f: keyed(getattr(built, f), first, drop=True) for f in ('sets', 'weights', 'prior')}),
+             "the row census is not the version's"),
+            (built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': ()})), "set list contexts: not the version's team-context counts"),
+            (built._replace(prior=MappingProxyType({k: tuple(reversed(r)) for k, r in built.prior.items()})), "set list prior: not the version's prior"),
+        ]
         for value, message in cases:
             with self.subTest(message=message):
                 self.refused(lambda: V.check_set_list(value), message)
@@ -470,6 +506,191 @@ class ValidatorChecklistTests(unittest.TestCase):
         self.refused(lambda: self.built._replace(weights=dict(self.built.weights)).census(), 'set list weights: a read-only mapping')
 
 
+# The adversary test's exemptions: each public name of the module or of a record type that it does not feed malformed
+# records, with the reason. Anything public that is neither driven nor listed here fails the test.
+ADVERSARY_EXEMPT = {
+    'set_key': 'takes primitives (species, level, moves, ability, item); no record',
+    'prior_bytes': 'takes a prior mapping; no record',
+    'contexts_sha256': 'takes a team-context payload; no record',
+    'source_payload': "takes a randbat source (randbat's type, not a record of this module)",
+    'source_payload_sha256': "takes a randbat source (randbat's type, not a record of this module)",
+    'load_enumeration': 'takes a file path; no record',
+    'validate_enumeration': 'takes an enumeration payload; no record',
+    'SetVersionError': 'the exception type',
+    'SetVersion': "the record type: calling it is the raw named-tuple constructor, whose result every reader validates "
+                  "(set_version is the validating constructor, driven below)",
+    'ListedSet': 'the record type (raw named-tuple constructor); every reader validates its result',
+    'SetList': 'the record type (raw named-tuple constructor); every reader validates its result',
+}
+# Public attributes of the record types that are not methods of this module: the named tuple's field getters (raw
+# positional reads, the data every validator gates before use) and tuple's own sequence methods.
+RECORD_EXEMPT = {'count': "tuple's sequence method: counts equal elements; reads no identity",
+                 'index': "tuple's sequence method (and SetVersion's index field): a position or a raw field read"}
+
+
+class AdversaryTests(unittest.TestCase):
+    """One introspective adversary: every public callable of the module and every public method and property of the three
+    record types, fed every malformed generator for each record-typed argument (including self). Each call must raise
+    SetVersionError: never another exception and never a returned value. Exemptions only through ADVERSARY_EXEMPT and
+    RECORD_EXEMPT, each with its reason."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.payload, cls.contexts = fixture(), december_contexts()
+        cls.built = V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=cls.payload, contexts=cls.contexts)
+
+    # -------------------------------------------------------------- malformed generators (values written out here)
+    @staticmethod
+    def shapes(good, cls):
+        """Over-long (before and after its extra element is mutated), shortened, empty, subclass, plain tuple."""
+        extra = []
+        overlong = tuple.__new__(cls, (*good, extra))
+        yield 'over-long', overlong
+        extra.append('changed')
+        yield 'over-long, extra element mutated', overlong
+        yield 'shortened', tuple.__new__(cls, tuple(good)[:-1])
+        yield 'empty', tuple.__new__(cls, ())
+        yield 'subclass', type('Sub', (cls,), {})(*good)
+        yield 'plain tuple', tuple(good)
+
+    def entries(self):
+        from collections import UserString
+        good = V.SetVersion(**APRIL_VALUES)
+        yield from self.shapes(good, V.SetVersion)
+        for field, value in APRIL_VALUES.items():
+            yield f'{field} {"bool" if field == "index" else "str-like"}', good._replace(
+                **{field: True if field == 'index' else UserString(value)})
+        for changes in (dict(origin='latest'), dict(index=0), dict(name='Not An Id'), dict(prior_sha256='x'),
+                        dict(source_hash='a' * 64), dict(showdown_commit='f76228a1')):
+            yield f'_replace {changes}', good._replace(**changes)
+
+    def listed_sets(self):
+        from collections import UserString
+        good = V.ListedSet(*LISTED_SET_VALUES)
+        yield from self.shapes(good, V.ListedSet)
+        for field in ('species', 'ability', 'item'):
+            yield f'{field} str-like', good._replace(**{field: UserString(getattr(good, field))})
+        yield 'level bool', good._replace(level=True)
+        yield 'moves a list', good._replace(moves=list(good.moves))
+        yield 'a str-like move', good._replace(moves=(UserString(good.moves[0]),) + good.moves[1:])
+        yield '_replace level 0', good._replace(level=0)
+
+    def set_lists(self):
+        built = self.built
+        yield from self.shapes(built, V.SetList)
+        first = next(iter(built.sets))
+        for field in ('sets', 'weights', 'prior', 'contexts'):
+            table = dict(getattr(built, field))
+            key = next(iter(table))
+            yield f'{field} empty', built._replace(**{field: MappingProxyType({})})
+            yield f'{field} a non-str key', built._replace(**{field: MappingProxyType({1 if k == key else k: v for k, v in table.items()})})
+            yield f'{field} an entry removed', built._replace(**{field: MappingProxyType({k: v for k, v in table.items() if k != key})})
+            yield f'{field} a mutable dict', built._replace(**{field: table})
+        for field in ('sets', 'prior'):
+            yield f'{field} an empty row tuple', built._replace(**{field: MappingProxyType({**getattr(built, field), first: ()})})
+        others = list(built.sets)
+        yield 'sets: a species row under another key', built._replace(sets=MappingProxyType(
+            {**built.sets, others[0]: built.sets[others[1]]}))
+        yield 'every table with its first species removed', built._replace(**{
+            field: MappingProxyType({k: v for k, v in getattr(built, field).items() if k != first}) for field in ('sets', 'weights', 'prior')})
+        yield '_replace version substituted (the default entry)', built._replace(version=V.APRIL)
+        yield '_replace version invalid', built._replace(version=built.version._replace(origin='latest'))
+        yield '_replace source foreign', built._replace(source=NS(universes={}))
+        yield '_replace contexts substituted', built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': ()}))
+        yield '_replace prior reversed', built._replace(prior=MappingProxyType({k: tuple(reversed(r)) for k, r in built.prior.items()}))
+        for label, entry in self.entries():
+            yield f'version: {label}', built._replace(version=entry)
+        for label, row in self.listed_sets():
+            yield f'a listed set: {label}', built._replace(sets=MappingProxyType({**built.sets, first: (row,) + built.sets[first][1:]}))
+
+    def registries(self):
+        yield 'a list', [V.APRIL]
+        yield 'a tuple subclass', type('Registry', (tuple,), {})((V.APRIL,))
+        yield 'empty', ()
+        yield 'a plain tuple entry', (tuple(V.APRIL),)
+        yield 'a non-record entry', (None,)
+        for label, entry in self.entries():
+            yield f'entry: {label}', (entry,)
+
+    def port_registries(self):
+        """The registries above, and registries whose default entry is substituted: valid entries, refused where the
+        port compares them with its independently constructed expected value."""
+        yield from self.registries()
+        yield 'the default entry renamed (substituted)', (V.APRIL._replace(name='renamed'),)
+        yield 'the December entry at index 1 (substituted)', (DECEMBER_ENTRY._replace(index=1),)
+
+    def authoring_arguments(self):
+        from collections import UserString
+        for label, index, name in (('index bool', True, 'dec'), ('index 0', 0, 'dec'), ('name str-like', 2, UserString('dec')),
+                                   ('name not an id', 2, 'Not An Id')):
+            yield label, dict(index=index, name=name)
+
+    def field_sets(self):
+        from collections import UserString
+        for field, value in APRIL_VALUES.items():
+            yield f'{field} {"bool" if field == "index" else "str-like"}', dict(
+                APRIL_VALUES, **{field: True if field == 'index' else UserString(value)})
+        yield 'a field omitted', {k: v for k, v in APRIL_VALUES.items() if k != 'payload_sha256'}
+        yield 'an extra field', dict(APRIL_VALUES, extra='x')
+
+    # -------------------------------------------------------------- what each public callable is fed
+    def drivers(self):
+        payload, contexts = self.payload, self.contexts
+        def as_registry(f):
+            return lambda reg: f(reg)
+        return {
+            'set_version': (('fields', lambda x: V.set_version(**x)),),
+            'set_version_registry': (('registry', V.set_version_registry),),
+            'registry_version': (('registry', lambda x: V.registry_version(x, 1)),),
+            'registry_identity': (('registry', V.registry_identity),),
+            'registry_sha256': (('registry', V.registry_sha256),),
+            'build_set_list': (('port_registry', lambda x: V.build_set_list(x, 1, showdown_root='/nonexistent')),),
+            'check_listed_set': (('listed', V.check_listed_set),),
+            'check_set_list': (('setlist', V.check_set_list),),
+            'enumeration_version': (('authoring', lambda x: V.enumeration_version(x['index'], x['name'], payload, contexts)),),
+            'SetVersion.identity': (('entry', lambda x: V.SetVersion.identity(x)),),
+            'SetVersion.sha256': (('entry', lambda x: V.SetVersion.sha256.fget(x)),),
+            'ListedSet.key': (('listed', lambda x: V.ListedSet.key.fget(x)),),
+            'SetList.census': (('setlist', lambda x: V.SetList.census(x)),),
+        }
+
+    def test_every_public_callable_refuses_every_malformed_record(self):
+        drivers = self.drivers()
+        public = {name for name, value in vars(V).items()
+                  if not name.startswith('_') and callable(value) and getattr(value, '__module__', None) == V.__name__}
+        for cls in (V.SetVersion, V.ListedSet, V.SetList):
+            for name in dir(cls):
+                if not name.startswith('_') and name not in cls._fields and name not in RECORD_EXEMPT:
+                    public.add(f'{cls.__name__}.{name}')
+        unclassified = sorted(public - set(drivers) - set(ADVERSARY_EXEMPT))
+        self.assertEqual(unclassified, [], 'public callables neither driven nor exempted with a reason')
+        self.assertEqual(sorted(set(drivers) - public), [], 'drivers for names that are not public callables')
+        generators = dict(entry=self.entries, listed=self.listed_sets, setlist=self.set_lists, registry=self.registries,
+                          fields=self.field_sets, port_registry=self.port_registries, authoring=self.authoring_arguments)
+        failures, probes = [], 0
+        for name, feeds in sorted(drivers.items()):
+            for kind, call in feeds:
+                for label, value in generators[kind]():
+                    probes += 1
+                    try:
+                        returned = call(value)
+                    except V.SetVersionError as error:
+                        if type(error) is not V.SetVersionError:
+                            failures.append((name, label, f'raised a subclass {type(error).__name__}'))
+                    except Exception as error:   # noqa: BLE001 - any other exception is a failure of the module
+                        failures.append((name, label, f'raised {type(error).__name__}: {str(error)[:120]}'))
+                    else:
+                        failures.append((name, label, f'returned {type(returned).__name__}'))
+        # A named tuple is not a dataclass: dataclasses.replace refuses it before any record is made.
+        import dataclasses
+        for record in (V.APRIL, V.ListedSet(*LISTED_SET_VALUES), self.built):
+            with self.assertRaises(TypeError):
+                dataclasses.replace(record, source=None)
+        print('ADVERSARY ' + json.dumps(dict(callables=len(drivers), exempt=len(ADVERSARY_EXEMPT) + len(RECORD_EXEMPT), probes=probes,
+                                              failures=len(failures))), file=sys.stderr, flush=True)
+        self.assertEqual(failures, [], f'{len(failures)} of {probes} probes did not refuse with SetVersionError: {failures[:25]}')
+
+
 class PortRefusalTests(unittest.TestCase):
     """Each check of the port build refuses with its own message. The builders it calls are replaced by stand-ins, so
     no checkout is needed; the stand-ins pass every earlier check and fail only the one under test."""
@@ -477,16 +698,21 @@ class PortRefusalTests(unittest.TestCase):
     def build(self, *, source_hash=V.APRIL.source_hash, payload=V.APRIL.payload_sha256, provenance=V.APRIL.weights_sha256,
               contexts=None, prior=None, rows='0' * 64):
         from pokezero import generator_weights, set_posterior_tables, v5_contract
-        from pokezero.randbat import Gen3RandbatSource
-        source = Gen3RandbatSource(metadata=NS(source_hash=source_hash), universes={})   # a stand-in of the exact type
+        from pokezero.generator_weights import SpeciesWeights
+        from pokezero.randbat import Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant
+        variant = Gen3RandbatVariant('venusaur-1-variant-1', 'venusaur-1', 'Venusaur', 'Staller', 81,
+                                     ('leechseed', 'sludgebomb'), 'Overgrow', 'Leftovers')
+        source = Gen3RandbatSource(metadata=NS(source_hash=source_hash),   # a one-species stand-in of the exact type
+                                   universes={'venusaur': Gen3RandbatSpeciesUniverse('Venusaur', 81, (variant,))})
+        species = MappingProxyType({'venusaur': SpeciesWeights(1, ('venusaur-1-variant-1',), ((1,),) * 16)})
         patches = [mock.patch.object(V, '_fresh_port_source', lambda *a, **k: source),
                    mock.patch.object(V, 'source_payload_sha256', lambda s: payload),
                    mock.patch.object(generator_weights, 'load_generator_weights',
-                                     lambda s: NS(provenance=provenance, species=MappingProxyType({}))),
+                                     lambda s: NS(provenance=provenance, species=species)),
                    mock.patch.object(v5_contract, 'source_variant_census', lambda s: {'source_rows_sha256': rows})]
         if contexts is not None:
             patches.append(mock.patch.object(set_posterior_tables, 'load_p1_contexts', lambda: contexts))
-        patches.append(mock.patch.object(set_posterior_tables, 'k1_prior', prior or (lambda *a, **k: {})))
+        patches.append(mock.patch.object(set_posterior_tables, 'k1_prior', prior or (lambda *a, **k: {'venusaur': (Fraction(1),)})))
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -1087,6 +1313,17 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertEqual(V.source_payload_sha256(self.today[0]), V.APRIL.payload_sha256)
         self.assertEqual(V.source_payload_sha256(self.built.source), V.APRIL.payload_sha256)
         self.assertEqual((len(self.built.source.move_metadata), len(self.built.source.species_metadata)), (938, 1516))
+
+    def test_a_port_list_whose_rows_are_not_the_sources_is_refused(self):
+        """A port list's rows are exactly its source's variants, in order: the same rows of one species in another order
+        keep the census, the weights' column count and the prior, and are refused by this check alone."""
+        built = self.built
+        name = next(k for k, rows in built.sets.items() if len(set(rows)) > 1)
+        swapped = MappingProxyType({**built.sets, name: tuple(reversed(built.sets[name]))})
+        with self.assertRaises(Exception) as caught:
+            V.check_set_list(built._replace(sets=swapped))
+        self.assertIn("set list sets: not exactly the source's species and rows, in order", str(caught.exception))
+        self.assertIs(V.check_set_list(built), built)
 
     def test_the_records_counts_are_a_frozen_copy(self):
         """The port's record keeps a deep read-only copy of the counts it read: changing that object afterwards changes
