@@ -735,6 +735,8 @@ def load_applicability(path, entry='enumerate_cells'):
     return module, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# The registered applicability predicates (gpu_engine/a2_applicability.py, as of a5ae1ae0c): any other file refuses.
+REGISTERED_APPLICABILITY_SHA256_PREFIX = '182e75a7a9c4003388dc9edb4ee7ab0ddabb89be77394590b9005d8e3667f91e'
 CELL_KEY = ('source', 'case', 'step', 'observer', 'side', 'physical', 'anchor', 'key', 'reader', 'status', 'reason')
 SET_EQUAL = ('excluded',) + CLASSIFIED
 
@@ -890,6 +892,9 @@ def evaluate(args):
     module = capabilities = None;inputs = {}
     if with_boundaries:
         module, inputs['applicability_sha256'] = load_applicability(args.applicability)
+        if not inputs['applicability_sha256'].startswith(REGISTERED_APPLICABILITY_SHA256_PREFIX):
+            raise Refuse(f'--applicability sha256 {inputs["applicability_sha256"][:8]} is not the registered '
+                         f'{REGISTERED_APPLICABILITY_SHA256_PREFIX}')
         capabilities = read_json(args.capabilities)
         inputs['capabilities_sha256'] = hashlib.sha256(Path(args.capabilities).read_bytes()).hexdigest()
     v = Verdict()

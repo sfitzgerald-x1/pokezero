@@ -171,6 +171,22 @@ class Fixture:
 
 
 class EvaluatorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Synthetic predicates stand in for the registered file; the binding itself is tested separately.
+        cls._prefix = ev.REGISTERED_APPLICABILITY_SHA256_PREFIX;ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = ''
+
+    @classmethod
+    def tearDownClass(cls):
+        ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix
+
+    def test_refuses_unregistered_applicability(self):
+        ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = self._prefix
+        try:
+            self.assert_refuses(lambda fx: None, 'not the registered')
+        finally:
+            ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = ''
+
     def run_eval(self, mutate=None, extra=()):
         with tempfile.TemporaryDirectory() as d:
             fx = Fixture(d)
