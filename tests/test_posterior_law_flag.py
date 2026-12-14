@@ -131,9 +131,12 @@ class PlanTests(unittest.TestCase):
         # The retained-engine route (v5_worker.prepare_runtime) still refuses a law plan. The owning Python collector
         # (v5_python_backend) serves it through the live actor's law seam: its law gate is gone, so with no runtime it
         # fails on reading the runtime next; self_moves still refuses there.
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import v5_worker as w, v5_python_backend as python
+        dec_inputs = SimpleNamespace(plan=SimpleNamespace(self_moves=False, set_posterior_law=3, pool_sha256='p' * 64,
+                                                          mechanics_revision=ENGINE_MECHANICS_REVISION))
+        with self.assertRaisesRegex(ValueError, 'device route only'):w.prepare_runtime(dec_inputs)
         inputs = SimpleNamespace(plan=SimpleNamespace(self_moves=False, set_posterior_law=3, pool_sha256='p' * 64))
-        with self.assertRaisesRegex(ValueError, 'device route only'):w.prepare_runtime(inputs)
         with self.assertRaisesRegex(AttributeError, 'runtime'):python.prepare(inputs)
         both = SimpleNamespace(plan=SimpleNamespace(self_moves=True, set_posterior_law=3, pool_sha256='p' * 64))
         with self.assertRaisesRegex(ValueError, 'device route only'):python.prepare(both)
