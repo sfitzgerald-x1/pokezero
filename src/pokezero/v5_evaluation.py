@@ -712,11 +712,12 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
         set_posterior_law=archive_law(request.archive_path) if agreed is None else agreed['law'][0])
     if checkout is None:
         dex=load_showdown_dex_cached(runtime['showdown']['root'])
-    else:   # the verified dex, its content re-hashed at this use
-        from . import declared_binding
-        dex=declared_binding.check_checkout(checkout,context='evaluation catalog').dex
-    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,v,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,v,
+            checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+    else:   # a declared catalog is compiled and issued by the serving module itself, from the verified inputs only
+        from gpu_engine.v5_live_protocol import compile_declared_catalog
+        catalog=compile_declared_catalog(contract,checkout=checkout,source=source,vocabulary=v,
+            checkpoint_sha256=contract.checkpoint_sha256)
     factory=load_factory(request.archive_path,catalog=catalog,contract=contract,
         expected_archive_sha256=request.snapshot.archive_sha256,expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(v),

@@ -162,6 +162,66 @@ def take_declaration(metadata,*,contract,catalog):
     return contract,catalog
 
 
+# The serving catalogs this module ISSUED for a declared contract (compile_declared_catalog): issuance lookup by the
+# catalog's id, holding the exact catalog object (so its id is never recycled while issued) and the record it was
+# compiled under. load_factory serves a declared contract only on a catalog it finds here, by `is`.
+_ISSUED_CATALOGS={}
+
+
+def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sha256):
+    """The serving catalog of a DECLARED contract, compiled HERE from verified inputs only, and issued.
+
+    ``checkout``: the verified mechanics checkout (pokezero.declared_binding), at the contract's Showdown revision; the
+    catalog's dex is the verifier's. ``source``: the belief set source, whose hash is the contract's and, for a declared
+    set source, whose payload (recomputed from its content) is the lineage's. ``vocabulary``: exactly a
+    CategoryVocabulary whose tokens digest is the contract's and, for a declared set source, whose full binding and
+    size are the lineage's. A caller-built catalog is never accepted for a declared contract: load_factory refuses any
+    catalog this function did not issue, and any issued for another contract."""
+    from . import public_belief,v4_encoder
+    from pokezero import declared_binding,set_source as declared_source
+    from pokezero.category_vocab import CategoryVocabulary
+    from pokezero.randbat import Gen3RandbatSource
+    live.ActorContract.require_set_source_fields(contract)
+    name,revision=contract.set_source,contract.mechanics_revision
+    if name is None and revision is None:
+        raise ValueError('declared serving catalog: the contract declares neither a set source nor a mechanics revision')
+    checked=declared_binding.check_checkout(checkout,context='declared serving catalog')
+    if checked.revision!=contract.showdown_revision:
+        raise ValueError("declared serving catalog: the verified checkout is not at the contract's Showdown revision")
+    if type(source) is not Gen3RandbatSource or type(source.metadata.source_hash) is not str:
+        raise ValueError('declared serving catalog: the belief source is exactly a Gen3RandbatSource')
+    if source.metadata.source_hash!=contract.belief_set_source_hash:
+        raise ValueError("declared serving catalog: the belief source is not the contract's")
+    if type(vocabulary) is not CategoryVocabulary or live._vocab_sha(vocabulary)!=contract.category_vocab_sha256:
+        raise ValueError("declared serving catalog: the category vocabulary is not the contract's")
+    if name is not None:
+        record=declared_source.lineage(name)
+        if declared_source.source_payload_sha256(source)!=record.source_payload_sha256:
+            raise ValueError(f"declared serving catalog: the belief source's content is not set source '{name}''s")
+        if declared_source.vocabulary_identities(vocabulary)!=(record.category_vocabulary_sha256,
+                record.category_vocabulary_binding,record.category_vocab_size):
+            raise ValueError(f"declared serving catalog: the category vocabulary is not set source '{name}''s")
+    if type(checkpoint_sha256) is not str or len(checkpoint_sha256)!=64:
+        raise ValueError('declared serving catalog: an exact sha256 checkpoint digest is required')
+    catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),checked.dex,vocabulary,
+        checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
+    _ISSUED_CATALOGS[id(catalog)]=(catalog,contract,checked,declared_binding.dex_sha256(checked.dex))
+    return catalog
+
+
+def _issued_catalog(catalog,contract):
+    """Refuse a declared contract's catalog this module did not issue, or issued for another contract or checkout."""
+    from pokezero import declared_binding
+    entry=_ISSUED_CATALOGS.get(id(catalog))
+    if entry is None or entry[0] is not catalog:
+        raise ValueError('v5 factory: a declared contract is served only on a catalog compile_declared_catalog issued')
+    if entry[1]!=contract:
+        raise ValueError('v5 factory: the declared catalog was issued for another contract')
+    declared_binding.check_checkout(entry[2],context='v5 factory')
+    if declared_binding.dex_sha256(catalog.dex)!=entry[3]:
+        raise ValueError("v5 factory: the declared catalog's dex was changed after it was issued")
+
+
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
         expected_category_vocabulary_sha256,expected_label_vocabulary_sha256,compute_dtype='float32',
         learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None,
@@ -192,6 +252,8 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
                          f"{expected_mechanics_revision!r}")
     if declared is not None or mechanics is not None:
         live.ActorContract.require_set_source_fields(contract)   # a contract changed after construction is refused here
+        # ...and is served only on a catalog this module compiled from verified inputs and issued for that contract
+        _issued_catalog(catalog,contract)
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.

@@ -670,6 +670,83 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(take_declaration(set_source.write_declaration({}, DEC), contract=declared, catalog=good),
                          (declared, good))
 
+    def issue(self, contract, **change):
+        """compile_declared_catalog with its inputs stubbed to pass (each stub is named for what it stands in for); any
+        keyword in ``change`` replaces one input. Returns the issued catalog."""
+        from gpu_engine import v5_live_protocol as protocol
+        record = set_source.LINEAGES[DEC]
+        Source = type('Gen3RandbatSource', (), {})
+        source = Source()
+        source.metadata = NS(source_hash=record.source_hash)
+        Vocabulary = type('CategoryVocabulary', (), {})
+        inputs = dict(checkout=NS(revision=contract.showdown_revision, dex='VERIFIED_DEX'), source=source,
+                      vocabulary=Vocabulary(), checkpoint_sha256='b' * 64)
+        inputs.update(change)
+        issued = NS(dex='VERIFIED_DEX', source=NS(source_hash=record.source_hash))
+        with mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex)), \
+                mock.patch('pokezero.randbat.Gen3RandbatSource', Source), \
+                mock.patch('pokezero.category_vocab.CategoryVocabulary', Vocabulary), \
+                mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256), \
+                mock.patch.object(set_source, 'source_payload_sha256', return_value=record.source_payload_sha256), \
+                mock.patch.object(set_source, 'vocabulary_identities', return_value=(
+                    record.category_vocabulary_sha256, record.category_vocabulary_binding, record.category_vocab_size)), \
+                mock.patch('gpu_engine.public_belief.compile_source', return_value='COMPILED'), \
+                mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=issued):
+            return protocol.compile_declared_catalog(contract, **inputs)
+
+    def test_a_declared_contract_is_served_only_on_a_catalog_the_module_issued_for_it(self):
+        from gpu_engine import v5_live_protocol as protocol
+        from pokezero.live_protocol_actor import ActorContract
+        contract = ActorContract.for_set_source(DEC)
+        def load(catalog, contract=contract):
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
+                    mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                    mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex)), \
+                    mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
+                protocol.load_factory('/unit/a.npz', catalog=catalog, contract=contract, expected_archive_sha256='a' * 64,
+                                      expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                                      expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+        # a caller-built catalog (here one that looks right) is refused before anything is taken from it
+        with self.assertRaises(ValueError) as caught:
+            load(NS(dex='VERIFIED_DEX', source=NS(source_hash=set_source.LINEAGES[DEC].source_hash)))
+        self.assertIn('a declared contract is served only on a catalog compile_declared_catalog issued',
+                      str(caught.exception))
+        issued = self.issue(contract)
+        with self.assertRaises(AssertionError) as reached:   # the issued catalog reaches take_declaration
+            load(issued)
+        self.assertIn('declaration taken', str(reached.exception))
+        # issued for another contract (law 3): refused
+        with self.assertRaises(ValueError) as caught:
+            load(issued, contract=replace(contract, set_posterior_law=3))
+        self.assertIn('the declared catalog was issued for another contract', str(caught.exception))
+        # its dex changed after issue: refused
+        issued.dex = 'OTHER_DEX'
+        with self.assertRaises(ValueError) as caught:
+            load(issued)
+        self.assertIn("the declared catalog's dex was changed after it was issued", str(caught.exception))
+
+    def test_the_issuer_compiles_only_from_verified_inputs(self):
+        from pokezero.live_protocol_actor import ActorContract
+        contract = ActorContract.for_set_source(DEC)
+        cases = {
+            'a checkout at another revision': (dict(checkout=NS(revision='0' * 40, dex='VERIFIED_DEX')),
+                                               "the verified checkout is not at the contract's Showdown revision"),
+            'a source that is not a Gen3RandbatSource': (dict(source=NS(metadata=NS(source_hash='x'))),
+                                                         'the belief source is exactly a Gen3RandbatSource'),
+            'a vocabulary that is not a CategoryVocabulary': (dict(vocabulary=NS()),
+                                                              "the category vocabulary is not the contract's"),
+            'a checkpoint digest that is not exact': (dict(checkpoint_sha256=b'b' * 64),
+                                                      'an exact sha256 checkpoint digest is required'),
+        }
+        for label, (change, needle) in cases.items():
+            with self.subTest(case=label), self.assertRaises(ValueError) as caught:
+                self.issue(contract, **change)
+            self.assertIn(needle, str(caught.exception))
+        with self.assertRaises(ValueError) as caught:
+            self.issue(ActorContract.champion())
+        self.assertIn('the contract declares neither a set source nor a mechanics revision', str(caught.exception))
+
     def test_load_factory_refuses_a_contract_on_another_set_source_than_expected(self):
         from gpu_engine import v5_live_protocol as protocol
         from pokezero.live_protocol_actor import ActorContract
@@ -1426,6 +1503,12 @@ class EvaluatorBindingTests(unittest.TestCase):
         def load_factory(path, **kwargs):
             seen['kwargs'] = kwargs
             raise _Stop()
+        def issue(contract, *, checkout, source, vocabulary, checkpoint_sha256):
+            # stands in for the serving module's issuer: what it is handed, and the dex it reads (through the check)
+            from pokezero import declared_binding
+            seen['dex'] = declared_binding.check_checkout(checkout, context='unit').dex
+            seen['issued'] = dict(contract=contract, checkout=checkout, source=source, vocabulary=vocabulary)
+            return 'CATALOG'
         vocabulary = dict(tokens=['x'], oov_buckets=1, aliases={})
         name, mechanics = archive
         contract = ActorContract.for_set_source(set_source.runtime_declaration(runtime)[0], runtime.get('mechanics_revision'))
@@ -1456,6 +1539,7 @@ class EvaluatorBindingTests(unittest.TestCase):
                           mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=name),
                           mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=mechanics),
                           mock.patch('gpu_engine.v5_live_protocol.load_factory', side_effect=load_factory),
+                          mock.patch('gpu_engine.v5_live_protocol.compile_declared_catalog', side_effect=issue),
                           *self.agreeing(self.declaration(runtime, protocol), archive,
                                          calc=protocol.get('v5_calc_sha256'))):
                 stack.enter_context(patch)
