@@ -192,6 +192,22 @@ class FactsTests(unittest.TestCase):
         self.assertEqual(facts.own[0].moves, (('hypnosis', 1), ('thunderbolt', 0), ('icepunch', 0), ('explosion', 0)))
         self.assertEqual((facts.own[1].species, facts.own[1].status, facts.own[1].moves[0]), ('snorlax', 'slp', ('rest', 0)))
 
+    def test_copied_slots_are_the_target_moves_and_never_transform_itself(self):
+        from pokezero.belief import RevealedPokemonBelief as B
+        own = [B('p1', 'Snorlax', active=True, revealed_moves=('Body Slam', 'Curse'))]
+        opp = [B('p2', 'Ditto', active=True, transformed=True, transform_species='Snorlax',
+                 revealed_moves=('Transform', 'Body Slam'))]
+        engine = SimpleNamespace(resolved_player_view=lambda slot: SimpleNamespace(self_pokemon=own, opponent_pokemon=opp),
+                                 sleep_clause_holders={'p1': None, 'p2': None})
+        parser = SimpleNamespace(volatiles={'p1': set(), 'p2': set()}, encore_elapsed={'p1': 0, 'p2': 0},
+                                 induced_sleep_victims={'p1': set(), 'p2': set()})
+        owner = SimpleNamespace(owner_side=0, owner='p1', refusal=None, step=1,
+                                backend=SimpleNamespace(env=SimpleNamespace(_parser=parser, _belief_engine=engine)))
+        physical = (('snorlax', 'a', 'b', 'c', 'd', 'e'), ('ditto', 'f', 'g', 'h', 'i', 'j'))
+        facts = pv.facts_P(owner, view(), physical, SimpleNamespace(vocabulary=SimpleNamespace(tokens=())),
+                           item_held_written=False)
+        self.assertEqual(facts.opponent[0].copied_slots, ('bodyslam',))
+
     def test_refused_owner_gives_only_the_refusal(self):
         owner = SimpleNamespace(owner_side=1, owner='p2', refusal=dict(reason='ValueError: x', first_step=2), step=4)
         facts = pv.facts_P(owner, None, (('a',) * 6, ('b',) * 6), None, item_held_written=False)
