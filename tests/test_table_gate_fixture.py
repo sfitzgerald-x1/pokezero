@@ -896,7 +896,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
         with self.assertRaises(mg.FixtureWorldNotAdmitted):
             v5_device_backend.RuntimeBackend(self.prep_24, parts['pool'])
         with self.assertRaises(mg.FixtureWorldNotAdmitted):
-            v5_device_teacher.Provider(self.prep_24, None, None, None)
+            v5_device_teacher.Provider(self.prep_24, None)
 
         # Row 4: Ordinary-looking v5_device_backend.Prepared reconstructed from regression components
         # (even with forged December metadata_json and source_binding_json!) -> EngineMechanicsMismatch
