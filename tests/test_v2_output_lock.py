@@ -180,6 +180,7 @@ class OutputLockTests(unittest.TestCase):
     def test_a_second_coordinator_is_refused_and_writes_nothing(self):
         for digests in ((), ('--rank-state-digests',)):
             with self.subTest(digests=bool(digests)):
+                self.out = self.scratch / f'out-{len(digests)}'      # each case its own output
                 first, first_result = self.driver([dict(sleep=6), dict(sleep=6)], extra=digests)
                 deadline = time.monotonic() + 60
                 while not Path(str(first_result) + '.spawned').exists():
