@@ -604,10 +604,13 @@ class LocalShowdownEnv:
         # Persistent incremental state: the parser + belief engine are fed each new protocol line
         # / event exactly once (see _sync_incremental_state), so observations cost O(state) instead
         # of re-parsing and re-ingesting the whole accumulated log every call (O(n^2) per battle).
+        # The revision of the simulator this env drives; the belief ledger and the parser replay its wire.
+        self._simulator_revision = checkout_simulator_revision(self.config.resolved_showdown_root())
         self._parser = _ReplayParser(
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         # Shared, immutable candidate-set source (built once per process, cached). None when the
         # belief set source is disabled, in which case only protocol-revealed facts populate.
@@ -616,8 +619,6 @@ class LocalShowdownEnv:
             if self.config.belief_set_source_enabled()
             else None
         )
-        # The revision of the simulator this env drives; the belief ledger replays its wire.
-        self._simulator_revision = checkout_simulator_revision(self.config.resolved_showdown_root())
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
@@ -746,6 +747,7 @@ class LocalShowdownEnv:
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
@@ -1012,6 +1014,7 @@ class LocalShowdownEnv:
             self._battle_id,
             complete_prefix=True,
             hp_visibility={"p1": "exact", "p2": "exact"},
+            simulator_revision=self._simulator_revision,
         )
         synthetic_parser.feed(synthetic_lines)
         _seed_scenario_parser_state(synthetic_parser, state)
