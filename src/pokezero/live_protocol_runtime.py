@@ -29,8 +29,10 @@ def _catalog_structure_guard(catalog):
     """
     import jax
     import numpy as np
+    from gpu_engine.public_moves import is_ledger_rules
+    from gpu_engine.replay_rules_device import CompiledRules
     from .category_vocab import CategoryVocabulary
-    seen, mappings = set(), []
+    seen, mappings, rule_records = set(), [], []
     owners, names_to_check, expected_values = [], [], []
 
     def bind(value):
@@ -38,6 +40,12 @@ def _catalog_structure_guard(catalog):
             return
         seen.add(id(value))
         if isinstance(value, jax.Array):
+            return
+        if type(value) is CompiledRules:
+            # The move ledger's replay rules (MoveTables.rules): an interned registry record, admitted as an immutable
+            # leaf only when it is exactly one of the registry's own compiled records, and re-checked on every use.
+            _require(is_ledger_rules(value), 'immutable compiled catalog constants required')
+            rule_records.append(value)
             return
         if is_dataclass(value):
             names = tuple(item.name for item in fields(value))
@@ -71,6 +79,7 @@ def _catalog_structure_guard(catalog):
         actual_values = map(getattr, owners, names_to_check)
         _require(all(map(is_, actual_values, expected_values)),
                  'compiled encoder catalog namespace drift: structure')
+        _require(all(map(is_ledger_rules, rule_records)), 'compiled encoder catalog namespace drift: replay rules')
         for value, edges in mappings:
             _require(len(value) == len(edges)
                 and all(key in value and value[key] is child for key, child in edges),
