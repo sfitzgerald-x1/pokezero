@@ -5,7 +5,7 @@ simulator's own seeded PRNG) and runs the anchors with NO reader facts: every id
 simulator (timer delta = previous - u x attempts + refund, skippedTime, the initial timer, the PP charge rule against
 the simulator's own unclamped deltas, request PP against battle PP) must hold on every boundary. A failure here
 means the extractor is wrong about the simulator and STOPS qualification; it is never adjusted on evidence.
-Writes a receipt summary (counts only) to $HELD_OUT/a2_anchor_validation.json when HELD_OUT is set.
+Writes a summary (counts only) to $A2_VALIDATION_OUT/a2_anchor_validation.json when A2_VALIDATION_OUT is set.
 
 Needs Node and the December simulator root (POKEZERO_ENGINE_SHOWDOWN_ROOT with a built dist/); skipped otherwise.
 """
@@ -37,7 +37,7 @@ def scenarios():
     out = {}
     for path in sorted(PROBES.glob('*.json')):
         if path.name.endswith('.a2_expect.json'):
-            continue        # authored expectations: never read by the anchor lane
+            continue        # authored expectations: never read by the anchors
         for family, prefixes in FAMILIES.items():
             if any(path.stem == p or (p.endswith('_') and path.stem.startswith(p)) for p in prefixes):
                 out[path.stem] = (family, path)
@@ -92,7 +92,7 @@ class SimulatorIdentityTests(unittest.TestCase):
             counts.update(tracker.stats)
             summary[case] = dict(family=found[name][0], boundaries=len(rows), identity_failures=tracker.identity_failures,
                                  counts=dict(sorted(counts.items())))
-        out_dir = os.environ.get('HELD_OUT')
+        out_dir = os.environ.get('A2_VALIDATION_OUT')
         if out_dir:
             Path(out_dir, 'a2_anchor_validation.json').write_text(json.dumps(
                 dict(cases=summary, problems=problems[:200], problem_count=len(problems)), indent=1, sort_keys=True))

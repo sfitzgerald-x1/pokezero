@@ -4,7 +4,7 @@ Every anchored cell, and the classification of every cell that is not compared w
 function of:
   - the simulator side of the Boundaries of one case, observed in step order: `Boundary.battle` (the December
     simulator's `State.serializeBattle`, including its `log`), `Boundary.requests` and `Boundary.physical_species`;
-  - the reader capability manifest (`reader_capabilities.json`, owned by the manifest lane);
+  - the reader capability manifest (`reader_capabilities.json`: which reader retains which fact);
   - which readers delivered facts at the boundary (a refused reader is accounted as a refusal, not here).
 Nothing reads a reader's values. The anchor module (`a2_anchors.py`) emits exactly the cells `cells()` enumerates, and
 the evaluator recomputes the same set from this module independently of the anchor code; the two must be equal.
