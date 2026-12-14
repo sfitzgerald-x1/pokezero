@@ -1,0 +1,255 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "a2_pp_pseudo_moves",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:recharge"
+   ],
+   "citation": "sim/pokemon.ts:985-1005 (getMoves: a recharge or a locked move is offered as one entry without pp or maxpp), sim/pokemon.ts:1120-1127 (no usable move: Struggle, without PP fields); data/moves.ts:9119 (Hyper Beam: mustrecharge)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:solarbeam"
+   ],
+   "citation": "sim/pokemon.ts:985-1005 (getMoves: a recharge or a locked move is offered as one entry without pp or maxpp), sim/pokemon.ts:1120-1127 (no usable move: Struggle, without PP fields) (the charge turn locks the user, sim/pokemon.ts:1101-1104 traps it)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "hyperbeam": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 7
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hyperbeam": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); hyperbeam: data/moves.ts:9125"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "solarbeam": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (paid on the charge turn)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 15
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (paid on the charge turn); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "solarbeam": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); solarbeam: data/moves.ts:17234"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "hyperbeam": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (the recharge turn pays nothing)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 7
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (the recharge turn pays nothing); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hyperbeam": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); hyperbeam: data/moves.ts:9125"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "solarbeam": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (the locked release is not a declaration: sim/battle-actions.ts:339 runs only without a lock)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 15
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (the locked release is not a declaration: sim/battle-actions.ts:339 runs only without a lock); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "solarbeam": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); solarbeam: data/moves.ts:17234"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "hyperbeam": 1,
+    "splash": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hyperbeam": 7,
+    "splash": 63
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hyperbeam": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); hyperbeam: data/moves.ts:9125; splash: data/moves.ts:17698"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "solarbeam": 1,
+    "splash": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "solarbeam": 15,
+    "splash": 63
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "solarbeam": 16,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); solarbeam: data/moves.ts:17234; splash: data/moves.ts:17698"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

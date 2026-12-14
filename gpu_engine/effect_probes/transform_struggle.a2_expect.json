@@ -1,0 +1,146 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "transform_struggle",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "transform": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "splash": 5
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "splash"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "splash"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "transform": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "splash": 0
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "splash"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "splash"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:struggle",
+    "switch:blissey",
+    "switch:metagross",
+    "switch:skarmory",
+    "switch:starmie",
+    "switch:swampert"
+   ],
+   "citation": "sim/pokemon.ts:985-1005 (getMoves: a recharge or a locked move is offered as one entry without pp or maxpp), sim/pokemon.ts:1120-1127 (no usable move: Struggle, without PP fields)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

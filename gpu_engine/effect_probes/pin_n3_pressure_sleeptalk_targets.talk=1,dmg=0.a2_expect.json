@@ -1,0 +1,177 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n3_pressure_sleeptalk_targets",
+ "case_id": "talk=1,dmg=0",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "curse": 1,
+    "rest": 1,
+    "sleeptalk": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "curse": 15,
+    "rest": 7,
+    "sleeptalk": 15
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "curse": 16,
+    "rest": 8,
+    "sleeptalk": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "curse": 1,
+    "rest": 1,
+    "sleeptalk": 2
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) (Body Slam into Protect: the Pressure extra is paid before the hit)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "curse": 15,
+    "rest": 7,
+    "sleeptalk": 14
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) (Body Slam into Protect: the Pressure extra is paid before the hit); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "curse": 16,
+    "rest": 8,
+    "sleeptalk": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "curse": 1,
+    "rest": 1,
+    "sleeptalk": 3
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) ; the third Sleep Talk is used awake: 1 PP, data/mods/gen3/conditions.ts:30-32"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "curse": 15,
+    "rest": 7,
+    "sleeptalk": 13
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) ; the third Sleep Talk is used awake: 1 PP, data/mods/gen3/conditions.ts:30-32; sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "curse": 16,
+    "rest": 8,
+    "sleeptalk": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); curse: data/moves.ts:3275; rest: data/moves.ts:14968; sleeptalk: data/moves.ts:16876"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "drillpeck": 1,
+    "splash": 3,
+    "protect": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "drillpeck": 31,
+    "splash": 61,
+    "protect": 15
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "drillpeck": 32,
+    "splash": 64,
+    "protect": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); drillpeck: data/moves.ts:4279; splash: data/moves.ts:17698; protect: data/moves.ts:13972"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

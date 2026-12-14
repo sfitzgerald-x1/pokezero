@@ -1,0 +1,162 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n3_pressure_sleeptalk_pp1",
+ "case_id": "talk=1,dmg=0",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "sleeptalk": 15
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (awake Sleep Talk fails after its PP is paid; self-targeted, no Pressure)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration) (awake Sleep Talk fails after its PP is paid; self-targeted, no Pressure); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sleeptalk: data/moves.ts:16876"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "splash": 15
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "splash": 49
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); splash: data/moves.ts:17698"
+  },
+  {
+   "step": 18,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "sleeptalk": 16,
+    "splash": 1,
+    "rest": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 0,
+    "splash": 63,
+    "rest": 7
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "splash": 64,
+    "rest": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sleeptalk: data/moves.ts:16876; splash: data/moves.ts:17698; rest: data/moves.ts:14968"
+  },
+  {
+   "step": 18,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "splash": 17,
+    "drillpeck": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes) (Immunity Snorlax has no Pressure)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "splash": 47,
+    "drillpeck": 31
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes) (Immunity Snorlax has no Pressure); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "splash": 64,
+    "drillpeck": 32
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); splash: data/moves.ts:17698; drillpeck: data/moves.ts:4279"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

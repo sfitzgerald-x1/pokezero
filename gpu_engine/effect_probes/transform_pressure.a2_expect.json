@@ -1,0 +1,294 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "transform_pressure",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "transform": 2
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)) (Ditto has one set move, so only copied slot 0 gets three PP Ups)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "thunderbolt": 5,
+    "splash": 5,
+    "protect": 5,
+    "drillpeck": 5
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)) (Ditto has one set move, so only copied slot 0 gets three PP Ups); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "thunderbolt": 24,
+    "splash": 40,
+    "protect": 10,
+    "drillpeck": 20
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "drillpeck",
+    "protect",
+    "splash",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "drillpeck",
+    "protect",
+    "splash",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "thunderbolt": 3,
+    "splash": 5,
+    "protect": 5,
+    "drillpeck": 5
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "thunderbolt": 24,
+    "splash": 40,
+    "protect": 10,
+    "drillpeck": 20
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "drillpeck",
+    "protect",
+    "splash",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "drillpeck",
+    "protect",
+    "splash",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "transform": 2
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "thunderbolt": 3,
+    "splash": 5,
+    "protect": 5,
+    "drillpeck": 3
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "thunderbolt": 24,
+    "splash": 40,
+    "protect": 10,
+    "drillpeck": 20
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "drillpeck",
+    "protect",
+    "splash",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "drillpeck",
+    "protect",
+    "splash",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "splash": 1,
+    "thunderbolt": 2
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself) (the copy has Pressure)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "splash": 63,
+    "thunderbolt": 22
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself) (the copy has Pressure); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "splash": 64,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); splash: data/moves.ts:17698; thunderbolt: data/moves.ts:19480"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "splash": 1,
+    "thunderbolt": 2,
+    "drillpeck": 2
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "splash": 63,
+    "thunderbolt": 22,
+    "drillpeck": 30
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "splash": 64,
+    "thunderbolt": 24,
+    "drillpeck": 32
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); splash: data/moves.ts:17698; thunderbolt: data/moves.ts:19480; drillpeck: data/moves.ts:4279"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

@@ -1,0 +1,584 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n3_pressure_sleeptalk_transform",
+ "case_id": "dmg=0",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "splash": 1,
+    "rest": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "splash": 63,
+    "rest": 7
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "splash": 64,
+    "rest": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); splash: data/moves.ts:17698; rest: data/moves.ts:14968"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "transform": 0
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 5,
+    "surf": 5,
+    "rest": 5,
+    "splash": 5
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "surf": 24,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 3,
+    "surf": 5,
+    "rest": 5,
+    "splash": 5
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "surf": 24,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 3,
+    "surf": 5,
+    "rest": 5,
+    "splash": 4
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "surf": 24,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 3,
+    "surf": 5,
+    "rest": 4,
+    "splash": 4
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "surf": 24,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 1,
+    "surf": 5,
+    "rest": 4,
+    "splash": 4
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "surf": 24,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 0,
+    "surf": 5,
+    "rest": 4,
+    "splash": 4
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount) (copied Sleep Talk 1 -> 0, the Pressure extra clamps); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "surf": 24,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 8,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 0,
+    "surf": 5,
+    "rest": 4,
+    "splash": 3
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing); sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none)); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "surf": 24,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); ; sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 9,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "rest",
+    "sleeptalk",
+    "splash",
+    "surf"
+   ],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "splash": 1,
+    "rest": 1,
+    "sleeptalk": 2,
+    "transform": 0
+   },
+   "citation": "sim/pokemon.ts:1530-1541 (clearVolatile at switch-out: moveSlots = baseMoveSlots, so the copied slots end and the base slots return with their own PP); sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) (the base Sleep Talk paid 1 + the Pressure extra for the called Transform before the copy)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "sleeptalk": 14,
+    "transform": 16,
+    "rest": 7,
+    "splash": 63
+   },
+   "citation": "sim/pokemon.ts:1530-1541 (clearVolatile at switch-out: moveSlots = baseMoveSlots, so the copied slots end and the base slots return with their own PP); sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); data/mods/gen3/moves.ts:557-579 (Sleep Talk calls useMove with itself as source: the called move is revealed but never declared, so it is charged nothing) (the base Sleep Talk paid 1 + the Pressure extra for the called Transform before the copy); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "sleeptalk": 16,
+    "transform": 16,
+    "rest": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sleeptalk: data/moves.ts:16876; transform: data/moves.ts:19841; rest: data/moves.ts:14968; splash: data/moves.ts:17698"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1330-1341 (Transform copies each move with pp = min(5, pp) and, below Gen 5, maxpp = calculatePP(move, the copier's ppUps for that slot index, 0 when it has none))"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "surf": 3,
+    "splash": 8
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself) (the second Surf targets the transformed Mew, which has copied Pressure)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "surf": 21,
+    "splash": 56
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself) (the second Surf targets the transformed Mew, which has copied Pressure); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "surf": 24,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); surf: data/moves.ts:18539; splash: data/moves.ts:17698"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

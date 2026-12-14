@@ -1,0 +1,279 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "a2_pp_pressure_clamp",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "encore": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 7
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); encore: data/moves.ts:4736"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "encore": 3,
+    "splash": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 5,
+    "splash": 63
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); encore: data/moves.ts:4736; splash: data/moves.ts:17698"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "encore": 5,
+    "splash": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 3,
+    "splash": 63
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); encore: data/moves.ts:4736; splash: data/moves.ts:17698"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "encore": 7,
+    "splash": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 1,
+    "splash": 63
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); encore: data/moves.ts:4736; splash: data/moves.ts:17698"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "encore": 9,
+    "splash": 1
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 0,
+    "splash": 63
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); encore: data/moves.ts:4736; splash: data/moves.ts:17698"
+  },
+  {
+   "step": 7,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "moves.charged",
+   "value": {
+    "encore": 9,
+    "splash": 2
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "encore": 0,
+    "splash": 62
+   },
+   "citation": "sim/battle-actions.ts:339 (runMove: one PP per declaration); data/mods/gen3/scripts.ts:196-209 (useMove: Pressure extra from each pressure target, charged to the caller move when called), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target; a self-targeted move has only the user; target all includes the foes; mustpressure uses all foes); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount); sim/pokemon.ts:909-922 (deductPP clamps at 0: the raw charge exceeds the effective one by the clamped amount)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "encore": 8,
+    "splash": 64
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); encore: data/moves.ts:4736; splash: data/moves.ts:17698"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:encore",
+    "move:protect",
+    "move:seismictoss",
+    "move:splash",
+    "switch:blissey",
+    "switch:metagross",
+    "switch:skarmory",
+    "switch:starmie",
+    "switch:swampert"
+   ],
+   "citation": "sim/pokemon.ts:1036-1060 (a move is disabled only at 0 PP)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": null,
+   "family": "seat",
+   "field": "legal",
+   "value": [
+    "move:protect",
+    "move:seismictoss",
+    "move:splash",
+    "switch:blissey",
+    "switch:metagross",
+    "switch:skarmory",
+    "switch:starmie",
+    "switch:swampert"
+   ],
+   "citation": "sim/pokemon.ts:1036-1043 (moveSlot.pp <= 0: disabled, so Encore is not legal next turn)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
