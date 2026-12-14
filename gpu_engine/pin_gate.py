@@ -218,6 +218,13 @@ def detect_initial_triggers(initial_battle: dict, initial_events: list[dict]) ->
                 triggers['white_herb_intimidate'] += 1
                 intimidate_targets.discard(holder)
 
+    # Turn-0 Trace copying Truant on switch-in (Cause 10).
+    for line in log:
+        parts = line.split('|')
+        if (len(parts) >= 5 and parts[1] == '-ability'
+                and toid(parts[3]) == 'truant' and 'trace' in '|'.join(parts[4:]).lower()):
+            triggers['trace_copies_truant_switch_in'] += 1
+
     # Turn-0 equal-Speed switch-in tie (deduplicated across insertChoice + runSwitch).
     seen_initial_tie = False
     for event in initial_events or ():
@@ -239,6 +246,8 @@ def new_game_tracker_state() -> dict:
         encore_ended_this_step={0: False, 1: False},
         forecast_after_suppressor={0: False, 1: False},
         grudge_active={0: False, 1: False},
+        traced_truant={0: False, 1: False},
+        traced_truant_followup={0: False, 1: False},
         pending_spikes_ko_runswitch=False,
     )
 
@@ -262,6 +271,8 @@ def detect_step_triggers(
     had_pending_spikes_ko = bool(game_state.get('pending_spikes_ko_runswitch', False))
     game_state['pending_spikes_ko_runswitch'] = False
     game_state['spikes_ko_followup_step'] = had_pending_spikes_ko
+    game_state['traced_truant_followup'] = dict(game_state.get('traced_truant', {0: False, 1: False}))
+    game_state['traced_truant'] = {0: False, 1: False}
 
     # Sync pre-step active species & grudge volatiles from Showdown's pre_battle state.
     current_species: dict[int, str] = {}
@@ -359,10 +370,14 @@ def detect_step_triggers(
                 game_state['grudge_active'][side] = False
             continue
 
-        if tag == '-ability' and len(parts) >= 4 and toid(parts[3]) == 'intimidate':
+        if tag == '-ability' and len(parts) >= 4:
+            ab = toid(parts[3])
             actor = _parse_side(parts[2])
-            if actor is not None:
+            if ab == 'intimidate' and actor is not None:
                 intimidate_ability_actor = actor
+            elif ab == 'truant' and actor is not None and 'trace' in '|'.join(parts[4:]).lower():
+                triggers['trace_copies_truant_switch_in'] += 1
+                game_state['traced_truant'][actor] = True
             continue
 
         if tag == '-unboost' and len(parts) >= 5 and toid(parts[3]) == 'atk':
@@ -569,6 +584,9 @@ def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state
         return 'encore_slower_after_moved'
     if last_step_triggers.get('pressure_sleep_talk', 0) > 0 and (fields & {'pp', 'legal_actions'} or not fields):
         return 'pressure_sleep_talk'
+    if last_step_triggers.get('trace_copies_truant_switch_in', 0) > 0 or any(game_state.get('traced_truant_followup', {}).values()):
+        if fields & {'pp', 'hp', 'status', 'boosts', 'legal_actions'} or not fields:
+            return 'trace_copies_truant_switch_in'
     if last_step_triggers.get('grudge_recoil_ko', 0) > 0 and (fields & {'pp', 'legal_actions'} or not fields):
         return 'grudge_recoil_ko'
     if last_step_triggers.get('equal_speed_switch_in', 0) > 0:
@@ -1128,7 +1146,11 @@ def run_random_play(
 # Directed scenario runner (through gpu_engine/effect_probe.py at target).
 
 def discover_directed_scenarios(scenario_dir: Path) -> list[tuple[Path, dict]]:
-    """Load every effect_probe scenario JSON in scenario_dir (ignoring census/receipt files)."""
+    """Load every effect_probe scenario JSON in scenario_dir (ignoring census/receipt files).
+
+    Each scenario must declare either `pin_cause` (one of the 10 fixed CAUSE_IDS) OR `check_group`
+    (an additional directed check counted under its own heading, e.g. Soundproof dealt sound moves).
+    """
     from gpu_engine import effect_probe as probe
 
     found: list[tuple[Path, dict]] = []
@@ -1138,8 +1160,14 @@ def discover_directed_scenarios(scenario_dir: Path) -> list[tuple[Path, dict]]:
             continue
         scenario = probe.load_scenario(path)
         cause = scenario.get('pin_cause')
-        if cause not in CAUSE_LABELS:
-            raise ValueError(f'{path}: pin_cause must be one of {CAUSE_IDS}, got {cause!r}')
+        group = scenario.get('check_group')
+        if cause is not None and group is not None:
+            raise ValueError(f'{path}: set either pin_cause or check_group, not both')
+        if cause is not None:
+            if cause not in CAUSE_LABELS:
+                raise ValueError(f'{path}: pin_cause must be one of {CAUSE_IDS}, got {cause!r}')
+        elif not (isinstance(group, str) and group.strip()):
+            raise ValueError(f'{path}: scenario must set pin_cause (in CAUSE_IDS) or non-empty check_group')
         found.append((path, scenario))
     return found
 
@@ -1175,6 +1203,7 @@ def run_directed_scenarios(
 
     triggers = empty_trigger_counts()
     mismatches_by_cause = empty_trigger_counts()
+    additional_checks: dict[str, dict[str, int]] = {}
     order_counts = empty_order_counts()
     role_counts: Counter = Counter()
     status_counts: Counter = Counter()
@@ -1187,7 +1216,8 @@ def run_directed_scenarios(
 
     try:
         for path, scenario in scenarios:
-            cause = scenario['pin_cause']
+            cause = scenario.get('pin_cause')
+            group = scenario.get('check_group')
             result = probe.run_scenario(scenario, engine, showdown, metadata)
             (probe_out / f"{scenario['move']}.json").write_text(
                 json.dumps(result, indent=2, sort_keys=True) + '\n', encoding='utf-8'
@@ -1225,11 +1255,14 @@ def run_directed_scenarios(
                     harness_errors += 1
                     sc_errors += 1
                 else:
-                    if cause != 'equal_speed_switch_in':
+                    if cause is not None and cause != 'equal_speed_switch_in':
                         triggers[cause] += 1
                         sc_triggers += 1
+                    elif group is not None:
+                        sc_triggers += 1
                     if st in DIRECTED_MISMATCH_STATUSES:
-                        mismatches_by_cause[cause] += 1
+                        if cause is not None:
+                            mismatches_by_cause[cause] += 1
                         sc_mismatches += 1
                         sc_name = str(scenario['move']).strip()
                         if st == 'INITIAL_MISMATCH':
@@ -1272,10 +1305,17 @@ def run_directed_scenarios(
                         eq_ties_in_scenario += 1
             if cause == 'equal_speed_switch_in':
                 sc_triggers = eq_ties_in_scenario
+            if group is not None:
+                g = additional_checks.setdefault(group, dict(scenarios=0, cases=0, triggers=0, mismatches=0))
+                g['scenarios'] += 1
+                g['cases'] += len(cases)
+                g['triggers'] += sc_triggers
+                g['mismatches'] += sc_mismatches
 
             per_scenario[scenario['move']] = dict(
                 file=path.name,
                 pin_cause=cause,
+                check_group=group,
                 cases=len(cases),
                 triggers=sc_triggers,
                 mismatches=sc_mismatches,
@@ -1298,6 +1338,7 @@ def run_directed_scenarios(
         skips=skips,
         triggers=triggers,
         mismatches_by_cause=mismatches_by_cause,
+        additional_directed_checks=additional_checks,
         directed_first_divergences=directed_first_divergences,
         order_counts=order_counts,
         role_counts=dict(role_counts),
@@ -1369,6 +1410,7 @@ def build_closed_receipt(
         first_divergences=first_divergences,
         directed_first_divergences=directed_first_divergences,
         unreachable_causes=list(unreachable_causes),
+        additional_directed_checks=(directed_scenarios or {}).get('additional_directed_checks') or {},
         declared_mismatches=declared_mismatches,
         registered_range=registered_range,
         repo_root=repo_root,
