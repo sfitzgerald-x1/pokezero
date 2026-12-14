@@ -176,7 +176,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '509b2da192494113d2533990d4b6599ceaed8355d43b5293dcb939245d047b78',
                           'ee4e77bac73387e872ba318475a6538f04169113d8e3d8f74d16326dce6cb682',
                           'd93ac270507833e8ff1c8adc1926a7a5c60125bc11eee12c055540cce21ffc35',
-                          '8a3e0dd242ba1093fa26f8ba692aef4bd77a3a74410789eeb917a4bb226b7ea5')
+                          '8a3e0dd242ba1093fa26f8ba692aef4bd77a3a74410789eeb917a4bb226b7ea5',
+                          '9d48990504b4d10abc53915e99b4ecbfe2e5efc511fc54ae4f2e8774ae0b481c')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -188,7 +189,7 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 extension 5(d–e), registration note (', 'A2 note: the reviewer\'s ruling on own PP and P activation (',
                           'A2 registration note (2026-12-14 17:03Z',
                           'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z',
-                          'A2 registration note (2026-12-14 19:14Z')
+                          'A2 registration note (2026-12-14 19:14Z', 'A2 registration note (2026-12-14 19:30Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -895,7 +896,8 @@ GUARD_CONTEXT_SUFFIX = {'pressure': '_PRESSURE', 'plain': '_PLAIN', '-': ''}
 # sha256 of the canonical JSON without the top-level a2_status key, which the receipt pointer itself lives in)
 # must have every member exact and no problem; its Node must be a registered Node (version and an arch sha from the
 # runtime registration) and its set_root a registered dex root. Otherwise REFUSE_LEGALITY_RECEIPT.
-REGISTERED_LEGALITY_CHECKER_SHA256 = None   # registered by the lead at the freeze
+# Registered by the lead (note 19:30Z): scripts/check_a2_legality.py at 745b00df. Every other checker sha refuses.
+REGISTERED_LEGALITY_CHECKER_SHA256 = 'f8076ba173019d4d01755f06855467851b017b8ce23206ea54d6fb682ad46fee'
 # Superseded legality checkers (any length move-set matching replaced them): receipts from these always refuse.
 REFUSED_LEGALITY_CHECKER_PREFIXES = ('4b454b5f', '5a63aec4', '6008677a')
 LEGALITY_SCHEMA = 'pokezero.a2.legality_receipt.v1'
