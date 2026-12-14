@@ -63,6 +63,15 @@ def _preload():
     for name in _PRELOAD:
         importlib.import_module(name)
 
+
+def _lineage_of(model):
+    """The December record with this (unit) model's vocabulary bindings, so export's lineage comparison reaches past the
+    vocabularies to the declarations under test (a real December model carries the real record's)."""
+    record = set_source.LINEAGES[DEC]._replace(category_vocabulary_binding=model.category_vocabulary_sha256,
+                                               category_vocab_size=model.category_vocab_size,
+                                               label_vocabulary_sha256=model.label_vocabulary.sha256)
+    return mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record}))
+
 class _Stop(Exception):
     pass
 
@@ -665,6 +674,9 @@ class TrainerTests(unittest.TestCase):
             # admitted run's declaration as the expectation; any other expectation (including none for a declared
             # checkpoint) is refused, naming both.
             import numpy as np
+            lineage_patch = _lineage_of(model)
+            lineage_patch.start()
+            self.addCleanup(lineage_patch.stop)
             for name in (None, DEC):
                 other = DEC if name is None else None
                 with self.subTest(expected=other, checkpoint=name), self.assertRaises(ValueError) as caught:
@@ -1179,8 +1191,9 @@ class MechanicsTrainerTests(unittest.TestCase):
                 v2.create(model, loss, train, enable_v5=True, self_moves=True, mechanics_revision=REV)
             for revision in (None, REV):
                 out = Path(directory) / f'{revision}.npz'
-                v2.export_actor(paths[revision], out, expected_self_moves=True, expected_set_source=DEC,
-                                expected_mechanics_revision=revision)
+                with _lineage_of(model):
+                    v2.export_actor(paths[revision], out, expected_self_moves=True, expected_set_source=DEC,
+                                    expected_mechanics_revision=revision)
                 with np.load(out) as archive:
                     metadata = json.loads(archive['metadata_json'].tobytes())
                 with self.subTest(exported=revision):
