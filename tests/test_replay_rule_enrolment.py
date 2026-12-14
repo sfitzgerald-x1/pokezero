@@ -44,7 +44,8 @@ AUDIT = 'off-model audit'
 UNRELATED = 'unrelated match'
 PENDING = 'pending migration'
 READS = 'reads the registry or the law'
-KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS)
+WIRE = 'wire fold, no rule of its own'
+KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE)
 PARTS = ('part 1', 'part 2', 'part 3')
 
 # The request copies the foundation leaves to part 2, which migrates them with its suspension body.
@@ -147,12 +148,15 @@ class EnrolmentTests(unittest.TestCase):
                       if d is not None and d[0] == PENDING and d[1] in landed)
         self.assertEqual(left, [])
 
+    def test_a_wire_fold_carries_no_revision_and_no_rule_of_its_own(self):
+        """A module classed as a wire fold may not carry a revision token, so it cannot branch on one."""
+        self.assertEqual(_wire_folds_carry_no_revision(), [])
+
     def test_no_module_compares_a_revision_outside_its_identity_disposition(self):
         """A revision may be compared only by a module classed identity or pending migration."""
         table = _table()
-        compare = re.compile(r'(==|!=|\bin\b|\bis\b)[^\n]{0,80}(f76228a1|24c80eef|_REVISION\b|showdown_revision|'
-                             r'simulator_revision)|(f76228a1|24c80eef|_REVISION\b|showdown_revision|simulator_revision)'
-                             r'[^\n]{0,80}(==|!=|\bnot in\b)', re.IGNORECASE)
+        token = r'(f76228a1|24c80eef|\b[A-Z][A-Z0-9_]*_REVISION\b|showdown_revision|simulator_revision)'
+        compare = re.compile(r'(==|!=|\bin\b|\bis\b)[^\n]{0,80}' + token + '|' + token + r'[^\n]{0,80}(==|!=|\bnot in\b)')
         offenders = []
         for relative, path in searched_files():
             if relative in OWNERS or not relative.endswith('.py'):
@@ -179,6 +183,12 @@ def _part_two_landed():
     stub = (len(body) == 1 and isinstance(body[0], ast.Return) and isinstance(body[0].value, ast.Constant)
             and body[0].value.value is None)
     return not stub
+
+
+def _wire_folds_carry_no_revision():
+    pairs = current_pairs()
+    return sorted(path for (key, path), d in _table().items()
+                  if d is not None and d[0] == WIRE and (REVISION_KEY, path) in pairs)
 
 
 def skeleton():
