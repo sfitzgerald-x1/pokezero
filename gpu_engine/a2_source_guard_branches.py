@@ -212,6 +212,19 @@ BRANCHES = (
     Branch('INTERRUPT_RESIDUAL_POISON', 'INTERRUPT_RESIDUAL_POISON', (), P, 'poison KOs us at end of turn', 'S-PP.effective own'),
     Branch('INTERRUPT_RESIDUAL_WEATHER', 'INTERRUPT_RESIDUAL_WEATHER', (), P, 'sandstorm KOs us at end of turn', 'S-PP.effective own'),
 )
+_EQUIVALENCE = {
+    'INTERRUPT_RESIDUAL_POISON': ('burn', 'leechseed', 'wrap', 'perishsong'),
+    'INTERRUPT_RECOIL': ('explosion', 'selfdestruct', 'destinybond'),
+    'FAILED_BEFORE_PAYMENT': ('freeze', 'flinch', 'confusion', 'attract', 'truant'),
+    'PAID_BUT_FAILED': ('focuspunch', 'voltabsorb', 'waterabsorb', 'levitate', 'flashfire'),
+    'ENCORED': ('choiceband', 'trick'),
+    'INTERRUPT_CONTACT': ('liquidooze',),
+}
+# Each reader-equivalence row is recorded: a fixed branch (the recorded Pokemon, no substitution) per effect, whose
+# template is <TEMPLATE>_<EFFECT>. No effect is supported by argument alone.
+BRANCHES = BRANCHES + tuple(
+    Branch(f'{name}/{effect.upper()}', name, (), (effect,), f'{name}, recorded with {effect}', 'S-PP.effective own')
+    for name, effects in _EQUIVALENCE.items() for effect in effects)
 BY_NAME = {b.name: b for b in BRANCHES}
 
 # The slot-wise branches: which slot precondition picks a slot's move (MOVE role) for a slot-wise varying role.
