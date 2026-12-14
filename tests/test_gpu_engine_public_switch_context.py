@@ -25,6 +25,7 @@ class SwitchContextTests(unittest.TestCase):
         vocab=CategoryVocabulary(tuple(sorted(labels)))
         catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=APRIL)
         f.source,f.vocab,f.catalog=source,vocab,catalog
+        f.belief_revision=APRIL
         f.public=SimpleNamespace(source=raw,prefix=('|switch|p1a: Nick|Snorlax, L80|100/100',
             '|switch|p2a: Absol|Absol, L80|100/100'))
         original=f.request
