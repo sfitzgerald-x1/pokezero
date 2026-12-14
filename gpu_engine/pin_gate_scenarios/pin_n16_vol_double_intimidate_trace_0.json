@@ -1,0 +1,403 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n16_vol_double_intimidate_trace_0",
+  "pin_cause": "equal_speed_switch_in",
+  "note": "Group F: Double voluntary switch: faster p1 Alakazam->Intimidate Granbull (96) while p2 Snorlax (96)->Trace Porygon (96). Two runSwitch ties (draws.1.10 & entry_ties.0), then move.",
+  "teams": [
+    [
+      {
+        "species": "Alakazam",
+        "level": 100,
+        "ability": "Synchronize",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "thunderwave",
+          "spikes",
+          "seismictoss"
+        ]
+      },
+      {
+        "species": "Granbull",
+        "level": 100,
+        "ability": "Intimidate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 1
+        },
+        "moves": [
+          "splash",
+          "bodyslam",
+          "protect",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "meteormash",
+          "earthquake",
+          "protect"
+        ]
+      }
+    ],
+    [
+      {
+        "species": "Snorlax",
+        "level": 100,
+        "ability": "Immunity",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "bodyslam",
+          "protect",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Porygon",
+        "level": 100,
+        "ability": "Trace",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 11
+        },
+        "moves": [
+          "splash",
+          "triattack",
+          "protect",
+          "tackle"
+        ]
+      },
+      {
+        "species": "Starmie",
+        "level": 75,
+        "ability": "Illuminate",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ]
+      },
+      {
+        "species": "Skarmory",
+        "level": 75,
+        "ability": "Keen Eye",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "spikes",
+          "peck",
+          "protect"
+        ]
+      },
+      {
+        "species": "Swampert",
+        "level": 75,
+        "ability": "Torrent",
+        "item": "",
+        "nature": "Serious",
+        "gender": "M",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "surf",
+          "earthquake",
+          "protect"
+        ]
+      },
+      {
+        "species": "Metagross",
+        "level": 75,
+        "ability": "Clear Body",
+        "item": "",
+        "nature": "Serious",
+        "gender": "N",
+        "evs": {
+          "hp": 0,
+          "atk": 0,
+          "def": 0,
+          "spa": 0,
+          "spd": 0,
+          "spe": 0
+        },
+        "ivs": {
+          "hp": 31,
+          "atk": 31,
+          "def": 31,
+          "spa": 31,
+          "spd": 31,
+          "spe": 31
+        },
+        "moves": [
+          "splash",
+          "meteormash",
+          "earthquake",
+          "protect"
+        ]
+      }
+    ]
+  ],
+  "script": [
+    [
+      "switch 2",
+      "switch 2"
+    ],
+    [
+      "move 2",
+      "move 2"
+    ]
+  ],
+  "axes": [
+    {
+      "name": "first_rs",
+      "field": "draws.1.10",
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "second_rs",
+      "field": "entry_ties.0",
+      "values": [
+        0,
+        1
+      ]
+    }
+  ],
+  "expect": {
+    "exact": true
+  }
+}

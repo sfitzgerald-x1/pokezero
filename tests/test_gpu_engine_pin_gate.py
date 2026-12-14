@@ -19,7 +19,10 @@ from gpu_engine import pin_gate as gate
 from gpu_engine import pin_gate_receipt as pgr
 
 
-def _mon(species, *, ability='Run Away', item='', hp=100, fainted=False, item_knocked=False, moves=None, volatiles=None):
+def _mon(
+    species, *, ability='Run Away', item='', hp=100, fainted=False,
+    item_knocked=False, moves=None, volatiles=None, truant_turn=False,
+):
     return dict(
         set=dict(species=species),
         ability=ability,
@@ -27,6 +30,7 @@ def _mon(species, *, ability='Run Away', item='', hp=100, fainted=False, item_kn
         hp=hp,
         fainted=fainted,
         itemKnockedOff=item_knocked,
+        truantTurn=truant_turn,
         moveSlots=[dict(id=m, pp=pp) for m, pp in (moves or [('splash', 40)])],
         volatiles=volatiles or {},
     )
@@ -246,7 +250,7 @@ class TriggerDetectionTests(unittest.TestCase):
         ]
         init_res = gate.detect_initial_triggers(_battle([_mon('Kyogre')], [_mon('Groudon')]), init_events)
         self.assertEqual(init_res['triggers']['equal_speed_switch_in'], 1)
-        self.assertEqual(init_res['order_counts'], {'p1_first': 1, 'p2_first': 0})
+        self.assertEqual(init_res['order_counts'], {'p1_first': 1, 'p2_first': 0, 'phazing_drag_ties': 0})
 
         # Turn > 0: entry_tie + run_switch_tie with same raw -> counts once; switch_tie counts separately.
         gs = gate.new_game_tracker_state()
@@ -258,7 +262,26 @@ class TriggerDetectionTests(unittest.TestCase):
         ]
         res = gate.detect_step_triggers(b, b, [], {'p1': 4, 'p2': 4}, audit, gs)
         self.assertEqual(res['triggers']['equal_speed_switch_in'], 2)
-        self.assertEqual(res['order_counts'], {'p1_first': 1, 'p2_first': 1})
+        self.assertEqual(res['order_counts'], {'p1_first': 1, 'p2_first': 1, 'phazing_drag_ties': 0})
+
+    def test_phazing_drag_entry_tie_counted_as_subcount_not_mismatch_cause(self):
+        gs = gate.new_game_tracker_state()
+        b = _battle([_mon('Snorlax')], [_mon('Snorlax')])
+        audit_drag_only = [dict(kind='COUPLED', role='drag_entry_tie', side=0, raw=1)]
+        res = gate.detect_step_triggers(b, b, [], {'p1': 1, 'p2': 0}, audit_drag_only, gs)
+        self.assertEqual(res['triggers']['equal_speed_switch_in'], 1)
+        self.assertEqual(res['order_counts'], {'p1_first': 0, 'p2_first': 1, 'phazing_drag_ties': 1})
+        # Phazing raw-Speed tie is simulator-side only and never masks an unrelated mismatch.
+        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:hp', showdown=100, gpu=99)])
+        self.assertIsNone(gate.attribute_mismatch(row, res['triggers'], gs))
+        # When a non-drag entry_tie also occurred, equal_speed_switch_in still attributes.
+        audit_both = [
+            dict(kind='COUPLED', role='drag_entry_tie', side=0, raw=1),
+            dict(kind='COUPLED', role='entry_tie', side=0, raw=0),
+        ]
+        res2 = gate.detect_step_triggers(b, b, [], {'p1': 4, 'p2': 4}, audit_both, gs)
+        self.assertEqual(res2['order_counts'], {'p1_first': 1, 'p2_first': 1, 'phazing_drag_ties': 1})
+        self.assertEqual(gate.attribute_mismatch(row, res2['triggers'], gs), 'equal_speed_switch_in')
 
     def test_cause9_grudge_recoil_ko(self):
         gs = gate.new_game_tracker_state()
@@ -299,6 +322,190 @@ class TriggerDetectionTests(unittest.TestCase):
         res_neg = gate.detect_step_triggers(pre2, post2, log, {'p1': 4, 'p2': 1}, [], gate.new_game_tracker_state())
         self.assertEqual(res_neg['triggers']['sleep_skipped_time_switch_out'], 0)
 
+    def test_cause_faster_entrant_ability_on_replacement_intimidate_and_trace(self):
+        # Intimidate path: faster P1 Gyarados enters & survives; slower P2 Pineco faints to Spikes;
+        # next step P2 sends Snorlax and Gyarados's suspended Intimidate fires onto Snorlax.
+        gs = gate.new_game_tracker_state()
+        pre1 = _battle(
+            [_mon('Forretress', hp=0, fainted=True), _mon('Gyarados', ability='intimidate')],
+            [_mon('Smeargle', hp=0, fainted=True), _mon('Pineco', hp=1), _mon('Snorlax', ability='immunity')],
+        )
+        post1 = _battle(
+            [_mon('Gyarados', ability='intimidate'), _mon('Forretress', hp=0, fainted=True)],
+            [_mon('Pineco', hp=0, fainted=True), _mon('Smeargle', hp=0, fainted=True), _mon('Snorlax', ability='immunity')],
+        )
+        log1 = [
+            '|switch|p1a: Gyarados|Gyarados, L85|290/290',
+            '|switch|p2a: Pineco|Pineco, L20|1/50',
+            '|-damage|p2a: Pineco|0 fnt|[from] Spikes',
+            '|faint|p2a: Pineco',
+        ]
+        res1 = gate.detect_step_triggers(pre1, post1, log1, {'p1': 4, 'p2': 4}, [], gs)
+        self.assertEqual(res1['triggers']['spikes_ko_simultaneous_replacement'], 1)
+        self.assertEqual(res1['triggers']['faster_entrant_ability_on_replacement'], 0)
+        self.assertEqual(gs['pending_spikes_ko_ability_sides'], {0})
+
+        post2 = _battle(
+            [_mon('Gyarados', ability='intimidate'), _mon('Forretress', hp=0, fainted=True)],
+            [_mon('Snorlax', ability='immunity'), _mon('Pineco', hp=0, fainted=True), _mon('Smeargle', hp=0, fainted=True)],
+        )
+        log2 = [
+            '|switch|p2a: Snorlax|Snorlax, L75|350/350',
+            '|-ability|p1a: Gyarados|Intimidate|boost',
+            '|-unboost|p2a: Snorlax|atk|1',
+        ]
+        res2 = gate.detect_step_triggers(post1, post2, log2, {'p2': 5}, [], gs)
+        self.assertEqual(res2['triggers']['faster_entrant_ability_on_replacement'], 1)
+        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='1:2:boosts', showdown=-1, gpu=0)])
+        self.assertEqual(gate.attribute_mismatch(row, res2['triggers'], gs), 'faster_entrant_ability_on_replacement')
+
+        # Trace path: faster P1 Gardevoir copies replacement Snorlax's Immunity.
+        gs_t = gate.new_game_tracker_state()
+        pre_t1 = _battle(
+            [_mon('Forretress', hp=0, fainted=True), _mon('Gardevoir', ability='trace')],
+            [_mon('Smeargle', hp=0, fainted=True), _mon('Pineco', hp=1), _mon('Snorlax', ability='immunity')],
+        )
+        post_t1 = _battle(
+            [_mon('Gardevoir', ability='trace'), _mon('Forretress', hp=0, fainted=True)],
+            [_mon('Pineco', hp=0, fainted=True), _mon('Smeargle', hp=0, fainted=True), _mon('Snorlax', ability='immunity')],
+        )
+        log_t1 = [
+            '|switch|p1a: Gardevoir|Gardevoir, L85|240/240',
+            '|switch|p2a: Pineco|Pineco, L20|1/50',
+            '|-damage|p2a: Pineco|0 fnt|[from] Spikes',
+            '|faint|p2a: Pineco',
+        ]
+        gate.detect_step_triggers(pre_t1, post_t1, log_t1, {'p1': 4, 'p2': 4}, [], gs_t)
+        log_t2 = [
+            '|switch|p2a: Snorlax|Snorlax, L75|350/350',
+            '|-ability|p1a: Gardevoir|Immunity|[from] ability: Trace|[of] p2a: Snorlax',
+        ]
+        res_t2 = gate.detect_step_triggers(post_t1, post2, log_t2, {'p2': 5}, [], gs_t)
+        self.assertEqual(res_t2['triggers']['faster_entrant_ability_on_replacement'], 1)
+
+        # Negative control: ordinary single switch with Intimidate does not trigger.
+        gs_neg = gate.new_game_tracker_state()
+        res_neg = gate.detect_step_triggers(post2, post2, log2, {'p1': 4, 'p2': 0}, [], gs_neg)
+        self.assertEqual(res_neg['triggers']['faster_entrant_ability_on_replacement'], 0)
+
+    def test_cause_pursuit_destiny_bond_win_check_positive_and_controls(self):
+        gs = gate.new_game_tracker_state()
+        pre = _battle(
+            [_mon('Gengar', hp=50), _mon('Shedinja', hp=1)],
+            [_mon('Tyranitar', hp=200), _mon('Forretress', hp=0, fainted=True)],
+        )
+        post = _battle(
+            [_mon('Shedinja', hp=0, fainted=True), _mon('Gengar', hp=0, fainted=True)],
+            [_mon('Tyranitar', hp=0, fainted=True), _mon('Forretress', hp=0, fainted=True)],
+        )
+        log = [
+            '|-activate|p1a: Gengar|move: Pursuit',
+            '|move|p2a: Tyranitar|Pursuit|p1a: Gengar|[from] Pursuit',
+            '|-damage|p1a: Gengar|0 fnt',
+            '|faint|p1a: Gengar',
+            '|-activate|p1a: Gengar|move: Destiny Bond',
+            '|faint|p2a: Tyranitar',
+            '|switch|p1a: Shedinja|Shedinja, L75|1/1',
+            '|-damage|p1a: Shedinja|0 fnt|[from] Spikes',
+            '|faint|p1a: Shedinja',
+        ]
+        res = gate.detect_step_triggers(pre, post, log, {'p1': 4, 'p2': 0}, [], gs)
+        self.assertEqual(res['triggers']['pursuit_destiny_bond_win_check'], 1)
+        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='winner', showdown=2, gpu=0)])
+        self.assertEqual(gate.attribute_mismatch(row, res['triggers'], gs), 'pursuit_destiny_bond_win_check')
+
+        # Negative control 1: switching side has no living bench Pokemon.
+        pre_no_bench = _battle([_mon('Gengar', hp=50), _mon('Shedinja', hp=0, fainted=True)], [_mon('Tyranitar', hp=200)])
+        res_nb = gate.detect_step_triggers(pre_no_bench, post, log, {'p1': 4, 'p2': 0}, [], gate.new_game_tracker_state())
+        self.assertEqual(res_nb['triggers']['pursuit_destiny_bond_win_check'], 0)
+
+        # Negative control 2: Pursuer has another living bench Pokemon (not last mon).
+        pre_extra = _battle(
+            [_mon('Gengar', hp=50), _mon('Shedinja', hp=1)],
+            [_mon('Tyranitar', hp=200), _mon('Forretress', hp=100)],
+        )
+        post_extra = _battle(
+            [_mon('Shedinja', hp=1), _mon('Gengar', hp=0, fainted=True)],
+            [_mon('Tyranitar', hp=0, fainted=True), _mon('Forretress', hp=100)],
+        )
+        res_ex = gate.detect_step_triggers(pre_extra, post_extra, log, {'p1': 4, 'p2': 0}, [], gate.new_game_tracker_state())
+        self.assertEqual(res_ex['triggers']['pursuit_destiny_bond_win_check'], 0)
+
+        # Negative control 3: Destiny Bond without Pursuit.
+        log_no_pursuit = [
+            '|move|p2a: Tyranitar|Crunch|p1a: Gengar',
+            '|-damage|p1a: Gengar|0 fnt',
+            '|faint|p1a: Gengar',
+            '|-activate|p1a: Gengar|move: Destiny Bond',
+            '|faint|p2a: Tyranitar',
+        ]
+        res_np = gate.detect_step_triggers(pre, post, log_no_pursuit, {'p1': 0, 'p2': 2}, [], gate.new_game_tracker_state())
+        self.assertEqual(res_np['triggers']['pursuit_destiny_bond_win_check'], 0)
+
+    def test_cause_truant_two_state_desync_pursuit_baton_and_controls(self):
+        # 1. Repeat Trace after residual faint: truantTurn=True, volatiles={} -> acts on Turn 3.
+        gs = gate.new_game_tracker_state()
+        pre = _battle(
+            [_mon('Gardevoir', ability='truant', truant_turn=True, volatiles={})],
+            [_mon('Slaking', ability='truant', truant_turn=False, volatiles={})],
+        )
+        post = _battle(
+            [_mon('Gardevoir', ability='truant', truant_turn=False, volatiles={})],
+            [_mon('Slaking', ability='truant', truant_turn=True, volatiles={'truant': {}})],
+        )
+        log_act = [
+            '|move|p1a: Gardevoir|Psychic|p2a: Slaking',
+            '|move|p2a: Slaking|Splash|p2a: Slaking',
+        ]
+        res = gate.detect_step_triggers(pre, post, log_act, {'p1': 0, 'p2': 0}, [], gs)
+        self.assertEqual(res['triggers']['truant_two_state'], 1)
+        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:pp', showdown=[15], gpu=[16])])
+        self.assertEqual(gate.attribute_mismatch(row, res['triggers'], gs), 'truant_two_state')
+
+        # 2. Pursuit after repeat Trace: same desynced pre_battle with Pursuit.
+        gs2 = gate.new_game_tracker_state()
+        log_pursuit = [
+            '|-activate|p2a: Slaking|move: Pursuit',
+            '|move|p1a: Gardevoir|Pursuit|p2a: Slaking|[from] Pursuit',
+            '|switch|p2a: Blissey|Blissey, L75|500/500',
+        ]
+        res2 = gate.detect_step_triggers(pre, post, log_pursuit, {'p1': 0, 'p2': 4}, [], gs2)
+        self.assertEqual(res2['triggers']['truant_two_state'], 1)
+
+        # 3. Baton Pass copying volatiles['truant'] to recipient.
+        gs3 = gate.new_game_tracker_state()
+        pre_bp = _battle(
+            [_mon('Mr. Mime', ability='truant', truant_turn=True, volatiles={'truant': {}}), _mon('Snorlax')],
+            [_mon('Blissey')],
+        )
+        post_bp = _battle(
+            [_mon('Snorlax', ability='immunity', truant_turn=False, volatiles={'truant': {}}), _mon('Mr. Mime')],
+            [_mon('Blissey')],
+        )
+        log_bp = [
+            '|move|p1a: Mr. Mime|Baton Pass|p1a: Mr. Mime',
+            '|switch|p1a: Snorlax|Snorlax, L75|350/350|[from] Baton Pass',
+        ]
+        res3 = gate.detect_step_triggers(pre_bp, post_bp, log_bp, {'p1': 0, 'p2': 0}, [], gs3)
+        self.assertEqual(res3['triggers']['truant_two_state'], 1)
+
+        # Negative control 1: synchronized native Slaking (truantTurn == has_volatile).
+        pre_sync = _battle(
+            [_mon('Slaking', ability='truant', truant_turn=True, volatiles={'truant': {}})],
+            [_mon('Blissey')],
+        )
+        log_loaf = ['|cant|p1a: Slaking|ability: Truant']
+        res_neg1 = gate.detect_step_triggers(pre_sync, pre_sync, log_loaf, {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state())
+        self.assertEqual(res_neg1['triggers']['truant_two_state'], 0)
+
+        # Negative control 2: repeat Trace after mid-turn faint (pre-existing defect; synced False/False at Turn 4).
+        pre_sync2 = _battle(
+            [_mon('Gardevoir', ability='truant', truant_turn=False, volatiles={})],
+            [_mon('Blissey')],
+        )
+        res_neg2 = gate.detect_step_triggers(pre_sync2, pre_sync2, log_act, {'p1': 0, 'p2': 0}, [], gate.new_game_tracker_state())
+        self.assertEqual(res_neg2['triggers']['truant_two_state'], 0)
+
 
 class AttributionAndReceiptTests(unittest.TestCase):
     def test_attribution_covers_causes_and_preserves_unattributed(self):
@@ -319,34 +526,37 @@ class AttributionAndReceiptTests(unittest.TestCase):
             matched=200, nonmatched=0, harness_errors=0, skips=0, unattributed_mismatches=0,
             triggers={cid: (30 if cid == 'pressure_sleep_talk' else 0) for cid in gate.CAUSE_IDS},
             mismatches_by_cause=gate.empty_trigger_counts(),
-            order_counts={'p1_first': 12, 'p2_first': 10},
-            role_counts={'initial_tie': 22},
+            order_counts={'p1_first': 12, 'p2_first': 10, 'phazing_drag_ties': 2},
+            role_counts={'initial_tie': 20, 'drag_entry_tie': 2},
         )
         directed = dict(
             scenario_count=24, total_cases=192, wall_seconds=5.0, status_counts={'EXACT': 192},
             harness_errors=0, skips=0,
             triggers={cid: (0 if cid == 'grudge_recoil_ko' else 24) for cid in gate.CAUSE_IDS},
             mismatches_by_cause=gate.empty_trigger_counts(),
-            order_counts={'p1_first': 12, 'p2_first': 12},
-            role_counts={'initial_tie': 8, 'entry_tie': 16},
+            order_counts={'p1_first': 12, 'p2_first': 12, 'phazing_drag_ties': 4},
+            role_counts={'initial_tie': 8, 'entry_tie': 12, 'drag_entry_tie': 4},
         )
         census = dict(showdown_commit='24c80eef', species_count=220, roles_count=350, grudge_sets=0, conclusion='NO_SET_CARRIES_GRUDGE')
 
         receipt = gate.build_receipt(
-            source_commit='abc', showdown_root='/shared/v2p/sd-dec', showdown_commit='24c80eef',
+            source_commit='abc', showdown_root='showdown-target', showdown_commit='24c80eef',
             team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
             random_play=rand, directed_scenarios=directed, grudge_census=census,
         )
         self.assertTrue(receipt['summary']['gate_pass'])
         self.assertEqual(receipt['causes']['grudge_recoil_ko']['status'], 'NOT CHECKED')
-        self.assertEqual(receipt['causes']['equal_speed_switch_in']['order_counts_total'], {'p1_first': 24, 'p2_first': 22})
+        self.assertEqual(
+            receipt['causes']['equal_speed_switch_in']['order_counts_total'],
+            {'p1_first': 24, 'p2_first': 22, 'phazing_drag_ties': 6},
+        )
         md = gate.render_receipt_markdown(receipt)
-        self.assertIn('p1_first=24, p2_first=22', md)
+        self.assertIn('p1_first=24, p2_first=22, phazing_drag_ties=6', md)
 
         # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED and fails gate_pass.
         directed_low = dict(directed, triggers=dict(directed['triggers'], knock_off_then_trick=19))
         receipt_low = gate.build_receipt(
-            source_commit='abc', showdown_root='/shared/v2p/sd-dec', showdown_commit='24c80eef',
+            source_commit='abc', showdown_root='showdown-target', showdown_commit='24c80eef',
             team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
             random_play=rand, directed_scenarios=directed_low, grudge_census=census,
         )
@@ -393,13 +603,13 @@ class AttributionAndReceiptTests(unittest.TestCase):
                 status_counts=rand_status or {'MATCHED_TERMINAL': 200},
                 triggers=r_tr,
                 mismatches_by_cause=r_mm,
-                order_counts=rand_ord or {'p1_first': 6, 'p2_first': 4},
+                order_counts=rand_ord or {'p1_first': 6, 'p2_first': 4, 'phazing_drag_ties': 1},
                 first_divergences=rand_divs or [],
             )
             directed = dict(
                 triggers=d_tr,
                 mismatches_by_cause=d_mm,
-                order_counts=dir_ord or {'p1_first': 12, 'p2_first': 12},
+                order_counts=dir_ord or {'p1_first': 12, 'p2_first': 12, 'phazing_drag_ties': 4},
                 directed_first_divergences=dir_divs or [],
             )
             return gate.build_closed_receipt(
@@ -507,7 +717,11 @@ class AttributionAndReceiptTests(unittest.TestCase):
 
         # 13. Counterexample: equal-Speed order count mismatch raises Refused.
         with self.assertRaises(pgr.Refused):
-            make(rand_ord={'p1_first': 1, 'p2_first': 1})
+            make(rand_ord={'p1_first': 1, 'p2_first': 1, 'phazing_drag_ties': 0})
+
+        # 14. Counterexample: phazing_drag_ties sub-count exceeding total equal-Speed triggers raises Refused.
+        with self.assertRaises(pgr.Refused):
+            make(rand_ord={'p1_first': 6, 'p2_first': 4, 'phazing_drag_ties': 99})
 
     def test_registered_records_and_registries_are_immutable_values(self):
         from collections import UserString
@@ -522,10 +736,13 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'simultaneous_weather_switch_in',
             'forecast_vs_air_lock_double_faint',
             'spikes_ko_simultaneous_replacement',
+            'faster_entrant_ability_on_replacement',
             'knock_off_then_trick',
             'equal_speed_switch_in',
             'grudge_recoil_ko',
             'sleep_skipped_time_switch_out',
+            'pursuit_destiny_bond_win_check',
+            'truant_two_state',
         )
         self.assertEqual(pgr.CAUSE_IDS, expected_cause_ids)
         self.assertEqual(pgr.REGISTERED_CONSTRUCTOR_RANGE, (3508000000, 3508020000))
@@ -633,23 +850,275 @@ class AttributionAndReceiptTests(unittest.TestCase):
             with self.assertRaises(pgr.Refused):
                 pgr.load_declared_mismatches(bad_d)
 
+    def test_introspective_adversary_closes_every_public_callable_and_record_method(self):
+        """Rule 7/8/9 introspective adversary test over every public callable & record method of pin_gate_receipt."""
+        from collections import UserString
+        import inspect
+
+        # Explicit classification of EVERY public callable in gpu_engine.pin_gate_receipt (no heuristics).
+        RECORD_TAKERS = {
+            'record_digest': ('record',),
+            'validate_cause_spec': ('value',),
+            'validate_unreachable_cause': ('value',),
+            'validate_declared_random_mismatch': ('value',),
+            'validate_declared_directed_mismatch': ('value',),
+            'validate_declared_mismatches': ('value',),
+            'validate_cause_registry': ('causes',),
+            'evaluate_verdict': ('unreachable_declarations', 'declared_mismatches'),
+            'make_receipt': ('unreachable_causes', 'declared_mismatches'),
+        }
+        NON_RECORD_CALLABLES = {
+            'Refused': 'exception class',
+            'CauseSpec': 'record constructor (tested via record methods)',
+            'UnreachableCause': 'record constructor (tested via record methods)',
+            'DeclaredRandomMismatch': 'record constructor (tested via record methods)',
+            'DeclaredDirectedMismatch': 'record constructor (tested via record methods)',
+            'DeclaredMismatches': 'record constructor (tested via record methods)',
+            'exact_int': 'primitive predicate',
+            'exact_nonneg_int': 'primitive predicate',
+            'exact_pos_int': 'primitive predicate',
+            'exact_bool': 'primitive predicate',
+            'exact_str': 'primitive predicate',
+            'exact_hex': 'primitive predicate',
+            'nonempty_str': 'primitive predicate',
+            'check_exact_keys': 'JSON dict key validator',
+            'reject_nonfinite_tree': 'JSON float validator',
+            'is_matched_status': 'status string predicate',
+            'file_sha256': 'path digest helper',
+            'combine_source_hashes': 'path->sha256 dict digest helper',
+            'validate_registered_range': 'seed-range list/tuple validator',
+            'load_unreachable_declarations': 'reads JSON from path',
+            'load_declared_mismatches': 'reads JSON from path',
+            'validate_receipt': 'validates JSON dict receipt',
+        }
+        public_callables = {
+            name for name, obj in inspect.getmembers(pgr)
+            if not name.startswith('_') and callable(obj)
+            and getattr(obj, '__module__', None) == pgr.__name__
+        }
+        classified = set(RECORD_TAKERS) | set(NON_RECORD_CALLABLES)
+        self.assertEqual(public_callables, classified, f'unclassified public callables: {public_callables ^ classified}')
+
+        class _StrSub(str):
+            pass
+
+        class _MetaList(type):
+            def __eq__(cls, other):
+                return other is tuple
+
+        class _FakeTupleList(list, metaclass=_MetaList):
+            pass
+
+        # Independent valid fixtures with NON-EMPTY nested fields.
+        cause_ok = pgr.CauseSpec('truant_two_state', 'Truant two-state check')
+        unreach_ok = pgr.UnreachableCause(
+            'grudge_recoil_ko', 'Zero sets carry Grudge',
+            'gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json',
+            gate.sha256_file(gate.DEFAULT_GRUDGE_CENSUS),
+        )
+        rand_ok = pgr.DeclaredRandomMismatch(1, 2, '0:0:pp', 'reason', False, '')
+        dir_ok = pgr.DeclaredDirectedMismatch('pin_x', 0, '0:0:hp', 'reason', False, '')
+        dm_ok = pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (rand_ok,), (dir_ok,))
+
+        def malformed_variants(rec, cls, field_types):
+            variants = []
+            # Over-long (before and after mutating extra list element)
+            extra = ['mutable']
+            over = tuple.__new__(cls, (*rec, extra))
+            variants.append(('over_long', over))
+            extra.append('mutated')
+            variants.append(('over_long_mutated', over))
+            # Shortened
+            variants.append(('shortened', tuple.__new__(cls, tuple(rec)[:-1])))
+            # Subclass
+            class _Sub(cls):
+                __slots__ = ()
+            variants.append(('subclass', tuple.__new__(_Sub, tuple(rec))))
+            # Plain tuple
+            variants.append(('plain_tuple', tuple(rec)))
+            # Field-level type confusion (UserString, str subclass, bool-as-int, int-as-bool, metaclass list-as-tuple)
+            for idx, (fname, ftype) in enumerate(zip(cls._fields, field_types)):
+                base_list = list(rec)
+                if ftype is str:
+                    for tag, bad in (('UserString', UserString(rec[idx])), ('StrSub', _StrSub(rec[idx]))):
+                        m = list(base_list)
+                        m[idx] = bad
+                        variants.append((f'{fname}:{tag}', tuple.__new__(cls, m)))
+                elif ftype is int:
+                    m = list(base_list)
+                    m[idx] = True
+                    variants.append((f'{fname}:bool_in_int', tuple.__new__(cls, m)))
+                elif ftype is bool:
+                    m = list(base_list)
+                    m[idx] = 1
+                    variants.append((f'{fname}:int_in_bool', tuple.__new__(cls, m)))
+                elif ftype is tuple:
+                    m = list(base_list)
+                    m[idx] = _FakeTupleList(rec[idx])
+                    variants.append((f'{fname}:metaclass_list', tuple.__new__(cls, m)))
+            return variants
+
+        record_specs = (
+            (cause_ok, pgr.CauseSpec, (str, str), pgr.validate_cause_spec),
+            (unreach_ok, pgr.UnreachableCause, (str, str, str, str), pgr.validate_unreachable_cause),
+            (rand_ok, pgr.DeclaredRandomMismatch, (int, int, str, str, bool, str), pgr.validate_declared_random_mismatch),
+            (dir_ok, pgr.DeclaredDirectedMismatch, (str, int, str, str, bool, str), pgr.validate_declared_directed_mismatch),
+            (dm_ok, pgr.DeclaredMismatches, (str, tuple, tuple), pgr.validate_declared_mismatches),
+        )
+        for rec, cls, ftypes, validator in record_specs:
+            # Valid __eq__ / __ne__ / __hash__ / _asdict / record_digest
+            self.assertEqual(rec, cls(*rec))
+            self.assertFalse(rec != cls(*rec))
+            self.assertEqual(hash(rec), hash(cls(*rec)))
+            self.assertIsInstance(rec._asdict(), dict)
+            self.assertEqual(len(pgr.record_digest(rec)), 64)
+            for tag, bad in malformed_variants(rec, cls, ftypes):
+                with self.subTest(cls=cls.__name__, variant=tag):
+                    with self.assertRaises(pgr.Refused):
+                        validator(bad)
+                    with self.assertRaises(pgr.Refused):
+                        pgr.record_digest(bad)
+                    if type(bad) is cls or isinstance(bad, cls):
+                        with self.assertRaises(pgr.Refused):
+                            _ = (bad == rec)
+                        with self.assertRaises(pgr.Refused):
+                            _ = (rec == bad)
+                        with self.assertRaises(pgr.Refused):
+                            _ = (bad != rec)
+                        with self.assertRaises(pgr.Refused):
+                            _ = (rec != bad)
+                        with self.assertRaises(pgr.Refused):
+                            hash(bad)
+                        with self.assertRaises(pgr.Refused):
+                            bad._asdict()
+                        with self.assertRaises(pgr.Refused):
+                            bad._replace(**{cls._fields[0]: rec[0]})
+                    else:
+                        # Plain tuple must NEVER compare equal to a registered record.
+                        self.assertFalse(rec == bad)
+                        self.assertTrue(rec != bad)
+
+        # validate_cause_registry refuses metaclass list & malformed CauseSpec elements.
+        with self.assertRaises(pgr.Refused):
+            pgr.validate_cause_registry(_FakeTupleList(pgr.CAUSES))
+        for tag, bad in malformed_variants(cause_ok, pgr.CauseSpec, (str, str)):
+            with self.assertRaises(pgr.Refused):
+                pgr.validate_cause_registry((bad,))
+
+        # evaluate_verdict & make_receipt refuse malformed UnreachableCause & DeclaredMismatches.
+        clean_causes = {cid: dict(random_triggers=0, directed_triggers=(0 if cid == 'grudge_recoil_ko' else 24), mismatches=0, checked=(cid != 'grudge_recoil_ko')) for cid in pgr.CAUSE_IDS}
+        clean_oc = {'p1_first': 12, 'p2_first': 12, 'phazing_drag_ties': 4}
+        clean_receipt = pgr.make_receipt(
+            source_commit='a' * 40,
+            source_sha256='b' * 64,
+            showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
+            pool_sha256='c' * 64,
+            format_id=gate.SLEEP_CLAUSE_FORMAT,
+            first_game=0,
+            games=200,
+            constructor_range=[3508000000, 3508020000],
+            status_counts={'MATCHED_TERMINAL': 200},
+            causes=clean_causes,
+            equal_speed_order_counts=clean_oc,
+            first_divergences=[],
+            directed_first_divergences=[],
+            unreachable_causes=(unreach_ok,),
+            declared_mismatches=pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (), ()),
+            repo_root=ROOT,
+        )
+        for tag, bad_u in malformed_variants(unreach_ok, pgr.UnreachableCause, (str, str, str, str)):
+            with self.subTest(fn='unreachable_arg', variant=tag):
+                with self.assertRaises(pgr.Refused):
+                    pgr.evaluate_verdict(
+                        clean_receipt, expected_pairs=200, unreachable_declarations=(bad_u,), repo_root=ROOT
+                    )
+                with self.assertRaises(pgr.Refused):
+                    pgr.make_receipt(
+                        source_commit='a' * 40, source_sha256='b' * 64,
+                        showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', pool_sha256='c' * 64,
+                        format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
+                        constructor_range=[3508000000, 3508020000], status_counts={'MATCHED_TERMINAL': 200},
+                        causes=clean_causes, equal_speed_order_counts=clean_oc, first_divergences=[],
+                        unreachable_causes=(bad_u,), repo_root=ROOT,
+                    )
+        for tag, bad_dm in malformed_variants(dm_ok, pgr.DeclaredMismatches, (str, tuple, tuple)):
+            with self.subTest(fn='declared_mismatches_arg', variant=tag):
+                with self.assertRaises(pgr.Refused):
+                    pgr.evaluate_verdict(
+                        clean_receipt, expected_pairs=200, unreachable_declarations=(unreach_ok,),
+                        declared_mismatches=bad_dm, repo_root=ROOT,
+                    )
+                with self.assertRaises(pgr.Refused):
+                    pgr.make_receipt(
+                        source_commit='a' * 40, source_sha256='b' * 64,
+                        showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', pool_sha256='c' * 64,
+                        format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
+                        constructor_range=[3508000000, 3508020000], status_counts={'MATCHED_TERMINAL': 200},
+                        causes=clean_causes, equal_speed_order_counts=clean_oc, first_divergences=[],
+                        unreachable_causes=(unreach_ok,), declared_mismatches=bad_dm, repo_root=ROOT,
+                    )
+
+        # Rule 8: embedded digest is a claim, not a check — altering census content under retained digest refuses.
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = Path(td)
+            fake_census = fake_root / 'census.json'
+            fake_census.write_text(json.dumps({'conclusion': 'GRUDGE_FOUND', 'grudge_sets': 1}), encoding='utf-8')
+            real_sha = pgr.file_sha256(fake_census)
+            bad_content = pgr.UnreachableCause('grudge_recoil_ko', 'reason', 'census.json', real_sha)
+            with self.assertRaises(pgr.Refused):
+                pgr.validate_unreachable_cause(bad_content, repo_root=fake_root)
+
 
 class DirectedScenarioSuiteTests(unittest.TestCase):
-    def test_directed_scenarios_cover_all_9_implemented_causes_with_at_least_20_cases(self):
+    def test_directed_scenarios_cover_all_reachable_causes_and_additional_groups(self):
         scenarios = gate.discover_directed_scenarios(gate.DEFAULT_SCENARIO_DIR)
-        self.assertGreaterEqual(len(scenarios), 30)
-        self.assertEqual(len(pgr.CAUSE_IDS), 10)
+        names = {path.name for path, _ in scenarios}
+        self.assertEqual(len(pgr.CAUSE_IDS), 13)
+        self.assertGreaterEqual(len(scenarios), 98)
+
+        # Excluded Quick Claw N16 cells must NOT be in the gate scenario directory.
+        excluded_qc = (
+            'pin_n16_bench_qc_inert_attack.json',
+            'pin_n16_drag_qc_fresh_0.json',
+            'pin_n16_forced_qc_0.json',
+            'pin_n16_vol_qc_0.json',
+            'pin_n16_bench_qc_silent_ko_turn1.json',
+            'pin_n16_inert_qc_bench_shedinja_leechseed.json',
+        )
+        for name in excluded_qc:
+            self.assertNotIn(name, names)
+
+        # Verify all expected directed scenario families are discovered.
+        self.assertEqual(sum(1 for n in names if n.startswith('pin_n14_')), 7)
+        self.assertEqual(sum(1 for n in names if n.startswith('pin_n12_')), 6)
+        self.assertEqual(sum(1 for n in names if n.startswith('pin_n11_')), 4)
+        self.assertEqual(sum(1 for n in names if n.startswith('pin_n8_soundproof_')), 7)
+        self.assertEqual(sum(1 for n in names if n.startswith('pin_n16_')), 44)
+
         counts = gate.empty_trigger_counts()
+        group_counts: dict[str, int] = {}
+        group_scenarios: dict[str, int] = {}
         for path, sc in scenarios:
             cases = probe.enumerate_cases(sc)
             self.assertGreater(len(cases), 0, path)
-            self.assertLessEqual(len(cases), 16, path)
+            self.assertLessEqual(len(cases), 24, path)
             if sc.get('pin_cause') is not None:
                 counts[sc['pin_cause']] += len(cases)
+            else:
+                grp = sc['check_group']
+                group_counts[grp] = group_counts.get(grp, 0) + len(cases)
+                group_scenarios[grp] = group_scenarios.get(grp, 0) + 1
         for cid in gate.CAUSE_IDS:
             if cid in gate.EXEMPT_BY_CENSUS:
                 continue
             self.assertGreaterEqual(counts[cid], gate.MIN_TRIGGERS, f'{cid} has only {counts[cid]} directed cases')
+
+        # Pre-existing defect fixes and Soundproof / INERT groups stay separate from CAUSES.
+        self.assertEqual(group_scenarios.get('preexisting_trace_truant'), 3)
+        self.assertEqual(group_scenarios.get('preexisting_truant_departure'), 2)
+        self.assertEqual(group_scenarios.get('soundproof_dealt_sound_moves'), 7)
+        self.assertEqual(group_scenarios.get('n16_inert_tie_proofs'), 9)
+        self.assertGreaterEqual(group_counts.get('preexisting_truant_departure', 0), 20)
 
 
 class GrudgeCensusTests(unittest.TestCase):

@@ -380,8 +380,8 @@ class PinN14ScenarioCatalogTests(unittest.TestCase):
         'pin_n14_dragin_equal_speed_whirlwind',
     )
     EXPECTED_GATE = {
-        'pin_n14_df_faster_intimidate_spikes_ko': 'spikes_ko_simultaneous_replacement',
-        'pin_n14_df_faster_trace_spikes_ko': 'spikes_ko_simultaneous_replacement',
+        'pin_n14_df_faster_intimidate_spikes_ko': 'faster_entrant_ability_on_replacement',
+        'pin_n14_df_faster_trace_spikes_ko': 'faster_entrant_ability_on_replacement',
         'pin_n14_dragin_eqspeed_cleared_speed_stage': 'equal_speed_switch_in',
         'pin_n14_dragin_eqspeed_fresh_swiftswim': 'equal_speed_switch_in',
         'pin_n14_dragin_eqspeed_paralysed_returning': 'equal_speed_switch_in',

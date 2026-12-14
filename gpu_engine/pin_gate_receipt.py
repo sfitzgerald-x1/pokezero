@@ -1,9 +1,8 @@
 """Closed receipt schema and verdict evaluator for the random-play pin-move gate.
 
-Pure stdlib only (no jax/numpy/pokezero imports). Owned by lane N5 (adapted from N7's
-closed schema at e5537642 and extended with the Captain's 23:31Z self-contained verdict rules:
-unreachable-cause declarations backed by a sha256-verified census, separate named mismatch
-lists for random play and directed scenarios with unobserved-entry enforcement).
+Pure stdlib only (no jax/numpy/pokezero imports). Enforces self-contained verdict rules:
+unreachable-cause declarations backed by a sha256-verified census, and separate named mismatch
+lists for random play and directed scenarios with unobserved-entry enforcement.
 """
 from __future__ import annotations
 
@@ -52,7 +51,7 @@ def exact_str(value):
 
 
 def exact_hex(value, lengths=(64,)):
-    return type(value) is str and len(value) in lengths and bool(_HEX_RE.fullmatch(value))
+    return type(value) is str and any(len(value) == n for n in lengths) and bool(_HEX_RE.fullmatch(value))
 
 
 def nonempty_str(value, *, stripped=False, no_wildcards=False):
@@ -82,15 +81,28 @@ def _checked_record(value, cls, field_types, loc):
     return value
 
 
+def _validate_any_record(value, loc='record'):
+    for cls in _RECORD_TYPES:
+        if type(value) is cls:
+            return cls._validator(value, loc)
+    raise Refused(f'{loc}: expected a registered record type, got {type(value).__name__}')
+
+
 def record_digest(record) -> str:
-    """Deterministic 64-hex SHA-256 covering every element of an immutable record (or tuple of records)."""
+    """Deterministic 64-hex SHA-256 covering every element of a validated immutable record (or tuple of records)."""
+    if type(record) is tuple:
+        validated = tuple(_validate_any_record(item, f'record[{i}]') for i, item in enumerate(record))
+    else:
+        validated = _validate_any_record(record, 'record')
+
     def _encode(v):
-        if isinstance(v, tuple):
+        if type(v) is tuple or any(type(v) is cls for cls in _RECORD_TYPES):
             return [_encode(x) for x in v]
-        if type(v) in (str, int, bool):
+        if any(type(v) is t for t in (str, int, bool)):
             return v
         raise Refused(f'record_digest: unsupported element type {type(v).__name__}')
-    payload = json.dumps(_encode(record), separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+
+    payload = json.dumps(_encode(validated), separators=(',', ':'), ensure_ascii=True).encode('utf-8')
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -101,10 +113,24 @@ def _immutable_record(name: str, fields: tuple[str, ...]):
         __slots__ = ()
         _validator = None
 
+        def __new__(cls, *args, **kwargs):
+            inst = base.__new__(cls, *args, **kwargs)
+            validator = cls._validator
+            if validator is not None:
+                return validator(inst)
+            return inst
+
         def __init__(self, *args, **kwargs):
             raise TypeError(f'{name} is immutable and cannot be re-initialised')
 
+        def _validate_self(self, loc):
+            validator = type(self)._validator
+            if validator is not None:
+                return validator(self, loc)
+            return self
+
         def _replace(self, **kw):
+            self._validate_self(f'{name}._replace(self)')
             unknown = set(kw) - set(self._fields)
             if unknown:
                 raise Refused(f'{name}._replace: unknown fields {sorted(unknown)}')
@@ -113,6 +139,24 @@ def _immutable_record(name: str, fields: tuple[str, ...]):
             if validator is not None:
                 return validator(rebuilt)
             return rebuilt
+
+        def _asdict(self):
+            self._validate_self(f'{name}._asdict(self)')
+            return super()._asdict()
+
+        def __eq__(self, other):
+            self._validate_self(f'{name}.__eq__(self)')
+            if type(other) is not type(self):
+                return False
+            other._validate_self(f'{name}.__eq__(other)')
+            return tuple.__eq__(self, other)
+
+        def __ne__(self, other):
+            return not self.__eq__(other)
+
+        def __hash__(self):
+            self._validate_self(f'{name}.__hash__(self)')
+            return tuple.__hash__(self)
 
     Record.__name__ = name
     Record.__qualname__ = name
@@ -131,21 +175,31 @@ DeclaredDirectedMismatch = _immutable_record(
 DeclaredMismatches = _immutable_record(
     'DeclaredMismatches', ('schema', 'random_mismatches', 'directed_mismatches')
 )
+_RECORD_TYPES = (
+    CauseSpec,
+    UnreachableCause,
+    DeclaredRandomMismatch,
+    DeclaredDirectedMismatch,
+    DeclaredMismatches,
+)
 
-# Fixed, enumerated list of the ten April -> December (24c80eef) root causes.
-# Cause 10 (sleep_skipped_time_switch_out) is Gen 3 slp moving skippedTime refund from onSwitchIn
-# to onSwitchOut (data/mods/gen3/conditions.ts:20-23, upstream 437926906).
+# Fixed, enumerated list of the April -> December (24c80eef) class (i) mechanics causes.
+# Covers all 14 documented entries (phazing raw-reset-Speed tie is counted as a sub-count
+# of equal_speed_switch_in, not as a separate cause that can mismatch).
 CAUSES = (
-    CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
-    CauseSpec('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
-    CauseSpec('encore_slower_after_moved', 'Slower Encore onto a target that already moved'),
-    CauseSpec('simultaneous_weather_switch_in', 'Simultaneous weather-setter switch-ins'),
-    CauseSpec('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on a double faint'),
+    CauseSpec('pressure_sleep_talk', 'Pressure extra PP from calling move (Sleep Talk)'),
+    CauseSpec('white_herb_intimidate', 'White Herb cures Intimidate drop during switch-in'),
+    CauseSpec('encore_slower_after_moved', 'Encore drops +1 duration when no move is queued for target'),
+    CauseSpec('simultaneous_weather_switch_in', 'Turn > 0 simultaneous weather setters (last surviving setter wins)'),
+    CauseSpec('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on double faint into weather'),
     CauseSpec('spikes_ko_simultaneous_replacement', 'Spikes KO during simultaneous replacement'),
+    CauseSpec('faster_entrant_ability_on_replacement', 'Faster entrant Intimidate or Trace targets Spikes-KO replacement'),
     CauseSpec('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
-    CauseSpec('equal_speed_switch_in', 'Equal-Speed switch-ins'),
-    CauseSpec('grudge_recoil_ko', 'Grudge on a recoil KO'),
+    CauseSpec('equal_speed_switch_in', 'Equal-Speed tied-sort timing and count (with phazing raw-Speed sub-count)'),
+    CauseSpec('grudge_recoil_ko', 'Grudge on zero source HP at Faint'),
     CauseSpec('sleep_skipped_time_switch_out', 'Gen 3 sleep skippedTime refund on switch-out'),
+    CauseSpec('pursuit_destiny_bond_win_check', 'Pursuit + Destiny Bond KO of Pursuer last Pokemon: bench enters before win check'),
+    CauseSpec('truant_two_state', 'Truant two-state volatile check diverging from truantTurn'),
 )
 CAUSE_IDS = tuple(spec.id for spec in CAUSES)
 CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})
@@ -161,7 +215,7 @@ RECEIPT_KEYS = frozenset((
 ADDITIONAL_CHECK_KEYS = frozenset(('scenarios', 'cases', 'triggers', 'mismatches'))
 ROSTER_KEYS = frozenset(('first_game', 'games', 'constructor_range'))
 CAUSE_KEYS = frozenset(('random_triggers', 'directed_triggers', 'mismatches', 'checked'))
-ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first'))
+ORDER_COUNT_KEYS = frozenset(('p1_first', 'p2_first', 'phazing_drag_ties'))
 UNREACHABLE_FILE_KEYS = frozenset(('schema', 'causes'))
 UNREACHABLE_ENTRY_KEYS = frozenset(('cause', 'reason', 'census_path', 'census_sha256'))
 FIRST_DIVERGENCE_KEYS = frozenset(('pair', 'step', 'field'))
@@ -307,6 +361,7 @@ UnreachableCause._validator = staticmethod(validate_unreachable_cause)
 DeclaredRandomMismatch._validator = staticmethod(validate_declared_random_mismatch)
 DeclaredDirectedMismatch._validator = staticmethod(validate_declared_directed_mismatch)
 DeclaredMismatches._validator = staticmethod(validate_declared_mismatches)
+validate_cause_registry(CAUSES)
 
 
 def check_exact_keys(mapping, expected, loc):
@@ -329,16 +384,16 @@ def reject_nonfinite_tree(value, loc='input'):
         if not math.isfinite(value):
             raise Refused(f'{loc}: non-finite float {value!r} is not admitted')
         return
-    if isinstance(value, dict):
+    if type(value) is dict:
         for k, v in value.items():
             reject_nonfinite_tree(v, f'{loc}.{k}')
-    elif isinstance(value, (list, tuple)):
+    elif any(type(value) is t for t in (list, tuple)):
         for idx, item in enumerate(value):
             reject_nonfinite_tree(item, f'{loc}[{idx}]')
 
 
 def is_matched_status(status):
-    return isinstance(status, str) and (status == 'MATCHED_TERMINAL' or bool(_MATCHED_TURN_RE.fullmatch(status)))
+    return type(status) is str and (status == 'MATCHED_TERMINAL' or bool(_MATCHED_TURN_RE.fullmatch(status)))
 
 
 def file_sha256(path: Path) -> str:
@@ -351,7 +406,7 @@ def file_sha256(path: Path) -> str:
 
 def combine_source_hashes(file_hashes):
     """Return a single 64-hex SHA-256 digest over a non-empty {relpath: sha256} map."""
-    if not isinstance(file_hashes, dict) or not file_hashes:
+    if type(file_hashes) is not dict or not file_hashes:
         raise Refused('file_hashes must be a non-empty mapping of path -> 64-hex sha256')
     for path, digest in file_hashes.items():
         if not nonempty_str(path, stripped=True) or not exact_hex(digest, (64,)):
@@ -361,7 +416,7 @@ def combine_source_hashes(file_hashes):
 
 
 def validate_registered_range(registered_range, loc='registered_range'):
-    if (not isinstance(registered_range, (list, tuple)) or len(registered_range) != 2
+    if (not any(type(registered_range) is t for t in (list, tuple)) or len(registered_range) != 2
             or not exact_nonneg_int(registered_range[0]) or not exact_nonneg_int(registered_range[1])):
         raise Refused(f'{loc}: must be a 2-element [lo, hi] pair of non-negative integers')
     lo, hi = registered_range
@@ -371,7 +426,7 @@ def validate_registered_range(registered_range, loc='registered_range'):
 
 
 def _validate_unreachable_entries(entries, loc, *, repo_root: Path | None = None) -> tuple:
-    if type(entries) not in (list, tuple):
+    if not any(type(entries) is t for t in (list, tuple)):
         raise Refused(f'{loc}: must be a list or tuple')
     seen = set()
     validated = []
@@ -418,7 +473,7 @@ def load_declared_mismatches(path: Path):
     if data['schema'] != DECLARED_MISMATCHES_SCHEMA:
         raise Refused(f'{path}: schema must be {DECLARED_MISMATCHES_SCHEMA!r}')
 
-    if not isinstance(data['random_mismatches'], list) or not isinstance(data['directed_mismatches'], list):
+    if type(data['random_mismatches']) is not list or type(data['directed_mismatches']) is not list:
         raise Refused(f'{path}: random_mismatches and directed_mismatches must be lists')
 
     seen_rand = set()
@@ -527,7 +582,7 @@ def validate_receipt(
     if games != expected_pairs:
         raise Refused(f'{source}: roster.games={games} != expected_pairs={expected_pairs}')
     cr = roster['constructor_range']
-    if not isinstance(cr, list):
+    if type(cr) is not list:
         raise Refused(f'{source}: roster.constructor_range must be a 2-element list')
     lo, hi = validate_registered_range(cr, f'{source}: roster.constructor_range')
     if (lo, hi) != (reg_lo, reg_hi):
@@ -547,11 +602,11 @@ def validate_receipt(
         raise Refused(f'{source}: matched ({matched}) + mismatches ({mismatches}) != pairs_completed ({pairs_completed})')
 
     sc = data['status_counts']
-    if not isinstance(sc, dict) or not sc:
+    if type(sc) is not dict or not sc:
         raise Refused(f'{source}: status_counts must be a non-empty object')
     sc_total = sc_matched = sc_nonmatched = 0
     for status, count in sc.items():
-        if not isinstance(status, str) or not _STATUS_RE.fullmatch(status):
+        if type(status) is not str or not _STATUS_RE.fullmatch(status):
             raise Refused(f'{source}: status_counts has malformed status {status!r}')
         if not exact_nonneg_int(count):
             raise Refused(f'{source}: status_counts[{status!r}] must be a non-negative integer')
@@ -579,16 +634,21 @@ def validate_receipt(
 
     oc = data['equal_speed_order_counts']
     check_exact_keys(oc, ORDER_COUNT_KEYS, f'{source}: equal_speed_order_counts')
-    if not exact_nonneg_int(oc['p1_first']) or not exact_nonneg_int(oc['p2_first']):
+    if (not exact_nonneg_int(oc['p1_first'])
+            or not exact_nonneg_int(oc['p2_first'])
+            or not exact_nonneg_int(oc['phazing_drag_ties'])):
         raise Refused(f'{source}: equal_speed_order_counts values must be non-negative integers')
     eq = causes['equal_speed_switch_in']
-    if oc['p1_first'] + oc['p2_first'] != eq['random_triggers'] + eq['directed_triggers']:
+    eq_total = eq['random_triggers'] + eq['directed_triggers']
+    if oc['p1_first'] + oc['p2_first'] != eq_total:
         raise Refused(f'{source}: equal_speed_order_counts sum disagrees with equal_speed_switch_in total triggers')
+    if oc['phazing_drag_ties'] > eq_total:
+        raise Refused(f'{source}: phazing_drag_ties ({oc["phazing_drag_ties"]}) exceeds equal_speed_switch_in total ({eq_total})')
 
     _validate_unreachable_entries(data['unreachable_causes'], f'{source}: unreachable_causes', repo_root=repo_root)
 
     add_checks = data['additional_directed_checks']
-    if not isinstance(add_checks, dict):
+    if type(add_checks) is not dict:
         raise Refused(f'{source}: additional_directed_checks must be a JSON object')
     for gname, gval in add_checks.items():
         if not nonempty_str(gname, stripped=True):
@@ -600,7 +660,7 @@ def validate_receipt(
                 raise Refused(f'{gloc}.{k}: must be a non-negative integer')
 
     entries = data['first_divergences']
-    if not isinstance(entries, list):
+    if type(entries) is not list:
         raise Refused(f'{source}: first_divergences must be a list')
     random_obs = []
     seen_pair_field = set()
@@ -626,7 +686,7 @@ def validate_receipt(
         raise Refused(f'{source}: distinct diverging pairs ({len(pair_step)}) != mismatches ({mismatches})')
 
     d_entries = data['directed_first_divergences']
-    if not isinstance(d_entries, list):
+    if type(d_entries) is not list:
         raise Refused(f'{source}: directed_first_divergences must be a list')
     directed_obs = []
     seen_dir = set()
@@ -650,7 +710,7 @@ def validate_receipt(
     check_exact_keys(verdict, VERDICT_KEYS, f'{source}: verdict')
     if not exact_bool(verdict['passed']):
         raise Refused(f'{source}: verdict.passed must be bool')
-    if not isinstance(verdict['failures'], list) or not all(nonempty_str(x, stripped=True) for x in verdict['failures']):
+    if type(verdict['failures']) is not list or not all(nonempty_str(x, stripped=True) for x in verdict['failures']):
         raise Refused(f'{source}: verdict.failures must be a list of non-empty strings')
     if verdict['passed'] and verdict['failures']:
         raise Refused(f'{source}: verdict.passed=true cannot have non-empty failures')
@@ -669,7 +729,7 @@ def evaluate_verdict(
     declared_mismatches=None,
     repo_root: Path | None = None,
 ) -> dict:
-    """Evaluate the Captain's 23:31Z acceptance rules on a validated receipt."""
+    """Evaluate the closed acceptance-gate verdict rules on a validated receipt."""
     random_obs, directed_obs = validate_receipt(
         receipt,
         expected_pairs=expected_pairs,
@@ -710,21 +770,44 @@ def evaluate_verdict(
         dm_rec = validate_declared_mismatches(declared_mismatches, 'declared_mismatches')
     elif type(declared_mismatches) is dict:
         check_exact_keys(declared_mismatches, DECLARED_FILE_KEYS, 'declared_mismatches')
-        dm_rec = validate_declared_mismatches(DeclaredMismatches(
-            schema=declared_mismatches['schema'],
-            random_mismatches=tuple(
-                e if type(e) is DeclaredRandomMismatch else DeclaredRandomMismatch(
-                    e['pair'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']
-                )
-                for e in declared_mismatches['random_mismatches']
+        raw_rand = declared_mismatches['random_mismatches']
+        raw_dir = declared_mismatches['directed_mismatches']
+        if not any(type(raw_rand) is t for t in (list, tuple)) or not any(type(raw_dir) is t for t in (list, tuple)):
+            raise Refused('declared_mismatches: random_mismatches and directed_mismatches must be lists or tuples')
+        rand_recs = []
+        for idx, e in enumerate(raw_rand):
+            eloc = f'declared_mismatches.random_mismatches[{idx}]'
+            if type(e) is DeclaredRandomMismatch:
+                rand_recs.append(validate_declared_random_mismatch(e, eloc))
+            elif type(e) is dict:
+                check_exact_keys(e, DECLARED_RANDOM_KEYS, eloc)
+                rand_recs.append(validate_declared_random_mismatch(
+                    DeclaredRandomMismatch(e['pair'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']),
+                    eloc,
+                ))
+            else:
+                raise Refused(f'{eloc}: expected DeclaredRandomMismatch or dict, got {type(e).__name__}')
+        dir_recs = []
+        for idx, e in enumerate(raw_dir):
+            eloc = f'declared_mismatches.directed_mismatches[{idx}]'
+            if type(e) is DeclaredDirectedMismatch:
+                dir_recs.append(validate_declared_directed_mismatch(e, eloc))
+            elif type(e) is dict:
+                check_exact_keys(e, DECLARED_DIRECTED_KEYS, eloc)
+                dir_recs.append(validate_declared_directed_mismatch(
+                    DeclaredDirectedMismatch(e['scenario'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']),
+                    eloc,
+                ))
+            else:
+                raise Refused(f'{eloc}: expected DeclaredDirectedMismatch or dict, got {type(e).__name__}')
+        dm_rec = validate_declared_mismatches(
+            DeclaredMismatches(
+                schema=declared_mismatches['schema'],
+                random_mismatches=tuple(rand_recs),
+                directed_mismatches=tuple(dir_recs),
             ),
-            directed_mismatches=tuple(
-                e if type(e) is DeclaredDirectedMismatch else DeclaredDirectedMismatch(
-                    e['scenario'], e['step'], e['field'], e['reason'], e['optional'], e['optional_reason']
-                )
-                for e in declared_mismatches['directed_mismatches']
-            ),
-        ), 'declared_mismatches')
+            'declared_mismatches',
+        )
     else:
         raise Refused(f'declared_mismatches: expected DeclaredMismatches or dict, got {type(declared_mismatches).__name__}')
 
@@ -746,10 +829,15 @@ def evaluate_verdict(
         if key not in dir_obs_set and not entry.optional:
             failures.append(f'unobserved named directed mismatch: scenario={key[0]} step={key[1]} field={key[2]}')
 
-    # Guard: a cause mismatch count without corresponding observed divergences is refused.
+    # Guard: a cause or additional-check mismatch count without corresponding observed divergences is refused.
     cause_mm_sum = sum(causes[cid]['mismatches'] for cid in CAUSE_IDS)
     if cause_mm_sum > 0 and not rand_obs_set and not dir_obs_set:
         failures.append(f'causes report {cause_mm_sum} mismatches but no random or directed divergences were recorded')
+    add_mm_sum = sum(g['mismatches'] for g in receipt['additional_directed_checks'].values())
+    if add_mm_sum > 0 and not dir_obs_set:
+        failures.append(
+            f'additional_directed_checks report {add_mm_sum} mismatches but no directed divergences were recorded'
+        )
 
     return dict(passed=(len(failures) == 0), failures=failures)
 
@@ -783,14 +871,19 @@ def make_receipt(
     check_exact_keys(causes, CAUSE_ID_SET, 'causes')
     for cid in CAUSE_IDS:
         c = causes[cid]
-        if not isinstance(c, dict) or set(c) not in (CAUSE_KEYS, CAUSE_KEYS - {'checked'}):
+        if type(c) is not dict or set(c) not in (CAUSE_KEYS, CAUSE_KEYS - {'checked'}):
             check_exact_keys(c, CAUSE_KEYS, f'causes.{cid}')
         rt, dt, mm = c['random_triggers'], c['directed_triggers'], c['mismatches']
         chk = c['checked'] if 'checked' in c else (exact_nonneg_int(rt) and exact_nonneg_int(dt) and (rt + dt) >= MIN_TRIGGERS)
         norm_causes[cid] = dict(random_triggers=rt, directed_triggers=dt, mismatches=mm, checked=chk)
     cr = list(constructor_range)
     reg = list(cr if registered_range is None else registered_range)
-    unreach_list = [u._asdict() if isinstance(u, UnreachableCause) else dict(u) for u in unreachable_causes]
+    validated_unreach = _validate_unreachable_entries(unreachable_causes, 'unreachable_causes', repo_root=repo_root)
+    unreach_list = [u._asdict() for u in validated_unreach]
+    if type(equal_speed_order_counts) is not dict:
+        raise Refused(f'equal_speed_order_counts: expected dict, got {type(equal_speed_order_counts).__name__}')
+    check_exact_keys(equal_speed_order_counts, ORDER_COUNT_KEYS, 'equal_speed_order_counts')
+    norm_order_counts = dict(equal_speed_order_counts)
 
     # Preliminary receipt with placeholder verdict to validate structure, then compute true verdict.
     receipt = dict(
@@ -809,7 +902,7 @@ def make_receipt(
         mismatches=mismatches,
         status_counts=sc,
         causes=norm_causes,
-        equal_speed_order_counts=dict(equal_speed_order_counts),
+        equal_speed_order_counts=norm_order_counts,
         unreachable_causes=unreach_list,
         additional_directed_checks={
             str(k): dict(v) for k, v in (additional_directed_checks or {}).items()

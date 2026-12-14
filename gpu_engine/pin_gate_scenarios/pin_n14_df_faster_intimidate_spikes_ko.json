@@ -1,7 +1,7 @@
 {
   "schema": "pokezero.effect_probe.scenario.v1",
   "move": "pin_n14_df_faster_intimidate_spikes_ko",
-  "pin_cause": "spikes_ko_simultaneous_replacement",
+  "pin_cause": "faster_entrant_ability_on_replacement",
   "note": "Double faint with 3-layer Spikes on P2: faster P1 Gyarados (Intimidate) survives while slower P2 8-HP Pineco faints to Spikes; 24c80eef suspends Gyarados runSwitch until P2 replaces with Snorlax, dropping Snorlax Atk to -1 (24 cases).",
   "teams": [
     [

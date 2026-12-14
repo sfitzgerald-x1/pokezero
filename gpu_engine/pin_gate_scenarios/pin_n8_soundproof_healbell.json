@@ -1,0 +1,179 @@
+{
+  "schema": "pokezero.effect_probe.scenario.v1",
+  "move": "pin_n8_soundproof_healbell",
+  "note": "N8 directed scenario at target 24c80eef: Heal Bell (flags.sound, target allyTeam, data/mods/gen4/moves.ts:622-635) from December carrier Miltank with statused benched Soundproof allies Exploud (tox) and Mr. Mime (par), statused non-Soundproof ally Snorlax (brn), and statused user Miltank (par), facing Soundproof Exploud. Non-Soundproof allies are cured; benched Soundproof allies remain statused.",
+  "teams": [
+    [
+      {
+        "species": "Miltank",
+        "moves": [
+          "healbell",
+          "milkdrink",
+          "splash",
+          "bodyslam"
+        ],
+        "ability": "Thick Fat",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Exploud",
+        "moves": [
+          "splash",
+          "return",
+          "flamethrower",
+          "earthquake"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Mr. Mime",
+        "moves": [
+          "splash",
+          "psychic",
+          "calmmind",
+          "substitute"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Snorlax",
+        "moves": [
+          "splash",
+          "bodyslam",
+          "rest",
+          "curse"
+        ],
+        "ability": "Thick Fat",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Skarmory",
+        "moves": [
+          "splash",
+          "protect",
+          "spikes",
+          "drillpeck"
+        ],
+        "ability": "Keen Eye",
+        "item": "Leftovers"
+      }
+    ],
+    [
+      {
+        "species": "Smeargle",
+        "moves": [
+          "toxic",
+          "thunderwave",
+          "willowisp",
+          "spore"
+        ],
+        "ability": "Own Tempo",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Exploud",
+        "moves": [
+          "splash",
+          "return",
+          "earthquake",
+          "protect"
+        ],
+        "ability": "Soundproof",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Starmie",
+        "moves": [
+          "splash",
+          "surf",
+          "recover",
+          "protect"
+        ],
+        "ability": "Illuminate",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Swampert",
+        "moves": [
+          "splash",
+          "protect",
+          "surf",
+          "earthquake"
+        ],
+        "ability": "Torrent",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Metagross",
+        "moves": [
+          "splash",
+          "protect",
+          "meteormash",
+          "earthquake"
+        ],
+        "ability": "Clear Body",
+        "item": "Leftovers"
+      },
+      {
+        "species": "Suicune",
+        "moves": [
+          "splash",
+          "surf",
+          "icebeam",
+          "protect"
+        ],
+        "ability": "Pressure",
+        "item": "Leftovers"
+      }
+    ]
+  ],
+  "script": [
+    [
+      "switch 2",
+      "move 1"
+    ],
+    [
+      "switch 3",
+      "move 2"
+    ],
+    [
+      "switch 4",
+      "move 3"
+    ],
+    [
+      "switch 1",
+      "move 2"
+    ],
+    [
+      "move 1",
+      "switch 2"
+    ],
+    [
+      "switch 2",
+      "move 1"
+    ]
+  ],
+  "axes": [],
+  "expect": {
+    "exact": true
+  },
+  "showdown_lines": {
+    "4": [
+      "|-activate|p1a: Miltank|move: Heal Bell"
+    ]
+  },
+  "check_group": "soundproof_dealt_sound_moves"
+}
