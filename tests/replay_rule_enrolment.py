@@ -913,7 +913,7 @@ HAND = {
 }
 
 # The stack parts that have landed on this tree, in order; each part adds itself when it lands.
-LANDED_PARTS = ()
+LANDED_PARTS = ('part 1', 'part 2', 'part 3')
 
 REQUIRED_PRESENT = {
     ('encore_without_queued_move', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'reads the registry or the law'},
