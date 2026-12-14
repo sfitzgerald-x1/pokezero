@@ -42,6 +42,24 @@ Entries are numbered from 1. Index 0 means "no list": `registry_version(registry
 and checked against today's constants and a fresh build in `tests/test_set_versions.py`. The December head (`24c80eef`)
 is a tested example built from its recorded enumeration; it is not a member of the default registry.
 
+## What each recorded digest is checked against
+
+Every digest an entry carries is a claim; each is recomputed where its contents are at hand, or pinned when the set list
+is built:
+
+| Field | Checked on every read of a set list | Checked when the set list is built |
+|---|---|---|
+| `rows_sha256` | recomputed from the listed sets (enumeration) or the source (port) | the same |
+| `contexts_sha256` | recomputed from the stored team-context counts | recomputed from the counts given |
+| `prior_sha256` | recomputed from the stored prior | `k1_prior` reproduces it |
+| `payload_sha256` | port: recomputed from the stored source; enumeration: equals `source_hash` (entry check) | port: recomputed from the fresh load; enumeration: the file's own hash |
+| `source_hash` | port: inside the payload; enumeration: syntax and equal to `weights_sha256` and `payload_sha256` | port: the fresh source's; enumeration: the file's self-hash |
+| `weights_sha256` | pinned by construction (the table's own file is not stored) | port: the weight table's provenance; enumeration: the file's hash |
+| `sets_sha256`, `executed_sha256`, `showdown_commit` | pinned by construction (the checkout or file is not stored) | port: the checkout's files, commit and executed build; enumeration: the file's recorded build |
+
+Every digest field is also syntax-checked on each read: 64 lowercase hex characters (the commit 40, a port source hash
+16).
+
 ## Two ways to build a set list
 
 - **Rule port** (the default version only). `build_set_list(DEFAULT_REGISTRY, 1, showdown_root=ROOT)` checks the

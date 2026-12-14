@@ -80,12 +80,23 @@ def set_key(species: str, level: int, moves, ability: str, item: str) -> str:
     return json.dumps([_id(species), level, sorted(_id(m) for m in moves), _id(ability), _id(item)], separators=(',', ':'))
 
 
+_SCALARS = (str, int, float, bool, type(None))
+_PATHS = (str, type(Path()))
+
+
+def _is(value: Any, kinds: tuple) -> bool:
+    """Whether ``value``'s type is exactly one of ``kinds``, by identity (never ``==`` or ``isinstance``: a class whose
+    metaclass overrides ``__eq__`` cannot pass as another)."""
+    return any(type(value) is kind for kind in kinds)
+
+
 def _frozen(value: Any) -> Any:
-    """A deep, read-only copy of a JSON-like value (mappings become read-only proxies of new dicts, lists become tuples), so
-    a caller that keeps and later changes the object it passed in cannot change a record built from it."""
-    if isinstance(value, Mapping):
+    """A deep, read-only copy of a JSON-like value (dicts and read-only mappings become read-only proxies of new dicts,
+    lists and tuples become tuples), so a caller that keeps and later changes the object it passed in cannot change a
+    record built from it. Types are matched exactly; any other value is kept as it is, and a set list's checks refuse it."""
+    if _is(value, (dict, MappingProxyType)):
         return MappingProxyType({key: _frozen(item) for key, item in value.items()})
-    if isinstance(value, (list, tuple)):
+    if _is(value, (list, tuple)):
         return tuple(_frozen(item) for item in value)
     return value
 
@@ -148,6 +159,20 @@ class SetVersion(NamedTuple):
     def sha256(self) -> str:
         _validate_version(self)
         return _sha({field: getattr(self, field) for field in FIELDS})
+
+    def __eq__(self, other: Any) -> bool:
+        _validate_version(self)
+        if type(other) is not SetVersion:
+            return False
+        _validate_version(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other: Any) -> bool:
+        return not self.__eq__(other)
+
+    def __hash__(self) -> int:
+        _validate_version(self)
+        return tuple.__hash__(self)
 
 
 def _validate_version(v: Any) -> None:
@@ -246,13 +271,17 @@ _CHECKOUT_FIELDS = ('showdown_root', 'sets_path', 'generator_path')
 
 
 def _plain(value: Any) -> Any:
-    """A JSON value of every field of a dataclass value, recursively (mappings by key, sequences in order)."""
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+    """A JSON value of every field of a dataclass value, recursively (mappings by key, sequences in order). Types are
+    matched exactly: a dataclass instance, a dict or read-only mapping with str keys, a list or tuple, or a JSON scalar;
+    anything else is refused."""
+    if dataclasses.is_dataclass(value) and type(value) is not type:
         return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
-    if isinstance(value, Mapping):
-        return {str(key): _plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
+    if _is(value, (dict, MappingProxyType)):
+        _require(all(type(key) is str for key in value), 'a port source holds a mapping with a key that is not an exact str')
+        return {key: _plain(item) for key, item in value.items()}
+    if _is(value, (list, tuple)):
         return [_plain(item) for item in value]
+    _require(_is(value, _SCALARS), f'a port source holds a value of type {type(value).__name__}')
     return value
 
 
@@ -287,6 +316,20 @@ class ListedSet(NamedTuple):
     def key(self) -> str:
         check_listed_set(self)
         return set_key(self.species, self.level, self.moves, self.ability, self.item)
+
+    def __eq__(self, other: Any) -> bool:
+        check_listed_set(self)
+        if type(other) is not ListedSet:
+            return False
+        check_listed_set(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other: Any) -> bool:
+        return not self.__eq__(other)
+
+    def __hash__(self) -> int:
+        check_listed_set(self)
+        return tuple.__hash__(self)
 
 
 LISTED_SET_FIELDS = ('species', 'level', 'moves', 'ability', 'item')
@@ -338,9 +381,16 @@ def check_set_list(result: Any) -> Any:
         weights, prior, count = result.weights[key], result.prior[key], len(result.sets[key])
         _require(type(weights) is SpeciesWeights and type(weights.variant_ids) is tuple and len(weights.variant_ids) == count,
                  'set list weights: each species a SpeciesWeights with one column per listed set')
+        _require(type(weights.denominator) is int and weights.denominator > 0 and all(type(i) is str for i in weights.variant_ids)
+                 and type(weights.contexts) is tuple and len(weights.contexts) == CONTEXTS
+                 and all(type(row) is tuple and len(row) == count and all(type(w) is int for w in row)
+                         and sum(row) == weights.denominator for row in weights.contexts),
+                 'set list weights: an exact int denominator, str variant ids and 16 exact-int rows summing to it')
         _require(type(prior) is tuple and len(prior) == count and all(type(p) is Fraction for p in prior),
                  'set list prior: each species one Fraction per listed set')
     if result.source is not None:
+        _require(source_payload_sha256(result.source) == result.version.payload_sha256,
+                 'set list source: its contents are not the version\'s (payload_sha256)')
         _require(list(result.sets.items()) == list(_port_sets(result.source).items()),
                  'set list sets: not exactly the source\'s species and rows, in order')
     _require(_raw_census(result)['source_rows_sha256'] == result.version.rows_sha256, 'the row census is not the version\'s')
@@ -352,11 +402,15 @@ def check_set_list(result: Any) -> Any:
 
 
 def _thawed(value: Any) -> Any:
-    """A plain copy of a read-only value (mappings to dicts, tuples to lists), for hashing as the original JSON."""
-    if isinstance(value, Mapping):
+    """A plain copy of a read-only value (read-only mappings to dicts, tuples to lists), for hashing as the original JSON.
+    Only those two containers and JSON scalars, matched exactly, are accepted: a mutable list or dict, a subclass or any
+    other type nested inside is refused."""
+    if type(value) is MappingProxyType:
+        _require(all(type(key) is str for key in value), 'set list contexts: a nested key that is not an exact str')
         return {key: _thawed(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
+    if type(value) is tuple:
         return [_thawed(item) for item in value]
+    _require(_is(value, _SCALARS), f'set list contexts: a nested value of type {type(value).__name__}')
     return value
 
 
@@ -394,6 +448,20 @@ class SetList(NamedTuple):
         check_set_list(self)
         return _raw_census(self)
 
+    def __eq__(self, other: Any) -> bool:
+        check_set_list(self)
+        if type(other) is not SetList:
+            return False
+        check_set_list(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other: Any) -> bool:
+        return not self.__eq__(other)
+
+    def __hash__(self) -> int:
+        check_set_list(self)
+        return tuple.__hash__(self)   # a valid set list holds read-only mappings, so this raises TypeError (unhashable)
+
 
 def _enumeration_census(version: SetVersion, sets: Mapping[str, tuple[ListedSet, ...]]) -> dict[str, Any]:
     counts = tuple((name, len(rows)) for name, rows in sets.items())
@@ -423,8 +491,15 @@ def build_set_list(registry: tuple[SetVersion, ...], index: Any, *, showdown_roo
         return _port_set_list(version, showdown_root)
     _require(showdown_root is None and enumeration is not None and contexts is not None,
              'an enumeration version is built from its enumeration file and team-context counts')
-    payload = enumeration if isinstance(enumeration, Mapping) else load_enumeration(enumeration)
-    return _enumeration_set_list(version, payload, contexts)
+    return _enumeration_set_list(version, _enumeration_payload(enumeration), contexts)
+
+
+def _enumeration_payload(enumeration: Any) -> dict[str, Any]:
+    """An enumeration payload given as itself (exactly a dict) or as the path of its file (exactly a str or a Path)."""
+    if type(enumeration) is dict:
+        return enumeration
+    _require(_is(enumeration, _PATHS), 'an enumeration is a payload (a dict) or the path of its file')
+    return load_enumeration(enumeration)
 
 
 def _fresh_port_source(pin: Any, showdown_root: Any) -> Any:
@@ -619,7 +694,7 @@ def enumeration_version(index: int, name: str, enumeration: Any, contexts: Mappi
     context-dependent species. It cannot see what is missing from a well-formed file: a removed species, species in
     another order, or a removed set with the denominator repaired all author an entry (the pinned entry of the original
     file refuses each of them). Completeness of a new file needs an independent census or a re-execution of the recorder."""
-    payload = enumeration if isinstance(enumeration, Mapping) else load_enumeration(enumeration)
+    payload = _enumeration_payload(enumeration)
     validate_enumeration(payload)
     _require(type(contexts) is dict and 'sha256' not in contexts, 'team-context counts: a payload without its sha256')
     draft = dict(index=index, name=name, origin='enumeration', showdown_commit=payload['showdown_commit'],

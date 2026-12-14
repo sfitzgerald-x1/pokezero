@@ -20,6 +20,7 @@ counts of today's dex), and the census, set counts and per-species sums read fro
 from __future__ import annotations
 
 import copy
+import dataclasses
 from fractions import Fraction
 import hashlib
 import json
@@ -265,6 +266,18 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+class _EqualsAnything(type):
+    """A metaclass whose classes compare equal to every class: ``type(x) in (tuple,)`` admits its instances, while
+    ``type(x) is tuple`` does not."""
+    def __eq__(cls, other):
+        return True
+    __hash__ = type.__hash__
+
+
+class LooksLikeTuple(list, metaclass=_EqualsAnything):
+    """A mutable list whose type compares equal to tuple (and to every other type)."""
+
+
 APRIL_VALUES = dict(   # written out here: the expected default entry, constructed independently of the module's object
     index=1, name='f76228a1', origin='port', showdown_commit=APRIL_COMMIT,
     executed_sha256='a27248481987e94a95cd2a1261ec7f2900b097c84bc1b670ab85f92c0db63f78',
@@ -496,6 +509,19 @@ class ValidatorChecklistTests(unittest.TestCase):
              "the row census is not the version's"),
             (built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': ()})), "set list contexts: not the version's team-context counts"),
             (built._replace(prior=MappingProxyType({k: tuple(reversed(r)) for k, r in built.prior.items()})), "set list prior: not the version's prior"),
+            (built._replace(contexts=MappingProxyType({**built.contexts, 'counts': MappingProxyType(
+                {(Key(k) if i == 0 else k): v for i, (k, v) in enumerate(built.contexts['counts'].items())})})),
+             'set list contexts: a nested key that is not an exact str'),
+            (built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': list(built.contexts['seeds'])})),
+             'set list contexts: a nested value of type list'),
+            (built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': LooksLikeTuple(built.contexts['seeds'])})),
+             'set list contexts: a nested value of type LooksLikeTuple'),
+            (built._replace(weights=keyed(built.weights, first, SpeciesWeights(float(w.denominator), w.variant_ids, w.contexts))),
+             'set list weights: an exact int denominator, str variant ids and 16 exact-int rows summing to it'),
+            (built._replace(weights=keyed(built.weights, first, SpeciesWeights(w.denominator, w.variant_ids, list(w.contexts)))),
+             'set list weights: an exact int denominator, str variant ids and 16 exact-int rows summing to it'),
+            (built._replace(weights=keyed(built.weights, first, SpeciesWeights(w.denominator + 1, w.variant_ids, w.contexts))),
+             'set list weights: an exact int denominator, str variant ids and 16 exact-int rows summing to it'),
         ]
         for value, message in cases:
             with self.subTest(message=message):
@@ -573,6 +599,7 @@ class AdversaryTests(unittest.TestCase):
         yield 'level bool', good._replace(level=True)
         yield 'moves a list', good._replace(moves=list(good.moves))
         yield 'a str-like move', good._replace(moves=(UserString(good.moves[0]),) + good.moves[1:])
+        yield 'moves a list whose type equals tuple', good._replace(moves=LooksLikeTuple(good.moves))
         yield '_replace level 0', good._replace(level=0)
 
     def set_lists(self):
@@ -598,6 +625,18 @@ class AdversaryTests(unittest.TestCase):
         yield '_replace source foreign', built._replace(source=NS(universes={}))
         yield '_replace contexts substituted', built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': ()}))
         yield '_replace prior reversed', built._replace(prior=MappingProxyType({k: tuple(reversed(r)) for k, r in built.prior.items()}))
+        from pokezero.generator_weights import SpeciesWeights
+        w = built.weights[first]
+        for label, row in (('a float denominator', SpeciesWeights(float(w.denominator), w.variant_ids, w.contexts)),
+                           ('list context rows', SpeciesWeights(w.denominator, w.variant_ids, list(w.contexts))),
+                           ('a row off its denominator', SpeciesWeights(w.denominator + 1, w.variant_ids, w.contexts)),
+                           ('variant ids whose type equals tuple', SpeciesWeights(w.denominator, LooksLikeTuple(w.variant_ids), w.contexts))):
+            yield f'weights: {label}', built._replace(weights=MappingProxyType({**built.weights, first: row}))
+        for label, seeds in (('a nested list', list(built.contexts['seeds'])), ('a nested list whose type equals tuple',
+                                                                               LooksLikeTuple(built.contexts['seeds']))):
+            yield f'contexts: {label}', built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': seeds}))
+        yield 'sets: a row tuple whose type equals tuple', built._replace(sets=MappingProxyType(
+            {**built.sets, first: LooksLikeTuple(built.sets[first])}))
         for label, entry in self.entries():
             yield f'version: {label}', built._replace(version=entry)
         for label, row in self.listed_sets():
@@ -624,6 +663,10 @@ class AdversaryTests(unittest.TestCase):
         for label, index, name in (('index bool', True, 'dec'), ('index 0', 0, 'dec'), ('name str-like', 2, UserString('dec')),
                                    ('name not an id', 2, 'Not An Id')):
             yield label, dict(index=index, name=name)
+        payload = self.payload
+        for label, enumeration in (('the file as a read-only mapping', MappingProxyType(payload)), ('the file as a list', [payload]),
+                                   ('the file as a dict subclass', type('Payload', (dict,), {})(payload))):
+            yield label, dict(index=2, name='dec', enumeration=enumeration)
 
     def field_sets(self):
         from collections import UserString
@@ -647,7 +690,14 @@ class AdversaryTests(unittest.TestCase):
             'build_set_list': (('port_registry', lambda x: V.build_set_list(x, 1, showdown_root='/nonexistent')),),
             'check_listed_set': (('listed', V.check_listed_set),),
             'check_set_list': (('setlist', V.check_set_list),),
-            'enumeration_version': (('authoring', lambda x: V.enumeration_version(x['index'], x['name'], payload, contexts)),),
+            'enumeration_version': (('authoring', lambda x: V.enumeration_version(x['index'], x['name'], x.get('enumeration', payload),
+                                                                                  contexts)),),
+            'SetVersion.__eq__': (('entry', lambda x: V.SetVersion.__eq__(x, V.APRIL)),),
+            'SetVersion.__hash__': (('entry', lambda x: V.SetVersion.__hash__(x)),),
+            'ListedSet.__eq__': (('listed', lambda x: V.ListedSet.__eq__(x, V.ListedSet(*LISTED_SET_VALUES))),),
+            'ListedSet.__hash__': (('listed', lambda x: V.ListedSet.__hash__(x)),),
+            'SetList.__eq__': (('setlist', lambda x: V.SetList.__eq__(x, self.built)),),
+            'SetList.__hash__': (('setlist', lambda x: V.SetList.__hash__(x)),),
             'SetVersion.identity': (('entry', lambda x: V.SetVersion.identity(x)),),
             'SetVersion.sha256': (('entry', lambda x: V.SetVersion.sha256.fget(x)),),
             'ListedSet.key': (('listed', lambda x: V.ListedSet.key.fget(x)),),
@@ -662,6 +712,8 @@ class AdversaryTests(unittest.TestCase):
             for name in dir(cls):
                 if not name.startswith('_') and name not in cls._fields and name not in RECORD_EXEMPT:
                     public.add(f'{cls.__name__}.{name}')
+            for name in ('__eq__', '__hash__'):   # the record's own equality and hash validate it too
+                public.add(f'{cls.__name__}.{name}')
         unclassified = sorted(public - set(drivers) - set(ADVERSARY_EXEMPT))
         self.assertEqual(unclassified, [], 'public callables neither driven nor exempted with a reason')
         self.assertEqual(sorted(set(drivers) - public), [], 'drivers for names that are not public callables')
@@ -1325,6 +1377,18 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertIn("set list sets: not exactly the source's species and rows, in order", str(caught.exception))
         self.assertIs(V.check_set_list(built), built)
 
+    def test_a_port_list_whose_source_changed_after_the_build_is_refused(self):
+        """A port list's source is held to the entry's payload_sha256 on every check: the same source with one move's
+        metadata changed keeps the rows, the census and the prior, and is refused by that check alone."""
+        built = self.built
+        moves = dict(built.source.move_metadata)
+        first = next(iter(moves))
+        moves[first] = dict(moves[first], basePower=1)
+        changed = dataclasses.replace(built.source, move_metadata=moves)
+        with self.assertRaises(Exception) as caught:
+            V.check_set_list(built._replace(source=changed))
+        self.assertIn("set list source: its contents are not the version's (payload_sha256)", str(caught.exception))
+
     def test_the_records_counts_are_a_frozen_copy(self):
         """The port's record keeps a deep read-only copy of the counts it read: changing that object afterwards changes
         nothing in the record."""
@@ -1389,6 +1453,17 @@ class SourcePayloadTests(unittest.TestCase):
                        dict(source_hash='0' * 16)):
             with self.subTest(change=change):
                 self.assertBound(**change)
+
+    def test_a_value_of_another_type_in_a_source_is_refused(self):
+        """Types are matched exactly: a list whose type compares equal to every type, or a non-str key, is refused."""
+        source = small_source()
+        for label, moves in (('a LooksLikeTuple', {**source.move_metadata, 'surf': LooksLikeTuple([1])}),
+                             ('a non-str key', {**source.move_metadata, 1: {'type': 'Normal'}})):
+            with self.subTest(label):
+                with self.assertRaises(Exception) as caught:
+                    V.source_payload_sha256(dataclasses.replace(source, move_metadata=moves))
+                self.assertIs(type(caught.exception), V.SetVersionError)
+                self.assertIn('a port source holds', str(caught.exception))
 
     def test_where_the_checkout_lies_is_not_bound(self):
         self.assertEqual(V.source_payload_sha256(small_source(root='/b')), V.source_payload_sha256(small_source()))
