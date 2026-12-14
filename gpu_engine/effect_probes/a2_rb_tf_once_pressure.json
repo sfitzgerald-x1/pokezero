@@ -409,12 +409,7 @@
   {
    "id": "OWN_TRANSFORM_PP_CLAMP_REVERT",
    "obligation": "copied slots at 5 PP, maxpp kept",
-   "firing_step": 1
-  },
-  {
-   "id": "OWN_TRANSFORM_PP_CLAMP_REVERT",
-   "obligation": "switch-out revert restores the base slots and PP",
-   "firing_step": 3
+   "firing_step": 5
   }
  ]
 }

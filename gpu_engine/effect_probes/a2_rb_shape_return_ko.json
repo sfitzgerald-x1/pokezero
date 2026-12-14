@@ -391,5 +391,71 @@
    "venusaur-1-variant-2"
   ]
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "return"
+  },
+  {
+   "branch": "MOVE_COST_RETURN",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "return"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "crosschop"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "crosschop"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 1,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 1,
+   "move": "drillpeck"
+  }
+ ]
 }
