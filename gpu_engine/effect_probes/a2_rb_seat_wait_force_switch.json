@@ -409,6 +409,22 @@
    "side": 0,
    "physical": 0,
    "move": null
+  },
+  {
+   "branch": "PRESSURE_FOE_HOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "pressure",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": null
   }
  ],
  "a2_semantic_keys": []
