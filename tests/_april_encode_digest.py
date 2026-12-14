@@ -3,6 +3,10 @@ pokezero and test fixtures found on PYTHONPATH (so the same script measures this
 import hashlib
 import sys
 from dataclasses import replace
+from pathlib import Path
+
+# measure the tree on PYTHONPATH, never this script's own directory
+sys.path = [p for p in sys.path if p and Path(p).resolve() != Path(__file__).resolve().parent]
 
 import numpy as np
 
