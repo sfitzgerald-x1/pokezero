@@ -224,15 +224,13 @@
  "evidence_counts_by_reader": {
   "D": {
    "witness": 619,
-   "zero": 337,
-   "delegated": 93,
-   "outstanding": 1
+   "zero": 338,
+   "delegated": 93
   },
   "W": {
    "witness": 619,
-   "zero": 337,
-   "delegated": 93,
-   "outstanding": 1
+   "zero": 338,
+   "delegated": 93
   },
   "P": {
    "witness": 265,
@@ -4856,8 +4854,8 @@
      "P": null
     },
     "tail|numeric|131": {
-     "D": true,
-     "W": true,
+     "D": false,
+     "W": false,
      "P": null
     },
     "tail|categorical|0": {
@@ -58841,12 +58839,25 @@
     "gpu_engine/engine_device_belief.py:219-241"
    ],
    "evidence": {
-    "outstanding": "law 3 conflict bit (never-generated support, contradiction, or the fold's sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated conflict control"
+    "zero": "boundary kind: law conflict requires an admitted strike fitting no support variant; on the bound source the true variant is in the source and fits by construction (source-bound: binds only on runs over sets-24c80eef)",
+    "cite": [
+     "gpu_engine/engine_device_belief.py:335-342",
+     "gpu_engine/set_posterior_features.py:173-195"
+    ],
+    "source_hash": "c77b19b6990ed2e5",
+    "literal_universe_witness": {
+     "case": "pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)",
+     "step": null,
+     "seat": null,
+     "status": "planned",
+     "expected": "1 where every variant of the struck species omits the true set and the strike fits none; 0 on its control that adds the true set back"
+    }
    },
    "family": "tail_summary",
    "names": [
     "pin_conflict"
-   ]
+   ],
+   "source_hash": "c77b19b6990ed2e5"
   },
   {
    "recipe": "sm_law3",
@@ -68899,12 +68910,25 @@
     "gpu_engine/set_posterior_features.py:188"
    ],
    "evidence": {
-    "outstanding": "law 3 conflict bit (never-generated support, contradiction, or the fold's sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated conflict control"
+    "zero": "boundary kind: law conflict requires an admitted strike fitting no support variant; on the bound source the true variant is in the source and fits by construction (source-bound: binds only on runs over sets-24c80eef)",
+    "cite": [
+     "gpu_engine/engine_device_belief.py:335-342",
+     "gpu_engine/set_posterior_features.py:173-195"
+    ],
+    "source_hash": "c77b19b6990ed2e5",
+    "literal_universe_witness": {
+     "case": "pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)",
+     "step": null,
+     "seat": null,
+     "status": "planned",
+     "expected": "1 where every variant of the struck species omits the true set and the strike fits none; 0 on its control that adds the true set back"
+    }
    },
    "family": "tail_summary",
    "names": [
     "pin_conflict"
-   ]
+   ],
+   "source_hash": "c77b19b6990ed2e5"
   },
   {
    "recipe": "sm_law3",
@@ -74652,31 +74676,6 @@
    "names": []
   }
  ],
- "outstanding": [
-  {
-   "recipe": "sm_law3",
-   "role": "tail",
-   "kind": "numeric",
-   "column": 131,
-   "names": [
-    "pin_conflict"
-   ],
-   "reader": "D",
-   "family": "tail_summary",
-   "reason": "law 3 conflict bit (never-generated support, contradiction, or the fold's sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated conflict control"
-  },
-  {
-   "recipe": "sm_law3",
-   "role": "tail",
-   "kind": "numeric",
-   "column": 131,
-   "names": [
-    "pin_conflict"
-   ],
-   "reader": "W",
-   "family": "tail_summary",
-   "reason": "law 3 conflict bit (never-generated support, contradiction, or the fold's sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated conflict control"
-  }
- ],
+ "outstanding": [],
  "pw_structural_asymmetries": []
 }

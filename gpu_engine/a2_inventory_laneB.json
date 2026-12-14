@@ -47063,9 +47063,21 @@
     "gpu_engine/engine_device_observation.py:548@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "zero",
    "evidence": {
-    "outstanding": "law 3 conflict bit (never-generated support, contradiction, or the fold's sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated conflict control"
+    "zero": "boundary kind: law conflict requires an admitted strike fitting no support variant; on the bound source the true variant is in the source and fits by construction (source-bound: binds only on runs over sets-24c80eef)",
+    "cite": [
+     "gpu_engine/engine_device_belief.py:335-342",
+     "gpu_engine/set_posterior_features.py:173-195"
+    ],
+    "source_hash": "c77b19b6990ed2e5",
+    "literal_universe_witness": {
+     "case": "pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)",
+     "step": null,
+     "seat": null,
+     "status": "planned",
+     "expected": "1 where every variant of the struck species omits the true set and the strike fits none; 0 on its control that adds the true set back"
+    }
    },
    "set_source_reads": [
     "gpu_engine/engine_device_belief.py:120-146@7b8b6c40",
@@ -47074,7 +47086,8 @@
     "gpu_engine/engine_device_belief.py:343-345@7b8b6c40",
     "gpu_engine/engine_device_belief.py:184-189@7b8b6c40",
     "gpu_engine/engine_device_belief.py:219-241@7b8b6c40"
-   ]
+   ],
+   "source_hash": "c77b19b6990ed2e5"
   },
   {
    "recipe": "sm_law3",
@@ -55991,9 +56004,21 @@
     "gpu_engine/v5_observation.py:268-273@7b8b6c40"
    ],
    "default": 0,
-   "discovery": "UNCOVERED",
+   "discovery": "zero",
    "evidence": {
-    "outstanding": "law 3 conflict bit (never-generated support, contradiction, or the fold's sticky law conflict): no directed witness drives it off 0 (a2_belief_variants is the no-conflict control); extension 4 item 6 needs an isolated conflict control"
+    "zero": "boundary kind: law conflict requires an admitted strike fitting no support variant; on the bound source the true variant is in the source and fits by construction (source-bound: binds only on runs over sets-24c80eef)",
+    "cite": [
+     "gpu_engine/engine_device_belief.py:335-342",
+     "gpu_engine/set_posterior_features.py:173-195"
+    ],
+    "source_hash": "c77b19b6990ed2e5",
+    "literal_universe_witness": {
+     "case": "pending: literal-universe law-3 conflict case (branch scott/parity-law3-conflict, due 19:30Z)",
+     "step": null,
+     "seat": null,
+     "status": "planned",
+     "expected": "1 where every variant of the struck species omits the true set and the strike fits none; 0 on its control that adds the true set back"
+    }
    },
    "set_source_reads": [
     "gpu_engine/v5_observation.py:219@7b8b6c40",
@@ -56001,7 +56026,8 @@
     "gpu_engine/v4_encoder.py:537@7b8b6c40",
     "gpu_engine/v4_encoder.py:555@7b8b6c40",
     "gpu_engine/set_posterior_features.py:188@7b8b6c40"
-   ]
+   ],
+   "source_hash": "c77b19b6990ed2e5"
   },
   {
    "recipe": "sm_law3",
