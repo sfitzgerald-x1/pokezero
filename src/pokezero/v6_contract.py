@@ -148,9 +148,11 @@ _TYPE_MESSAGES = {'v6_name': 'block name ' + ASCII_REFUSAL, 'v6_version': 'block
                   'v6_open': 'open fields are a tuple of (field, filler) pairs'}
 
 
-def _checked_descriptor(value):
+def _descriptor_view(value):
     """Every reader's check of a descriptor, in this order: exact type; exact length before any field is read; the
-    exact primitive type of every field; then the values. Returns the descriptor."""
+    exact primitive type of every field; then the values, including the content of every tuple-valued field. Reads the
+    record only through ``tuple``'s own functions, never through its validating accessors, and returns its fields as a
+    plain ``_DescriptorFields`` view for the caller's use."""
     if type(value) is not V6BlockDescriptor:
         raise ValueError(DESCRIPTOR_REFUSAL + ': exact V6BlockDescriptor required, not ' + type(value).__name__)
     if tuple.__len__(value) != len(_DESCRIPTOR_TYPES):
@@ -159,39 +161,46 @@ def _checked_descriptor(value):
         if type(tuple.__getitem__(value, index)) not in kinds:
             raise ValueError(f'{_TYPE_MESSAGES[name]} ({DESCRIPTOR_REFUSAL}: {name} is a '
                              f'{type(tuple.__getitem__(value, index)).__name__})')
-    if value.v6_status not in STATUSES:
+    view = tuple.__new__(_DescriptorFields, tuple(tuple.__getitem__(value, i) for i in range(len(_DESCRIPTOR_TYPES))))
+    if view.v6_status not in STATUSES:
         raise ValueError(LIVE_REFUSAL)
-    if value.v6_initial_weight != INITIAL_WEIGHT:
+    if view.v6_initial_weight != INITIAL_WEIGHT:
         raise ValueError('every block starts at zero weight')
-    _ascii(value.v6_name, 'block name')
-    if _NAME.fullmatch(value.v6_name) is None:
+    _ascii(view.v6_name, 'block name')
+    if _NAME.fullmatch(view.v6_name) is None:
         raise ValueError('block name must be dotted lowercase words')
-    if value.v6_version < 1:
+    if view.v6_version < 1:
         raise ValueError('block version must be a positive integer')
-    if value.v6_kind not in _KIND_TABLE:
+    if view.v6_kind not in _KIND_TABLE:
         raise ValueError('unknown block kind')
-    if (value.v6_carrier, value.v6_entry) != _KIND_TABLE[value.v6_kind]:
+    if (view.v6_carrier, view.v6_entry) != _KIND_TABLE[view.v6_kind]:
         raise ValueError('carrier and entry point are fixed by the block kind')
-    tokens = _ints(value.v6_tokens, 'tokens')
+    tokens = _ints(view.v6_tokens, 'tokens')
     if tokens != tuple(sorted(set(tokens))) or any(not 0 <= t < V6_TOKENS for t in tokens):
         raise ValueError('tokens must be sorted, unique positions in 0..28')
-    if (value.v6_kind == 'LABELS') != (not tokens):
+    if (view.v6_kind == 'LABELS') != (not tokens):
         raise ValueError('a label block enters no token; every other block enters at least one')
-    _strings(value.v6_engine_facts, 'engine facts')
-    _check_open(value)
-    if value.v6_columns is not None:
-        _strings(value.v6_columns, 'columns')
-    if value.v6_rules is not None:
-        _strings(value.v6_rules, 'rules')
-    if value.v6_shape is not None:
-        _ints(value.v6_shape, 'shape')
-    if value.v6_divisors is not None:
-        _divisors(value.v6_divisors)
-    if value.v6_rank is not None and value.v6_rank < 0:
+    _strings(view.v6_engine_facts, 'engine facts')
+    _check_open(view)
+    if view.v6_columns is not None:
+        _strings(view.v6_columns, 'columns')
+    if view.v6_rules is not None:
+        _strings(view.v6_rules, 'rules')
+    if view.v6_shape is not None:
+        _ints(view.v6_shape, 'shape')
+    if view.v6_divisors is not None:
+        _divisors(view.v6_divisors)
+    if view.v6_rank is not None and view.v6_rank < 0:
         raise ValueError('rank must be a non-negative integer (0: no low-rank map)')
-    if value.v6_rank and value.v6_kind != 'SLOT':
+    if view.v6_rank and view.v6_kind != 'SLOT':
         raise ValueError('only a slot block has a low-rank map')
-    _check_shape(value)
+    _check_shape(view)
+    return view
+
+
+def _checked_descriptor(value):
+    """``_descriptor_view``'s checks; returns the descriptor itself."""
+    _descriptor_view(value)
     return value
 
 
@@ -259,24 +268,48 @@ class V6BlockDescriptor(_DescriptorFields):
         value = tuple.__new__(cls, (v6_name, v6_version, v6_kind, v6_carrier, v6_entry, v6_tokens, v6_shape,
                                     v6_columns, v6_divisors, v6_rank, v6_rules, v6_engine_facts, v6_status,
                                     v6_initial_weight, v6_open))
-        _checked_descriptor(value)
-        _canonical(_descriptor_payload(value))   # anything not serialisable is refused here
+        _canonical(_descriptor_payload(_descriptor_view(value)))   # anything not serialisable is refused here
         return value
 
+    # Every public reader of the record, its own methods and properties included, checks the record first.
     @classmethod
     def _make(cls, iterable):
         return cls(*iterable)
 
     def _replace(self, **changes):
         """A new descriptor with these fields changed, through the validating constructor."""
-        _checked_descriptor(self)
-        unknown = set(changes) - set(self._fields)
+        view = _descriptor_view(self)
+        unknown = set(changes) - set(view._fields)
         if unknown:
             raise ValueError('not descriptor fields: ' + repr(sorted(unknown)))
-        return V6BlockDescriptor(**{**{name: getattr(self, name) for name in self._fields}, **changes})
+        return V6BlockDescriptor(**{**view._asdict(), **changes})
+
+    def _asdict(self):
+        return _descriptor_view(self)._asdict()
+
+    def __getnewargs__(self):
+        return tuple(_descriptor_view(self))
+
+    def __getitem__(self, index):
+        return _descriptor_view(self)[index]
+
+    def __iter__(self):
+        return iter(_descriptor_view(self))
+
+    def __len__(self):
+        return len(_descriptor_view(self))
+
+    def count(self, value):
+        return _descriptor_view(self).count(value)
+
+    def index(self, *args):
+        return _descriptor_view(self).index(*args)
+
+    def __repr__(self):
+        return type(self).__name__ + tuple.__repr__(self)   # never raises, even for a record that is not intact
 
     def __eq__(self, other):
-        return type(other) is type(self) and tuple.__eq__(self, other)
+        return type(self) is V6BlockDescriptor and type(other) is V6BlockDescriptor and tuple.__eq__(self, other)
 
     def __ne__(self, other):
         return not self.__eq__(other)
@@ -286,25 +319,37 @@ class V6BlockDescriptor(_DescriptorFields):
     @property
     def _v6_bytes(self):
         """The canonical bytes of this descriptor, after checking it."""
-        return _canonical(_descriptor_payload(_checked_descriptor(self)))
+        return _canonical(_descriptor_payload(_descriptor_view(self)))
 
     @property
     def v6_key(self):
         """``<name>.v<version>``: the block's identity inside a declaration."""
-        return f'{self.v6_name}.v{self.v6_version}'
+        view = _descriptor_view(self)
+        return f'{view.v6_name}.v{view.v6_version}'
 
     @property
     def v6_is_open(self):
-        return bool(self.v6_open)
+        return bool(_descriptor_view(self).v6_open)
 
     @property
     def v6_dtype(self):
         """Element type of the block's observation tensor, or None for a block without observation data."""
-        return DTYPES.get(self.v6_carrier)
+        return DTYPES.get(_descriptor_view(self).v6_carrier)
 
     def v6_payload(self):
         """The descriptor as plain JSON values (open fields as null)."""
-        return json.loads(self._v6_bytes)
+        return json.loads(_canonical(_descriptor_payload(_descriptor_view(self))))
+
+
+def _checked_field(view_of, index, name):
+    def read(self):
+        return view_of(self)[index]
+    read.__name__ = name
+    return property(read, doc=f'The ``{name}`` field, after checking the record.')
+
+
+for _index, _name in enumerate(_DescriptorFields._fields):
+    setattr(V6BlockDescriptor, _name, _checked_field(_descriptor_view, _index, _name))
 
 
 def _base_identity():
@@ -341,10 +386,11 @@ class _DeclarationFields(NamedTuple):
 DECLARATION_REFUSAL = 'declaration changed after construction'
 
 
-def _checked_declaration(value, *, current_base=True):
+def _declaration_views(value, *, current_base=True):
     """Every reader's check of a declaration, in this order: exact type; exact length before any field is read; the
-    exact type of each field; then each block (``_checked_descriptor``), unique names and, unless asked otherwise,
-    the v5 base it was built over being the current one."""
+    exact type of each field; then each block (``_descriptor_view``), unique names, the v5 base text and, unless asked
+    otherwise, that base being the current one. Reads the record only through ``tuple``'s own functions and returns
+    a plain ``_DeclarationFields`` view with the views of its blocks."""
     if type(value) is not V6Declaration:
         raise ValueError(DECLARATION_REFUSAL + ': exact V6Declaration required, not ' + type(value).__name__)
     if tuple.__len__(value) != 2:
@@ -355,16 +401,28 @@ def _checked_declaration(value, *, current_base=True):
     if type(base) is not str:
         raise ValueError(DECLARATION_REFUSAL + ': its v5 base is a ' + type(base).__name__)
     _checked_base_text(base)
-    for block in blocks:
+    views = []
+    for block in tuple.__iter__(blocks):
         if type(block) is not V6BlockDescriptor:
             raise ValueError('a declaration holds exact V6BlockDescriptor values')
-        _checked_descriptor(block)
-    names = [b.v6_name for b in blocks]
+        views.append(_descriptor_view(block))
+    names = [view.v6_name for view in views]
     if len(set(names)) != len(names):
         raise ValueError('a block name may appear once per declaration')
     if current_base and base != _base_text():
         raise ValueError(DECLARATION_REFUSAL + ': it was built over another v5 base')
+    return tuple.__new__(_DeclarationFields, (blocks, base)), tuple(views)
+
+
+def _checked_declaration(value, *, current_base=True):
+    """``_declaration_views``'s checks; returns the declaration itself."""
+    _declaration_views(value, current_base=current_base)
     return value
+
+
+def _declaration_view(value):
+    """The plain view of a declaration after every check except the current-base one."""
+    return _declaration_views(value, current_base=False)[0]
 
 
 class V6Declaration(_DeclarationFields):
@@ -378,15 +436,13 @@ class V6Declaration(_DeclarationFields):
     Revalidation (exact type, length, field types, every block, and the v5 base being the current one) happens at
     these operations: constructing a declaration (the base check excepted, so an unpickled declaration over another
     base exists, compares unequal and is refused at use), constructing a ``V6Observation``, ``v6_contract_descriptor``,
-    ``v6_extend`` and ``v6_is_extension_of``. The payload, digest, layout and same-blocks accessors, which emit or
-    compare an identity, run every check except the current-base one first; attribute reads and the key and lookup
-    accessors read what is held."""
+    ``v6_extend`` and ``v6_is_extension_of``. Every other public reader of the record, its own fields, methods and
+    properties included, runs every check except the current-base one as its first step."""
     __slots__ = ()
 
     def __new__(cls, v6_blocks, v6_base=None):
         value = tuple.__new__(cls, (v6_blocks, _base_text() if v6_base is None else v6_base))
-        _checked_declaration(value, current_base=False)
-        _canonical(value._payload())
+        _canonical(_declaration_payload(*_declaration_views(value, current_base=False)))
         return value
 
     @classmethod
@@ -395,30 +451,49 @@ class V6Declaration(_DeclarationFields):
 
     def _replace(self, **changes):
         """A new declaration with these fields changed, through the validating constructor."""
-        _checked_declaration(self, current_base=False)
-        unknown = set(changes) - set(self._fields)
+        view = _declaration_view(self)
+        unknown = set(changes) - set(view._fields)
         if unknown:
             raise ValueError('not declaration fields: ' + repr(sorted(unknown)))
-        return V6Declaration(**{**{name: getattr(self, name) for name in self._fields}, **changes})
+        return V6Declaration(**{**view._asdict(), **changes})
+
+    def _asdict(self):
+        return _declaration_view(self)._asdict()
+
+    def __getnewargs__(self):
+        return tuple(_declaration_view(self))
+
+    def __getitem__(self, index):
+        return _declaration_view(self)[index]
+
+    def __iter__(self):
+        return iter(_declaration_view(self))
+
+    def __len__(self):
+        return len(_declaration_view(self))
+
+    def count(self, value):
+        return _declaration_view(self).count(value)
+
+    def index(self, *args):
+        return _declaration_view(self).index(*args)
+
+    def __repr__(self):
+        return type(self).__name__ + tuple.__repr__(self)   # never raises, even for a record that is not intact
 
     def __eq__(self, other):
-        return type(other) is type(self) and tuple.__eq__(self, other)
+        return type(self) is V6Declaration and type(other) is V6Declaration and tuple.__eq__(self, other)
 
     def __ne__(self, other):
         return not self.__eq__(other)
 
     __hash__ = tuple.__hash__
 
-    def _payload(self):
-        return {'schema': V6_DECLARATION_SCHEMA, 'observation_schema': OBSERVATION_SCHEMA_VERSION_V6,
-                'training_schema': TRAINING_CONTRACT_SCHEMA_V6, 'base': json.loads(self.v6_base),
-                'blocks': [_descriptor_payload(b) for b in self.v6_blocks]}
-
     @property
     def _v6_bytes(self):
         """The canonical bytes, after every reader's check except the current-base one (a declaration restored from
         another v5 base still has its own identity; it is refused at use)."""
-        return _canonical(_checked_declaration(self, current_base=False)._payload())
+        return _canonical(_declaration_payload(*_declaration_views(self, current_base=False)))
 
     def _verified(self):
         """This declaration, after every reader's check, including that its v5 base is the current one."""
@@ -426,28 +501,28 @@ class V6Declaration(_DeclarationFields):
 
     def v6_same_blocks(self, other):
         """True when ``other`` holds the same descriptors in the same order, whatever v5 base each was built over."""
+        view = _declaration_view(self)
         if type(other) is not V6Declaration:
             raise ValueError('a V6Declaration is required')
-        _checked_declaration(self, current_base=False)
-        _checked_declaration(other, current_base=False)
-        return self.v6_blocks == other.v6_blocks
+        return view.v6_blocks == _declaration_view(other).v6_blocks
 
     def v6_payload(self):
-        return json.loads(self._v6_bytes)
+        return json.loads(_canonical(_declaration_payload(*_declaration_views(self, current_base=False))))
 
     @property
     def v6_digest(self):
         """SHA-256 of the canonical declaration payload: the identity of this exact ordered block list over this exact
         v5 base."""
-        return hashlib.sha256(self._v6_bytes).hexdigest()
+        return hashlib.sha256(_canonical(_declaration_payload(*_declaration_views(self, current_base=False)))).hexdigest()
 
     @property
     def v6_keys(self):
-        return tuple(b.v6_key for b in self.v6_blocks)
+        return tuple(f'{b.v6_name}.v{b.v6_version}' for b in _declaration_views(self, current_base=False)[1])
 
     def v6_block(self, key):
-        for block in self.v6_blocks:
-            if block.v6_key == key:
+        view, blocks = _declaration_views(self, current_base=False)
+        for block, plain in zip(view.v6_blocks, blocks):
+            if f'{plain.v6_name}.v{plain.v6_version}' == key:
                 return block
         raise ValueError('block not declared: ' + repr(key))
 
@@ -455,35 +530,46 @@ class V6Declaration(_DeclarationFields):
         """A new declaration: these blocks appended after every declared block. Nothing is renumbered or replaced. The
         receiver is revalidated first, so a declaration built over another v5 base, or not intact, cannot be carried
         onto the current base by extending it."""
-        self._verified()
-        return V6Declaration(self.v6_blocks + tuple(blocks))
+        view = _declaration_views(self)[0]
+        return V6Declaration(view.v6_blocks + tuple(blocks))
 
     def v6_is_extension_of(self, parent):
         """True when ``parent``'s blocks are exactly this declaration's first blocks, in order, unchanged. Both
         declarations are revalidated first."""
+        view = _declaration_views(self)[0]
         if type(parent) is not V6Declaration:
             raise ValueError('a V6Declaration is required')
-        self._verified()
-        parent._verified()
-        return self.v6_blocks[:len(parent.v6_blocks)] == parent.v6_blocks
+        parent_blocks = _declaration_views(parent)[0].v6_blocks
+        return view.v6_blocks[:len(parent_blocks)] == parent_blocks
 
     def v6_carrier_layout(self, carrier):
         """Column ranges per block in one carrier's packed tensor, in declaration order: ``((key, start, stop), ...)``.
         Appending a block appends columns; no earlier range moves. Refused while a block of the carrier has an open
         shape, since the blocks after it would have no fixed position."""
+        blocks = _declaration_views(self, current_base=False)[1]
         if carrier not in OBSERVATION_CARRIERS:
             raise ValueError('only observation carriers are packed')
-        _checked_declaration(self, current_base=False)
         layout, offset = [], 0
-        for block in self.v6_blocks:
+        for block in blocks:
             if block.v6_carrier != carrier:
                 continue
+            key = f'{block.v6_name}.v{block.v6_version}'
             if block.v6_shape is None:
-                raise ValueError('a block with an open shape has no packed position: ' + block.v6_key)
+                raise ValueError('a block with an open shape has no packed position: ' + key)
             width = block.v6_shape[-1]
-            layout.append((block.v6_key, offset, offset + width))
+            layout.append((key, offset, offset + width))
             offset += width
         return tuple(layout)
+
+
+def _declaration_payload(view, blocks):
+    return {'schema': V6_DECLARATION_SCHEMA, 'observation_schema': OBSERVATION_SCHEMA_VERSION_V6,
+            'training_schema': TRAINING_CONTRACT_SCHEMA_V6, 'base': json.loads(view.v6_base),
+            'blocks': [_descriptor_payload(b) for b in blocks]}
+
+
+for _index, _name in enumerate(_DeclarationFields._fields):
+    setattr(V6Declaration, _name, _checked_field(_declaration_view, _index, _name))
 
 
 def _leaf(node, dtype, key):

@@ -614,6 +614,145 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(pickle.loads(pickle.dumps(descriptor())), descriptor())
         self.assertEqual(v6.v6_contract_descriptor(healthy)['declaration_sha256'], healthy.v6_digest)   # control
 
+    def test_every_public_reader_refuses_every_malformed_record(self):
+        """Worker rules 6 and 7: every public callable of the module and every public method and property of the two
+        record types (found by introspection, so a new one is covered or the test fails) is fed each malformed record,
+        including as ``self``. A malformed record is refused with the module's refusal (ValueError), never another
+        exception and never a value. A variant the constructor accepts (an entry removed, an empty block list, another
+        v5 base) must behave exactly as the constructed record does. Exemptions are listed with their reasons."""
+        import collections
+        import copy
+        import pickle
+        D, L = v6.V6BlockDescriptor, v6.V6Declaration
+        raw = lambda cls, values: tuple.__new__(cls, tuple(values))
+
+        class SubD(D):
+            pass
+
+        class SubL(L):
+            pass
+
+        def outcome(call):
+            try:
+                return ('value', call())
+            except ValueError:
+                return ('refused',)
+            except Exception as error:   # any other exception type is a failure of the reader
+                return ('other', type(error).__name__, str(error)[:200])
+
+        def variants(cls, good, sub):
+            """(label, record or None, constructor arguments or None) for every malformed form of ``good``."""
+            values = tuple.__iter__(good)
+            values = tuple(values)
+            extra = []
+            yield 'over-long', raw(cls, values + (extra,)), None
+            mutated = []
+            record = raw(cls, values + (mutated,))
+            mutated.append('changed after construction')
+            yield 'over-long, extra element mutated', record, None
+            yield 'shortened', raw(cls, values[:-1]), None
+            yield 'subclass', raw(sub, values), None
+            yield 'plain tuple', values, None
+            for index, value in enumerate(values):
+                name = cls._fields[index]
+                change = lambda new: values[:index] + (new,) + values[index + 1:]
+                if type(value) is str:
+                    yield f'str-like {name}', raw(cls, change(collections.UserString(value))), change(collections.UserString(value))
+                if type(value) is int:
+                    yield f'bool {name}', raw(cls, change(bool(value))), change(bool(value))
+                if type(value) is tuple:
+                    for label, new in (('as a list', list(value)), ('empty', ()), ('wrong element type', value + (object(),)),
+                                       ('an entry removed', value[1:]), ('a str-like element', tuple(
+                                           collections.UserString(v) if type(v) is str else v for v in value)),
+                                       ('a bool element', tuple(bool(v) if type(v) is int else v for v in value))):
+                        yield f'{name} {label}', raw(cls, change(new)), change(new)
+
+        def constructed(cls, arguments):
+            try:
+                return cls(*arguments)
+            except (ValueError, TypeError):
+                return None
+
+        good_block = descriptor()
+        second = v6.v0_catalogue_block('state.stockpile.v1')
+        healthy = L((good_block, second))
+        other_base = healthy.v6_base.replace(healthy.v6_payload()['base']['contract_descriptor_sha256'], 'f' * 64)
+        # Every method and property is called through the class, with the record as ``self`` (so a plain tuple or a
+        # subclass is offered to the module's own code, not to tuple's). Pickling and copying are Python's protocol
+        # on the record's class: offered to every exact-type and subclass variant; a plain tuple has no v6 class.
+        prop = lambda cls, name: lambda r: getattr(cls, name).fget(r)
+        protocol = lambda op: op
+        not_for_plain_tuples = {'pickle', 'copy', 'deepcopy'}   # Python's protocol on a plain tuple is not v6 code
+        descriptor_readers = {
+            'v6_key': prop(D, 'v6_key'), 'v6_is_open': prop(D, 'v6_is_open'), 'v6_dtype': prop(D, 'v6_dtype'),
+            '_v6_bytes': prop(D, '_v6_bytes'), 'v6_payload': lambda r: D.v6_payload(r), 'count': lambda r: D.count(r, 1),
+            'index': lambda r: D.index(r, 'state.hail'), '_replace': lambda r: D._replace(r, v6_version=2),
+            '_asdict': lambda r: D._asdict(r), '__getitem__': lambda r: D.__getitem__(r, 0),
+            '__iter__': lambda r: tuple(D.__iter__(r)), '__len__': lambda r: D.__len__(r),
+            '__getnewargs__': lambda r: D.__getnewargs__(r),
+            'pickle': protocol(lambda r: pickle.loads(pickle.dumps(r))), 'copy': protocol(copy.copy),
+            'deepcopy': protocol(copy.deepcopy),
+            'V6Declaration': lambda r: L((r,)), 'v6_extend': lambda r: L(()).v6_extend(r),
+            **{name: prop(D, name) for name in v6._DescriptorFields._fields}}
+        declaration_readers = {
+            'v6_digest': prop(L, 'v6_digest'), 'v6_keys': prop(L, 'v6_keys'), '_v6_bytes': prop(L, '_v6_bytes'),
+            'v6_payload': lambda r: L.v6_payload(r), 'v6_block': lambda r: L.v6_block(r, 'state.hail.v1'),
+            'v6_extend': lambda r: L.v6_extend(r), 'v6_is_extension_of': lambda r: L.v6_is_extension_of(r, L(())),
+            'v6_same_blocks': lambda r: L.v6_same_blocks(r, healthy),
+            'v6_carrier_layout': lambda r: L.v6_carrier_layout(r, 'v6_state'), 'count': lambda r: L.count(r, 1),
+            'index': lambda r: L.index(r, healthy.v6_base), '_replace': lambda r: L._replace(r, v6_blocks=()),
+            '_asdict': lambda r: L._asdict(r), '_verified': lambda r: L._verified(r),
+            '__getitem__': lambda r: L.__getitem__(r, 0), '__iter__': lambda r: tuple(L.__iter__(r)),
+            '__len__': lambda r: L.__len__(r), '__getnewargs__': lambda r: L.__getnewargs__(r),
+            'pickle': protocol(lambda r: pickle.loads(pickle.dumps(r))), 'copy': protocol(copy.copy),
+            'deepcopy': protocol(copy.deepcopy),
+            'as the argument of v6_is_extension_of': lambda r: healthy.v6_is_extension_of(r),
+            'as the argument of v6_same_blocks': lambda r: healthy.v6_same_blocks(r),
+            'v6_contract_descriptor': lambda r: v6.v6_contract_descriptor(r),
+            'V6Observation': lambda r: v6.V6Observation(v5_observation(), r, {}),
+            **{name: prop(L, name) for name in v6._DeclarationFields._fields}}
+        # Completeness: every public name of the record types and of the module is covered or exempt with a reason.
+        exempt_module = {
+            'v0_catalogue_block': 'takes a key, not a record; its registry check is test_the_catalogue_accessor_checks_the_registry',
+            'v6_project_v5': 'takes a V6Observation, not a record; the observation checks its declaration when built',
+            'V6BlockDescriptor': 'the constructor: every variant is also offered to it (constructor arguments)',
+            'V6Observation': 'covered as a declaration reader (V6Observation(base, declaration, data))',
+            'V6Declaration': 'covered as a descriptor reader (V6Declaration((descriptor,)))'}
+        public_module = {n for n in dir(v6) if not n.startswith('_') and callable(getattr(v6, n))
+                         and getattr(getattr(v6, n), '__module__', None) == v6.__name__}
+        self.assertEqual(public_module, set(exempt_module) | {'v6_contract_descriptor'})
+        for cls, readers in ((D, descriptor_readers), (L, declaration_readers)):
+            public = {n for n in dir(cls) if not n.startswith('_')}
+            self.assertEqual(public - set(readers), set(), cls.__name__)
+        # The variants: every malformed descriptor (alone, and inside a declaration), and every malformed declaration.
+        cases = []
+        for label, record, arguments in variants(D, good_block, SubD):
+            cases.append(('descriptor ' + label, descriptor_readers, record, constructed(D, arguments) if arguments else None))
+            inside = raw(L, ((record, second), healthy.v6_base))
+            cases.append(('declaration holding descriptor ' + label, declaration_readers, inside,
+                          constructed(L, ((constructed(D, arguments), second),)) if arguments and constructed(D, arguments) else None))
+        for label, record, arguments in variants(L, healthy, SubL):
+            cases.append(('declaration ' + label, declaration_readers, record, constructed(L, arguments) if arguments else None))
+        foreign = raw(L, (healthy.v6_blocks, other_base))
+        cases.append(('declaration over another v5 base', declaration_readers, foreign, L(healthy.v6_blocks, other_base)))
+        duplicate = raw(L, ((good_block, good_block), healthy.v6_base))
+        cases.append(('declaration with a duplicate block', declaration_readers, duplicate, None))
+        refused = accepted = 0
+        for label, readers, record, reference in cases:
+            for name, call in readers.items():
+                if type(record) is tuple and name in not_for_plain_tuples:
+                    continue
+                with self.subTest(case=label, reader=name):
+                    got = outcome(lambda: call(record))
+                    if reference is None:
+                        self.assertEqual(got, ('refused',))
+                        refused += 1
+                    else:
+                        self.assertEqual(got, outcome(lambda: call(reference)))
+                        accepted += 1
+        self.assertGreater(refused, 1500)
+        self.assertGreater(accepted, 100)
+
     def test_the_catalogue_accessor_checks_the_registry(self):
         block = v6.v0_catalogue_block('state.hail.v1')
         self.assertIs(block, v6.V0_CATALOGUE[5])
