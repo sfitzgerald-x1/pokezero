@@ -112,7 +112,8 @@ MON_FIELD = {
 # of the PP comparison.
 MOVE_FIELD = ('moves.charged', 'pp.remaining', 'copied')
 # Side-scoped facts (physical null) held in every reader's PublicFacts.sleep_clause[side] = (holder, victims), where
-# holder is the stable physical index of the side's foe-induced sleeper or -1 (a2_records v1.2).
+# holder is the stable physical index of the side's Sleep Clause holder or -1, and victims is six bools indexed by
+# stable physical index (a2_records v1.2).
 SIDE_FIELD = {'sleep_clause_holder': 0, 'sleep_clause_victims': 1}
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
@@ -409,6 +410,7 @@ def check_authored(run, expects, collector, capabilities, v):
                     clause = readers[reader][obs_seat].get('sleep_clause')
                     try:got = clause[fact['side']][SIDE_FIELD[field]]
                     except (TypeError, IndexError, KeyError):got = None
+                    if field == 'sleep_clause_victims' and got is not None:got = [bool(x) for x in got]
                     if got != fact['value']:v.fail(run.name, 'authored', f'{where}: {reader}={got!r}, expected {fact["value"]!r}')
             elif field in AUX_FIELD:
                 pass

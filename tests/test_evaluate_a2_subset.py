@@ -39,7 +39,7 @@ def mon(sleep_turns=1, status='slp', knocked=False):
 def facts(observer, sleep_turns=1):
     side = [mon(sleep_turns)] + [None] * 5
     return dict(reader='D', observer=observer, opponent=side if observer == 1 else [None] * 6,
-                own=side if observer == 0 else [None] * 6, own_move_pp_fraction=[], refusal=None, sleep_clause=[[0, 1], [-1, 0]])
+                own=side if observer == 0 else [None] * 6, own_move_pp_fraction=[], refusal=None, sleep_clause=[[0, [True] + [False] * 5], [-1, [False] * 6]])
 
 
 def row(source, case, step, seat, cls='COMPARED', **kw):
@@ -94,7 +94,7 @@ class Fixture:
                                   dict(step=1, seat_observer=1, side=0, physical=None, family='sleep',
                                        field='sleep_clause_holder', value=0, citation='data/rulesets.ts'),
                                   dict(step=1, seat_observer=1, side=1, physical=None, family='sleep',
-                                       field='sleep_clause_victims', value=0, citation='data/rulesets.ts')])
+                                       field='sleep_clause_victims', value=[False] * 6, citation='data/rulesets.ts')])
         # P keeps no knocked-off mark: its item.knocked cell is NOT_REPRESENTED.
         self.capabilities = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': True},
                                          'P': {'knocked_mark': False}}}
@@ -302,7 +302,7 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_fails('authored', lambda fx: add(fx, status='ok'))
 
     def test_sleep_clause_side_facts(self):
-        def m(fx):fx.runs['clean']['facts'][1]['facts']['W'][1]['sleep_clause'] = [[-1, 0], [-1, 0]]
+        def m(fx):fx.runs['clean']['facts'][1]['facts']['W'][1]['sleep_clause'] = [[-1, [False] * 6], [-1, [False] * 6]]
         self.assert_fails('authored', m)
 
     def test_pp_column_helper(self):

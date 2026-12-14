@@ -23,7 +23,8 @@ Faults:
 - item_shared: a knocked-off Pokemon keeps a received item at its next switch-in or drag-in (no December strip). The
   device and wire strip gates return False. The belief ledger's rule rows are replaced by copies whose knocked-off
   field is False.
-- sleep_shared: the skipped-sleep refund at re-entry instead of at departure (the April timing).
+- sleep_shared: the skipped-sleep refund at re-entry instead of at departure (the April timing). Each reader's
+  revision rule lookup returns False, which restores the April form in both places.
 item_shared and sleep_shared are declared by their target names on all three readers. install() refuses, naming every
 missing target, until the fixed reader code exists in this tree: the knocked-off item strip at switch-in (wire and
 device; the belief ledger has it), and the skipped-sleep refund at departure (all three).
@@ -52,10 +53,12 @@ TARGETS = {
         'W': ('gpu_engine.public_items', 'knocked_item_lost_on_switch_in'),
         'P': ('pokezero.belief', '_SIMULATOR_RULES'),
     },
-    # The December refund at departure, in all three readers.
+    # The December refund at departure, in all three readers. The seam is each reader's revision rule lookup, forced
+    # False: that restores the April form both ways (no refund at departure, the refund back at re-entry). Replacing
+    # only a departure function would leave no refund at all, which is not April.
     'sleep_shared': {
-        'D': ('gpu_engine.engine_device_public_hooks', 'sleep_refund_at_departure'),
-        'W': ('gpu_engine.public_sleep', 'sleep_refund_at_departure'),
+        'D': ('gpu_engine.engine_device_public_hooks', '_sleep_refund_at_departure'),
+        'W': ('gpu_engine.public_sleep', 'refund_at_departure'),
         'P': ('pokezero.belief', 'PublicBattleBeliefEngine._sleep_refund_at_departure'),
     },
 }
@@ -64,7 +67,14 @@ TARGETS = {
 REQUIRED = {
     'item_shared': (('gpu_engine.engine_device_public_hooks', 'strip_knocked_on_arrival'),
                     ('gpu_engine.public_items', 'strip_knocked_on_arrival')),
+    'sleep_shared': (('gpu_engine.engine_device_public_hooks', '_refund_skipped_on_departure'),
+                     ('gpu_engine.public_sleep', '_refund_skipped_on_departure'),
+                     ('pokezero.belief', 'PublicBattleBeliefEngine._refund_skipped_on_departure'),
+                     ('pokezero.belief', 'sleep_refund_at_departure')),
 }
+# Extra seams patched with a fault, beside its per-reader target: the belief ledger's module-level rule lookup, which
+# its per-instance wrapper reads.
+ALSO_PATCHED = {'sleep_shared': (('pokezero.belief', 'sleep_refund_at_departure'),)}
 
 _INSTALLED: dict = {}
 
@@ -154,13 +164,25 @@ def _item_shared(found):
     return [(owner_d, attr_d, device_gate), (owner_w, attr_w, wire_gate), (owner_p, attr_p, april)]
 
 
-def _not_yet(name):
-    def build(found):
-        raise FaultRefused(f'{name}: targets exist but this fault has not been written against them yet')
-    return build
+def _false(original):
+    @functools.wraps(original)
+    def april(*args, **kwargs):
+        return False
+    return april
 
 
-_BUILD = {'pp_shared': _pp_shared, 'item_shared': _item_shared, 'sleep_shared': _not_yet('sleep_shared')}
+def _sleep_shared(found):
+    patches = [(found[r][0], found[r][1], _false(found[r][2])) for r in READERS_ORDER]
+    for module, path in ALSO_PATCHED['sleep_shared']:
+        owner, obj = _resolve(module, path)
+        patches.append((owner, path.split('.')[-1], _false(obj)))
+    return patches
+
+
+READERS_ORDER = ('D', 'W', 'P')
+
+
+_BUILD = {'pp_shared': _pp_shared, 'item_shared': _item_shared, 'sleep_shared': _sleep_shared}
 
 
 def install(name):
@@ -172,7 +194,7 @@ def install(name):
     found = _require(name)
     patches = _BUILD[name](found)
     for owner, attr, value in patches:setattr(owner, attr, value)
-    record = _record(name, sorted(found[r][3] for r in found))
+    record = _record(name, sorted([found[r][3] for r in found] + [f'{m}.{p}' for m, p in ALSO_PATCHED.get(name, ())]))
     _INSTALLED[name] = record
     return dict(record)
 
