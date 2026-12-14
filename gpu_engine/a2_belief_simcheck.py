@@ -46,6 +46,7 @@ FLOOR = 20 * Q
 LOG_Q = (None, -181704, -136278, -109706, -90852, -76228, -64280, -54177, -45426, -37707, -30802, -24556, -18854,
          -13608, -8751, -4230, 0)
 TAIL_TOKEN0 = 23
+DIAG = []
 
 
 def toid(text):
@@ -173,11 +174,21 @@ def drop_at(sd, scenario, assignment, step, side, phys, defender, roll=None):
     if roll is not None:
         sc.setdefault('tape_steps', {}).setdefault(str(step), {})[f'draws.{side}.5'] = roll
     sc['script'] = sc['script'][:step + 1]
-    case = base.run_case(sd, sc, 'x', assignment)
+    try:
+        case = base.run_case(sd, sc, 'x', assignment)
+    except Exception as exc:                          # recorded, never hidden
+        DIAG.append(dict(step=step, roll=roll, error=str(exc)[:500]))
+        return None
     names = [[s['species'] for s in t] for t in case['sets']]
+    if len(case['boundaries']) <= step + 1:
+        DIAG.append(dict(step=step, roll=roll, error='no boundary', errors=case['errors']))
+        return None
     before = strikes_of(case['boundaries'][step]['channels'][defender[0]], names, side, phys)
     after = strikes_of(case['boundaries'][step + 1]['channels'][defender[0]], names, side, phys)
     new = after[len(before):]
+    if not new:
+        DIAG.append(dict(step=step, roll=roll, error='no strike', errors=case['errors'],
+                         tail=case['boundaries'][step + 1]['channels'][defender[0]][-12:]))
     return new[0][2] if new else None
 
 
@@ -320,7 +331,7 @@ def main(argv=None):
         dump = {f'{k[0]}:{k[1]}:{k[2]}:{k[3]}': v for k, v in computed.items()} if args.dump else {}
         results.append(dict(scenario=name, facts=rows, computed=dump))
     sd.close()
-    summary = dict(schema='pokezero.a2.belief_simcheck.v1', simulator='24c80eef', counts=counts,
+    summary = dict(schema='pokezero.a2.belief_simcheck.v1', simulator='24c80eef', counts=counts, diagnostics=DIAG[:40],
                    catalog={k: [[list(v[0]), v[1], v[2], v[3]] for v in vs] for k, vs in cat.items()
                             if k in universe.get('species', {})})
     (args.out / 'a2_belief_simcheck.json').write_text(json.dumps(dict(summary=summary, results=results), indent=1))
