@@ -1,63 +1,158 @@
 {
  "schema": "pokezero.a2.p_lawdependent_cells.v1",
  "recipe": "sm_law3",
- "baseline_sha": "7b8b6c40",
- "status": "CANDIDATE (not registered): P cells whose D or W writer reads the set-posterior law under the December recipe",
- "manifest_sha256": "10573a213f77cd7cf88b24498b9865f6cd90c93017341a105927f878144c2b6c",
- "derivation": "law_reads on D/W rows of sm_law3: citations a cell carries under self_moves + law 3 and not under self_moves alone; law-off rows contribute nothing; tail excluded (P scope tokens 0-22)",
+ "head": "bf12aa1c2",
+ "source_hash": "c77b19b6990ed2e5",
+ "status": "CANDIDATE (not registered): semantic dependency on the set-posterior law support",
+ "count": 52,
  "cells": [
   {
    "role": "opponent",
-   "kind": "categorical",
+   "kind": "numeric",
    "columns": [
-    9,
-    15
+    43,
+    43
    ],
    "reads": [
-    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
-    "gpu_engine/engine_device_belief.py:184-189",
-    "gpu_engine/engine_device_belief.py:219-241",
-    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:188",
-    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
-    "gpu_engine/v4_encoder.py:578@7b8b6c40"
-   ]
-  },
-  {
-   "role": "opponent",
-   "kind": "categorical",
-   "columns": [
-    17,
-    29
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:120-223@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:343-345@bf12aa1c2"
    ],
-   "reads": [
-    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
-    "gpu_engine/engine_device_belief.py:184-189",
-    "gpu_engine/engine_device_belief.py:219-241",
-    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:188",
-    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
-    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+   "law_support_quantity": "CANDIDATE_SET_COUNT: the size of the support (law support under law 3, hard for P)",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:120-223@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:343-345@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:6710@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
    ]
   },
   {
    "role": "opponent",
    "kind": "numeric",
    "columns": [
-    43,
+    44,
+    44
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:120-223@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:346-347@bf12aa1c2"
+   ],
+   "law_support_quantity": "UNCERTAINTY: support size over the pool",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:120-223@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:346-347@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:6714-6717@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    45,
     47
    ],
    "reads": [
-    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
-    "gpu_engine/engine_device_belief.py:184-189",
-    "gpu_engine/engine_device_belief.py:219-241",
-    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:188",
-    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
-    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:172-202@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:356-362@bf12aa1c2"
+   ],
+   "law_support_quantity": "POSSIBLE_ABILITY/ITEM/MOVE_COUNT: distinct abilities, items, moves over the support",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:172-202@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:356-362@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:6708-6709@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    54,
+    55
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:585@bf12aa1c2",
+    "gpu_engine/public_expected_stats.py:158-214@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:421-436@bf12aa1c2"
+   ],
+   "law_support_quantity": "EXPECTED_HP_LOW/HIGH: min/max over the support of the generator spread (randbats_spread_details reads each variant moves and item, showdown.py:7218-7243; these differ across a species variants)",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:585@bf12aa1c2",
+    "gpu_engine/public_expected_stats.py:158-214@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:421-436@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:7267-7454@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    57,
+    62
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:585@bf12aa1c2",
+    "gpu_engine/public_expected_stats.py:158-214@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:421-436@bf12aa1c2"
+   ],
+   "law_support_quantity": "EXPECTED_ATK_LOW/HIGH and EXPECTED_DEF/SPA/SPD/SPE: min/max over the support of the generator spread (per-variant moves and item: Hidden Power IVs, physical-attack Atk IV)",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:585@bf12aa1c2",
+    "gpu_engine/public_expected_stats.py:158-214@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:421-436@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:7267-7454@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
    ]
   },
   {
@@ -68,14 +163,29 @@
     71
    ],
    "reads": [
-    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
-    "gpu_engine/engine_device_belief.py:184-189",
-    "gpu_engine/engine_device_belief.py:219-241",
-    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:188",
-    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
-    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:581-582@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:176-206@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:352-353@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:374-382@bf12aa1c2"
+   ],
+   "law_support_quantity": "OPP_MOVE_PP bucket POSITIONS: a revealed move sits at its rank in the union over the support (law support ranks for W/D, hard for P). The PP VALUE per revealed move is law-independent and stays compared through the semantic anchor below.",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:581-582@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:176-206@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:352-353@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:374-382@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:7099-7160@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
    ]
   },
   {
@@ -86,15 +196,181 @@
     87
    ],
    "reads": [
-    "gpu_engine/engine_device_belief.py:177-342@7b8b6c40",
-    "gpu_engine/engine_device_belief.py:184-189",
-    "gpu_engine/engine_device_belief.py:219-241",
-    "gpu_engine/engine_device_belief.py:355@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:173-195@7b8b6c40",
-    "gpu_engine/set_posterior_features.py:188",
-    "gpu_engine/v4_encoder.py:562-570@7b8b6c40",
-    "gpu_engine/v4_encoder.py:578@7b8b6c40"
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:176-206@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:378-382@bf12aa1c2"
+   ],
+   "law_support_quantity": "OPP_MOVE_PP_VALID bucket POSITIONS (as PP); the validity per revealed move stays compared through the semantic anchor.",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:176-206@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:378-382@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:7099-7160@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
    ]
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    11,
+    15
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:172-182@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:356-377@bf12aa1c2"
+   ],
+   "law_support_quantity": "item buckets: the items over the support (unrevealed item)",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:172-182@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:356-377@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:6853@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    17,
+    29
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:176-206@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:366-376@bf12aa1c2"
+   ],
+   "law_support_quantity": "move buckets: revealed moves plus the support union in rank order",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:176-206@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:366-376@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:6863@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "categorical",
+   "columns": [
+    9,
+    10
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:172-182@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:356-377@bf12aa1c2"
+   ],
+   "law_support_quantity": "ability buckets: the abilities over the support (unrevealed ability; reachable: 14 species carry two abilities across their variants)",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/public_belief_features.py:172-182@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:356-377@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:6852@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
+   ],
+   "reachable": [
+    "aipom",
+    "ariados",
+    "hariyama",
+    "heracross",
+    "kabutops",
+    "mantine",
+    "omastar",
+    "qwilfish",
+    "relicanth",
+    "shiftry",
+    "snorlax",
+    "tentacruel"
+   ]
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    26,
+    26
+   ],
+   "reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:623@bf12aa1c2",
+    "gpu_engine/public_exact.py:136-155@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_observation.py:526-532@bf12aa1c2"
+   ],
+   "law_support_quantity": "WAKE_KNOWN: certainty of an ability over the support (W public_exact live set over the law summary; P belief candidates)",
+   "w_reads": [
+    "gpu_engine/v4_encoder.py:565-582@bf12aa1c2",
+    "gpu_engine/set_posterior_features.py:173-195@bf12aa1c2",
+    "gpu_engine/v4_encoder.py:623@bf12aa1c2",
+    "gpu_engine/public_exact.py:136-155@bf12aa1c2"
+   ],
+   "d_reads": [
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_belief.py:322-339@bf12aa1c2",
+    "gpu_engine/engine_device_observation.py:526-532@bf12aa1c2"
+   ],
+   "p_reads": [
+    "src/pokezero/showdown.py:7008-7050@bf12aa1c2",
+    "src/pokezero/showdown.py:4243-4250@bf12aa1c2"
+   ],
+   "reachable": {
+    "shiftry": {
+     "chlorophyll": 2,
+     "earlybird": 2
+    },
+    "xatu": {
+     "earlybird": 1,
+     "synchronize": 3
+    }
+   }
+  }
+ ],
+ "kept_gated": [
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    28,
+    28
+   ],
+   "why": "no species splits arenatrap/shadowtag/magnetpull against another ability: certainty is the same over any nonempty subset of the species variants"
   },
   {
    "role": "opponent",
@@ -103,19 +379,78 @@
     120,
     120
    ],
-   "reads": [
-    "gpu_engine/engine_device_observation.py:349-350@7b8b6c40",
-    "gpu_engine/engine_device_observation.py:359@7b8b6c40",
-    "gpu_engine/engine_device_observation.py:468-472@7b8b6c40",
-    "gpu_engine/engine_device_observation.py:547@7b8b6c40",
-    "gpu_engine/engine_device_public_hooks.py:752@7b8b6c40",
-    "gpu_engine/engine_device_public_hooks.py:776@7b8b6c40",
-    "gpu_engine/engine_device_public_hooks.py:796@7b8b6c40",
-    "gpu_engine/engine_device_public_hooks.py:845@7b8b6c40",
-    "gpu_engine/v4_assembly.py:64-77@7b8b6c40",
-    "gpu_engine/v4_encoder.py:658-662@7b8b6c40",
-    "gpu_engine/v4_encoder.py:663-666@7b8b6c40"
-   ]
+   "why": "ITEM_HELD: P writes it from item_removed (showdown.py:6876-6877 at bf12aa1c) as D and W do; law-enabled is not law-support-dependent"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    42,
+    42
+   ],
+   "why": "REVEALED_MOVE_COUNT: revealed moves only"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    48,
+    49
+   ],
+   "why": "REVEALED_ABILITY/ITEM: public reveals only"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    53,
+    53
+   ],
+   "why": "EXPECTED_HP: the species/level baseline, no support read"
+  },
+  {
+   "role": "opponent",
+   "kind": "numeric",
+   "columns": [
+    56,
+    56
+   ],
+   "why": "EXPECTED_ATK: the species/level baseline, no support read"
+  },
+  {
+   "role": "field",
+   "kind": "numeric",
+   "columns": [
+    118,
+    118
+   ],
+   "why": "OPP_HAZARD_EXPECTED: W rereads the visible (hard) snapshot (public_hazard_exposure.py:146-166) and P the belief candidates; neither reads the law"
   }
- ]
+ ],
+ "semantic_anchors": [
+  {
+   "kind": "revealed_move_pp",
+   "cells": {
+    "role": "opponent",
+    "numeric": [
+     [
+      63,
+      78
+     ],
+     [
+      79,
+      94
+     ]
+    ],
+    "categorical": [
+     [
+      17,
+      32
+     ]
+    ]
+   },
+   "compare": "per opponent token and reader, the set of (move category at bucket k, PP at k, PP_VALID at k) over the buckets with PP_VALID = 1 must be equal between P and W: the revealed moves, their PP fractions and validity, independent of bucket position"
+  }
+ ],
+ "manifest_sha256": "92749b959fb36bb731f844f669fbc1172ca78019662fa01826bb00e20f32ee79"
 }
