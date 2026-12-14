@@ -24,6 +24,19 @@ def record(path,value):
     path.write_bytes(blob);return dict(path=str(path),sha256=hashlib.sha256(blob).hexdigest())
 
 
+def refuses(test, pattern, call):
+    """call() must raise ValueError matching pattern. Any other outcome, including a different exception type (what a
+    removed check usually turns into), fails the test rather than erroring it."""
+    try:
+        call()
+    except ValueError as error:
+        test.assertRegex(str(error), pattern)
+    except Exception as error:  # noqa: BLE001 - reported as an assertion failure on purpose
+        test.fail(f'expected a ValueError matching {pattern!r}, got {type(error).__name__}: {error}')
+    else:
+        test.fail(f'expected a ValueError matching {pattern!r}; nothing was raised')
+
+
 class WorkerTests(unittest.TestCase):
     def fixture(self,root,*,evaluation=True):
         vocab=CategoryVocabulary(tuple('unit'+str(i) for i in range(111)),16,{})
@@ -159,11 +172,10 @@ class WorkerTests(unittest.TestCase):
         }
         for label, registry in bad.items():
             with self.subTest(label):
-                with self.assertRaisesRegex(ValueError, 'RUN_SHAPES'):
-                    run.checked_run_shapes(registry)
+                refuses(self, 'RUN_SHAPES', lambda: run.checked_run_shapes(registry))
         with patch.object(run, 'RUN_SHAPES', [good[0], good[1]]):
-            with self.assertRaisesRegex(ValueError, 'RUN_SHAPES must be a nonempty tuple'):
-                run.declared_run_shape(NS(width=512, layers=3, attention_heads=8, expert_width=512))
+            refuses(self, 'RUN_SHAPES must be a nonempty tuple',
+                    lambda: run.declared_run_shape(NS(width=512, layers=3, attention_heads=8, expert_width=512)))
 
     def test_run_shape_validates_every_dimension(self):
         class Int(int):
@@ -174,14 +186,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(run.declared_run_shape(NS(**model)), (512, 6, 8, 2048))
         for name in model:
             with self.subTest(omitted=name):
-                with self.assertRaisesRegex(ValueError, f'omits {name}'):
-                    run.run_shape(NS(**{k: v for k, v in model.items() if k != name}))
+                refuses(self, f'omits {name}', lambda: run.run_shape(NS(**{k: v for k, v in model.items() if k != name})))
             for value in (True, float(model[name]), Int(model[name]), str(model[name]), 0, -model[name], None):
                 with self.subTest(name=name, value=value):
-                    with self.assertRaisesRegex(ValueError, f'{name} must be a positive int'):
-                        run.run_shape(NS(**dict(model, **{name: value})))
-        with self.assertRaisesRegex(ValueError, 'outside RUN_SHAPES'):
-            run.declared_run_shape(NS(**dict(model, layers=4)))
+                    refuses(self, f'{name} must be a positive int', lambda: run.run_shape(NS(**dict(model, **{name: value}))))
+        refuses(self, 'outside RUN_SHAPES', lambda: run.declared_run_shape(NS(**dict(model, layers=4))))
 
     def test_a_declaration_omitting_a_shape_dimension_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -191,12 +200,15 @@ class WorkerTests(unittest.TestCase):
                 with self.subTest(omitted=name):
                     document = recipe.manifest()
                     document['model'] = {k: v for k, v in document['model'].items() if k != name}
-                    with self.assertRaisesRegex(ValueError, f'declared model omits {name}'):
-                        self.load(record(root / f'omits-{name}.json', json.loads(run._json(document))), runtime, contract)
+                    declared = record(root / f'omits-{name}.json', json.loads(run._json(document)))
+                    refuses(self, f'declared model omits {name}', lambda: self.load(declared, runtime, contract))
             document = recipe.manifest()
             document['model'] = dict(document['model'], depth_multiplier=2)
-            with self.assertRaisesRegex(ValueError, 'declared model keys differ'):
-                self.load(record(root / 'extra-key.json', json.loads(run._json(document))), runtime, contract)
+            declared = record(root / 'extra-key.json', json.loads(run._json(document)))
+            refuses(self, 'declared model keys differ', lambda: self.load(declared, runtime, contract))
+            document['model'] = sorted(recipe.manifest()['model'].items())
+            declared = record(root / 'list-model.json', json.loads(run._json(document)))
+            refuses(self, 'must be an object', lambda: self.load(declared, runtime, contract))
 
     def test_literal_banks_keep_the_original_shape(self):
         with tempfile.TemporaryDirectory() as directory:

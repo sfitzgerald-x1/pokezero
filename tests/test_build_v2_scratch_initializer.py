@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
 from pokezero import v5_phasec as phase, v5_run as run
 from pokezero.live_protocol_actor import ActorContract
-from test_v5_worker import WorkerTests, record
+from test_v5_worker import WorkerTests, record, refuses
 
 
 def sha(path):
@@ -123,21 +123,18 @@ class ScratchInitializerTests(unittest.TestCase):
         root = Path(self.directory.name)
         for seed in (-1, 2 ** 32, True, 1.0, '7'):
             with self.subTest(seed=seed):
-                with self.assertRaisesRegex(ValueError, 'uint32 seed'):
-                    self.build(root / f'seed-{seed!r}', seed=seed)
-        with self.assertRaises(FileExistsError):
+                refuses(self, 'uint32 seed', lambda: self.build(root / f'seed-{seed!r}', seed=seed))
+        with self.assertRaisesRegex(FileExistsError, 'fresh run directory'):
             self.build(root / 'first', seed=1)
         wrong = dict(self.declaration, sha256='0' * 64)
-        with self.assertRaisesRegex(ValueError, 'digest differs'):
-            self.build(root / 'wrong-digest', seed=1, declaration=wrong)
+        refuses(self, 'digest differs', lambda: self.build(root / 'wrong-digest', seed=1, declaration=wrong))
         edited = self.recipe.manifest()
         edited['model'] = dict(edited['model'], layers=6, expert_width=2048)   # a literal bank must keep 512x3
-        with self.assertRaisesRegex(ValueError, 'literal banks require the original'):
-            self.build(root / 'literal-deeper', seed=1, declaration=record(root / 'literal-deeper.json',
-                                                                           json.loads(run._json(edited))))
+        deeper = record(root / 'literal-deeper.json', json.loads(run._json(edited)))
+        refuses(self, 'literal banks require the original', lambda: self.build(root / 'literal-deeper', seed=1, declaration=deeper))
         edited['model'] = dict(edited['model'], layers=4, expert_width=512)
-        with self.assertRaisesRegex(ValueError, 'outside RUN_SHAPES'):
-            self.build(root / 'unlisted', seed=1, declaration=record(root / 'unlisted.json', json.loads(run._json(edited))))
+        unlisted = record(root / 'unlisted.json', json.loads(run._json(edited)))
+        refuses(self, 'outside RUN_SHAPES', lambda: self.build(root / 'unlisted', seed=1, declaration=unlisted))
         self.assertFalse(any((root / name).exists() and any((root / name).iterdir())
                              for name in ('wrong-digest', 'literal-deeper', 'unlisted')))
 
@@ -150,8 +147,7 @@ class ScratchInitializerTests(unittest.TestCase):
             model, loss, train, *rest = real(*args, **kwargs)
             return (model, loss, replace(train, seed=train.seed + 1), *rest)
         with patch.object(v2_bench_trainer, 'configurations', drifted):
-            with self.assertRaisesRegex(ValueError, 'start-up configuration'):
-                self.build(root / 'drifted', seed=3)
+            refuses(self, 'start-up configuration', lambda: self.build(root / 'drifted', seed=3))
 
 
 if __name__ == '__main__':

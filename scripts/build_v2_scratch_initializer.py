@@ -48,9 +48,7 @@ def build(*, declaration, declaration_sha256, runtime, runtime_sha256, arm, seed
     from pokezero import checkpoint_self_moves, v2_trainer, v5_run, v5_training
     from pokezero.v5_model import build_v5_model
     v5_run._seed(seed)
-    out = Path(out)
-    if out.exists() and any(out.iterdir()):
-        raise FileExistsError('fresh initializer run root required')
+    out = Path(out)   # v5_run.Store refuses a non-empty run root (FileExistsError)
     plan = declared_plan(declaration=declaration, declaration_sha256=declaration_sha256, runtime=runtime,
                          runtime_sha256=runtime_sha256, arm=arm)
     shape = v5_run.run_shape(plan.model)   # the Plan has already refused any shape outside v5_run.RUN_SHAPES
