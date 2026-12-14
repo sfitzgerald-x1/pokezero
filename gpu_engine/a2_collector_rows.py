@@ -90,6 +90,12 @@ def real_masked_actor():
         gate._FORCED['chance'] = None
 
 
+def _counter(lane, name):
+    """A collector Book counter of a lane (None when absent on this tree)."""
+    value = getattr(getattr(lane, 'book', None), name, None)
+    return None if value is None else int(np.asarray(value))
+
+
 @contextlib.contextmanager
 def _actor_context(context):
     """Swap the runner module's forced_actor for ``context`` while a lane method runs."""
@@ -136,7 +142,28 @@ def compare_rows(forced, real):
     return diffs
 
 
-def make_twin_lane(base, *, seed=0, log=None, stream=None):
+def archive_weights(path, config, *, expected_sha256):
+    """The actor archive's arrays (network, calculator layer and tables) as one parameter tree, read directly: the
+    archive's own shapes must match the architecture (v5_model.shapes) for every network tensor. The calculator arrays
+    are kept as the archive carries them, so calc_features runs the real calculator path."""
+    import hashlib
+    from . import v5_model
+    blob = open(path, 'rb').read()
+    if hashlib.sha256(blob).hexdigest() != expected_sha256:
+        raise ValueError('actor archive sha256 differs')
+    import io
+    with np.load(io.BytesIO(blob), allow_pickle=False) as archive:
+        params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
+    for name, shape in v5_model.shapes(config).items():
+        if name in params and tuple(params[name].shape) != tuple(shape):
+            raise ValueError(f'archive tensor {name} has shape {params[name].shape}, the architecture needs {shape}')
+    missing = sorted(set(v5_model.shapes(config)) - set(params))
+    if missing:
+        raise ValueError(f'archive lacks network tensors: {missing[:4]}')
+    return params
+
+
+def make_twin_lane(base, *, seed=0, log=None, stream=None, archive=None):
     """A CollectorLane subclass (``base`` is the runner's CollectorLane) that steps a forced and a real-actor collector
     in lock step and appends every difference to ``log`` (a list), and to ``stream`` (a text file, one JSON line per
     tick, flushed) when given, so a run that stops early keeps every finished tick."""
@@ -150,7 +177,9 @@ def make_twin_lane(base, *, seed=0, log=None, stream=None):
         def params(self, policy_actions, chance=None):
             import jax.numpy as j
             if self.weights is None:
-                self.weights = {k: j.asarray(v) for k, v in actor_weights(self.readers.model_config, seed=seed).items()}
+                source = (archive_weights(archive[0], self.readers.model_config, expected_sha256=archive[1]) if archive
+                          else actor_weights(self.readers.model_config, seed=seed))
+                self.weights = {k: j.asarray(v) for k, v in source.items()}
             return tuple(dict(self.weights, **tree) for tree in super().params(policy_actions, chance))
 
         def start(self, initialized, truth, *, stream_id, sampling_seed=1):
@@ -182,7 +211,8 @@ def make_twin_lane(base, *, seed=0, log=None, stream=None):
             if forced.status != real.status:
                 diffs.append(dict(field='status', kind='value', forced=forced.status, real=real.status))
             entry = dict(tick=self.ticks, policy=[int(x) for x in np.asarray(policy_actions).reshape(-1)],
-                         rows=len(forced.rows), diffs=diffs)
+                         rows=len(forced.rows), diffs=diffs,
+                         calc_overflow=_counter(self.real, 'calc_overflow'), calc_calls=_counter(self.real, 'calc_calls'))
             log.append(entry)
             if stream is not None:
                 stream.write(json.dumps(entry, sort_keys=True) + '\n')
@@ -193,14 +223,14 @@ def make_twin_lane(base, *, seed=0, log=None, stream=None):
     return TwinLane
 
 
-def run(argv, out_log, *, seed=0):
+def run(argv, out_log, *, seed=0, archive=None):
     """Run the parity runner's command line (``argv``) with TwinLane installed and write the tick log (JSON lines).
     Returns (ticks, ticks with a difference)."""
     from . import observation_parity_gate as gate
     log = []
     saved = gate.CollectorLane
     with open(out_log, 'w', encoding='utf-8') as stream:
-        gate.CollectorLane = make_twin_lane(saved, seed=seed, log=log, stream=stream)
+        gate.CollectorLane = make_twin_lane(saved, seed=seed, log=log, stream=stream, archive=archive)
         try:
             gate.main(argv)
         finally:
@@ -234,6 +264,9 @@ def main(argv=None):
     twin = sub.add_parser('twin', help='run the parity runner with the twin lane; arguments after -- go to the runner')
     twin.add_argument('--log', required=True)
     twin.add_argument('--seed', type=int, default=0)
+    twin.add_argument('--actor-archive', default=None, help='actor archive whose weights and calculator layer the real '
+                      'collector runs (development only); random real-shaped weights without it')
+    twin.add_argument('--actor-archive-sha256', default=None)
     twin.add_argument('runner', nargs=argparse.REMAINDER)
     seat = sub.add_parser('suspended', help="report the suspended seat's rows")
     seat.add_argument('--rows', required=True)
@@ -241,7 +274,10 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.command == 'twin':
         runner = a.runner[1:] if a.runner[:1] == ['--'] else a.runner
-        ticks, differing = run(runner, a.log, seed=a.seed)
+        if bool(a.actor_archive) != bool(a.actor_archive_sha256):
+            p.error('--actor-archive and --actor-archive-sha256 go together')
+        archive = (a.actor_archive, a.actor_archive_sha256) if a.actor_archive else None
+        ticks, differing = run(runner, a.log, seed=a.seed, archive=archive)
         print(json.dumps(dict(ticks=ticks, ticks_with_differences=differing)))
         return 0 if ticks and not differing else 1
     findings = suspended_seat_findings(read_rows(a.rows), a.case)
