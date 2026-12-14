@@ -610,3 +610,90 @@ class InfatuationSourceTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@functools.lru_cache(maxsize=None)
+def invariance_inputs():
+    """One fixed set of module inputs, the same at both checkouts: every recorded Attract boundary from BOTH simulators
+    (active slots, hp, and the infatuated holders), deduplicated and sorted."""
+    rows = set()
+    for revision in REVISIONS:
+        for run in family(revision, 'attract'):
+            for boundary in run['boundaries']:
+                act = tuple(int(boundary['sides'][s]['active']) for s in (0, 1))
+                hp = tuple(tuple(int(m['hp']) for m in boundary['sides'][s]['mons'])
+                           + (0,) * (6 - len(boundary['sides'][s]['mons'])) for s in (0, 1))
+                holders = tuple(sorted((s, k) for s in (0, 1) for k, m in enumerate(boundary['sides'][s]['mons'])
+                                       if m['attract_source'] is not None))
+                rows.add((act, hp, holders))
+    return tuple(sorted(rows))
+
+
+def _attract_state(act, hp, holders):
+    import jax.numpy as jnp
+    from tests.test_gpu_engine_device_public_hooks import state
+    from gpu_engine.state import ATTRACT
+    s = state(1)
+    volatile = jnp.zeros((1, 2, 6), jnp.uint32)
+    for side, slot in holders:
+        volatile = volatile.at[0, side, slot].set(jnp.uint32(ATTRACT))
+    hp = jnp.asarray([hp], jnp.int32)
+    return s._replace(active=jnp.asarray([act], jnp.int32), hp=hp, max_hp=jnp.maximum(hp, 1), volatile=volatile)
+
+
+def _at_checkout(checkout, function):
+    """Run `function` with both simulator-root variables naming this checkout."""
+    from unittest.mock import patch
+    with patch.dict(os.environ, {'POKEZERO_SHOWDOWN_ROOT': str(checkout), 'POKEZERO_ENGINE_SHOWDOWN_ROOT': str(checkout)}):
+        return function()
+
+
+@unittest.skipUnless(_have(APRIL) and _have(DECEMBER), 'needs the April and December simulator checkouts')
+class RevisionInvarianceTests(unittest.TestCase):
+    """hazard_ko_source_cleanup's two registered revision-invariant sites: the same inputs give identical outputs
+    against the April and the December simulator checkout (the clean-up timing itself is the simulators' and the engine
+    step's; these sites only fold the engine's bit)."""
+
+    def test_protocol_world_binding_is_identical_at_both_revisions(self):
+        import numpy as np
+        from gpu_engine import attract_world_source
+        from tests.replay_rule_invariance import assert_identical_at_both_revisions
+        # The site: the protocol world's last state change binds every ATTRACT bit's source with bind_state.
+        source = (ROOT / 'gpu_engine/phase_d_protocol_world.py').read_text()
+        self.assertEqual(source.count('attract_world_source.bind_state(physical)'), 1)
+
+        def produce(revision, checkout):
+            def run():
+                out = []
+                for row in invariance_inputs():
+                    try:
+                        out.append(np.asarray(attract_world_source.bind_state(_attract_state(*row)).attract_source).tolist())
+                    except ValueError as error:
+                        out.append(str(error))
+                return out
+            return _at_checkout(checkout, run)
+
+        outputs = assert_identical_at_both_revisions(self, produce)
+        self.assertIn(attract_world_source.AMBIGUOUS, outputs)            # the inputs reach both outcomes
+        self.assertTrue(any(not isinstance(o, str) and max(map(max, o[0])) >= 0 for o in outputs))
+
+    def test_device_public_attract_bag_is_identical_at_both_revisions(self):
+        import jax.numpy as jnp
+        import numpy as np
+        from gpu_engine import engine_device_public_hooks as hooks
+        from tests.replay_rule_invariance import assert_identical_at_both_revisions
+        from tests.test_gpu_engine_device_public_hooks import tables
+        column = hooks.VOLATILE_NAMES.index('attract')
+
+        def produce(revision, checkout):
+            def run():
+                out = []
+                for row in invariance_inputs():
+                    s = _attract_state(*row)
+                    c = hooks.derived_volatiles(hooks.initialize(s, tables()), s, jnp.ones(1, bool))
+                    out.append(np.asarray(c.trackers.public_volatiles)[0, :, :, column].tolist())
+                return out
+            return _at_checkout(checkout, run)
+
+        outputs = assert_identical_at_both_revisions(self, produce)
+        self.assertTrue(any(any(any(side) for side in o) for o in outputs))   # some bag shows the bit
