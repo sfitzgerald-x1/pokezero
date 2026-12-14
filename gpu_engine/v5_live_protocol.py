@@ -213,7 +213,7 @@ def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sh
         raise ValueError('declared serving catalog: an exact sha256 checkpoint digest is required')
     dex=declared_binding.checked_dex(checked,context='declared serving catalog')   # a fresh copy of the verifier's own
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
-        checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
+        simulator_revision=checked.revision,checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
     key=id(catalog)
     ref=weakref.ref(catalog,lambda dead,k=key:_evict_issued_catalog(k,dead))
     _ISSUED_CATALOGS[key]=(ref,contract,checked,declared_binding.dex_sha256(dex))
