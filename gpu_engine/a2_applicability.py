@@ -24,9 +24,13 @@ A request move without PP fields (recharge, Struggle, a charge lock; extension 1
 PP to compare, so it is skipped by rule, not excluded.
 
 Cells (role = the Pokemon's side relative to the observer):
-  - S-PP.effective and S-PP.raw, key `move:<id>`: own role, every base move of every own Pokemon; opponent role,
-    every base move of a publicly seen opponent that the log has declared for it (a `|move|` line naming it, called
-    moves included), plus each declared move that is or was a copy (excluded);
+  - S-PP.effective and S-PP.raw, key `move:<id>`, opponent role: every base move of a publicly seen opponent that the
+    log has declared for it (a `|move|` line naming it, called moves included), plus each declared move that is or
+    was a copy (excluded);
+  - S-PP.effective, own role only for the readers whose frozen manifest writes the own-token PP columns (self_moves):
+    every base move of every own Pokemon, plus current copies (excluded). There is no own S-PP.raw: own PP is the
+    owner's exact state (request snapshot plus charges), not a nominal-charge ledger (registered A2.4 anchored own PP
+    through the fraction);
   - S-PP.own_fraction, key `lane:<i>:<id>`: every move of the seat's request that carries pp and maxpp, when the
     request has `active` and is not `wait`/`forceSwitch`;
   - S-ITEM.possession, .removed, .revealed (key `item`): every publicly seen opponent; S-ITEM.knocked the same, per
@@ -334,11 +338,16 @@ def pseudo_move(request_move):
     return not isinstance(request_move.get('pp'), (int, float)) or not request_move.get('maxpp')
 
 
-def cells(history, b, capabilities, readers=READERS):
+def cells(history, b, capabilities, own_pp_readers, readers=READERS):
     """Every cell of boundary b (after history.update(b)): dicts with observer, side, physical, role, anchor, key,
-    classification (ANCHORED or a CLASSIFICATIONS reason) and the readers it covers."""
+    classification (ANCHORED or a CLASSIFICATIONS reason) and the readers it covers. own_pp_readers: the readers whose
+    frozen manifest writes the own-token PP columns (manifest.writes('own', 'numeric', 'OPP_MOVE_PP_OFFSET', R), i.e. the
+    recipe's self_moves); it is required, never defaulted."""
+    if own_pp_readers is None:
+        raise ValueError('own_pp_readers (from the frozen manifest) is required')
     mons = history.mons
     readers = tuple(readers)
+    own_pp = tuple(r for r in readers if r in tuple(own_pp_readers))
     terminal = is_terminal(b)
     out = []
 
@@ -362,8 +371,11 @@ def cells(history, b, capabilities, readers=READERS):
                     ids = history.declared.get(key, set()) & (base_ids | ever)
                 for mk in sorted(ids):
                     cls = 'copied_slot' if (mk in copied or (mk in ever and mk not in base_ids)) else ANCHORED
-                    add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls)
-                    add(observer, side, m.physical, 'S-PP.raw', 'move:' + mk, cls)
+                    if role == 'opponent':
+                        add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls)
+                        add(observer, side, m.physical, 'S-PP.raw', 'move:' + mk, cls)
+                    elif own_pp:
+                        add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk, cls, own_pp)
                 # S-SLEEP
                 if m.status == 'slp':
                     add(observer, side, m.physical, 'S-SLEEP.raw', 'carry')
@@ -408,16 +420,21 @@ def status_of(classification):
     return CLASSIFICATIONS[classification]
 
 
-def enumerate_cells(boundary, capabilities):
+def own_pp_readers_from(manifest):
+    """The readers whose frozen manifest writes the own-token PP columns: manifest.writes(role, kind, name, reader)."""
+    return tuple(r for r in READERS if manifest.writes('own', 'numeric', 'OPP_MOVE_PP_OFFSET', r))
+
+
+def enumerate_cells(boundary, capabilities, own_pp_readers):
     """The evaluator's entry point: every CLASSIFIED cell of ONE boundary (the JSON form of a2_records.Boundary, or the
-    Boundary itself), as [{observer, side, physical, anchor, key, reader, reason, status}], one per reader. Pure in
+    Boundary itself; own_pp_readers as own_pp_readers_from(manifest)), as [{observer, side, physical, anchor, key, reader, reason, status}], one per reader. Pure in
     the boundary: its serialized battle carries the simulator log from the battle's start."""
     if isinstance(boundary, dict):
         boundary = _BoundaryView(boundary)
     history = History()
     history.update(boundary)
     out = []
-    for c in cells(history, boundary, capabilities):
+    for c in cells(history, boundary, capabilities, own_pp_readers):
         if c['classification'] == ANCHORED:
             continue
         for reader in c['readers']:

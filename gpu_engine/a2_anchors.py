@@ -84,11 +84,16 @@ class AnchorTracker:
     """One per case (bridge pair or witness case): `observe` once per boundary in step order, `finish` once."""
 
     def __init__(self, case, manifest=None, *, capabilities=None, source='witness', fault=None, source_tree=None,
-                 corrupt=None):
+                 corrupt=None, own_pp_readers=None):
         if corrupt is not None and corrupt not in CORRUPTIONS:
             raise ValueError(f'unknown corruption {corrupt!r}')
         if capabilities is None:
             raise ValueError('the reader capability manifest is required')
+        if own_pp_readers is None:
+            if manifest is None:
+                raise ValueError('the frozen manifest (or an explicit own_pp_readers) is required')
+            own_pp_readers = app.own_pp_readers_from(manifest)
+        self.own_pp_readers = tuple(own_pp_readers)
         self.case, self.manifest, self.capabilities, self.source = case, manifest, capabilities, source
         self.fault, self.source_tree, self.corrupt = fault, source_tree, corrupt
         self.history = app.History()
@@ -105,7 +110,7 @@ class AnchorTracker:
         rows = []
         rows += self._update_sleep(b, events, mons)
         rows += self._update_pp(b, events, mons)
-        for cell in app.cells(self.history, b, self.capabilities, records.READERS):
+        for cell in app.cells(self.history, b, self.capabilities, self.own_pp_readers, records.READERS):
             rows += self._cell_rows(b, mons, cell)
         rows += self._reader_extra_rows(b, mons)
         self._prev = mons
