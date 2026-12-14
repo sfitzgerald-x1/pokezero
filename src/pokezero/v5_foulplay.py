@@ -106,7 +106,7 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
             expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
             expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
             expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,deterministic=deterministic,
-            compute_dtype=compute_dtype,enable_v5=True,expected_set_source=contract.set_source)
+            compute_dtype=compute_dtype,enable_v5=True,expected_set_source=getattr(contract,'set_source',None))
         return await run_panel(config,factory,enable_v5=True,**run_options)
 
 
