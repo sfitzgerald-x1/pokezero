@@ -201,10 +201,13 @@ class CompiledWireStripTests(unittest.TestCase):
     def check(self, lines, revision, side, species, expected):
         """The fold's facts of one mon equal `expected` (removed, current, revealed, knocked, mutated) and the Python ledger's."""
         got = self.fold(lines, revision)[side][species]
-        # Possession first (removed, current, revealed), then the separate mark and the mutation.
-        self.assertEqual(got[:3], expected[:3], ('possession', revision, lines[-1]))
-        self.assertEqual(got[:3], self.reference(lines, revision)[side][species], ('python ledger', revision, lines[-1]))
-        self.assertEqual(got[3:], expected[3:], ('knocked mark, mutated', revision, lines[-1]))
+        # Possession (removed, current, revealed) and the separate mark and mutation, each its own subtest so a failure
+        # of one never hides the other.
+        with self.subTest(fact='possession', at=lines[-1]):
+            self.assertEqual(got[:3], expected[:3], ('possession', revision, lines[-1]))
+            self.assertEqual(got[:3], self.reference(lines, revision)[side][species], ('python ledger', revision, lines[-1]))
+        with self.subTest(fact='knocked mark, mutated', at=lines[-1]):
+            self.assertEqual(got[3:], expected[3:], ('knocked mark, mutated', revision, lines[-1]))
 
     def test_knocked_target_strips_at_switch_in_and_drag_in_by_revision(self):
         held = (False, 'choiceband', 'choiceband', True, True)       # the marked-but-holding interval
