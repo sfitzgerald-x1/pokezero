@@ -147,6 +147,104 @@ class RecordTests(unittest.TestCase):
                 rr.described_rules(bad)
 
 
+class SpecificationMutationTests(unittest.TestCase):
+    """Every route that would change a record's specification after import is refused, at once or at use."""
+
+    def _refused_at_use(self):
+        record = rr._RECORDS[CHAMPION]
+        for use in (lambda: rr.payload(record), rr.engine_rules, lambda: rr.described_rules(CHAMPION),
+                    lambda: rr.described_rules(SUCCESSOR), lambda: pickle.loads(pickle.dumps(record))):
+            with self.assertRaises(ReplayRuleError):
+                use()
+
+    def _restored(self):
+        rr.payload(rr.described_rules(CHAMPION))
+        rr.engine_rules()
+
+    def test_read_only_containers_refuse_direct_writes_and_deletes(self):
+        spec = rr.SPECS['pressure_extra_pp']
+        with self.assertRaises(TypeError):
+            spec.values[CHAMPION] = 'pp_bearing_caller'
+        with self.assertRaises(TypeError):
+            del spec.values[CHAMPION]
+        with self.assertRaises(TypeError):
+            spec.sources[CHAMPION] = ()
+        with self.assertRaises(TypeError):
+            rr.SPECS['pressure_extra_pp'] = spec
+        with self.assertRaises(TypeError):
+            del rr.SPECS['pressure_extra_pp']
+        for name in ('values', 'sources', 'markers', 'summary', 'scope', 'choices', 'name'):
+            with self.assertRaises(AttributeError):
+                setattr(spec, name, None)
+            with self.assertRaises(AttributeError):
+                delattr(spec, name)
+        for target, name in ((spec.markers, 'names'), (spec.sources[CHAMPION][0], 'path')):
+            with self.assertRaises(AttributeError):
+                setattr(target, name, 'x')
+            with self.assertRaises(AttributeError):
+                delattr(target, name)
+        self.assertIs(type(spec.sources[CHAMPION]), tuple)
+        self.assertIs(type(spec.markers.names), tuple)
+
+    def _swap(self, obj, name, value):
+        old = object.__getattribute__(obj, name)
+        object.__setattr__(obj, name, value)
+        return lambda: object.__setattr__(obj, name, old)
+
+    def test_a_nested_value_changed_behind_the_read_only_view_is_refused_at_use(self):
+        spec = rr.SPECS['pressure_extra_pp']
+        undo = self._swap(spec, 'values', {CHAMPION: 'pp_bearing_caller', SUCCESSOR: 'pp_bearing_caller'})
+        try:
+            self._refused_at_use()
+        finally:
+            undo()
+        self._restored()
+
+    def test_sources_changed_behind_the_read_only_view_are_refused_at_use(self):
+        spec = rr.SPECS['knocked_off_item']
+        undo = self._swap(spec, 'sources', {CHAMPION: (), SUCCESSOR: ()})
+        try:
+            self._refused_at_use()
+        finally:
+            undo()
+        self._restored()
+
+    def test_metadata_changes_are_refused_at_use(self):
+        spec = rr.SPECS['truant_state']
+        for name, value in (('summary', 'changed'), ('scope', 'engine-only'), ('choices', ('a', 'b')),
+                            ('markers', rr.Markers(names=('x',)))):
+            undo = self._swap(spec, name, value)
+            try:
+                self._refused_at_use()
+            finally:
+                undo()
+        undo = self._swap(spec.markers, 'names', ('other',))
+        try:
+            self._refused_at_use()
+        finally:
+            undo()
+        self._restored()
+
+    def test_deleting_an_attribute_is_refused_at_use(self):
+        spec = rr.SPECS['grudge_source']
+        old = spec.summary
+        object.__delattr__(spec, 'summary')
+        try:
+            self._refused_at_use()
+        finally:
+            object.__setattr__(spec, 'summary', old)
+        self._restored()
+
+    def test_rebinding_the_module_tables_is_refused_at_use(self):
+        old = rr.SPECS
+        rr.SPECS = {name: spec for name, spec in old.items()}
+        try:
+            self._refused_at_use()
+        finally:
+            rr.SPECS = old
+        self._restored()
+
+
 class BindingTests(unittest.TestCase):
     def test_engine_binding_takes_no_argument_and_names_the_engine_revision(self):
         self.assertIs(rr.engine_rules(), rr.described_rules(rr.ENGINE_REVISION))
