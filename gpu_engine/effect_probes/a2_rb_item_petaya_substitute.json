@@ -394,7 +394,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "ITEM_BERRY_CONSUMED_NOT_KNOCKED"
+  {
+   "id": "ITEM_BERRY_CONSUMED_NOT_KNOCKED",
+   "obligation": "Petaya Berry eaten at a quarter HP, not knocked",
+   "firing_step": 3
+  }
  ],
  "a2_guard_keys": [
   {
@@ -461,9 +465,5 @@
    "physical": 0,
    "move": null
   }
- ],
- "a2_status": {
-  "legality": "held receipt 20261214T204140Z (tree 7c37ad851faa), checker f8076ba1",
-  "simulator_exact": "held receipt 20261214T204140Z (tree 7c37ad851faa)"
- }
+ ]
 }

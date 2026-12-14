@@ -390,7 +390,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "ITEM_WHITEHERB_TRICK_RECEIPT"
+  {
+   "id": "ITEM_WHITEHERB_TRICK_RECEIPT",
+   "obligation": "White Herb received by Trick restores the Intimidate drop and is used up",
+   "firing_step": 1
+  }
  ],
  "a2_guard_keys": [
   {
@@ -473,9 +477,5 @@
    "physical": 0,
    "move": null
   }
- ],
- "a2_status": {
-  "legality": "held receipt 20261214T204140Z (tree 7c37ad851faa), checker f8076ba1",
-  "simulator_exact": "held receipt 20261214T204140Z (tree 7c37ad851faa)"
- }
+ ]
 }
