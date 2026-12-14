@@ -52,7 +52,7 @@ def main(run):
         r = json.loads(line)
         token0[r['case']][(r['step'], r['seat'])] = r
     report = collections.Counter()
-    mismatches, unexplained, hidden_levitate = [], [], []
+    mismatches, unexplained, hidden_levitate, hidden_seen = [], [], [], []
     for case, decisions in sorted(token0.items()):
         name = case.replace(':', '_')
         with gzip.open(run / 'snapshots' / f'{name}.jsonl.gz', 'rt') as f:
@@ -124,6 +124,15 @@ def main(run):
                             report[f'immune_nonzero_explained_{cell}'] += 1
                         elif len(unexplained) < 8:
                             unexplained.append(dict(case=case, step=step, seat=seat, cell=cell, count=count))
+                seen_hidden = [h for h in hidden if not h.endswith('(unseen)')]
+                if seen_hidden and len(hidden_seen) < 12:
+                    hidden_seen.append(dict(case=case, step=step, seat=seat, observer=me, opponent_side=them,
+                                            members=[dict(species=h, publicly_seen=True, levitate_revealed=False,
+                                                          server_ability='levitate',
+                                                          physical=[toid(p['set']['species']) for p in
+                                                                    battle['sides'][opp]['pokemon']].index(h))
+                                                     for h in seen_hidden],
+                                            layers=layers_of(battle, opp), w=r['w'], p=r['p']))
                 if hidden:
                     report['decisions_counting_a_true_levitate_opponent'] += 1
                     report['true_levitate_opponents_counted'] += sum(1 for h in hidden if not h.endswith('(unseen)'))
@@ -131,7 +140,7 @@ def main(run):
                     if len(hidden_levitate) < 8:
                         hidden_levitate.append(dict(case=case, step=step, seat=seat, opponents=hidden))
     print(json.dumps(dict(report=dict(sorted(report.items())), mismatches=mismatches, unexplained=unexplained,
-                          hidden_levitate_examples=hidden_levitate), indent=1))
+                          hidden_levitate_examples=hidden_levitate, hidden_seen_examples=hidden_seen), indent=1))
 
 
 if __name__ == '__main__':
