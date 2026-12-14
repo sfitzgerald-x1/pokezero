@@ -681,7 +681,7 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
         with ExitStack()as stack:   # a view-b reply model needs --peer-view-b, hosted or not
             for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
             with self.assertRaisesRegex(ValueError,'--peer-view-b'):S.build(self.options(self.V2+self.H))
-        on=S.evaluators.V2ArchiveEvaluator(params='v2',config=NS(),meta=dict(weights_archive_sha256='a'*64,checkpoint_sha256='c'*64,self_moves=True))
+        on=S.evaluators.V2ArchiveEvaluator(params='v2',config=NS(),meta=dict(v2_meta,self_moves=True))
         swapped=tuple((t,n,(lambda a,catalog:on)if n=='load_v2_from_arguments'else v)for t,n,v in stand_ins)
         for flags,masks,error in(([],False,'declares self_moves=True; the server serves self_moves=False'),(['--self-moves'],False,'encodes self_moves=False'),
                 (['--self-moves'],True,None)):
