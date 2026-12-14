@@ -28,6 +28,7 @@ import json
 import os
 from pathlib import Path
 import re
+from types import MappingProxyType
 import resource
 import time
 import uuid
@@ -509,6 +510,9 @@ def argument_parser():
         help='use the named scratch initializer as the fixed reduction anchor from update one')
     parser.add_argument('--fallback-random', action='store_true',
         help='opt in to compiler native random/dropout (compiled modes); must match on resume')
+    parser.add_argument('--numerical-policy', choices=tuple(NUMERICAL_POLICIES),
+        help='apply and record the learner numerical policy on every rank; it enters the distributed contract, so a '
+             'resume must name the same policy')
     parser.add_argument('--learner-precision', choices=('float32', 'bfloat16'), default=None,
         help='explicit learner precision override; recorded in the effective plan and must match on resume')
     parser.add_argument('--lr-start', choices=SCALING_RULES,
@@ -944,6 +948,52 @@ def check_cooldown_parent_token_backward(parent):
         raise ValueError('a fixed token backward checkpoint requires a native resume')
 
 
+# The learner numerical policy (--numerical-policy). Each name fixes two settings that the GPU learner's run-to-run
+# variation depends on: Inductor's matmul padding pass (a timing-based choice) and the cuBLAS workspace configuration.
+# Every policy also requires FP32 matmuls at 'highest' with TF32 off and deterministic algorithms off; those are read
+# back and recorded, not chosen. Values: (shape_padding, CUBLAS_WORKSPACE_CONFIG or None).
+NUMERICAL_POLICIES = MappingProxyType({
+    'inductor-default': (True, None),
+    'no-shape-padding': (False, None),
+    'no-shape-padding-cublas-workspace': (False, ':4096:8'),
+})
+NUMERICAL_POLICY_KEYS = ('name', 'shape_padding', 'cublas_workspace', 'deterministic_algorithms', 'cuda_matmul_tf32',
+                         'cudnn_tf32', 'float32_matmul_precision')
+
+
+def apply_numerical_policy(name):
+    """Set the named policy in this process before any CUDA work; refuse an environment that contradicts it."""
+    if type(name) is not str or name not in NUMERICAL_POLICIES:
+        raise ValueError('unknown learner numerical policy')
+    padding, workspace = NUMERICAL_POLICIES[name]
+    present = os.environ.get('CUBLAS_WORKSPACE_CONFIG')
+    if present is not None and present != workspace:
+        raise ValueError('CUBLAS_WORKSPACE_CONFIG in the environment contradicts the learner numerical policy')
+    if workspace is not None:
+        os.environ['CUBLAS_WORKSPACE_CONFIG'] = workspace
+    import torch._inductor.config as inductor_config
+    inductor_config.shape_padding = padding
+
+
+def effective_numerical_policy(name):
+    """Read this rank's effective settings back and refuse any that differ from the named policy."""
+    if type(name) is not str or name not in NUMERICAL_POLICIES:
+        raise ValueError('unknown learner numerical policy')
+    import torch
+    import torch._inductor.config as inductor_config
+    padding, workspace = NUMERICAL_POLICIES[name]
+    record = dict(name=name, shape_padding=inductor_config.shape_padding,
+                  cublas_workspace=os.environ.get('CUBLAS_WORKSPACE_CONFIG'),
+                  deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
+                  cuda_matmul_tf32=torch.backends.cuda.matmul.allow_tf32, cudnn_tf32=torch.backends.cudnn.allow_tf32,
+                  float32_matmul_precision=torch.get_float32_matmul_precision())
+    if (record['shape_padding'] is not padding or record['cublas_workspace'] != workspace
+            or record['deterministic_algorithms'] is not False or record['cuda_matmul_tf32'] is not False
+            or record['float32_matmul_precision'] != 'highest' or type(record['cudnn_tf32']) is not bool):
+        raise ValueError('effective learner numerical settings differ from the declared policy')
+    return record
+
+
 def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, checkpoint_sha256, fixed_request=None):
     """Load verified original weights and bind the same scratch lineage on every learner rank."""
     from gpu_engine import v2_bench_trainer as bench
@@ -1028,6 +1078,8 @@ def main(argv=None, *, distribution=None):
         if not atomic_compilation_cache.install():
             raise RuntimeError(f'cannot safely write the shared JAX cache: {atomic_compilation_cache.STATUS["reason"]}')
     import torch
+    if args.numerical_policy is not None:
+        apply_numerical_policy(args.numerical_policy)
     from pokezero import v5_run as runs, v2_trainer as v2t
     from gpu_engine import v5_model, v2_collector as v2c
     from pokezero import checkpoint_self_moves as encoding
@@ -1159,6 +1211,12 @@ def main(argv=None, *, distribution=None):
     if base_campaign is not None:
         # Distributed resume compares this contract with the persisted JSON value.
         context['declared'] = dict(context['declared'], campaign_anneal=json.loads(runs._json(asdict(base_campaign))))
+    if args.numerical_policy is not None:
+        # Read back after preparation: every rank's own effective values enter the contract that bind() compares
+        # across ranks and that a distributed resume must match.
+        policy = effective_numerical_policy(args.numerical_policy)
+        context['declared'] = dict(context['declared'], numerical_policy=policy)
+        log('NUMERICAL_POLICY', rank=0 if distribution is None else distribution.rank, **policy)
     if distribution is not None:
         distribution.bind(context, args)
     if branch_root is not None and not compact:
@@ -1621,6 +1679,9 @@ def main(argv=None, *, distribution=None):
             audit=audit_records, games_matching_reference=same, snapshot=asdict(snapshot), behavior=behavior)
         report['training']['loss_coefficients'] = dict(entropy=runtime.loss_config.entropy_coefficient,
                                                        uniform_kl=runtime.loss_config.uniform_kl_coefficient)
+        if args.numerical_policy is not None:
+            from torch._dynamo.utils import counters
+            report['training']['cudagraph_skips'] = int(counters['inductor'].get('cudagraph_skips', 0))
         if layout_stats is not None:
             report['layout'] = layout_stats
         if args.loop_telemetry:
