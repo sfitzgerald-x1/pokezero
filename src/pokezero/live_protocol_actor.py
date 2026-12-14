@@ -7,7 +7,7 @@ actor game leaves player-wire, full-encoder and B3 qualification false.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields as _dataclass_fields, replace
 import hashlib
 import json
 import threading
@@ -201,6 +201,26 @@ class ActorContract:
             _require(tuple(type(v) for v in fields) == (str, str, int)
                      and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
                      f"actor contract: set source '{self.set_source}' needs its lineage's source, vocabulary and size")
+
+    def _field_values(self):
+        return tuple(getattr(self, f.name) for f in _dataclass_fields(self))
+
+    def __eq__(self, other):
+        """The generated dataclass equality, after both operands' declared set-source fields are re-validated (a contract
+        changed in place refuses rather than comparing equal). Undeclared contracts compare exactly as before."""
+        if other.__class__ is not self.__class__:
+            return NotImplemented
+        self.require_set_source_fields()
+        other.require_set_source_fields()
+        return self._field_values() == other._field_values()
+
+    def __ne__(self, other):
+        equal = self.__eq__(other)
+        return equal if equal is NotImplemented else not equal
+
+    def __hash__(self):
+        self.require_set_source_fields()
+        return hash(self._field_values())
 
     @classmethod
     def for_set_source(cls, name):
