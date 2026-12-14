@@ -1,0 +1,340 @@
+{
+ "schema": "pokezero.a2.padding_classes.v1",
+ "ruling": "reviewer 4237ff45, 2026-12-14 17:53Z, item 3 (catalog padding: accept with changes)",
+ "premise": "The trainer tick (RefillCollector._tick -> _make_tick) closes over engine, observation and label tables; closed-over arrays enter the lowered program by value (jax 0.12.0: two same-shape tables lower to different text). Padding catalogs to one shape cannot make them share a program, so A2 compiles one program per distinct catalog and pads none. The padding that remains is the batched layout, enumerated below.",
+ "facts": {
+  "levels": "number of collector levels (lane counts from lane_layout + shrink_levels)",
+  "lanes": "level-0 lanes",
+  "chunk_steps": "ticks per chunk scan",
+  "games": "roster games N",
+  "groups": "actor-pairing groups",
+  "pad_groups": "groups with zero games",
+  "tail_lanes": "last level lanes",
+  "rows_split_possible": "rows_per_game < 2 * max_requests",
+  "level_lanes": "lane count of each level",
+  "ran_levels": "levels that ran at least one chunk in the batched run (a level that never ran produced no D; when absent, every level)",
+  "compactions": "source levels of the compactions the batched run performed (when absent, every compaction)"
+ },
+ "comparison": "each compared game alone (one-game roster, lanes=1, chunk_steps=1, one level) against the same game in the batched run: every Frames field of every requested lane-step by (stream, frame); every learner row by (stream, frame, owner); the per-game terminal record and bad bits; the full successor carry of every live lane at each chunk end and the retired carry of a game whose lane was not refilled. Bit-exact.",
+ "inertness": "no requested lane-step on a lane without a game; no duplicate (stream, frame); every row a requested lane-step of a real game; no book entry for a game that never ran; perturbing every leaf of every lane without a game between chunks changes no output; the mutation that makes an EMPTY lane RUNNING must be caught by the inertness check.",
+ "classes": [
+  {
+   "id": "LEVEL_0",
+   "status": "registered",
+   "dimension": "lane axis of level 0 (its own chunk-scan program)",
+   "what": "a game has lane-steps at level 0 (the refill level)",
+   "required_when": "0 in ran_levels",
+   "exercised_by": "level 0: every run; tail levels: the games still live after the queue is exhausted and live <= the next layout",
+   "level": 0,
+   "code": "gpu_engine/v2_collector.py RefillCollector.__init__ (shrink_levels, make_level refill=i==0), kernel(level)"
+  },
+  {
+   "id": "LEVEL_1",
+   "status": "registered",
+   "dimension": "lane axis of level 1 (its own chunk-scan program)",
+   "what": "a game has lane-steps at level 1 (a tail level: retire only, no refill)",
+   "required_when": "1 in ran_levels",
+   "exercised_by": "level 0: every run; tail levels: the games still live after the queue is exhausted and live <= the next layout",
+   "level": 1,
+   "code": "gpu_engine/v2_collector.py RefillCollector.__init__ (shrink_levels, make_level refill=i==0), kernel(level)"
+  },
+  {
+   "id": "LEVEL_2",
+   "status": "registered",
+   "dimension": "lane axis of level 2 (its own chunk-scan program)",
+   "what": "a game has lane-steps at level 2 (a tail level: retire only, no refill)",
+   "required_when": "2 in ran_levels",
+   "exercised_by": "level 0: every run; tail levels: the games still live after the queue is exhausted and live <= the next layout",
+   "level": 2,
+   "code": "gpu_engine/v2_collector.py RefillCollector.__init__ (shrink_levels, make_level refill=i==0), kernel(level)"
+  },
+  {
+   "id": "LEVEL_3",
+   "status": "registered",
+   "dimension": "lane axis of level 3 (its own chunk-scan program)",
+   "what": "a game has lane-steps at level 3 (a tail level: retire only, no refill)",
+   "required_when": "3 in ran_levels",
+   "exercised_by": "level 0: every run; tail levels: the games still live after the queue is exhausted and live <= the next layout",
+   "level": 3,
+   "code": "gpu_engine/v2_collector.py RefillCollector.__init__ (shrink_levels, make_level refill=i==0), kernel(level)"
+  },
+  {
+   "id": "EMPTY_LANES_LEVEL_0",
+   "status": "registered",
+   "dimension": "lanes holding no game at level 0",
+   "what": "a game is requested at a tick of a level-0 chunk in which another lane is not requested (a lane with no game, or a retired lane running out the chunk: EMPTY, done, never requested, never written)",
+   "required_when": "0 in ran_levels and level_lanes[0] > 1",
+   "exercised_by": "level 0: lanes > games at start, or lanes retired after the queue is exhausted; tail levels: slots a compaction left empty",
+   "level": 0,
+   "code": "gpu_engine/v2_collector.py start(), refill() (game -1 on no fill), compactor() (source -1 -> EMPTY)"
+  },
+  {
+   "id": "EMPTY_LANES_LEVEL_1",
+   "status": "registered",
+   "dimension": "lanes holding no game at level 1",
+   "what": "a game is requested at a tick of a level-1 chunk in which another lane is not requested (a lane with no game, or a retired lane running out the chunk: EMPTY, done, never requested, never written)",
+   "required_when": "1 in ran_levels and level_lanes[1] > 1",
+   "exercised_by": "level 0: lanes > games at start, or lanes retired after the queue is exhausted; tail levels: slots a compaction left empty",
+   "level": 1,
+   "code": "gpu_engine/v2_collector.py start(), refill() (game -1 on no fill), compactor() (source -1 -> EMPTY)"
+  },
+  {
+   "id": "EMPTY_LANES_LEVEL_2",
+   "status": "registered",
+   "dimension": "lanes holding no game at level 2",
+   "what": "a game is requested at a tick of a level-2 chunk in which another lane is not requested (a lane with no game, or a retired lane running out the chunk: EMPTY, done, never requested, never written)",
+   "required_when": "2 in ran_levels and level_lanes[2] > 1",
+   "exercised_by": "level 0: lanes > games at start, or lanes retired after the queue is exhausted; tail levels: slots a compaction left empty",
+   "level": 2,
+   "code": "gpu_engine/v2_collector.py start(), refill() (game -1 on no fill), compactor() (source -1 -> EMPTY)"
+  },
+  {
+   "id": "EMPTY_LANES_LEVEL_3",
+   "status": "registered",
+   "dimension": "lanes holding no game at level 3",
+   "what": "a game is requested at a tick of a level-3 chunk in which another lane is not requested (a lane with no game, or a retired lane running out the chunk: EMPTY, done, never requested, never written)",
+   "required_when": "3 in ran_levels and level_lanes[3] > 1",
+   "exercised_by": "level 0: lanes > games at start, or lanes retired after the queue is exhausted; tail levels: slots a compaction left empty",
+   "level": 3,
+   "code": "gpu_engine/v2_collector.py start(), refill() (game -1 on no fill), compactor() (source -1 -> EMPTY)"
+  },
+  {
+   "id": "START_EMPTY_LANES",
+   "status": "registered",
+   "dimension": "lane axis vs roster games at start",
+   "what": "lanes > games: start() leaves lanes without a game; lane_layout gives the extra lanes to the largest group",
+   "required_when": "lanes > games",
+   "exercised_by": "every witness run (N witness cases < the lane count)",
+   "code": "gpu_engine/v2_collector.py lane_layout, start()"
+  },
+  {
+   "id": "REFILL_MID_CHUNK",
+   "status": "registered",
+   "dimension": "refill inside the chunk scan",
+   "what": "a game ends at tick t < chunk_steps-1 of a chunk and its lane takes the next queued game at tick t+1 of the SAME chunk",
+   "required_when": "games > lanes and chunk_steps > 1",
+   "exercised_by": "bridge/slice runs with more pairs than lanes",
+   "code": "gpu_engine/v2_collector.py _make_tick.tick (level.refill), refill()"
+  },
+  {
+   "id": "REFILL_AT_CHUNK_END",
+   "status": "registered",
+   "dimension": "refill across a chunk boundary",
+   "what": "a game ends on the last tick of a chunk; its lane starts the next queued game on tick 0 of the next chunk",
+   "required_when": "games > lanes",
+   "exercised_by": "bridge/slice runs with more pairs than lanes",
+   "code": "gpu_engine/v2_collector.py refill(), RefillCollector.run"
+  },
+  {
+   "id": "RETIRE_LEVEL_0",
+   "status": "registered",
+   "dimension": "retire without refill at level 0",
+   "what": "a game ends at level 0 after its group queue is exhausted: the lane keeps the final carry, status EMPTY, done",
+   "required_when": "True",
+   "exercised_by": "the last games to end before the first compaction",
+   "code": "gpu_engine/v2_collector.py refill() (fill false: game -1, status EMPTY)"
+  },
+  {
+   "id": "RETIRE_TAIL",
+   "status": "registered",
+   "dimension": "retire at a tail level",
+   "what": "a game ends at a tail level (the retire-only branch, no refill)",
+   "required_when": "len(ran_levels) > 1",
+   "exercised_by": "the longest games of a run",
+   "code": "gpu_engine/v2_collector.py _make_tick.tick (else branch: retire only)"
+  },
+  {
+   "id": "SPANS_COMPACTION_0",
+   "status": "registered",
+   "dimension": "compaction level 0 -> 1",
+   "what": "a game is live before and after the compaction from level 0 (its carry gathered into a smaller layout; a cascade may skip a level)",
+   "required_when": "0 in compactions",
+   "exercised_by": "games still running when live <= the next layout",
+   "level": 1,
+   "code": "gpu_engine/v2_collector.py compactor(level), RefillCollector.run"
+  },
+  {
+   "id": "SPANS_COMPACTION_1",
+   "status": "registered",
+   "dimension": "compaction level 1 -> 2",
+   "what": "a game is live before and after the compaction from level 1 (its carry gathered into a smaller layout; a cascade may skip a level)",
+   "required_when": "1 in compactions",
+   "exercised_by": "games still running when live <= the next layout",
+   "level": 2,
+   "code": "gpu_engine/v2_collector.py compactor(level), RefillCollector.run"
+  },
+  {
+   "id": "SPANS_COMPACTION_2",
+   "status": "registered",
+   "dimension": "compaction level 2 -> 3",
+   "what": "a game is live before and after the compaction from level 2 (its carry gathered into a smaller layout; a cascade may skip a level)",
+   "required_when": "2 in compactions",
+   "exercised_by": "games still running when live <= the next layout",
+   "level": 3,
+   "code": "gpu_engine/v2_collector.py compactor(level), RefillCollector.run"
+  },
+  {
+   "id": "MOVED_BY_COMPACTION",
+   "status": "registered",
+   "dimension": "lane index of a running game",
+   "what": "a running game changes lane index between levels (its carry moved by the compactor gather)",
+   "required_when": "len(compactions) > 0",
+   "exercised_by": "a game on a lane past the first slots of its group at compaction",
+   "code": "gpu_engine/v2_collector.py compactor() rank/target gather"
+  },
+  {
+   "id": "LANE_NONZERO",
+   "status": "registered",
+   "dimension": "lane index",
+   "what": "a game runs on a lane other than lane 0 (the reference runs every game on lane 0)",
+   "required_when": "lanes > 1",
+   "exercised_by": "every batched run",
+   "code": "gpu_engine/v2_collector.py lane layout; sample_keys per lane seed"
+  },
+  {
+   "id": "LANE_LAST",
+   "status": "registered",
+   "dimension": "lane index",
+   "what": "a game runs on the last lane of a level layout",
+   "required_when": "lanes > 1",
+   "exercised_by": "every batched run with the roster filling the layout"
+  },
+  {
+   "id": "GAME_END_MID_CHUNK",
+   "status": "registered",
+   "dimension": "chunk-length remainder (game)",
+   "what": "a game's last requested lane-step falls before the last tick of its chunk; the remaining ticks run on the retired or refilled lane",
+   "required_when": "chunk_steps > 1",
+   "exercised_by": "any game whose length is not a multiple of chunk_steps",
+   "code": "gpu_engine/v2_collector.py kernel(level) lax.scan length=chunk_steps"
+  },
+  {
+   "id": "GAME_END_AT_CHUNK_END",
+   "status": "registered",
+   "dimension": "chunk-length remainder (game)",
+   "what": "a game's last requested lane-step is the last tick of its chunk",
+   "required_when": "True",
+   "exercised_by": "any game whose length is a multiple of chunk_steps (with its start offset)"
+  },
+  {
+   "id": "RUN_END_REMAINDER",
+   "status": "registered",
+   "dimension": "chunk-length remainder (run)",
+   "what": "the final chunk ends with ticks in which no lane is requested (the run ends mid-chunk)",
+   "required_when": "chunk_steps > 1",
+   "exercised_by": "the last chunk of every run whose final game does not end on a chunk boundary",
+   "code": "gpu_engine/v2_collector.py RefillCollector.run (break when exhausted and none live)"
+  },
+  {
+   "id": "ROW_SEGMENT_SPLIT",
+   "status": "registered",
+   "dimension": "row buffer capacity",
+   "what": "a game's learner rows straddle two row segments (host allocates a new buffer when capacity - count < chunk_steps*2*lanes)",
+   "required_when": "rows_split_possible",
+   "exercised_by": "runs whose rows exceed rows_per_game x games before the end (long bridge games at the trainer's rows_per_game)",
+   "code": "gpu_engine/v2_collector.py RefillCollector.run segments, row_capacity, _make_tick.compact"
+  },
+  {
+   "id": "END_COMPLETE",
+   "status": "registered",
+   "dimension": "game disposition at retire",
+   "what": "a game ends COMPLETE (the retire/refill path)",
+   "required_when": "True",
+   "exercised_by": "every run"
+  },
+  {
+   "id": "END_CAPPED",
+   "status": "registered",
+   "dimension": "game disposition at retire",
+   "what": "a game ends CAPPED (frame >= max_requests); same retire path as COMPLETE",
+   "required_when": "False",
+   "exercised_by": "reported when present; not separately required (same retire/refill code as END_COMPLETE)"
+  },
+  {
+   "id": "END_REFUSED",
+   "status": "registered",
+   "dimension": "game disposition at retire",
+   "what": "a game ends REFUSED (input refusal or engine-invalid action); same retire path",
+   "required_when": "False",
+   "exercised_by": "reported when present (refusal witnesses); not separately required"
+  },
+  {
+   "id": "MULTI_GROUP",
+   "status": "registered",
+   "dimension": "actor-pairing groups",
+   "what": "the roster has several actor-pairing groups: per-group lane ranges, per-group queues, forward per actor (level.forward with indices)",
+   "required_when": "groups > 1",
+   "exercised_by": "a roster with self-play and historical pairings",
+   "code": "gpu_engine/v2_collector.py make_level forward, refill per group"
+  },
+  {
+   "id": "PLACEHOLDER_GROUP",
+   "status": "registered",
+   "dimension": "history-slot placeholder groups",
+   "what": "a group with zero games (canonical_groups slots padding) still owns >= 1 lane that is never filled",
+   "required_when": "pad_groups > 0",
+   "exercised_by": "a roster built with history slots beyond the real history",
+   "code": "gpu_engine/v2_collector.py canonical_groups(slots), lane_layout counts max(1, .)"
+  },
+  {
+   "id": "CAT_SOURCE_SPECIES",
+   "status": "void",
+   "dimension": "public source species axis [S+1] (pool, predicates, variant_valid, law tables, belief features)",
+   "what": "catalog/roster padding",
+   "required_when": "False",
+   "exercised_by": "n/a",
+   "code": "gpu_engine/public_belief.py compile_source; gpu_engine/engine_device_belief.py compile_tables, law_source_tables",
+   "note": "void under the registered route (one compiled program per distinct catalog; no catalog is padded). It would apply if catalogs were padded and passed as program arguments, together with the ruling item 2 equivalence check."
+  },
+  {
+   "id": "CAT_PREDICATES",
+   "status": "void",
+   "dimension": "reveal predicate axis [P+1] (sorted move/ability/item keys of the source)",
+   "what": "catalog/roster padding",
+   "required_when": "False",
+   "exercised_by": "n/a",
+   "code": "gpu_engine/public_belief.py compile_source",
+   "note": "void under the registered route (one compiled program per distinct catalog; no catalog is padded). It would apply if catalogs were padded and passed as program arguments, together with the ruling item 2 equivalence check."
+  },
+  {
+   "id": "CAT_VARIANT_AXIS",
+   "status": "void",
+   "dimension": "variants per species (maximum over the source, <= 64)",
+   "what": "catalog/roster padding",
+   "required_when": "False",
+   "exercised_by": "n/a",
+   "code": "gpu_engine/public_belief.py compile_source (valid [S+1, max])",
+   "note": "void under the registered route (one compiled program per distinct catalog; no catalog is padded). It would apply if catalogs were padded and passed as program arguments, together with the ruling item 2 equivalence check."
+  },
+  {
+   "id": "CAT_NAMESPACES",
+   "status": "void",
+   "dimension": "catalog move/ability/item/species id namespaces compiled from the source",
+   "what": "catalog/roster padding",
+   "required_when": "False",
+   "exercised_by": "n/a",
+   "code": "gpu_engine/v4_encoder.py compile_encoder",
+   "note": "void under the registered route (one compiled program per distinct catalog; no catalog is padded). It would apply if catalogs were padded and passed as program arguments, together with the ruling item 2 equivalence check."
+  },
+  {
+   "id": "CAT_LABEL_VOCABULARY",
+   "status": "void",
+   "dimension": "label vocabulary (moves, species variant census) baked into the tick and row writer",
+   "what": "catalog/roster padding",
+   "required_when": "False",
+   "exercised_by": "n/a",
+   "code": "gpu_engine/observation_parity_gate.py prepare_readers; gpu_engine/v5_device_rollout.py compile_labels",
+   "note": "void under the registered route (one compiled program per distinct catalog; no catalog is padded). It would apply if catalogs were padded and passed as program arguments, together with the ruling item 2 equivalence check."
+  },
+  {
+   "id": "ROSTER_N_PAD",
+   "status": "void",
+   "dimension": "roster games N (book and roster arrays are [N]-shaped kernel arguments)",
+   "what": "catalog/roster padding",
+   "required_when": "False",
+   "exercised_by": "n/a",
+   "code": "gpu_engine/v2_collector.py roster_from_blocks, Book",
+   "note": "void unless a run pads its roster with unqueued games to share a program across passes; then inertness rule book_entry_for_unplayed_game applies and this class becomes required."
+  }
+ ]
+}
