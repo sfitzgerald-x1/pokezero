@@ -29,6 +29,17 @@ def record(**changes):
     return dict({name: HEX for name in FIELDS}, **changes)
 
 
+def refuses(test, action, pattern):
+    """The action must raise a ValueError matching pattern; any other outcome fails the test by assertion."""
+    try:
+        action()
+    except Exception as error:   # noqa: BLE001 - a different exception type is a test failure, not an error
+        test.assertIsInstance(error, ValueError, f'expected a refusal, got {type(error).__name__}: {error}')
+        test.assertRegex(str(error), pattern)
+    else:
+        test.fail(f'expected a refusal matching {pattern!r}')
+
+
 class RecordValidatorTests(unittest.TestCase):
     def test_constants(self):
         self.assertEqual(rs.FIELDS, FIELDS)
@@ -55,39 +66,31 @@ class RecordValidatorTests(unittest.TestCase):
         }
         for label, value in bad.items():
             with self.subTest(label=label):
-                with self.assertRaisesRegex(ValueError, 'rank state'):
-                    rs.checked_record(value)
+                refuses(self, lambda: rs.checked_record(value), 'rank state')
 
     def test_records_need_one_entry_per_rank(self):
         self.assertEqual(rs.checked_records([record(), record()], 2), [record(), record()])
         for records, world in (([record()], 2), ([record()] * 3, 2), ((record(), record()), 2), (None, 1),
                                ([], 0), ([record()], True), ([record()], 1.0)):
             with self.subTest(records=records, world=world):
-                with self.assertRaisesRegex(ValueError, 'one entry per rank'):
-                    rs.checked_records(records, world)
-        with self.assertRaisesRegex(ValueError, 'five digests'):
-            rs.checked_records([record(), {}], 2)
+                refuses(self, lambda: rs.checked_records(records, world), 'one entry per rank')
+        refuses(self, lambda: rs.checked_records([record(), {}], 2), 'five digests')
 
     def test_agreement_refuses_ranks_with_different_parameters_or_optimizer_state(self):
         same = [record(), record(rng='b' * 64, counters='c' * 64, cursor='d' * 64)]
         self.assertEqual(rs.check_agreement(same, 2), same)   # RNG streams differ per rank by design
         for name in ('parameters', 'optimizer'):
             with self.subTest(name=name):
-                with self.assertRaisesRegex(ValueError, f'ranks disagree on {name} after the committing synchronisation'):
-                    rs.check_agreement([record(), record(**{name: 'b' * 64})], 2)
-        with self.assertRaisesRegex(ValueError, 'one entry per rank'):
-            rs.check_agreement([record()], 2)
+                refuses(self, lambda: rs.check_agreement([record(), record(**{name: 'b' * 64})], 2), f'ranks disagree on {name} after the committing synchronisation')
+        refuses(self, lambda: rs.check_agreement([record()], 2), 'one entry per rank')
 
     def test_restored_state_must_equal_the_record_in_every_field(self):
         self.assertEqual(rs.check_restored(record(), record()), record())
         for name in FIELDS:
             with self.subTest(name=name):
-                with self.assertRaisesRegex(ValueError, f'restored rank state differs from the committed record: {name}$'):
-                    rs.check_restored(record(**{name: 'b' * 64}), record())
-        with self.assertRaisesRegex(ValueError, 'five digests'):
-            rs.check_restored(record(), {})
-        with self.assertRaisesRegex(ValueError, 'five digests'):
-            rs.check_restored({}, record())
+                refuses(self, lambda: rs.check_restored(record(**{name: 'b' * 64}), record()), f'restored rank state differs from the committed record: {name}$')
+        refuses(self, lambda: rs.check_restored(record(), {}), 'five digests')
+        refuses(self, lambda: rs.check_restored({}, record()), 'five digests')
 
 
 @unittest.skipIf(torch is None, 'torch required')
@@ -120,13 +123,11 @@ class DigestCoverageTests(unittest.TestCase):
         self.assertEqual(rs.digest(dict(b=1, a=2)), rs.digest(dict(a=2, b=1)))
         for bad in (float('nan'), object(), {1: 0, '1': 1}, {1, 2}):
             with self.subTest(bad=bad):
-                with self.assertRaisesRegex(ValueError, 'rank state digests'):
-                    rs.digest(bad)
+                refuses(self, lambda: rs.digest(bad), 'rank state digests')
 
     def test_a_big_endian_host_refuses(self):
         with patch.object(rs.sys, 'byteorder', 'big'):
-            with self.assertRaisesRegex(ValueError, 'little-endian'):
-                rs.digest(torch.zeros(1))
+            refuses(self, lambda: rs.digest(torch.zeros(1)), 'little-endian')
 
     @unittest.skipIf(torch is None or not torch.cuda.is_available(), 'needs CUDA')
     def test_the_device_is_not_covered(self):
@@ -171,8 +172,7 @@ class RuntimeRoundTripTests(unittest.TestCase):
                     change(other)
                     current = rs.rank_state(other)
                     self.assertEqual([field for field in FIELDS if current[field] != before[field]], [name])
-                    with self.assertRaisesRegex(ValueError, f'committed record: {name}$'):
-                        rs.check_restored(current, before)
+                    refuses(self, lambda: rs.check_restored(current, before), f'committed record: {name}$')
 
     def test_cost_at_arm_2_shape(self):
         """Measured, not gated: seconds for one rank's digests at 512x6x8/2048 on this host (CPU tensors)."""
@@ -204,19 +204,26 @@ def _commit_and_restore_rank(rank, root):
                             timeout=timedelta(seconds=90))
     try:
         checks = unittest.TestCase()
+
+        def accepted(action):
+            try:
+                return action()
+            except ValueError as error:
+                checks.fail(f'rank {rank}: unexpected refusal: {error}')
         distribution = Distribution(rank, 4, dist.group.WORLD)
         options = dict(enable_v5=True, process_group=dist.group.WORLD)
         config = v2.V2Config(distributed_rows=True, optimizer='single', check_interval=8)
         runtime = v2.create(*configurations(batch_size=4, dropout=.1), config, self_moves=True, **options)
         vd.DistributedTrainer(runtime).train(_fixed_token_store(rank, 4, runtime), max_updates=1)
-        records = v2_fused.committed_rank_state(runtime, distribution)
+        records = accepted(lambda: v2_fused.committed_rank_state(runtime, distribution))
         checks.assertEqual(len(records), 4)
         checks.assertEqual(len({r['parameters'] for r in records}), 1)
         path = root / 'commit.pt'
         v2.save_checkpoint(path, runtime)
         reports = [dict(rank_state=records)]
         restored = v2.load_checkpoint(path, v2_config=config, **options)
-        checks.assertEqual(v2_fused.check_restored_rank_state(restored, reports, True, distribution), records[rank])
+        checks.assertEqual(accepted(lambda: v2_fused.check_restored_rank_state(restored, reports, True, distribution)),
+                           records[rank])
         # A rank whose restored optimizer state differs: every rank refuses, naming it.
         if rank == 2:
             next(iter(restored.optimizer.state.values()))['exp_avg'].view(-1)[0].add_(1.)
@@ -262,8 +269,7 @@ class SingleProcessHelperTests(unittest.TestCase):
                                           ([dict()], True, 'one entry per rank'),
                                           ([dict(rank_state=[record(cursor='b' * 64)])], True, 'committed record: cursor')):
                 with self.subTest(message=message, own=own):
-                    with self.assertRaisesRegex(ValueError, message):
-                        v2_fused.check_restored_rank_state(SimpleNamespace(), reports, own, None)
+                    refuses(self, lambda: v2_fused.check_restored_rank_state(SimpleNamespace(), reports, own, None), message)
 
 
 class MainWiringTests(unittest.TestCase):
