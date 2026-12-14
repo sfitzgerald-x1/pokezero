@@ -710,6 +710,11 @@ def main():
             recipes={'off': 'champion feature masks, self_moves off, no law', 'sm': 'self_moves on', 'sm_law3': 'self_moves on + set_posterior_law 3 (the December recipe)'},
             readers={'D': 'engine_device_observation.encode over engine_device_trackers.readout (law and posterior tables)',
                      'W': 'v4_encoder.encode + v5_observation._append_device', 'P': 'pokezero.showdown with pokezero.belief (tokens 0-22 only)'},
+            reader_constructors={
+                'W': 'declared_tables(...).world.source via load_factory (gpu_engine/v5_evaluation.py:642, :652)',
+                'HostFold': 'load_factory (src/pokezero/recorded_encoder_runner.py:195)',
+                'P': 'LocalShowdownEnv + DeclaredSourceConfig (split PR on #2110)',
+                'recite': 'writer citations are at the baseline; at the integrated head only the reader-construction files changed by the split and #2110 are re-cited'},
             row='one row per (recipe, role, kind, column, reader); zero/unreachable runs collapse to columns:[start, end] inclusive',
             evidence='exactly one of witness (scenario/case_id/step list, with the default compared against), unreachable, zero, '
                      'delegated (opponent F5/F6 rows owned by the sibling inventory) or outstanding',
