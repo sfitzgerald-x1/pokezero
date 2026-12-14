@@ -2261,11 +2261,28 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         """make_batch validates nothing when built; its first call refuses."""
         import jax
         import jax.numpy as jnp
-        from gpu_engine import v2_engine_evaluation_device as device
+        from gpu_engine import mechanics_guard, v2_engine_evaluation_device as device
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
 
         class State(NamedTuple):
             done: object
             winner: object
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        with (patch.object(device.transition, 'tables_from_metadata', return_value=_Eng(101)),
+              patch.object(device.encoder, 'compile_tables', return_value=_Obs(0))):
+            eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_v6_contract.make_batch')
 
         seats = jnp.array([0, 1])
         legal = jnp.ones((2, 2, 9), bool)
@@ -2286,7 +2303,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                         (device, '_observe', lambda *_: observation),
                         (device.encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                play = device.make_batch(None, SimpleNamespace(belief=0), model_config, None, max_requests=3)
+                play = device.make_batch(eng_tables, obs_tables, model_config, None, max_requests=3)
                 return play(State(jnp.zeros(2, bool), seats), seats, seats, jnp.ones(2, bool), None, None)
 
         # control: the plain configuration reaches the actor's input checks (the stubbed inputs are empty)
@@ -2298,13 +2315,30 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         """make_step validates nothing when built; its default forward refuses."""
         import jax
         import jax.numpy as jnp
-        from gpu_engine import v2_search_head_to_head as h2h
+        from gpu_engine import mechanics_guard, v2_search_head_to_head as h2h
         from gpu_engine import transition, engine_device_trackers as trackers, engine_device_observation as encoder
         from gpu_engine import benchmark_device_selfplay as sampling
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from gpu_engine.v5_device_rollout import RUNNING
+        from pokezero import mechanics_revision, set_source
 
         class State(NamedTuple):
             done: object
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Obs(NamedTuple):
+            belief: int
+
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        with (patch.object(transition, 'tables_from_metadata', return_value=_Eng(102)),
+              patch.object(encoder, 'compile_tables', return_value=_Obs(0))):
+            eng_tables, obs_tables = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_v6_contract.make_step')
 
         b = 2
         carry = SimpleNamespace(state=State(jnp.zeros(b, bool)), streams=np.arange(1, b + 1), public=None,
@@ -2325,7 +2359,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                         (encoder, 'encode', lambda *_, **__: SimpleNamespace()),
                         (encoder, 'actor_inputs', actor_inputs)):
                     stack.enter_context(patch.object(mod, name, impl))
-                decide, _ = h2h.make_step(None, None, model_config, sampling_seed=1, max_requests=3)
+                decide, _ = h2h.make_step(eng_tables, obs_tables, model_config, sampling_seed=1, max_requests=3)
                 return decide(carry, (None, None), 0)
 
         self.assertRefuses(KeyError, '', run, config(**SMALL))   # control
