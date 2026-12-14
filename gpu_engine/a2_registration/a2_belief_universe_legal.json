@@ -7,7 +7,7 @@
   "a2_legal_belief_salac",
   "a2_legal_belief_tail"
  ],
- "scenario_dir": "legal",
  "legal_catalog": "a2_belief_legal_catalog.json",
- "species": {}
+ "species": {},
+ "scenario_root": "effect_probes"
 }

@@ -1,6 +1,6 @@
 {
  "schema": "pokezero.a2.expect.v1",
- "dir": "a2_witnesses/legal",
+ "dir": "effect_probes",
  "scenario": "a2_legal_belief_salac",
  "case_id": "base",
  "simulator": "24c80eef",

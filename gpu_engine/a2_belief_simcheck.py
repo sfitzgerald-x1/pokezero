@@ -96,6 +96,8 @@ def logp_row(prior):
 
 
 def scenario_dir(universe):
+    if universe.get('scenario_root'):                 # a registered case directory under gpu_engine/
+        return ROOT / 'gpu_engine' / universe['scenario_root']
     return WITNESS_DIR / universe['scenario_dir'] if universe.get('scenario_dir') else WITNESS_DIR
 
 
@@ -451,8 +453,9 @@ def main(argv=None):
                                 if k in universe.get('species', {})}
         for name in universe['scenarios']:
             scenario = json.loads((scenario_dir(universe) / f'{name}.json').read_text())
-            path = (ROOT / 'gpu_engine/a2_expect/a2_witnesses' / universe.get('scenario_dir', '') /
-                    f'{name}.a2_expect.json')
+            path = (ROOT / 'gpu_engine/a2_expect' / universe['scenario_root'] / f'{name}.a2_expect.json'
+                    if universe.get('scenario_root') else
+                    ROOT / 'gpu_engine/a2_expect/a2_witnesses' / universe.get('scenario_dir', '') / f'{name}.a2_expect.json')
             doc = json.loads(path.read_text()) if path.exists() else dict(case_id='base', facts=[])
             authored = [f for f in doc['facts'] if f['field'] in BELIEF_FIELDS]
             keys = {(f['step'], f['seat_observer'], f['side'], f['physical']) for f in authored}
