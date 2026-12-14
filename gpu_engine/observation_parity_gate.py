@@ -44,7 +44,7 @@ SCHEMA_RUN = 'pokezero.observation_parity_run.v1'
 # registration); until then this runner's own construction is labelled and every run is non-qualifying.
 SOURCE_BINDING = 'MISMATCH'
 # The registered anchor applicability and its plan copy (prefixes as registered; full digests bind once frozen).
-REGISTERED_APPLICABILITY_PREFIX = 'c96def45'
+REGISTERED_APPLICABILITY_PREFIX = '0364a3f8'   # re-registered 19:41Z (plan 070a9b27); supersedes c96def45
 REGISTERED_PLAN_PREFIX = '509b2da1'
 QUALIFYING = False
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
