@@ -60,6 +60,11 @@ def runner(args, *, stage, timeout):
 def main():
     root, node, hard_end, pairs, concurrency = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), \
         int(sys.argv[5])
+    import hashlib
+    import shutil
+    node = str(Path(shutil.which(node) or node).resolve())   # the runner requires Node by absolute path
+    node_record = dict(path=node, sha256=hashlib.sha256(Path(node).read_bytes()).hexdigest(),
+                       version=base.run([node, '--version'], timeout=60)['out'].strip())
     begun = time.monotonic()
     left = lambda: hard_end - (time.monotonic() - begun) - 300
     out = out_dir()
@@ -67,6 +72,7 @@ def main():
     import jax
     record('environment.json', dict(jax=jax.__version__, backend=jax.default_backend(), devices=[str(d) for d in jax.devices()],
         compile_cache=os.environ.get('JAX_COMPILATION_CACHE_DIR'), qualifying=False, concurrency=concurrency, pairs=pairs,
+        node=node_record,
         note='development rate measurement: N lanes=1 runner processes per GPU sharing the persistent compile cache; '
              'no number here is a parity result',
         program='the A2 runner program (forced actor, emit_frames) through RefillCollector.compile under the trace memo, '

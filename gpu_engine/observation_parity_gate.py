@@ -152,6 +152,29 @@ class Readers(NamedTuple):
     constructors: object = None     # {reader part: 'file:line'} of each constructor used
 
 
+NODE_VERSION = 'v22.22.2'
+# The registered Node binary sha256 per architecture (filled at registration; None: version checked, sha recorded).
+REGISTERED_NODE_SHA256 = {'x86_64': None, 'aarch64': None}
+
+
+def check_node_identity(node):
+    """REFUSE_NODE_IDENTITY unless `node` is an absolute path to Node exactly v22.22.2 whose sha256 equals the
+    registered sha for this architecture (once registered). Returns {path, sha256, version, arch}."""
+    import platform
+    import subprocess
+    path = Path(node)
+    if not path.is_absolute() or not path.is_file():
+        raise SystemExit(f'REFUSE_NODE_IDENTITY: --node must be an absolute path to the binary, not {node!r}')
+    version = subprocess.run([str(path), '--version'], capture_output=True, text=True, timeout=60).stdout.strip()
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    arch = platform.machine()
+    registered = REGISTERED_NODE_SHA256.get(arch)
+    if version != NODE_VERSION or (registered is not None and sha != registered):
+        raise SystemExit(f'REFUSE_NODE_IDENTITY: {path} is {version} sha256 {sha} on {arch}; required {NODE_VERSION}'
+                         + (f' sha256 {registered}' if registered else ''))
+    return dict(path=str(path), sha256=sha, version=version, arch=arch)
+
+
 def _backend():
     import jax
     return jax.default_backend()
@@ -2087,7 +2110,7 @@ def main(argv=None):
     p.add_argument('--pool', required=True, help='pool .npz (bridge: the band pool; witnesses: any pool whose '
                    'metadata defines the vocabulary and tables)')
     p.add_argument('--showdown-root', required=True)
-    p.add_argument('--node', default='node')
+    p.add_argument('--node', required=True, help='Node binary by ABSOLUTE path, exactly v22.22.2 (REFUSE_NODE_IDENTITY)')
     p.add_argument('--bridge-rows', help='bound bridge rows (acceptance outer rows or plain gate rows)')
     p.add_argument('--pairs', help='FIRST:LAST global pair addresses; only p %% 10 == 3 is admitted')
     p.add_argument('--witness', action='append', default=[], help='effect-probe scenario JSON (repeatable)')
@@ -2148,6 +2171,7 @@ def main(argv=None):
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
+    node_identity = check_node_identity(a.node)
     recipe = load_recipe(a.recipe)
     applicability_sha = _file_sha(a.applicability)
     if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
@@ -2375,6 +2399,7 @@ def main(argv=None):
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
             real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
+            node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
