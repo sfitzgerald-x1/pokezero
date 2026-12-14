@@ -28,7 +28,7 @@ KERNEL_PINS = {
     'damage_moves.py': 'c2427b88dc7f7b643625659f12498e1c06412c6875c60d548fa573f6e7a45e72',
     'effects.py': '3ae6c3804e2250507bb102cbe46c8704df2eab8e26aeff3b1c8b44919ddb07ae',
     'encore.py': '63da39bbd181a8c6371b3bca853322291a03674c60f535ad0eacdbe1a440e0dd',
-    'entry.py': '688cc4eaa0266f71faf22c78fa2d91f2ee0fd8b875171e88fe4c2304c66aa285',
+    'entry.py': 'a873b83d427653f9f1f6c751c27e34aa97518cab8c77d466ee491c0811778723',
     'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
     'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
     'infatuation.py': '6d25d2cfe1f45e0cee4334e89b66ae2ff3ca92de141b2825d9345aec04bc3ffa',
@@ -43,10 +43,10 @@ KERNEL_PINS = {
     'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
-    'state.py': '4cb9d910e8eb8cd70e80185fe4352132fd8933321a9fb00132623077b5993387',
+    'state.py': 'a4e8b505c4ee5e1a0df143c392f5a9f2897bc0f71176ee413e4140c6dc0bf33c',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '56b1d43af0d4fe1bb481904002ed4fbf2d6afbe00b93c88b6fe810eac8c8b9cd',
+    'transition.py': '815ccaf82a25b4cdf4fe87347f97a927cf8c8c4e2103178446e3d71cf40c4f43',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
@@ -54,7 +54,7 @@ MAPPING_PINS = {
     'conditioned_future.py': 'bee60d69d535f4d9982c027f75ea6c49906787fc6c1754a9ac4d1a4548c2b8d6',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
     'finite_law.py': '6adba87e46cc027d0b45fe4e4d5602dd36ac3bb00e66156774e0705fcabb8231',
-    'future_state.py': 'a79bc6e0b9e18bf679404444e7d6ac5a148bd4e3a893b5628c909e307ed30bd2',
+    'future_state.py': '5a1dbd2a05acd46ae522cd97b767d35a768d9357ce635131e6e86a27e8c400be',
 }
 
 
