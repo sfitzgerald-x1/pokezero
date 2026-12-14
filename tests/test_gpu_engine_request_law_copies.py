@@ -1,0 +1,159 @@
+"""The four device-side request copies agree with the step's own ownership at every kind of boundary.
+
+The request source, the device observation, the lifecycle callbacks and the species diagnostic each take their
+seats from the request law. This test reads each one's own request statements from its source (found by
+assignment target) and evaluates them on boundaries the engine itself stepped to: an ordinary turn, a double
+knock-out, a one-sided knock-out, a Baton Pass pause, a replacement suspended behind a Spikes knock-out, and a
+finished game. Each copy gets its production input: the stepped state, and for the observation the
+table-backed action mask the collectors pass it, unfiltered.
+
+The expected values come from the step's behaviour, not from the request law: a seat is owned when an
+out-of-range action on it alone makes the step invalid, and the boundary is a replacement when a valid step
+does not advance the turn.
+"""
+from __future__ import annotations
+
+import ast
+import inspect
+import textwrap
+import unittest
+
+import numpy as np
+
+from tests.test_gpu_engine_request_law_suspension import HAS_JAX, OUT_OF_RANGE, _Engine
+
+
+def _statements(function, targets):
+    """The source of the first assignment to each of `targets` in `function`, in source order, dedented."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    first = {}
+    for node in sorted((n for n in ast.walk(tree.body[0]) if isinstance(n, ast.Assign)), key=lambda n: n.lineno):
+        for target in node.targets:
+            if isinstance(target, ast.Name) and target.id in targets and target.id not in first:
+                first[target.id] = node
+    if sorted(first) != sorted(targets):
+        raise AssertionError(f'{function.__qualname__}: expected assignments to {targets}, found {sorted(first)}')
+    return '\n'.join(ast.unparse(node) for node in sorted(first.values(), key=lambda n: n.lineno))
+
+
+def _run(code, namespace):
+    exec(compile(code, '<request copy>', 'exec'), namespace)
+    return namespace
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class RequestCopyTests(_Engine):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        case = cls('run')
+        cls.boundaries = case.boundaries()
+
+    def boundaries(self):
+        """{name: (state, owned [2] or None, replacement or None)}: stepped by the engine."""
+        j = self.j
+        out = {}
+        out['ordinary'] = self.fresh()
+        out['double_ko'] = self.double_knock_out(self.fresh(), entrant_hp=(1000, 1000), spikes=(0, 0))
+        one = self.fresh()
+        one = one._replace(hp=one.hp.at[:, 0, 0].set(1), stats=one.stats.at[:, 1, :, 5].set(400))
+        out['one_sided'] = self.step(one, [[0, 0]]).state             # the faster foe knocks the active out
+        baton = self.fresh()
+        baton = baton._replace(moves=baton.moves.at[:, 0, 0, 0].set(self.NAMES.index('batonpass'))
+                               .at[:, 1, 0, 0].set(self.NAMES.index('pursuit')))
+        out['baton'] = self.step(baton, [[0, 0]]).state
+        out['suspended'] = self.suspended()[0]
+        last = self.fresh()
+        last = last._replace(hp=last.hp.at[:, 0, :].set(0).at[:, 0, 1].set(1), spikes=last.spikes.at[:, 0].set(1))
+        out['terminal'] = self.step(last, [[4, 0]]).state             # the last Pokemon faints to Spikes
+        self.assertTrue(bool(np.asarray(out['terminal'].done)[0]))
+        self.assertEqual(int((np.asarray(out['suspended'].queued_switch_target) >= 0).sum()), 1)
+        result = {}
+        for name, s in out.items():
+            if bool(np.asarray(s.done)[0]):
+                result[name] = (s, None, None)
+                continue
+            mask = np.asarray(self.tr.action_mask(s, self.table))
+            actions = np.argmax(mask, axis=-1).astype(np.int32)      # each seat's first legal action
+            owned = self.owned(s, actions)
+            stepped = self.step(s, actions).state
+            replacement = int(np.asarray(stepped.turn)[0]) == int(np.asarray(s.turn)[0])
+            result[name] = (s, owned, replacement)
+        return result
+
+    def expected(self, name):
+        s, owned, replacement = self.boundaries[name]
+        return s, owned, replacement
+
+    def test_the_boundaries_cover_each_kind(self):
+        kinds = {name: (owned, replacement) for name, (_, owned, replacement) in self.boundaries.items()}
+        self.assertEqual(kinds['ordinary'], ([True, True], False))
+        self.assertEqual(kinds['double_ko'], ([True, True], True))
+        self.assertEqual(kinds['one_sided'], ([True, False], True))
+        self.assertEqual(kinds['baton'], ([True, False], True))
+        self.assertTrue(kinds['suspended'][1])
+        self.assertEqual(sum(kinds['suspended'][0]), 1)
+        self.assertEqual(kinds['terminal'], (None, None))
+
+    def test_engine_request_source_mode(self):
+        import jax.numpy as jnp
+        from gpu_engine import engine_request_source as source, request_law
+        code = _statements(source._produce, ['all_active_hp', 'requests', 'forced', 'replacement', 'own_forced',
+                                              'refused', 'mode'])
+        for name, (s, owned, replacement) in self.boundaries.items():
+            for own in (0, 1):
+                ns = _run(code, dict(jnp=jnp, state=s, rows=jnp.arange(1), own=jnp.full(1, own), b=1,
+                                     actions=source.actions, request_law=request_law))
+                mode, refused = int(np.asarray(ns['mode'])[0]), bool(np.asarray(ns['refused'])[0])
+                self.assertFalse(refused, name)
+                if owned is None:
+                    continue
+                want = (source.actions.ORDINARY if not replacement
+                        else source.actions.FORCE_SWITCH if owned[own] else source.actions.WAIT)
+                self.assertEqual(mode, want, (name, own))
+
+    def test_engine_device_observation_request_kind(self):
+        import jax.numpy as j
+        from gpu_engine import engine_device_observation as observation, request_law
+        code = _statements(observation.encode, ['seat_hp', 'requests', 'forced', 'requested', 'request_kind'])
+        for name, (s, owned, replacement) in self.boundaries.items():
+            mask = self.tr.action_mask(s, self.table)                # the collectors' production input, unfiltered
+            for owner in (0, 1):
+                ns = _run(code, dict(j=j, state=s, rows=j.arange(1), owner=j.full(1, owner),
+                                     legal_action_mask=mask[:, owner], request_law=request_law))
+                kind = int(np.asarray(ns['request_kind'])[0])
+                if owned is None:
+                    self.assertEqual(kind, 0, name)
+                elif not owned[owner]:
+                    self.assertEqual(kind, 1, (name, owner))         # WAIT: a waiting or suspended seat
+                else:
+                    self.assertEqual(kind, 2 if replacement else 3, (name, owner))
+
+    def test_engine_lifecycle_callbacks_replacing(self):
+        import jax.numpy as jnp
+        from gpu_engine import engine_lifecycle_callbacks as lifecycle, request_law
+        code = _statements(lifecycle.begin, ['hp', 'replacing'])
+        for name, (s, owned, replacement) in self.boundaries.items():
+            if owned is None:
+                continue
+            ns = _run(code, dict(jnp=jnp, state=s, request_law=request_law))
+            self.assertEqual(bool(np.asarray(ns['replacing'])[0]), replacement, name)
+
+    def test_species_diagnostic_requested(self):
+        import jax.numpy as j
+        from gpu_engine import species_diagnostic, request_law
+        tree = ast.parse(textwrap.dedent(inspect.getsource(species_diagnostic.driver)))
+        advance = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == 'advance')
+        code = '\n'.join(ast.unparse(node) for node in advance.body if isinstance(node, ast.Assign)
+                         and {t.id for t in node.targets if isinstance(t, ast.Name)} & {'hp', 'requested'})
+        for name, (s, owned, replacement) in self.boundaries.items():
+            if owned is None:
+                continue
+            ns = _run(code, dict(j=j, state=s, request_law=request_law))
+            self.assertEqual(np.asarray(ns['requested'])[0].tolist(), owned, name)
+
+
+del _Engine
+
+if __name__ == '__main__':
+    unittest.main()

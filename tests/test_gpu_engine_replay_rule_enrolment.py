@@ -48,7 +48,7 @@ WIRE = 'wire fold, no rule of its own'
 KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE)
 PARTS = ('part 1', 'part 2', 'part 3')
 
-# The request copies the foundation leaves to part 2, which migrates them with its suspension body.
+# The request copies the foundation left to part 2, which moved them onto the law with its suspension body.
 PART2_REQUEST_COPIES = ('gpu_engine/engine_device_observation.py', 'gpu_engine/engine_request_source.py',
                         'gpu_engine/engine_lifecycle_callbacks.py', 'gpu_engine/species_diagnostic.py')
 
@@ -129,12 +129,14 @@ class EnrolmentTests(unittest.TestCase):
         problems = {pair: _problems(d) for pair, d in _table().items() if _problems(d)}
         self.assertEqual(problems, {})
 
-    def test_the_four_request_copies_are_pending_on_part_two(self):
+    def test_the_four_request_copies_read_the_law(self):
         table = _table()
+        self.assertTrue(_part_two_landed())
         for path in PART2_REQUEST_COPIES:
             disposition = table.get((REQUEST_KEY, path))
             self.assertIsNotNone(disposition, path)
-            self.assertEqual(disposition[:2], (PENDING, 'part 2'), path)
+            self.assertEqual(disposition[0], READS, path)
+            self.assertIn('request_law', (ROOT / path).read_text(), path)
 
     def test_a_part_carries_no_pending_migration_of_its_own(self):
         """Once a part's change is in the tree, none of that part's pending migrations may remain.
