@@ -185,7 +185,7 @@ HAND = {
     ('knocked_off_item', 'gpu_engine/engine_full_v4_event_device.py'): None,
     ('knocked_off_item', 'gpu_engine/fresh200_native_projector.py'): ('off-model audit', "native witness projection: :26 and :111 copy Showdown's itemKnockedOff into item_knocked"),
     ('knocked_off_item', 'gpu_engine/fresh200_witness_native.cjs'): ('off-model audit', 'native witness bridge: :86 snapshots itemKnockedOff among the Pokemon fields'),
-    ('knocked_off_item', 'gpu_engine/future_state.py'): ('pending migration', 'part 1', 'the native carry check (:488-493) refuses a knocked-off Pokemon that holds an item and a knocked member beside Trick; the successor lets it receive one'),
+    ('knocked_off_item', 'gpu_engine/future_state.py'): ('reads the registry or the law', "_prepare reads engine_rules().knocked_off_item: under the successor's record a knocked-off holder, or an item-giving inventory beside a knocked member, refuses KNOCKED_ITEM_STRIP_UNREPRESENTED (native has no itemKnockedOff); under the champion's record the old refusals (tests/test_gpu_engine_knocked_item_strip.py NativeCarryKnockedTests)"),
     ('knocked_off_item', 'gpu_engine/g3rb_views.py'): ('unrelated match', ':322 comment on the current item in human replay views; no knocked-off mark'),
     ('knocked_off_item', 'gpu_engine/move_proof.py'): None,
     ('knocked_off_item', 'gpu_engine/phase_d_live_worlds.py'): None,
