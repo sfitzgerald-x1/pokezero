@@ -524,6 +524,8 @@ def _prepare_runtime(runtime,vocabulary,*,expected_pool_sha256):
     public=LocalShowdownConfig(showdown_root=show['root'],node_binary=show['node']['path'],
         observation_spec=V4_REPLAY_OBSERVATION_SPEC,feature_masks=ObservationFeatureMasks(**masks),
         category_vocab=catalog.vocabulary,set_belief_source=True)
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(contract,showdown_root=show['root'],context='v5_worker._prepare_runtime')
     return prepared,pool,public,contract
 
 

@@ -95,6 +95,8 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
         raise ValueError('original compiled Showdown tree differs')
     vocabulary = Artifact(**document['category_vocabulary']).document()
     original = ActorContract.for_set_source(expected_set_source, expected_mechanics_revision)
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(original, showdown_root=show['root'], context='websocket_ladder.load_raw_factory')
     head = subprocess.check_output(['git', '-C', show['root'], 'rev-parse', 'HEAD'], text=True).strip()
     if show['commit'] != original.showdown_revision or head != original.showdown_revision:
         raise ValueError(f"websocket raw actor: the mechanics checkout is at {head} (runtime says {show['commit']}), but "
