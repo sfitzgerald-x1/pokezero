@@ -259,7 +259,19 @@ REVISION_TOKEN = re.compile(r'f76228a1|24c80eef')
 REVISION_NAMES = re.compile(r'^(?:[A-Z][A-Z0-9_]*_REVISION|showdown_revision|simulator_revision|ENGINE_REVISION)$')
 
 
+def _is_presence_test(node):
+    """`x is None` / `x is not None`: whether a revision was given, not which one."""
+    return (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot))
+            and isinstance(node.comparators[0], ast.Constant) and node.comparators[0].value is None)
+
+
 def _reads_revision(node):
+    if _is_presence_test(node):
+        return False
+    if isinstance(node, ast.BoolOp):
+        return any(_reads_revision(v) for v in node.values)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return _reads_revision(node.operand)
     for sub in ast.walk(node):
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and REVISION_TOKEN.search(sub.value):
             return True

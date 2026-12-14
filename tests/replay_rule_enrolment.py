@@ -853,6 +853,9 @@ HAND = {
     ('revision', 'src/pokezero/own_moves.py'): ('identity', 'the own PP history validates its revision, refuses a missing one through replay_rules_of, and branches only on the registry record'),
 }
 
+# Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
+TEST_ORACLES = ()
+
 # The stack parts that have landed on this tree, in order; each part adds itself when it lands.
 LANDED_PARTS = ()
 
