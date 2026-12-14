@@ -1,14 +1,14 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n3_pressure_sleeptalk_special_targets",
- "note": "N3 target 24c80eef (#12220 / 9b5c760fc): sleeping Ghost Gengar calls Curse (Ghost foe-targeted), Counter (fails onTry after DeductPP), and Earthquake (immune vs Flying Zapdos after DeductPP) into Pressure Zapdos; all three charge 2 PP to Sleep Talk.",
+ "note": "N3 target 24c80eef (#12220 / 9b5c760fc): sleeping Gengar calls Toxic (foe-targeted, blanked wire target on repeat [still]), Counter (fails onTry after DeductPP), and Earthquake (immune vs Flying Zapdos after DeductPP) into Pressure Zapdos; all three charge 2 PP to Sleep Talk.",
  "teams": [
   [
    {
     "species": "Gengar",
     "moves": [
      "sleeptalk",
-     "curse",
+     "toxic",
      "counter",
      "earthquake"
     ],

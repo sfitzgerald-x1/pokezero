@@ -149,6 +149,7 @@
   ["move 3", "move 4"],
   ["move 1", "move 4"],
   ["move 1", "move 4"],
+  ["move 4", "move 4"],
   ["switch 2", "move 4"]
  ],
  "axes": [
