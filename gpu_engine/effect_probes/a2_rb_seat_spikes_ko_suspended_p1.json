@@ -394,7 +394,11 @@
   ]
  ],
  "a2_semantic_keys": [
-  "SEAT_SPIKES_KO_SHEDINJA_LEGAL"
+  {
+   "id": "SEAT_SPIKES_KO_SHEDINJA_LEGAL",
+   "obligation": "suspended_seat_p1",
+   "firing_step": 3
+  }
  ],
  "a2_guard_keys": []
 }
