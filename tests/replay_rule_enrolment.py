@@ -178,7 +178,7 @@ DISPOSITIONS = {
     ('hazard_ko_source_cleanup', 'gpu_engine/engine_source_frame_witness.py'): ('unrelated match', "pins infatuation.py's source hash (:151)"),
     ('hazard_ko_source_cleanup', 'gpu_engine/entry.py'): ('engine implementation', 'engine step: infatuation.source_departed at entry (:71-72)'),
     ('hazard_ko_source_cleanup', 'gpu_engine/fidelity.py'): ('off-model audit', 'fidelity comparator: tape v6 infatuation draw coordinate (:37-91)'),
-    ('hazard_ko_source_cleanup', 'gpu_engine/fresh200_native_conditions.py'): ('off-model audit', "comparator projection resolves Attract's native source and discards it (:189-193, route 9)"),
+    ('hazard_ko_source_cleanup', 'gpu_engine/fresh200_native_conditions.py'): ('pending migration', 'part 3', "comparator projection resolves Attract's native source and discards it (:189-193, route 9); the source projection arrives with the attract clean-up change"),
     ('hazard_ko_source_cleanup', 'gpu_engine/future_state.py'): ('engine implementation', "the native carry passes the engine's ATTRACT bit through (:167, :433-436); the native engine applies its own clean-up"),
     ('hazard_ko_source_cleanup', 'gpu_engine/gender.py'): ('unrelated match', 'docstring (:6): does not implement Attract or Cute Charm'),
     ('hazard_ko_source_cleanup', 'gpu_engine/infatuation.py'): ('engine implementation', 'engine: Gen 3 Attract and Cute Charm, source departure and update (:1-12, source_departed :47)'),
