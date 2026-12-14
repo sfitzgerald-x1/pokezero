@@ -19,13 +19,17 @@ Names (fixed):
 Plus: total (digest of the nine), vocabulary_sha256 / vocabulary_aliases_sha256 (a2_digest's lineage-definition
 identities), vocabulary_binding {verdict, binding_sha256, lineage_binding_sha256} (the verdict is prepare_readers'
 own, readers.constructors['vocabulary_binding'], never a second check), vocabulary_verified, the plain lineage label,
-and schema_sha256 (the leaf schema itself goes to its own file; see split_schema).
+hostfold_prior {prior_sha256, origin, equals_ruling, equals_lineage} (law-3 validity: the fold's prior is the lineage
+prior 50831535...), and schema_sha256 (the leaf schema itself goes to its own file; see split_schema).
 """
 import time
 
 from . import a2_digest as D
 
 SCHEMA = 'pokezero.a2.w_constructed.v1'
+# The lineage K1 prior (set_source's registered sets-24c80eef k1_prior_sha256): law-3 results are valid only where the
+# host fold's prior hashes to this.
+RULING_K1_PRIOR_SHA256 = '50831535aea4028b7323da4fe8c2de1e3d4b795f30b9a434e70ac3763a05183a'
 NAMES = ('reader_tables', 'catalog', 'adapter', 'hostfold_law', 'tail', 'vocabulary_rows', 'vocabulary_aliases',
          'lineage_label', 'pressure_species')
 
@@ -142,6 +146,18 @@ def w_constructed(readers):
                                       and out['vocabulary_binding']['binding_sha256']
                                       == out['vocabulary_binding']['lineage_binding_sha256'])
     out['lineage_label_text'] = getattr(lineage, 'pin', None)
+    # Law-3 results count only where the host fold's prior is the lineage prior (the ruling's sha).
+    try:
+        fold = _hostfold(readers)
+    except Exception as error:
+        fold = None
+        errors.setdefault('hostfold_law', f'{type(error).__name__}: {error}'[:500])
+    prior_sha = None if fold is None else fold['prior_sha256']
+    out['hostfold_prior'] = dict(
+        prior_sha256=prior_sha, origin=None if fold is None else fold['prior_origin'],
+        ruling_sha256=RULING_K1_PRIOR_SHA256, equals_ruling=prior_sha == RULING_K1_PRIOR_SHA256,
+        lineage_sha256=getattr(lineage, 'k1_prior_sha256', None),
+        equals_lineage=prior_sha is not None and prior_sha == getattr(lineage, 'k1_prior_sha256', None))
     out['errors'] = errors
     out['seconds'] = seconds
     out['schema_doc'] = dict(schema=SCHEMA, format=D.FORMAT, leaves=schemas)
