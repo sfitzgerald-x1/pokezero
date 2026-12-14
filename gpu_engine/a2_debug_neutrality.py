@@ -120,6 +120,8 @@ def run_scenario(path, sim, wire, python, admitted, report):
                             views[v] = None; refusals[v] = error.reason.get('reason')
                 if views['present'] is None and views['removed'] is None:
                     report['both_refused'][reader] += 1
+                    key = '%s: %s' % (reader, str(refusals['present'])[:160])
+                    report['both_refused_reasons'][key] = report['both_refused_reasons'].get(key, 0) + 1
                     continue
                 report['compared'] += 1
                 if _same(views['present'], views['removed']):
@@ -192,12 +194,12 @@ def batches(paths, sim, limit=64):
     return out
 
 
-def run(shard='0/1', out=None, deadline=None):
+def run(shard='0/1', out=None, deadline=None, only=None):
     from gpu_engine.a2_python_pilot import Simulator, readers
     start = time.monotonic()
     index, count = (int(x) for x in shard.split('/'))
     paths = [p for p in sorted((ROOT / 'gpu_engine/effect_probes').glob('*.json'))
-             if not p.name.endswith('.a2_expect.json')][index::count]
+             if not p.name.endswith('.a2_expect.json') and (only is None or p.name in only)][index::count]
     node = os.environ.get('A_NODE', 'node')
     sim = Simulator(node, os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
     root = os.environ['POKEZERO_SHOWDOWN_ROOT']
@@ -205,7 +207,7 @@ def run(shard='0/1', out=None, deadline=None):
     admitted = frozenset(text for _, text in admitted_debug_literals())
     report = dict(schema='pokezero.a2.debug_neutrality.v1', shard=shard, admitted=len(admitted),
                   python_binding=python.binding, wire_bindings=[], cases=0, compared=0,
-                  debug_lines_kept=0, both_refused=dict(W=0, P=0), explained=[], unexplained=[],
+                  debug_lines_kept=0, both_refused=dict(W=0, P=0), both_refused_reasons={}, explained=[], unexplained=[],
                   scenario_errors=[], scenarios=len(paths))
     for group, literal_sets in batches(paths, sim):
         wire = readers(root, 3, True, literal_sets)
@@ -235,8 +237,9 @@ def main(argv=None):
     parser.add_argument('--out', required=True)
     parser.add_argument('--shard', default='0/1')
     parser.add_argument('--deadline', type=float, default=None)
+    parser.add_argument('--only', action='append', default=None, help='scenario file name (repeatable)')
     args = parser.parse_args(argv)
-    report = run(args.shard, args.out, args.deadline)
+    report = run(args.shard, args.out, args.deadline, None if args.only is None else frozenset(args.only))
     print(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in report.items()}, sort_keys=True, default=str))
     return 1 if report['unexplained'] or report['scenario_errors'] else 0
 
