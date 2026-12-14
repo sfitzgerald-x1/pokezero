@@ -100,9 +100,8 @@ class MutantBehaviourTests(unittest.TestCase):
         source = (ROOT / 'gpu_engine/transition.py').read_text()
         suspended_case = SuspendedBoundaryRegression('test_the_step_reads_only_the_forced_side')
         suspended_case.setUpClass()
-        refused_case = _Refused('run')
         boundary, forced, suspended = suspended_case.suspended()
-        refused = refused_case.refused_state()
+        refused = _Refused.refused_state(suspended_case)        # the same injected state, on the set-up engine
         actions = np.zeros((1, 2), np.int32)
         actions[0, forced] = 5
         probe = actions.copy()
