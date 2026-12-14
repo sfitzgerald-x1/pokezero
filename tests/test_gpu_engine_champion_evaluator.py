@@ -48,10 +48,22 @@ def tiny_params(c, seed=11, scale=.3):
     return {k: j.asarray(rng.normal(0, scale, s).astype(np.float32)) for k, s in champion.shapes(c).items()}
 
 
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero import mechanics_revision as _mechanics_revision, set_source as _set_source
+
+DEC_SET_SOURCE = 'sets-24c80eef'
+
+
+def _declare_december(meta):
+    _set_source.write_declaration(meta, DEC_SET_SOURCE)
+    _mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
+    return meta
+
+
 def tiny_champion(precision='bfloat16', *, config=None, seed=11, archive='a' * 64):
     c = config or tiny_config();p = tiny_params(c, seed)
-    meta = dict(schema='pokezero.gpu_champion_forward.v1', weights_archive_sha256=archive, checkpoint_sha256=CHECKPOINT,
-        parameter_count=int(sum(np.asarray(x).size for x in p.values())))
+    meta = _declare_december(dict(schema='pokezero.gpu_champion_forward.v1', weights_archive_sha256=archive, checkpoint_sha256=CHECKPOINT,
+        parameter_count=int(sum(np.asarray(x).size for x in p.values()))))
     return ce.ChampionEvaluator(p, c, meta, precision)
 
 
@@ -72,8 +84,8 @@ def sliced(inputs):
 
 def write_archive(path, c, params, checkpoint=CHECKPOINT):
     """champion.export's archive format, written from params (no Torch); returns its sha256."""
-    meta = {'schema': 'pokezero.gpu_champion_forward.v1', 'config': asdict(c), 'checkpoint_sha256': checkpoint,
-        'parameter_count': int(sum(np.asarray(a).size for a in params.values()))}
+    meta = _declare_december({'schema': 'pokezero.gpu_champion_forward.v1', 'config': asdict(c), 'checkpoint_sha256': checkpoint,
+        'parameter_count': int(sum(np.asarray(a).size for a in params.values()))})
     encoded = np.frombuffer(json.dumps(meta, sort_keys=True).encode(), np.uint8)
     with Path(path).open('xb') as stream:np.savez_compressed(stream, metadata_json=encoded, **{k: np.asarray(v) for k, v in params.items()})
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -179,17 +191,20 @@ class ChampionEvaluatorTests(unittest.TestCase):
 
     def test_check_binding_against_the_bank_catalog(self):
         from pokezero import live_protocol_actor as actor
-        contract = actor.ActorContract.champion()
-        ev = ce.ChampionEvaluator({}, tiny_config(vocabulary=916), dict(weights_archive_sha256='a' * 64, checkpoint_sha256=contract.checkpoint_sha256))
+        contract = actor.ActorContract.for_set_source(DEC_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
+        size = contract.categorical_vocab_size
+        ev = ce.ChampionEvaluator({}, tiny_config(vocabulary=size),
+            _declare_december(dict(weights_archive_sha256='a' * 64, checkpoint_sha256=contract.checkpoint_sha256)))
         masks = SimpleNamespace(**dict(contract.feature_masks))
         catalog = lambda **kw: SimpleNamespace(**dict(dict(checkpoint_sha256=contract.checkpoint_sha256, masks=masks,
-            vocabulary=SimpleNamespace(sha=contract.category_vocab_sha256, size=916)), **kw))
+            source=SimpleNamespace(source_hash=contract.belief_set_source_hash),
+            vocabulary=SimpleNamespace(sha=contract.category_vocab_sha256, size=size)), **kw))
         with patch.object(actor, '_vocab_sha', lambda vocabulary: vocabulary.sha):
             self.assertTrue(ce.check_binding(ev, catalog()))
             with self.assertRaisesRegex(ValueError, 'real original 9375'):ce.check_binding(replace(ev, meta=dict(ev.meta, checkpoint_sha256='d' * 64)), catalog())
             with self.assertRaisesRegex(ValueError, 'compiled for checkpoint'):ce.check_binding(ev, catalog(checkpoint_sha256='d' * 64))
-            with self.assertRaisesRegex(ValueError, 'category vocabulary'):ce.check_binding(ev, catalog(vocabulary=SimpleNamespace(sha='e' * 64, size=916)))
-            with self.assertRaisesRegex(ValueError, 'category vocabulary'):ce.check_binding(ev, catalog(vocabulary=SimpleNamespace(sha=contract.category_vocab_sha256, size=915)))
+            with self.assertRaisesRegex(ValueError, 'category vocabulary'):ce.check_binding(ev, catalog(vocabulary=SimpleNamespace(sha='e' * 64, size=size)))
+            with self.assertRaisesRegex(ValueError, 'category vocabulary'):ce.check_binding(ev, catalog(vocabulary=SimpleNamespace(sha=contract.category_vocab_sha256, size=size - 1)))
             bad = SimpleNamespace(**dict(contract.feature_masks, stats_block=not dict(contract.feature_masks)['stats_block']))
             with self.assertRaisesRegex(ValueError, 'feature masks'):ce.check_binding(ev, catalog(masks=bad))
             posterior_on = SimpleNamespace(**dict(contract.feature_masks, set_posterior_narrowing=True))
@@ -265,7 +280,8 @@ class ExactChampion(ce.ChampionEvaluator):
 
 def exact_champion(precision='bfloat16'):
     params = {'offset': j.asarray(.0625, j.float32), 'logits': j.asarray([.25, 0, .5, .125, .375, 0, .25, .5, .125], j.float32)}
-    return ExactChampion(params, tiny_config(), dict(weights_archive_sha256='f' * 64, checkpoint_sha256=CHECKPOINT, parameter_count=10), precision)
+    return ExactChampion(params, tiny_config(),
+        _declare_december(dict(weights_archive_sha256='f' * 64, checkpoint_sha256=CHECKPOINT, parameter_count=10)), precision)
 
 
 class ChampionFixture(N.FixtureN):
@@ -367,7 +383,7 @@ class ChampionPricerTests(ChampionFixture, unittest.TestCase):
         both signs, so a sign flip would show."""
         c = tiny_config();params = tiny_params(c, seed=13)
         params['numeric_projection.weight'] = params['numeric_projection.weight'] * .02   # the fake engine's clock feature is up to 78
-        meta = dict(weights_archive_sha256='9' * 64, checkpoint_sha256=CHECKPOINT, parameter_count=0)
+        meta = _declare_december(dict(weights_archive_sha256='9' * 64, checkpoint_sha256=CHECKPOINT, parameter_count=0))
         real = ce.ChampionEvaluator(params, c, meta, 'float32')
         raw = []
         for r in self.v2_requests:raw.append(float(np.arctanh(np.asarray(jax.jit(real)(params, {k: np.asarray(v) for k, v in r.root_inputs.items()}).value)[0])))
@@ -1192,7 +1208,7 @@ class ForwardBenchTests(unittest.TestCase):
     def test_main_writes_bench_json_from_a_bound_archive(self):
         from gpu_engine import champion_forward_bench as bench
         from pokezero.live_protocol_actor import ActorContract
-        c = tiny_config(numeric=132, categorical=41, vocabulary=16);real = ActorContract.champion().checkpoint_sha256
+        c = tiny_config(numeric=132, categorical=41, vocabulary=16);real = ActorContract.for_set_source(DEC_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION).checkpoint_sha256
         self.assertEqual(real, '0fd095923b4ac7e05d6e2b3ccab9c1e6869dff4893c2dae456caff10dce690be')
         with tempfile.TemporaryDirectory() as directory, patch.object(sys, 'stdout', io.StringIO()):
             other = Path(directory) / 'other.npz';other_digest = write_archive(other, c, tiny_params(c))   # a checkpoint that is not 9375's

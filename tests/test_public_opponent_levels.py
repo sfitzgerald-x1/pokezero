@@ -186,7 +186,10 @@ class PhysicalLevels(unittest.TestCase):
 
 class ModePlumbing(unittest.TestCase):
     def constructor(self, **kwargs):
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         catalog = NS(masks=NS(set_posterior_law=None))
+        kwargs.setdefault('actor_contract',
+                          pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION))
         return pc.ProtocolConstructor(catalog=catalog, source=NS(original=None), metadata={}, owning_config=None,
                                       count=2, functions=NS(catalog=catalog), **kwargs)
 

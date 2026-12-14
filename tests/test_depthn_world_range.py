@@ -10,6 +10,7 @@ import numpy as np
 
 from gpu_engine import phase_d_protocol_world as pw, phase_d_protocol_constructor as pc
 from gpu_engine import v5_public_world
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero.v5_contract import DecisionAddress
 
 
@@ -27,7 +28,8 @@ class WorldRanges(unittest.TestCase):
         public = NS(context=NS(battle_id='range-test'), owner_lines_sha256='wire', address=address)
         root = NS(address=address, source_binding_sha256='bound')
         con = pc.ProtocolConstructor(catalog='catalog', source=NS(binding_sha256='bound', original='source'), metadata={},
-            owning_config=None, count=count, functions=NS(catalog='catalog'), seed=17)
+            owning_config=None, count=count, functions=NS(catalog='catalog'), seed=17,
+            actor_contract=pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION))
         prepared = pc.PreparedRoot(public, root, ('|turn|3',), (True, False), count, 17)
         return con, prepared
 

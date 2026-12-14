@@ -8,16 +8,34 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace as NS
+from types import MappingProxyType, SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
 
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
 from gpu_engine import phase_d_protocol_constructor as constructor_module
 from gpu_engine.phase_d_ladder_search import Search
+from pokezero import set_source as _set_source
 from pokezero.phase_d_ladder_panel import encoded,write_new
 from pokezero.category_vocab import CategoryVocabulary
 from pokezero.live_protocol_actor import ActorContract,_vocab_sha
+
+DEC_SET_SOURCE = 'sets-24c80eef'
+
+
+def _dec_contract():
+    return ActorContract.for_set_source(DEC_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
+
+
+def _synthetic_lineage(vocab):
+    from pokezero.v5_phasec import category_binding
+    return _set_source.SetSourceLineage(
+        lineage='unit-1', pin=DEC_SET_SOURCE, pin_sha256='1' * 64, source_hash='c77b19b6990ed2e5',
+        source_rows_sha256='2' * 64, source_payload_sha256='3' * 64, k1_prior_sha256='4' * 64,
+        k1_tables_sha256='5' * 64, category_vocabulary_sha256=_vocab_sha(vocab),
+        category_vocabulary_binding=category_binding(vocab), category_vocab_size=vocab.size,
+        label_vocabulary_sha256='6' * 64)
 
 
 def script():
@@ -30,6 +48,7 @@ def script():
 class ConstructorExtraction(unittest.TestCase):
     def constructor(self,**kwargs):
         catalog=object();functions=NS(catalog=catalog)
+        kwargs.setdefault('actor_contract',_dec_contract())
         return ProtocolConstructor(catalog=catalog,source=object(),metadata={},owning_config=object(),
             count=16,functions=functions,**kwargs)
 
@@ -153,27 +172,33 @@ class WrappedStartupVocabulary(unittest.TestCase):
                 constructor_module.vocabulary_from_document(dict(document,**{name:value}),contract)
 
     def test_load_inputs_uses_wrapped_document_and_actual_startup_config_apis(self):
-        vocab,contract,document=self.fixture()
+        vocab,_,_=self.fixture()
+        record=_synthetic_lineage(vocab)
         from pokezero import dex,randbat,v5_contract
         from pokezero.local_showdown import LocalShowdownConfig
         from gpu_engine import public_belief,v4_encoder,device_public_worlds
-        metadata=dict(source_commit_label=contract.showdown_revision,vocabulary=dict(moves=['','tackle']),moves=[None,dict(pp=35)])
-        source=NS(metadata=NS(source_hash=contract.belief_set_source_hash));bound=object();catalog=object()
-        with TemporaryDirectory()as directory:
-            root=Path(directory);vp=root/'vocabulary.json';mp=root/'metadata.json'
-            write_new(vp,document);write_new(mp,metadata)
-            args=NS(showdown_root='/inert/showdown',node_binary='/inert/node',vocabulary=str(vp),metadata=str(mp),
-                expected_vocabulary_sha256=hashlib.sha256(vp.read_bytes()).hexdigest(),
-                expected_metadata_sha256=hashlib.sha256(mp.read_bytes()).hexdigest())
-            with patch.object(ActorContract,'champion',return_value=contract),\
-                    patch('subprocess.check_output',side_effect=[contract.showdown_revision+'\n','']),\
-                    patch.object(randbat,'load_gen3_randbat_source_cached',autospec=True,return_value=source),\
-                    patch.object(dex,'load_showdown_dex_cached',autospec=True,return_value=object()),\
-                    patch.object(public_belief,'compile_source',autospec=True,return_value=object()),\
-                    patch.object(v4_encoder,'compile_encoder',autospec=True,return_value=catalog)as compile_encoder,\
-                    patch.object(v5_contract,'source_variant_census',autospec=True,return_value=dict(source_rows_sha256='c'*64)),\
-                    patch.object(device_public_worlds,'compile_source',autospec=True,return_value=bound)as compile_source:
-                got_catalog,got_bound,got_metadata,config=constructor_module.load_inputs(args)
+        with patch.object(_set_source,'LINEAGES',MappingProxyType({DEC_SET_SOURCE:record})):
+            contract=_dec_contract()
+            document=dict(aliases=dict(vocab.aliases),category_vocab_sha256=contract.category_vocab_sha256,
+                oov_buckets=vocab.oov_buckets,source_hash=contract.belief_set_source_hash,tokens=list(vocab.tokens))
+            _set_source.write_declaration(document,DEC_SET_SOURCE)
+            metadata=dict(source_commit_label=contract.showdown_revision,vocabulary=dict(moves=['','tackle']),moves=[None,dict(pp=35)])
+            source=NS(metadata=NS(source_hash=contract.belief_set_source_hash));bound=object();catalog=object()
+            with TemporaryDirectory()as directory:
+                root=Path(directory);vp=root/'vocabulary.json';mp=root/'metadata.json'
+                write_new(vp,document);write_new(mp,metadata)
+                args=NS(showdown_root='/inert/showdown',node_binary='/inert/node',vocabulary=str(vp),metadata=str(mp),
+                    expected_vocabulary_sha256=hashlib.sha256(vp.read_bytes()).hexdigest(),
+                    expected_metadata_sha256=hashlib.sha256(mp.read_bytes()).hexdigest(),
+                    set_source=DEC_SET_SOURCE,mechanics_revision=ENGINE_MECHANICS_REVISION)
+                with patch('subprocess.check_output',side_effect=[contract.showdown_revision+'\n','']),\
+                        patch.object(randbat,'load_gen3_randbat_source_cached',autospec=True,return_value=source),\
+                        patch.object(dex,'load_showdown_dex_cached',autospec=True,return_value=object()),\
+                        patch.object(public_belief,'compile_source',autospec=True,return_value=object()),\
+                        patch.object(v4_encoder,'compile_encoder',autospec=True,return_value=catalog)as compile_encoder,\
+                        patch.object(v5_contract,'source_variant_census',autospec=True,return_value=dict(source_rows_sha256='c'*64)),\
+                        patch.object(device_public_worlds,'compile_source',autospec=True,return_value=bound)as compile_source:
+                    got_catalog,got_bound,got_metadata,config=constructor_module.load_inputs(args)
             self.assertIs(got_catalog,catalog);self.assertIs(got_bound,bound);self.assertEqual(got_metadata,metadata)
             self.assertIs(type(config),LocalShowdownConfig);self.assertEqual(config.category_vocab.tokens,vocab.tokens)
             self.assertEqual(config.category_vocab.aliases,vocab.aliases);self.assertEqual(config.category_vocab.oov_buckets,7)
