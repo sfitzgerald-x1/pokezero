@@ -1850,7 +1850,22 @@ class SleepRefundAtDepartureTest(unittest.TestCase):
             self.engine(lines + _OUT, None)
 
     def test_rule_lookup_reads_the_registered_rules(self) -> None:
+        from types import MappingProxyType
+
+        from pokezero import belief as belief_module
         from pokezero.belief import sleep_refund_at_departure
+
+        table = belief_module._SLEEP_REFUND_AT_DEPARTURE
+        self.assertIs(type(table), MappingProxyType)
+        self.assertEqual(dict(table), {APRIL_REVISION: False, DECEMBER_REVISION: True})
+        with self.assertRaises(TypeError):
+            table[APRIL_REVISION] = True  # type: ignore[index]
+        # The rule rows keep their three fields, which the device PP ledger's row check counts.
+        self.assertEqual(len(belief_module._SimulatorRules._fields), 3)
+        import importlib.util
+
+        if importlib.util.find_spec("jax"):
+            import gpu_engine.public_moves  # noqa: F401  (imports against these rows)
 
         self.assertIs(sleep_refund_at_departure(APRIL_REVISION), False)
         self.assertIs(sleep_refund_at_departure(DECEMBER_REVISION), True)
@@ -1887,24 +1902,17 @@ class SimulatorRevisionLedgerTest(unittest.TestCase):
         self.assertEqual(
             rules,
             (
-                (APRIL_REVISION, False, False, False),
-                (DECEMBER_REVISION, True, True, True),
+                (APRIL_REVISION, False, False),
+                (DECEMBER_REVISION, True, True),
             ),
         )
         for row in rules:
             self.assertEqual(
-                row._fields,
-                (
-                    "revision",
-                    "sleep_talk_pressure_charges_caller",
-                    "knocked_off_item_lost_on_switch_in",
-                    "sleep_skipped_refund_at_departure",
-                ),
+                row._fields, ("revision", "sleep_talk_pressure_charges_caller", "knocked_off_item_lost_on_switch_in")
             )
             self.assertIs(type(row.revision), str)
             self.assertIs(type(row.sleep_talk_pressure_charges_caller), bool)
             self.assertIs(type(row.knocked_off_item_lost_on_switch_in), bool)
-            self.assertIs(type(row.sleep_skipped_refund_at_departure), bool)
 
     def test_same_sequence_charges_by_revision(self) -> None:
         for revision, uses in SLEEP_TALK_USES:

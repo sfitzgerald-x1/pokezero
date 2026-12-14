@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import math
 import random
 import re
+from types import MappingProxyType
 from typing import Any, Mapping, NamedTuple, Optional, Protocol, Sequence
 
 
@@ -33,12 +34,6 @@ class _SimulatorRules(NamedTuple):
     # state does not arise. 24c80eef (upstream #12374): it can, and sim/battle-actions.ts switchIn
     # clears the item (pokemon.itemKnockedOff, gens 3-4).
     knocked_off_item_lost_on_switch_in: bool
-    # When a sleeping Pokemon's trailing Sleep Talk/Snore attempts (slp ``skippedTime``) are given
-    # back to its wake timer (``time += skippedTime``; one unit per attempt, even under Early Bird).
-    # f76228a1 data/mods/gen3/conditions.ts:20-23: slp.onSwitchIn, when the sleeper next enters.
-    # 24c80eef data/mods/gen3/conditions.ts:20-23: slp.onSwitchOut, when a living sleeper departs
-    # (a switch, a drag or Baton Pass; sim/battle-actions.ts:100 runs SwitchOut for each).
-    sleep_skipped_refund_at_departure: bool
 
 
 # The registered simulator revisions, each with the rules its own Gen 3 code applies. The rule a
@@ -47,10 +42,24 @@ class _SimulatorRules(NamedTuple):
 # (pokezero.live_protocol_actor.CHAMPION_SHOWDOWN_REVISION), the second the engine's mechanics
 # revision (gpu_engine.mechanics_pin.ENGINE_MECHANICS_REVISION); tests bind both.
 _SIMULATOR_RULES: tuple[_SimulatorRules, ...] = (
-    _SimulatorRules("f76228a1354b5d0f307ca2d16101294ad3a2308b", False, False, False),
-    _SimulatorRules("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7", True, True, True),
+    _SimulatorRules("f76228a1354b5d0f307ca2d16101294ad3a2308b", False, False),
+    _SimulatorRules("24c80eefdadc02bbcac1d3a3e69c9f89dad244f7", True, True),
 )
 REGISTERED_SIMULATOR_REVISIONS: tuple[str, ...] = tuple(rules.revision for rules in _SIMULATOR_RULES)
+
+# When a sleeping Pokemon's trailing Sleep Talk/Snore attempts (slp ``skippedTime``) are given back
+# to its wake timer (``time += skippedTime``; one unit per attempt, even under Early Bird), per
+# registered revision. True: at departure. f76228a1 data/mods/gen3/conditions.ts:20-23 refunds in
+# slp.onSwitchIn, when the sleeper next enters; 24c80eef data/mods/gen3/conditions.ts:20-23 in
+# slp.onSwitchOut, when a living sleeper departs (a switch, a drag or Baton Pass;
+# sim/battle-actions.ts:100 runs SwitchOut for each). Kept beside _SIMULATOR_RULES rather than in
+# its rows, whose arity other readers check; read only through sleep_refund_at_departure.
+_SLEEP_REFUND_AT_DEPARTURE = MappingProxyType({
+    "f76228a1354b5d0f307ca2d16101294ad3a2308b": False,
+    "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": True,
+})
+if tuple(_SLEEP_REFUND_AT_DEPARTURE) != REGISTERED_SIMULATOR_REVISIONS:
+    raise ImportError("the sleep refund rule must name exactly the registered simulator revisions")
 
 
 def _registered_simulator_revision(revision: Any) -> Optional[str]:
@@ -85,7 +94,7 @@ def sleep_refund_at_departure(revision: Any) -> bool:
     False when it next enters. The one lookup every reader of this rule calls; refuses a missing or
     unregistered revision."""
 
-    return _simulator_rules(revision, needed_for="The sleep skippedTime refund").sleep_skipped_refund_at_departure
+    return _SLEEP_REFUND_AT_DEPARTURE[_simulator_rules(revision, needed_for="The sleep skippedTime refund").revision]
 
 
 @dataclass(frozen=True)
