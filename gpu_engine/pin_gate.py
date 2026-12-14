@@ -83,8 +83,6 @@ EXEMPT_BY_CENSUS = frozenset({'grudge_recoil_ko'})
 # The random-play protocol a closed receipt may record as completed: full-state comparison, with the ordinary
 # turn cap at least this large (None runs to battle end).
 PROTOCOL_TURN_CAP = 200
-# Exit status of the gate command when it wrote a form-checked, non-qualifying closed receipt.
-EXIT_NONQUALIFYING = 3
 
 WEATHER_ABILITIES = frozenset({'drizzle', 'drought', 'sandstream'})
 SUPPRESSOR_ABILITIES = frozenset({'airlock', 'cloudnine'})

@@ -371,8 +371,11 @@ class NonQualifyingGateTests(unittest.TestCase):
     def test_cli_input_identities_are_checked_before_anything_runs(self):
         random_play, directed = _real_shaped()
         with self._cli(random_play, directed) as (run, td):
-            # Control: the committed inputs at the engine's revision write a closed receipt.
-            self.assertEqual(run()[0], gate.EXIT_NONQUALIFYING)
+            # Control: the committed inputs at the engine's revision write a closed receipt; the exit status is the
+            # witnessed verdict's, which refuses here (no per-pair rows).
+            code, outputs, _ = run()
+            self.assertEqual(code, 1)
+            self.assertIs(json.loads(outputs['pin_gate_receipt.json'])['form_check']['qualifying'], False)
             # The pool digest is required and checked.
             self.assertEqual(run(replace={'--expected-pool-sha': None})[0], 2)
             with self.assertRaises(pgr.Refused):
@@ -406,7 +409,7 @@ class NonQualifyingGateTests(unittest.TestCase):
         # Without a checkout the source commit is a claim: recorded as not verified, never as the identity.
         with self._cli(random_play, directed, source=('d' * 40, False)) as (run, _):
             code, outputs, _ = run()
-            self.assertEqual(code, gate.EXIT_NONQUALIFYING)
+            self.assertEqual(code, 1)
             self.assertIs(json.loads(outputs['pin_gate_receipt.json'])['source_commit_verified'], False)
             self.assertIs(json.loads(outputs['pin_gate_detail.json'])['source_commit_verified'], False)
             self.assertIn('claimed, not verified', outputs['pin_gate_receipt.md'])
