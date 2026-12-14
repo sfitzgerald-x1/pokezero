@@ -1,0 +1,165 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_belief_unknown_species",
+ "note": "A2 belief witness: the universe declares NO variants for Lapras (declared_variants lapras: []), so the opponent's lead is a present but unknown species at every boundary: its tail token carries no prior lanes and a prior count of 0.",
+ "teams": [
+  [
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Lapras",
+    "level": 75,
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "surf",
+     "icebeam",
+     "protect"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ }
+}

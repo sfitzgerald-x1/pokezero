@@ -307,7 +307,7 @@ def check_value(field, value):
         and (v['lanes'] is None if not v['active'] else (isinstance(v['lanes'], list) and len(v['lanes']) > 0)),
         'law': lambda v: isinstance(v, dict) and {'token', 'support', 'weights', 'prior', 'prior_valid_count',
                                                   'support_count', 'reason', 'conflict'} <= set(v)
-        and 23 <= v['token'] <= 28 and abs(sum(v['weights'].values()) - 1) < 1e-9
+        and 23 <= v['token'] <= 28 and (abs(sum(v['weights'].values()) - 1) < 1e-9 or (v['reason'] == 1 and not v['weights']))
         and sorted(int(k) for k in v['weights']) == v['support'] and v['support_count'] == len(v['support']),
         'intpair': lambda v: isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and 0 <= x <= 3 for x in v),
         'slot': lambda v: v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 6),

@@ -262,10 +262,15 @@ def evaluate(sd, cat, keys, scenario, assignment):
     out = {}
     for step, obs, side, phys in keys:
         sp = toid(scenario['teams'][side][phys]['species'])
-        variants = cat[sp]
+        variants = cat.get(sp, [])
         lines = case['boundaries'][step]['channels'][obs]
         slot = public_slot(lines, names, side, phys)
         if slot < 0:
+            continue
+        if not variants:                              # a present species the source does not know (reason 1)
+            out[(step, obs, side, phys)] = dict(law_posterior=dict(
+                token=TAIL_TOKEN0 + slot, support=[], weights={}, prior={}, prior_valid_count=0, support_count=0,
+                reason=1, conflict=0))
             continue
         hard = hard_mask(variants, reveals(lines, names, side, phys))
         reason = 0
@@ -365,7 +370,7 @@ def main(argv=None):
             for k in range(len(scenario['script']) + 1):
                 for o in (0, 1):
                     for p in range(6):
-                        if len(cat[toid(scenario['teams'][1 - o][p]['species'])]) > 1:
+                        if len(cat.get(toid(scenario['teams'][1 - o][p]['species']), [])) > 1:
                             keys.add((k, o, 1 - o, p))
         assignment = dict(base.enumerate_cases(scenario))['base']
         computed = evaluate(sd, cat, sorted(keys), scenario, assignment)

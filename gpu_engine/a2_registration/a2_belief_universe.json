@@ -8,7 +8,8 @@
   "a2_belief_h5",
   "a2_belief_h3b",
   "a2_belief_salac",
-  "a2_belief_inconsistent"
+  "a2_belief_inconsistent",
+  "a2_belief_unknown_species"
  ],
  "species": {
   "vaporeon": [
@@ -202,7 +203,8 @@
     "item": "Leftovers",
     "level": 75
    }
-  ]
+  ],
+  "lapras": []
  },
  "declared_variants": {
   "starmie": [
@@ -228,6 +230,7 @@
     "item": "Leftovers",
     "level": 75
    }
-  ]
+  ],
+  "lapras": []
  }
 }

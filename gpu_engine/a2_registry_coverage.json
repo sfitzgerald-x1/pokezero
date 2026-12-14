@@ -4,9 +4,9 @@
  "registry": "gpu_engine/effect_probe_device.py FIELDS",
  "verdict": "FAIL",
  "summary": {
-  "files": 63,
-  "valid_files": 63,
-  "facts": 1516,
+  "files": 64,
+  "valid_files": 64,
+  "facts": 1526,
   "registry_fields": 72,
   "independent": 70,
   "with_authored_fact": 65,
@@ -285,6 +285,7 @@
    "a2_belief_inconsistent/base",
    "a2_belief_salac/base",
    "a2_belief_strike/base",
+   "a2_belief_unknown_species/base",
    "a2_belief_variants/base"
   ],
   "encore": [
@@ -305,6 +306,7 @@
    "a2_belief_inconsistent/base",
    "a2_belief_salac/base",
    "a2_belief_strike/base",
+   "a2_belief_unknown_species/base",
    "a2_belief_variants/base",
    "a2_truant_after_upkeep/base",
    "a2_truant_before_upkeep/base",
@@ -779,6 +781,16 @@
      ]
     },
     {
+     "case": "a2_belief_unknown_species/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_unknown_species.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
      "case": "a2_belief_variants/base",
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
@@ -1139,6 +1151,16 @@
      "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_unknown_species/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_unknown_species.a2_expect.json",
+     "steps": [
+      0
      ],
      "families": [
       "field"
