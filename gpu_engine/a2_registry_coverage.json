@@ -6,10 +6,10 @@
  "summary": {
   "files": 53,
   "valid_files": 53,
-  "facts": 1151,
+  "facts": 1224,
   "registry_fields": 72,
-  "independent": 50,
-  "with_authored_fact": 45,
+  "independent": 64,
+  "with_authored_fact": 59,
   "controls": 30,
   "controls_detected": 30,
   "citations_resolved": true
@@ -19,49 +19,21 @@
    "belief_conflicts",
    "belief_hard",
    "belief_pin",
-   "blocked",
-   "damage_exact_dealt",
-   "damage_exact_taken",
-   "hazard_exact",
-   "hazard_shown",
-   "last_damage_dealt",
-   "last_damage_taken",
-   "matchup",
-   "opportunity_turn",
-   "pursuit",
    "sleep_clause_holder",
    "sleep_clause_victims",
-   "stayed_and_attacked",
-   "switched_before_attack",
    "truant_skip_flip",
-   "turns_active_total",
    "visible_hard",
-   "visible_pin",
-   "weather_reveals"
+   "visible_pin"
   ],
   "reasons": {
    "belief_conflicts": "catalog-derived conflict ledger (as belief_hard)",
    "belief_hard": "catalog-derived candidate mask: its expectation needs the registered set catalog, not simulator behaviour; needs a ruling (a catalog anchor over the revealed facts, or parity only)",
    "belief_pin": "catalog-derived pin (as belief_hard)",
-   "blocked": "tendency ledger: the counting convention must be registered before authoring",
-   "damage_exact_dealt": "as damage_exact_taken",
-   "damage_exact_taken": "previous-round exact damage sum: authorable on fixed-damage witnesses once the unit convention is registered",
-   "hazard_exact": "as hazard_shown",
-   "hazard_shown": "cumulative Spikes damage: authorable once the unit convention (HP, 48ths or max-HP fraction) is registered",
-   "last_damage_dealt": "as last_damage_taken",
-   "last_damage_taken": "previous-round damage sum in shared (48ths) units: authorable on fixed-damage witnesses once the unit convention is registered",
-   "matchup": "tendency ledger: the counting convention must be registered before authoring",
-   "opportunity_turn": "tendency ledger: the counting convention must be registered before authoring",
-   "pursuit": "tendency ledger: the counting convention must be registered before authoring",
    "sleep_clause_holder": "sleep family (pre-start set): expected from its authored sleep-clause facts",
    "sleep_clause_victims": "sleep family (pre-start set): expected from its authored sleep-clause facts",
-   "stayed_and_attacked": "tendency ledger: the counting convention must be registered before authoring",
-   "switched_before_attack": "tendency ledger: the counting convention must be registered before authoring",
    "truant_skip_flip": "reader staging flag with no public event of its own; needs a ruling",
-   "turns_active_total": "tendency ledger: the counting convention must be registered before authoring",
    "visible_hard": "catalog-derived candidate mask (as belief_hard)",
-   "visible_pin": "catalog-derived pin (as belief_hard)",
-   "weather_reveals": "tendency ledger: the counting convention must be registered before authoring"
+   "visible_pin": "catalog-derived pin (as belief_hard)"
   },
   "anchor_only_no_authored_fact": [
    "moves",
@@ -124,7 +96,7 @@
    "family": "weather",
    "control": "identity_seat_swap",
    "detected": true,
-   "detail": "10 value disagreement(s), first at step 2 original_ability"
+   "detail": "14 value disagreement(s), first at step 2 original_ability"
   },
   {
    "family": "forecast",
@@ -178,7 +150,7 @@
    "family": "order",
    "control": "identity_seat_swap",
    "detected": true,
-   "detail": "8 value disagreement(s), first at step 1 switches"
+   "detail": "24 value disagreement(s), first at step 1 switches"
   },
   {
    "family": "pursuit",
@@ -196,7 +168,7 @@
    "family": "pursuit",
    "control": "identity_seat_swap",
    "detected": true,
-   "detail": "8 value disagreement(s), first at step 12 species"
+   "detail": "12 value disagreement(s), first at step 10 weather_reveals"
   },
   {
    "family": "truant",
@@ -356,8 +328,12 @@
    "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0"
   ],
   "tendency": [
+   "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+   "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
    "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
-   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1"
+   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+   "pin_n1_weather_df_second_wins/base",
+   "protect/stall_roll=0"
   ],
   "transform": [
    "transform_basic/base",
@@ -2072,27 +2048,93 @@
   },
   "switched_before_attack": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "stayed_and_attacked": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "turns_active_total": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "active_slot": {
    "scope": "side",
@@ -3269,51 +3311,126 @@
   },
   "last_damage_taken": {
    "scope": "active",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "previous-round damage sum in shared (48ths) units: authorable on fixed-damage witnesses once the unit convention is registered"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "last_damage_dealt": {
    "scope": "active",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "as last_damage_taken"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "damage_exact_taken": {
    "scope": "active",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "previous-round exact damage sum: authorable on fixed-damage witnesses once the unit convention is registered"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "damage_exact_dealt": {
    "scope": "active",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "as damage_exact_taken"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "hazard_shown": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      6,
+      7
+     ],
+     "families": [
+      "spikes"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "cumulative Spikes damage: authorable once the unit convention (HP, 48ths or max-HP fraction) is registered"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "hazard_exact": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      5,
+      6,
+      7
+     ],
+     "families": [
+      "spikes"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "as hazard_shown"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "moved": {
    "scope": "side",
@@ -3411,43 +3528,137 @@
   },
   "opportunity_turn": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "matchup": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "blocked": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "protect/stall_roll=0",
+     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "pursuit": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      11,
+      12
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "weather_reveals": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "sleep_clause_holder": {
    "scope": "side",

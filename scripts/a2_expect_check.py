@@ -103,13 +103,27 @@ VALUE_CONVENTIONS = {
     'turn': ('int', 'N of the last |turn|N line'),
     'spikes': ('intpair', '[Spikes layers on side 0, Spikes layers on side 1]'),
     'weather_upkeeps': ('int', 'weather [upkeep] lines since the current weather started'),
-    'switched_before_attack': ('int', None), 'stayed_and_attacked': ('int', None), 'turns_active_total': ('int', None),
-    'last_damage_taken': ('int', None), 'last_damage_dealt': ('int', None),
-    'damage_exact_taken': ('int', None), 'damage_exact_dealt': ('int', None),
-    'hazard_shown': ('int', None), 'hazard_exact': ('int', None),
-    'moved': ('int', 'turns in which the side used a move'), 'switches': ('int', 'voluntary switches by the side'),
-    'opportunities': ('int', 'decisions the side has answered'), 'opportunity_turn': ('int', None),
-    'pursuit': ('int', None), 'items_removed_credit': ('int', "the side's items removed by the other side's Knock Off"), 'wish_set_turn': ('int', None),
+    'switched_before_attack': ('int', 'stays of this Pokemon that ended in a voluntary switch before its first move'),
+    'stayed_and_attacked': ('int', 'stays of this Pokemon in which it made a first move (called or locked included)'),
+    'turns_active_total': ('int', '|turn| lines while it was its side\'s active occupant'),
+    'matchup': ('matchup', '{"<own physical>:<facing physical>": [switched before attack, first move]}, nonzero '
+                           'cells only, split by the opposing active at that moment'),
+    'last_damage_taken': ('num', 'previous round: max-HP fractions lost on every -damage line of the side\'s active, '
+                                 'in the opponent-owned fold\'s shared HP'),
+    'last_damage_dealt': ('num', 'previous round: max-HP fractions the side\'s move windows took from the foe '
+                                 '(untagged -damage), in the side\'s own fold'),
+    'damage_exact_taken': ('num', 'as last_damage_taken, in the side\'s own fold (exact HP)'),
+    'damage_exact_dealt': ('num', 'as last_damage_dealt, in the foe-owned fold (exact HP)'),
+    'hazard_shown': ('num', 'cumulative max-HP fractions lost to Spikes by the side, foe-owned fold'),
+    'hazard_exact': ('num', 'cumulative max-HP fractions lost to Spikes by the side, own fold (exact HP)'),
+    'moved': ('bool', 'the side\'s current occupant has produced a |move| line since it arrived'),
+    'switches': ('int', 'voluntary switches by the side (no lead, faint replacement, Baton Pass arrival or drag)'),
+    'opportunities': ('int', 'distinct turns with a counted decision (voluntary switch, own non-called non-locked '
+                             'move, or a cant that is not a no-choice reason)'),
+    'opportunity_turn': ('int', 'turn of the last counted decision, -1 before any'),
+    'blocked': ('int', 'the side\'s move windows answered by the target\'s Protect or Detect -activate'),
+    'pursuit': ('int', 'the side\'s Pursuits that followed the target side\'s switch-intercept -activate'),
+    'weather_reveals': ('bits6', '[rain set by this side, rain by ability, sun ..., sun ..., sand ..., sand ...]'), 'items_removed_credit': ('int', "the side's items removed by the other side's Knock Off"), 'wish_set_turn': ('int', None),
     'species': ('str', 'the encounter species id of the details line (a Transform copy keeps it)'),
     'status': ('status', None),
     'shown_item': ('str', 'the historically revealed item id, "" if never revealed'),
@@ -153,24 +167,7 @@ GAP_REASONS = {
     'belief_conflicts': 'catalog-derived conflict ledger (as belief_hard)',
     'sleep_clause_holder': 'sleep family (pre-start set): expected from its authored sleep-clause facts',
     'sleep_clause_victims': 'sleep family (pre-start set): expected from its authored sleep-clause facts',
-    'matchup': 'tendency ledger: the counting convention must be registered before authoring',
-    'blocked': 'tendency ledger: the counting convention must be registered before authoring',
-    'opportunity_turn': 'tendency ledger: the counting convention must be registered before authoring',
-    'switched_before_attack': 'tendency ledger: the counting convention must be registered before authoring',
-    'stayed_and_attacked': 'tendency ledger: the counting convention must be registered before authoring',
-    'turns_active_total': 'tendency ledger: the counting convention must be registered before authoring',
-    'weather_reveals': 'tendency ledger: the counting convention must be registered before authoring',
-    'pursuit': 'tendency ledger: the counting convention must be registered before authoring',
     'truant_skip_flip': 'reader staging flag with no public event of its own; needs a ruling',
-    'last_damage_taken': 'previous-round damage sum in shared (48ths) units: authorable on fixed-damage witnesses once '
-                         'the unit convention is registered',
-    'last_damage_dealt': 'as last_damage_taken',
-    'damage_exact_taken': 'previous-round exact damage sum: authorable on fixed-damage witnesses once the unit '
-                          'convention is registered',
-    'damage_exact_dealt': 'as damage_exact_taken',
-    'hazard_shown': 'cumulative Spikes damage: authorable once the unit convention (HP, 48ths or max-HP fraction) is '
-                    'registered',
-    'hazard_exact': 'as hazard_shown',
 }
 
 # Controls: one representative case per family. `anchor` is a deliberately corrupted extraction, as a field and an
@@ -270,6 +267,11 @@ def check_value(field, value):
         'strlist': lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v),
         'boosts': lambda v: isinstance(v, dict) and tuple(sorted(v)) == tuple(sorted(BOOST_KEYS))
         and all(isinstance(x, int) and -6 <= x <= 6 for x in v.values()),
+        'num': lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0,
+        'bits6': lambda v: isinstance(v, list) and len(v) == 6 and all(x in (0, 1) for x in v),
+        'matchup': lambda v: isinstance(v, dict) and all(re.match(r'^[0-5]:[0-5]$', k) and isinstance(x, list)
+                                                          and len(x) == 2 and all(isinstance(y, int) for y in x)
+                                                          for k, x in v.items()),
         'intpair': lambda v: isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and 0 <= x <= 3 for x in v),
         'slot': lambda v: v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 6),
         'moves': lambda v: isinstance(v, list) and all(isinstance(m, list) and len(m) == 2 and isinstance(m[0], str)
