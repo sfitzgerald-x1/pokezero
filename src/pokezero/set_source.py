@@ -416,6 +416,12 @@ def load_source(name: Any, set_source_root: Any):
         return ST.load_source(name, set_source_root, cache_dir=cache)
 
 
+def _fresh_dex(mechanics_root: Any):
+    """A fresh load of the mechanics checkout's dex, never ``load_showdown_dex_cached`` (keyed by path only)."""
+    from .dex import load_showdown_dex
+    return load_showdown_dex(mechanics_root)
+
+
 def category_vocabulary(set_source_root: Any, mechanics_root: Any, *, dex: Any = None):
     """A lineage's category vocabulary: the set list of the declared checkout, the dex of the mechanics checkout.
     Built FRESH on every call, by the steps of ``randbat_vocab._cached_category_vocabulary`` for the recipe (never
@@ -426,8 +432,7 @@ def category_vocabulary(set_source_root: Any, mechanics_root: Any, *, dex: Any =
     recipe = dict(VOCABULARY_RECIPE)
     options = dict(include_feature_pack_v4=recipe['include_feature_pack_v4'], sets_root=set_source_root)
     if dex is None:   # never the path-keyed cache: a fresh load of the mechanics checkout's dex
-        from .dex import load_showdown_dex
-        dex = load_showdown_dex(mechanics_root)
+        dex = _fresh_dex(mechanics_root)
     strings = [s for group in gen3_randbat_category_strings(mechanics_root, dex=dex, **options).values() for s in group]
     aliases = gen3_category_string_aliases(mechanics_root, **options)
     return checked_lookup(build_category_vocabulary(strings, oov_buckets=recipe['oov_buckets'], aliases=aliases))
@@ -576,7 +581,6 @@ def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tabl
     lineage reads the identities of a fresh build (scripts/set_source_tables.py). The structural requirement holds
     here too: every value of every variant must have its own enumerated row (``require_coverage``)."""
     from . import search_tables as ST
-    from .dex import load_showdown_dex
     from .generator_weights import generator_weights_from_payload
     from .v5_contract import source_variant_census
     if type(pin_name) is not str:
@@ -595,7 +599,7 @@ def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tabl
                                              showdown_commit=pin.showdown_commit, executed_sha256=pin.executed_sha256)
     # ``dex``: the verified mechanics checkout's dex (v5_worker.VerifiedCheckout); omitted, a fresh load of the checkout,
     # never the path-keyed cache. Every dex read below is this one object.
-    dex = load_showdown_dex(mechanics_root) if dex is None else dex
+    dex = _fresh_dex(mechanics_root) if dex is None else dex
     vocabulary = category_vocabulary(set_source_root, mechanics_root, dex=dex)
     coverage = require_coverage(source, vocabulary, dex, pin=pin.name)
     labels = label_vocabulary(source, expected_source_hash=pin.source_hash)

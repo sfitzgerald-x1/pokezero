@@ -9,6 +9,7 @@ patched into the registry (set_source.LINEAGES) only for the test.
 from dataclasses import dataclass, field, replace
 import hashlib
 import importlib.util
+import inspect
 import json
 import os
 from pathlib import Path
@@ -58,6 +59,14 @@ def _patched(record):
 
 
 # ---------------------------------------------------------------------------------------------------------- K1 content
+
+
+class ChampionRevisionTests(unittest.TestCase):
+    def test_the_literal_champion_revision_is_the_champion_contracts(self):
+        from pokezero import mechanics_revision
+        from pokezero.live_protocol_actor import ActorContract
+        self.assertEqual(mechanics_revision.champion_revision(), ActorContract.champion().showdown_revision)
+        self.assertIs(type(mechanics_revision.champion_revision()), str)
 
 class K1ContentTests(unittest.TestCase):
     def setUp(self):
@@ -596,23 +605,50 @@ class RefusedRouteTests(unittest.TestCase):
         from pokezero import v5_endpoint as ep
         record = set_source.LINEAGES[DEC]
         april = NS(label_vocabulary=NS(sha256='b' * 64))
-        cases = (('declaration', dict(set_source=DEC), {}, april, (None, None)),
-                 ('declaration commitment', dict(v5_calc_sha256='a' * 64), {}, april, (None, None)),
-                 ('runtime set source', {}, dict(set_source=dict(name=DEC, root='/unit')), april, (None, None)),
-                 ('runtime mechanics', {}, dict(mechanics_revision=REV), april, (None, None)),
-                 ('lineage labels', {}, {}, NS(label_vocabulary=NS(sha256=record.label_vocabulary_sha256)), (None, None)),
-                 ('archive set source', {}, {}, april, (DEC, None)),
-                 ('archive mechanics', {}, {}, april, (None, REV)))
-        for label, declaration, runtime, model, archive in cases:
-            with self.subTest(side=label), _registered(REV), \
-                    mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=archive[0]), \
-                    mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=archive[1]):
+        cases = (('declaration', dict(set_source=DEC), {}, april),
+                 ('declaration commitment', dict(v5_calc_sha256='a' * 64), {}, april),
+                 ('runtime set source', {}, dict(set_source=dict(name=DEC, root='/unit')), april),
+                 ('runtime mechanics', {}, dict(mechanics_revision=REV), april),
+                 ('lineage labels', {}, {}, NS(label_vocabulary=NS(sha256=record.label_vocabulary_sha256))))
+        for label, declaration, runtime, model in cases:
+            with self.subTest(side=label), _registered(REV):
                 with self.assertRaises(ValueError) as caught:
-                    ep._refuse_declared_arm(declaration, runtime, model, '/unit/a.npz')
+                    ep._refuse_declared_arm(declaration, runtime, model)
                 self.assertEqual(str(caught.exception), ep.DECLARED_REFUSED)
-        with mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=None), \
-                mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=None):
-            ep._refuse_declared_arm({}, {}, april, '/unit/a.npz')   # undeclared on every side: unchanged
+        ep._refuse_declared_arm({}, {}, april)   # undeclared on every side: unchanged
+        # The archive side reads no archive here (main's protocol reads none): a declared archive under an undeclared arm
+        # is refused by name where it is loaded (the evaluator's early comparison, then load_factory).
+        self.assertEqual(list(inspect.signature(ep._refuse_declared_arm).parameters), ['declaration', 'runtime', 'model'])
+
+
+
+class GuardStackTests(unittest.TestCase):
+    """What the engine-contract guard stacked on this change relies on: a December-declared contract on a registered
+    mechanics revision passes every ActorContract reader here, and nothing here adds a refusal to the DepthN live actor's
+    factory (its admission is the guard's; at this head it still requires the champion contract, as on main)."""
+
+    def test_a_declared_contract_on_a_registered_revision_passes_every_reader(self):
+        from pokezero.live_protocol_actor import ActorContract
+        with _registered(REV):
+            contract = ActorContract.for_set_source(DEC, mechanics_revision=REV)
+            self.assertEqual((contract.set_source, contract.mechanics_revision, contract.showdown_revision), (DEC, REV, REV))
+            contract.require_set_source_fields()
+            contract.identity()
+            contract.namespace
+            contract.encoder_masks
+            self.assertEqual(hash(contract), hash(ActorContract.for_set_source(DEC, mechanics_revision=REV)))
+            self.assertEqual(contract, ActorContract.for_set_source(DEC, mechanics_revision=REV))
+            self.assertFalse(contract == ActorContract.champion())
+            self.assertTrue(contract != ActorContract.champion())
+
+    def test_the_depthn_live_actor_factory_is_mains(self):
+        from pokezero import depthn_live_actor
+        from pokezero.live_protocol_actor import ActorContract
+        with _registered(REV):
+            raw = NS(contract=ActorContract.for_set_source(DEC, mechanics_revision=REV))
+            with self.assertRaises(ValueError) as caught:
+                depthn_live_actor.factory(None, raw_factory=raw, client=None, telemetry_path='/unit/t.jsonl', arm='RAW')
+        self.assertEqual(str(caught.exception), 'champion raw factory, matching DepthN arm/client and champion archive required')
 
 
 if __name__ == '__main__':

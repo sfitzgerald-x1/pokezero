@@ -790,8 +790,8 @@ class WebsocketFactoryTests(unittest.TestCase):
 
 
 class EndpointTests(unittest.TestCase):
-    """v5_endpoint._checked_result: the recipe's set source must be the one the arm's model was trained on, which its
-    label vocabulary names."""
+    """v5_endpoint._checked_result (persisted-result replay): declared operation is refused until part 3 of declared set
+    sources, from the recipe's side and from the model's (absent direction); undeclared results are checked as on main."""
 
     def check(self, recipe, label_sha256):
         from pokezero import v5_endpoint as endpoint
@@ -806,19 +806,20 @@ class EndpointTests(unittest.TestCase):
             checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256='a' * 64))])
         return endpoint._checked_result(row, dict(row=actual, recipe=recipe, namespace='n', invocation_id='i'), configs, protocol)
 
-    def test_a_recipe_set_source_other_than_the_models_is_refused(self):
+    def test_persisted_result_replay_refuses_declared_operation_from_either_side(self):
+        from pokezero import v5_endpoint as endpoint
         record = set_source.LINEAGES[DEC]
         declared = set_source.write_declaration({}, DEC)
-        for recipe, label, recorded, trained in ((declared, '0' * 64, DEC, 'pinned'),
-                                                 ({}, record.label_vocabulary_sha256, 'pinned', DEC)):
-            with self.subTest(recorded=recorded):
-                with self.assertRaises(ValueError) as caught:
-                    self.check(recipe, label)
-                self.assertIn(f"endpoint recipe: built on set source '{recorded}', but this consumer is built on '{trained}'",
-                              str(caught.exception))
-        for recipe, label in ((declared, record.label_vocabulary_sha256), ({}, '0' * 64)):
-            with self.assertRaisesRegex(ValueError, 'original endpoint panel/frozen actor binding differs'):
-                self.check(recipe, label)   # past the set-source check: the rest of the (synthetic) recipe differs
+        with _registered(REV):
+            for label, recipe, labels in (('a recipe declaring a set source', declared, '0' * 64),
+                                          ('a recipe declaring a mechanics revision', {'mechanics_revision': REV}, '0' * 64),
+                                          ("a model with a lineage's labels (the absent direction)", {}, record.label_vocabulary_sha256)):
+                with self.subTest(side=label):
+                    with self.assertRaises(ValueError) as caught:
+                        self.check(recipe, labels)
+                    self.assertEqual(str(caught.exception), endpoint.DECLARED_REFUSED)
+        with self.assertRaisesRegex(ValueError, 'original endpoint panel/frozen actor binding differs'):
+            self.check({}, '0' * 64)   # undeclared on both sides: past the refusal, main's checks as before
 
 
 # --------------------------------------------------------------------------------------------- mechanics revision
@@ -1185,56 +1186,6 @@ class MechanicsServingTests(unittest.TestCase):
                               self.evaluate(dict(showdown=checkout, category_vocabulary=vocabulary,
                                                  mechanics_revision=REV, **sets)))
 
-    @unittest.skipUnless(HAS_JAX and HAS_TORCH, 'requires JAX and torch')
-    def test_the_websocket_factory_refuses_an_archive_on_another_revision_before_the_runtime_is_read(self):
-        from pokezero import websocket_ladder, v5_run
-        with tempfile.TemporaryDirectory() as directory, _registered(REV):
-            root = Path(directory)
-            digest = _archive(root / 'actor.npz', set_source.write_declaration({'mechanics_revision': REV}, DEC))
-            snapshot = v5_run.Snapshot(1, 'c.pt', 'b' * 64, 'actor.npz', digest, 'e' * 64)
-            with mock.patch.dict(os.environ, {'JAX_PLATFORMS': 'cpu'}), \
-                    mock.patch('pokezero.v5_evaluation.Artifact.document', side_effect=_past('runtime read')):
-                with self.assertRaises(ValueError) as caught:
-                    websocket_ladder.load_raw_factory(root, runtime=dict(path='/unit/r.json', sha256='a' * 64),
-                                                      snapshot=snapshot, expected_archive_sha256=digest,
-                                                      expected_checkpoint_sha256='b' * 64, expected_set_source=DEC)
-            self.assertIn(f"websocket raw actor archive: built on mechanics revision {REV}, but this consumer is built on the "
-                          f"champion's", str(caught.exception))
-
-
-    @unittest.skipUnless(HAS_JAX and HAS_TORCH, 'requires JAX and torch')
-    def test_the_websocket_factory_refuses_a_mechanics_checkout_at_another_revision_both_ways(self):
-        from pokezero import websocket_ladder, v5_run
-        from pokezero.live_protocol_actor import ActorContract
-        champion = ActorContract.champion().showdown_revision
-        versions = dict(python='3', jax='j', numpy='n', torch='t', torch_cuda=None)
-        with tempfile.TemporaryDirectory() as directory, _registered(REV):
-            root = Path(directory)
-            for label, declared, commit, head in (('declared, checkout at the champion revision', REV, REV, champion),
-                                                  ('undeclared, checkout at the declared revision', None, champion, REV)):
-                digest = _archive(root / 'actor.npz', set_source.write_declaration(
-                    {} if declared is None else {'mechanics_revision': declared}, DEC))
-                snapshot = v5_run.Snapshot(1, 'c.pt', 'b' * 64, 'actor.npz', digest, 'e' * 64)
-                runtime = dict(versions=versions, precision_policy=dict(jax_matmul='highest', torch_matmul='highest'),
-                               showdown=dict(node=dict(path='/unit/node', sha256='a' * 64), root='/unit/showdown',
-                                             commit=commit, compiled_tree_sha256='t'),
-                               category_vocabulary=dict(path='/unit/v.json', sha256='b' * 64),
-                               set_source=dict(name=DEC, root='/unit/december'),
-                               **({} if declared is None else {'mechanics_revision': declared}))
-                output = lambda args, **_: head + '\n' if args[0] == 'git' else json.dumps(dict(sha256='t'))
-                with self.subTest(case=label), mock.patch.dict(os.environ, {'JAX_PLATFORMS': 'cpu'}), \
-                        mock.patch('pokezero.v5_evaluation.Artifact.document', side_effect=[runtime, _SealedDict()]), \
-                        mock.patch('pokezero.v2_foulplay_arms._versions', return_value=versions), \
-                        mock.patch('pokezero.v5_worker._record'), mock.patch('jax.config.update'), \
-                        mock.patch('torch.set_float32_matmul_precision'), mock.patch('torch.set_num_threads'), \
-                        mock.patch('subprocess.check_output', side_effect=output):
-                    with self.assertRaises(ValueError) as caught:
-                        websocket_ladder.load_raw_factory(root, runtime=dict(path='/unit/r.json', sha256='a' * 64),
-                                                          snapshot=snapshot, expected_archive_sha256=digest,
-                                                          expected_checkpoint_sha256='b' * 64, expected_set_source=DEC,
-                                                          expected_mechanics_revision=declared)
-                    self.assertIn(f'websocket raw actor: the mechanics checkout is at {head} (runtime says {commit})',
-                                  str(caught.exception))
 
 @unittest.skipUnless(HAS_JAX and HAS_TORCH, 'requires JAX and torch')
 class EvaluatorBindingTests(unittest.TestCase):
