@@ -2668,6 +2668,9 @@ def main(argv=None):
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
             w_p_source='online', process_identity=_PROCESS['identity'],
+            process_isolation=dict(isolated=_PROCESS['kind'] is not None,
+                                   shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
+                                                               or {}).items() if v)),
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
