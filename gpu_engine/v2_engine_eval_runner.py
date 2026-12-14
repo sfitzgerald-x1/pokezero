@@ -1858,6 +1858,8 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
                                  panel_start=reg['bank']['cluster_start'], panel_stop=reg['bank']['cluster_stop'])
     cells, cap, batch = _declared_schedule(rows), reg['max_requests'], reg['batches'][0]
     candidate_side, opponent_side, refusals = _smoke_sides(reg, expected)   # admitted before any cache lookup
+    # the registered plan's world and model commitments, the declared model and both sides' model digests
+    _model_commitments(plan, declaration, candidate_side, opponent_side, expected)
     expected_receipt = dict(
         batches=list(reg['batches']), world=_expected_world(expected), anchor_cases=list(reg['anchor_refusal_cases']),
         candidate=asdict(candidate_side.snapshot), opponent=None if opponent_side is None else asdict(opponent_side.snapshot))

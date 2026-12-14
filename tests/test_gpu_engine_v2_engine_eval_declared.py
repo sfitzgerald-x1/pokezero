@@ -1592,8 +1592,11 @@ class _Smoke(unittest.TestCase):
                 raise AssertionError('another dispatch path')
             return self.requests[games]
 
+        from pokezero.v5_model import V5ModelConfig
         world = NS(identity={}, metadata={}, show={})
         with mock.patch('jax.devices', return_value=[NS(platform='gpu')]), \
+                mock.patch.object(V5ModelConfig, 'from_metadata',
+                                  side_effect=lambda meta: NS(metadata=lambda: dict(MODEL_META))), \
                 mock.patch.object(deferred, 'read_owned_milestone', side_effect=milestone), \
                 mock.patch.object(runner, '_declared_prepare', return_value=world), \
                 mock.patch.object(runner, '_declared_actor',
@@ -1648,6 +1651,16 @@ class SmokeEndToEndTests(_Smoke):
         blob, sha = self.registration('B', candidate=swapped_candidate, opponent=swapped_opponent)
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not an earlier committed milestone'):
             self.evaluate(blob, sha)
+
+    def test_a_smoke_applies_the_registered_plans_model_commitments(self):
+        _, plan_bank, _ = _bank(builder=TEAM_BUILDER)
+        self.plan_bytes = _plan_bytes(bank_e=plan_bank, model_bindings=_bindings(model_sha256='0' * 64))
+        self.plan_sha = hashlib.sha256(self.plan_bytes).hexdigest()
+        for part in ('A', 'B'):
+            with self.subTest(part=part):
+                blob, sha = self.registration(part, output_root=str(self.dir / f'model-{part}'))
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'model_bindings.model_sha256'):
+                    self.evaluate(blob, sha)
 
     def test_a_smoke_read_back_checks_every_identity_field(self):
         from dataclasses import asdict
