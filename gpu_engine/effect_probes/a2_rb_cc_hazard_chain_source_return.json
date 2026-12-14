@@ -447,5 +447,111 @@
  ],
  "a2_semantic_keys": [
   "A1_CUTECHARM_SOURCE"
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "MOVE_COST_MUSTPRESSURE",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "surf"
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 7,
+   "side": 0,
+   "physical": 2,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 7,
+   "side": 1,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 8,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "REENTRY",
+   "context": "plain",
+   "firing_step": 8,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "REENTRY",
+   "context": "plain",
+   "firing_step": 9,
+   "side": 0,
+   "physical": 1,
+   "move": null
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 10,
+   "side": 0,
+   "physical": 1,
+   "move": "softboiled"
+  }
  ]
 }

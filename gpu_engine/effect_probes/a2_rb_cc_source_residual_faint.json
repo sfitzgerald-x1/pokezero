@@ -420,5 +420,95 @@
  ],
  "a2_semantic_keys": [
   "A1_CUTECHARM_SOURCE"
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "toxic"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "toxic"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "toxic"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "toxic"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "toxic"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck"
+  },
+  {
+   "branch": "MOVE_COST_MUSTPRESSURE",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 1,
+   "physical": 0,
+   "move": "spikes"
+  },
+  {
+   "branch": "INTERRUPT_RESIDUAL_POISON",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "FORCE_SWITCH",
+   "context": "-",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "WAIT",
+   "context": "-",
+   "firing_step": 5,
+   "side": 1,
+   "physical": 0,
+   "move": null
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 7,
+   "side": 0,
+   "physical": 3,
+   "move": "surf"
+  }
  ]
 }
