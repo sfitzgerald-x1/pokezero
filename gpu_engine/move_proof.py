@@ -2119,6 +2119,21 @@ _NEG_CONTROL_KEYS = frozenset({'id', 'kind', 'encountered', 'outcomes'})
 _STORED_CONTRACT_EXTRA_KEYS = frozenset({'encountered', 'outcomes'})
 
 
+_SECONDARY_KEYS = frozenset({'chance', 'status', 'volatileStatus', 'boosts', 'self'})
+_SECONDARY_SELF_KEYS = frozenset({'boosts', 'volatileStatus'})
+
+
+def _check_boosts_map(b, label):
+    if b is None:
+        return None
+    if type(b) is not dict:
+        raise ValueError(f'{label}: expected None or exact dict, got {type(b).__name__}')
+    for bk, bv in b.items():
+        if type(bk) is not str or not bk.strip() or type(bv) is not int:
+            raise ValueError(f'{label}: must map non-empty exact str to exact int')
+    return b
+
+
 def _check_move(move, label='move'):
     if type(move) is not dict:
         raise ValueError(f'{label}: expected exact dict, got {type(move).__name__}')
@@ -2137,6 +2152,31 @@ def _check_move(move, label='move'):
     ohko = move.get('ohko', False)
     if type(ohko) is not bool:
         raise ValueError(f'{label}.ohko must be exact bool')
+    if move.get('status') is not None and type(move['status']) is not str:
+        raise ValueError(f'{label}.status must be None or exact str')
+    if move.get('volatileStatus') is not None and type(move['volatileStatus']) is not str:
+        raise ValueError(f'{label}.volatileStatus must be None or exact str')
+    _check_boosts_map(move.get('boosts'), f'{label}.boosts')
+    secs = move.get('secondaries')
+    if secs is not None:
+        if not mc._is_exact_type(secs, list, tuple):
+            raise ValueError(f'{label}.secondaries must be exact list or tuple')
+        for i, s in enumerate(secs):
+            _check_exact_keys(s, _SECONDARY_KEYS, f'{label}.secondaries[{i}]')
+            if type(s['chance']) is not int:
+                raise ValueError(f'{label}.secondaries[{i}].chance must be exact int')
+            if s['status'] is not None and type(s['status']) is not str:
+                raise ValueError(f'{label}.secondaries[{i}].status must be None or exact str')
+            if s['volatileStatus'] is not None and type(s['volatileStatus']) is not str:
+                raise ValueError(f'{label}.secondaries[{i}].volatileStatus must be None or exact str')
+            _check_boosts_map(s['boosts'], f'{label}.secondaries[{i}].boosts')
+            s_self = s['self']
+            if s_self is not None:
+                if type(s_self) is not dict or any(type(k) is not str for k in s_self) or not set(s_self) <= _SECONDARY_SELF_KEYS:
+                    raise ValueError(f'{label}.secondaries[{i}].self malformed')
+                _check_boosts_map(s_self.get('boosts'), f'{label}.secondaries[{i}].self.boosts')
+                if s_self.get('volatileStatus') is not None and type(s_self['volatileStatus']) is not str:
+                    raise ValueError(f'{label}.secondaries[{i}].self.volatileStatus must be None or exact str')
     fns = move.get('fns')
     if fns is not None:
         if type(fns) is not dict:
@@ -2369,10 +2409,285 @@ def lane_details(results):
 
 _MOVE_DATA_KEYS = frozenset({'type', 'category', 'base_power', 'accuracy', 'target', 'secondaries', 'status',
                                'volatile', 'boosts', 'damage', 'ohko', 'fns'})
+_MINIMUM_ENTRY_KEYS = frozenset({'value', 'basis'})
+_SELF_TEST_KEYS = frozenset({'entry', 'leaf', 'leaves', 'detected', 'attributed', 'result', 'blocking', 'exempt', 'detail'})
+_COVERAGE_KEYS = frozenset({'basis', 'uses', 'hits', 'misses', 'crits', 'applied', 'eligible_applied',
+                            'eligible_not_applied', 'unmet_precondition'})
+_COMPARED_KEYS = frozenset({'scenarios', 'battles', 'requests_compared'})
+_STORED_SCENARIO_KEYS = frozenset({'name', 'lanes', 'max_steps', 'requests_compared', 'uses', 'status_counts',
+                                   'device', 'cases'})
+_REQUIREMENT_KEYS = frozenset({'name', 'met', 'detail'})
+_VERDICT_KEYS = frozenset({'state', 'public'})
+_REASONS_KEYS = frozenset({'state', 'public'})
+_DEFINING_STATE_KEYS = frozenset({'state', 'compared'})
+_DEFERRED_ENTRY_KEYS = frozenset({'lanes', 'description'})
+_VALID_STATES = frozenset({'PROVEN', 'THIN', 'HARNESS_GAP', 'FAILED'})
 
 
-def _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations, provenance, cases, *,
-                  pol, diagnostic):
+def _exact_json_equal(got, expected, label):
+    """Rule 2b: validate exact nested container types, exact keys, and exact primitive types (bool != int, float != int,
+    UserString != str) BEFORE any value equality."""
+    if type(got) is not type(expected):
+        raise ValueError(f'{label}: expected exact {type(expected).__name__}, got {type(got).__name__}')
+    if type(expected) is dict:
+        if len(got) != len(expected) or any(type(k) is not str for k in got) or set(got.keys()) != set(expected.keys()):
+            raise ValueError(f'{label}: keys mismatch: got {sorted(map(str, got))}, expected {sorted(expected)}')
+        for k in expected:
+            _exact_json_equal(got[k], expected[k], f'{label}.{k}')
+        return True
+    if type(expected) is list:
+        if len(got) != len(expected):
+            raise ValueError(f'{label}: expected list of length {len(expected)}, got {len(got)}')
+        for i in range(len(expected)):
+            _exact_json_equal(got[i], expected[i], f'{label}[{i}]')
+        return True
+    if not mc._is_exact_type(expected, str, int, bool, type(None)):
+        raise ValueError(f'{label}: unsupported expected primitive type {type(expected).__name__}')
+    if got != expected:
+        raise ValueError(f'{label}: value mismatch: got {got!r}, expected {expected!r}')
+    return True
+
+
+def _check_json_value(v, label):
+    """Validate arbitrary decoded JSON detail values for exact primitive/container types (no bool-for-int in known int
+    fields, no subclasses, no floats where ints belong)."""
+    if v is None or mc._is_exact_type(v, str, int, bool):
+        return v
+    if type(v) is list:
+        for i, item in enumerate(v):
+            _check_json_value(item, f'{label}[{i}]')
+        return v
+    if type(v) is dict:
+        for k, val in v.items():
+            if type(k) is not str:
+                raise ValueError(f'{label}: keys must be exact str, got {type(k).__name__}')
+            _check_json_value(val, f'{label}.{k}')
+        return v
+    raise ValueError(f'{label}: disallowed type {type(v).__name__}')
+
+
+def _check_int_map(obj, label, *, non_negative=True):
+    if type(obj) is not dict:
+        raise ValueError(f'{label}: expected exact dict, got {type(obj).__name__}')
+    for k, v in obj.items():
+        if type(k) is not str or type(v) is not int or (non_negative and v < 0):
+            raise ValueError(f'{label}: must map exact str to {"non-negative " if non_negative else ""}exact int')
+    return obj
+
+
+def _check_stored_minimums(mins, expected_mins, label='record.minimums'):
+    """Rule 2b: validate exact nested keys and exact primitive types (int value, str basis) BEFORE equality."""
+    if type(mins) is not dict:
+        raise ValueError(f'{label}: expected exact dict, got {type(mins).__name__}')
+    if len(mins) != len(expected_mins) or any(type(k) is not str for k in mins) or set(mins.keys()) != set(expected_mins.keys()):
+        raise ValueError(f'{label}: keys do not match registered policy')
+    for k, exp in expected_mins.items():
+        entry = mins[k]
+        if (type(entry) is not dict or len(entry) != len(_MINIMUM_ENTRY_KEYS)
+                or any(type(ek) is not str for ek in entry) or set(entry.keys()) != _MINIMUM_ENTRY_KEYS):
+            raise ValueError(f'{label}.{k}: expected exact keys {sorted(_MINIMUM_ENTRY_KEYS)}')
+        if type(entry['value']) is not int:
+            raise ValueError(f'{label}.{k}.value must be exact int, got {type(entry["value"]).__name__}')
+        if type(entry['basis']) is not str:
+            raise ValueError(f'{label}.{k}.basis must be exact str, got {type(entry["basis"]).__name__}')
+    _exact_json_equal(mins, expected_mins, label)
+    return mins
+
+
+def _check_stored_handler_gaps(gaps, expected_gaps, label='record.handler_gaps'):
+    """Rule 2b: validate exact list of exact str BEFORE equality."""
+    if type(gaps) is not list or any(type(g) is not str for g in gaps):
+        raise ValueError(f'{label}: must be exact list of exact str')
+    _exact_json_equal(gaps, expected_gaps, label)
+    return gaps
+
+
+def _check_self_test_policy(pol, move, contract_specs, mutations, *, label='self_test', stored=False):
+    """Single source of truth authenticating self_test / mutations entries (exact keys, exact primitive types, exact
+    mutation_class, and policy-derived blocking & exempt) on both construction and read."""
+    if stored:
+        if type(mutations) is not list:
+            raise ValueError(f'{label} must be exact list')
+    elif not mc._is_exact_type(mutations, list, tuple):
+        raise ValueError(f'{label} must be exact list or tuple')
+    mid = move['id']
+    for i, x in enumerate(mutations):
+        if type(x) is not dict or any(type(k) is not str for k in x):
+            raise ValueError(f'{label}[{i}] must be exact dict with exact str keys')
+        if stored:
+            if len(x) != len(_SELF_TEST_KEYS) or set(x.keys()) != _SELF_TEST_KEYS:
+                raise ValueError(f'{label}[{i}]: expected exact keys {sorted(_SELF_TEST_KEYS)}')
+        if type(x.get('entry')) is not str or not x['entry'].strip():
+            raise ValueError(f'{label}[{i}].entry must be non-empty exact str')
+        leaf = x.get('leaf')
+        if leaf is not None and (type(leaf) is not str or not leaf.strip()):
+            raise ValueError(f'{label}[{i}].leaf must be None or non-empty exact str')
+        if 'blocking' not in x or type(x['blocking']) is not bool:
+            raise ValueError(f'{label}[{i}].blocking must be exact bool')
+        exempt = x.get('exempt')
+        if exempt is not None and type(exempt) is not str:
+            raise ValueError(f'{label}[{i}].exempt must be None or exact str')
+        if 'detected' not in x or not (x['detected'] is None or mc._is_exact_type(x['detected'], bool, str)):
+            raise ValueError(f'{label}[{i}].detected must be None, exact bool, or exact str')
+        attr = x.get('attributed')
+        if attr is not None and type(attr) is not bool:
+            raise ValueError(f'{label}[{i}].attributed must be None or exact bool')
+        want_cls = mc.mutation_class(x)
+        if stored:
+            if type(x['leaves']) is not list or any(type(lv) is not str for lv in x['leaves']):
+                raise ValueError(f'{label}[{i}].leaves must be exact list of exact str')
+            want_leaves = [] if leaf is None else [leaf]
+            _exact_json_equal(x['leaves'], want_leaves, f'{label}[{i}].leaves')
+            if type(x['result']) is not str or x['result'] not in mc.MUTATION_CLASSES or x['result'] != want_cls:
+                raise ValueError(f'{label}[{i}].result {x.get("result")!r} does not match derived class {want_cls!r}')
+            _check_json_value(x['detail'], f'{label}[{i}].detail')
+        else:
+            if 'leaves_named' in x:
+                if type(x['leaves_named']) is not list or any(type(lv) is not str for lv in x['leaves_named']):
+                    raise ValueError(f'{label}[{i}].leaves_named must be exact list of exact str')
+            if 'class' in x and (type(x['class']) is not str or x['class'] != want_cls):
+                raise ValueError(f'{label}[{i}].class does not match derived class {want_cls!r}')
+            if 'result' in x and (type(x['result']) is not str or x['result'] != want_cls):
+                raise ValueError(f'{label}[{i}].result does not match derived class {want_cls!r}')
+    selected_rows = _effective_row_exclusions(pol, move, contract_specs)
+    exempt_map = {(ex.entry, ex.leaf): ex.reason for ex in pol.exemptions if ex.move == mid}
+    for i, x in enumerate(mutations):
+        eid, leaf = x['entry'], x.get('leaf')
+        if eid.startswith('row '):
+            sel = selected_rows.get(eid[4:])
+            want_exempt = None if sel is None else f'{sel.when}: {sel.reason}'
+            want_blocking = sel is None
+        elif leaf is None:
+            want_exempt = None
+            want_blocking = False
+        else:
+            leaf_path = leaf.split('[')[0]
+            direct = exempt_map.get((eid, leaf)) or exempt_map.get((eid, '*'))
+            if direct is not None:
+                want_exempt = direct
+            else:
+                lx = _leaf_exclusion_of(pol, eid, leaf_path)
+                if lx is None:
+                    want_exempt = None
+                else:
+                    has_backing = any(
+                        u['entry'] == eid and u.get('leaf') is not None
+                        and u['leaf'].startswith(lx.requires_blocking_leaf + '[')
+                        and (exempt_map.get((u['entry'], u['leaf'])) or exempt_map.get((u['entry'], '*'))) is None
+                        for u in mutations
+                    )
+                    want_exempt = _format_leaf_exclusion(lx) if has_backing else None
+            want_blocking = want_exempt is None
+        if x.get('exempt') is None:
+            exempt_ok = want_exempt is None
+        else:
+            exempt_ok = (type(want_exempt) is str and type(x['exempt']) is str and x['exempt'] == want_exempt)
+        if not exempt_ok or x['blocking'] is not want_blocking:
+            raise ValueError(f'{label}[{i}] ({eid} {leaf}) does not match policy for {mid}')
+    return mutations
+
+
+def _check_scenario_results(scenarios, label='scenarios'):
+    if not mc._is_exact_type(scenarios, list, tuple):
+        raise ValueError(f'{label}: expected exact list or tuple, got {type(scenarios).__name__}')
+    for i, sc in enumerate(scenarios):
+        if type(sc) is not dict or any(type(k) is not str for k in sc):
+            raise ValueError(f'{label}[{i}] must be exact dict with exact str keys')
+        if type(sc.get('name')) is not str or not sc['name'].strip():
+            raise ValueError(f'{label}[{i}].name must be non-empty exact str')
+        for ik in ('lanes', 'steps', 'requests_compared', 'uses'):
+            if ik not in sc or type(sc[ik]) is not int or sc[ik] < 0:
+                raise ValueError(f'{label}[{i}].{ik} must be non-negative exact int')
+        _check_int_map(sc.get('status_counts'), f'{label}[{i}].status_counts')
+        _check_int_map(sc.get('unmapped_volatiles'), f'{label}[{i}].unmapped_volatiles')
+        sc_cov = sc.get('coverage')
+        if type(sc_cov) is not dict or 'uses' not in sc_cov or type(sc_cov['uses']) is not int or sc_cov['uses'] < 0:
+            raise ValueError(f'{label}[{i}].coverage.uses must be non-negative exact int')
+        sc_cases = sc.get('cases')
+        if type(sc_cases) is not list:
+            raise ValueError(f'{label}[{i}].cases must be exact list')
+        for j, c in enumerate(sc_cases):
+            if type(c) is not dict or type(c.get('label')) is not str:
+                raise ValueError(f'{label}[{i}].cases[{j}].label must be exact str')
+    return scenarios
+
+
+def _check_threshold_cases(cases, label='cases'):
+    if not mc._is_exact_type(cases, list, tuple):
+        raise ValueError(f'{label}: expected exact list or tuple, got {type(cases).__name__}')
+    for i, c in enumerate(cases):
+        if type(c) is not dict or any(type(k) is not str for k in c):
+            raise ValueError(f'{label}[{i}] must be exact dict with exact str keys')
+        for sk in ('label', 'field', 'expect'):
+            if type(c.get(sk)) is not str or not c[sk].strip():
+                raise ValueError(f'{label}[{i}].{sk} must be non-empty exact str')
+        if 'value' not in c or type(c['value']) is not int:
+            raise ValueError(f'{label}[{i}].value must be exact int')
+        if 'effect' in c and (type(c['effect']) is not str or not c['effect'].strip()):
+            raise ValueError(f'{label}[{i}].effect must be non-empty exact str')
+    return cases
+
+
+def _derive_outcome(move, contract, scenarios, cov, mutations, cases, *, policy, controls=(), boundaries=(),
+                    no_self_test=False):
+    """Centralized derivation of policy-dependent effective policy, handler gaps, requirements, state verdict, and
+    state reasons from validated evidence and an authenticated policy (Rule 8d). Neither the registered constructor nor
+    the registered verdict evaluator accepts pre-derived requirements, verdicts, or policy exemptions from callers."""
+    check_policy(policy)
+    m = _check_move(move, 'move')
+    _check_contract_entries(contract, 'contract')
+    _check_scenario_results(scenarios, 'scenarios')
+    _check_threshold_cases(cases, 'cases')
+    if type(no_self_test) is not bool:
+        raise ValueError(f'no_self_test must be exact bool, got {type(no_self_test).__name__}')
+    if not mc._is_exact_type(controls, list, tuple) or any(type(c) is not str or '+' not in c for c in controls):
+        raise ValueError('controls must be exact list/tuple of exact str containing "+"')
+    if not mc._is_exact_type(boundaries, list, tuple):
+        raise ValueError('boundaries must be exact list or tuple')
+    for i, b in enumerate(boundaries):
+        if type(b) is not tuple or len(b) != 3 or type(b[0]) is not str or not b[0].startswith('boundary ') or type(b[2]) is not str:
+            raise ValueError(f'boundaries[{i}] must be exact 3-tuple (boundary name str, met, detail str)')
+    specs = [_contract_spec(e) for e in contract]
+    _check_self_test_policy(policy, m, specs, mutations, label='mutations', stored=False)
+    eff = _effective_policy(policy, m, specs)
+    gaps, requires = mc._handler_gaps(m, eff['handled'])
+    reqs = mc._requirements(
+        m, specs, cov, scenario_uses(scenarios), cases=cases, mutations=mutations, controls=controls,
+        exemptions=eff['exemptions'], requires=requires, conditional=eff['conditional_exemptions'],
+        boundaries=boundaries,
+    )
+    lane_counts = sum((Counter(s['status_counts']) for s in scenarios), Counter())
+    unmapped = sum((Counter(s['unmapped_volatiles']) for s in scenarios), Counter())
+    defining = mc.defining_state(m)
+    state, state_reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps,
+                                            lane_details=lane_details(scenarios))
+    if state == 'PROVEN' and no_self_test:
+        state, state_reasons = 'THIN', ['self-test not run']
+    return eff, gaps, reqs, state, state_reasons
+
+
+def derive_verdict(move, contract, scenarios, cov, mutations, cases, *, controls=(), boundaries=(), no_self_test=False):
+    """Derive (requirements, state, state_reasons) under the committed registered policy exclusively (Rule 8d: zero
+    caller-supplied policy, exemptions, conditional exemptions, requires, or conclusions)."""
+    _, _, reqs, state, state_reasons = _derive_outcome(
+        move, contract, scenarios, cov, mutations, cases, policy=load_policy(),
+        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
+    )
+    return reqs, state, state_reasons
+
+
+def diagnostic_derive_verdict(move, contract, scenarios, cov, mutations, cases, *, policy, controls=(), boundaries=(),
+                              no_self_test=False):
+    """DIAGNOSTIC: derive (requirements, state, state_reasons) under an explicit validated alternative policy."""
+    _, _, reqs, state, state_reasons = _derive_outcome(
+        move, contract, scenarios, cov, mutations, cases, policy=policy,
+        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
+    )
+    return reqs, state, state_reasons
+
+
+def _build_record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, controls=(), boundaries=(),
+                  no_self_test=False, pol, diagnostic):
     check_policy(pol)
     if type(move) is not str or not move.strip():
         raise ValueError(f'move must be a non-empty exact str, got {move!r}')
@@ -2381,16 +2696,11 @@ def _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reas
     m = _check_move(facts['moves'][move], f'facts.moves[{move!r}]')
     if m['id'] != move:
         raise ValueError(f'move id {m["id"]!r} does not match requested {move!r}')
-    _check_contract_entries(contract, 'record.contract')
+    eff, gaps, reqs, state, state_reasons = _derive_outcome(
+        m, contract, scenarios, cov, mutations, cases, policy=pol,
+        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
+    )
     unmapped = sum((Counter(s['unmapped_volatiles']) for s in scenarios), Counter())
-    details = lane_details(scenarios)
-    enriched_reasons = []
-    for reason in state_reasons:
-        bare = re.fullmatch(r'([A-Z_]+): (\d+) lanes', reason)
-        if bare and bare.group(1) in details:
-            enriched_reasons.append(f'{reason} ({details[bare.group(1)]})')
-        else:
-            enriched_reasons.append(reason)
     specs = [_contract_spec(e) for e in contract]
     entries = []
     for spec in specs:
@@ -2399,10 +2709,9 @@ def _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reas
                     outcomes={k: int(v) for k, v in sorted(got.items()) if k != 'encountered'})
         entries.append(item)
     for eid, got in sorted(cov['entries'].items()):
-        if '+' in eid:entries.append(dict(id=eid, kind='negative-control', encountered=int(got['encountered']),
-                                          outcomes={k: int(v) for k, v in sorted(got.items()) if k != 'encountered'}))
-    eff = _effective_policy(pol, m, specs)
-    gaps, _ = mc.handler_gaps(m, eff['handled'])
+        if '+' in eid or eid.endswith((mc.SAME_TYPE, mc.UNKNOWN_ENCOUNTER)):
+            entries.append(dict(id=eid, kind='negative-control', encountered=int(got['encountered']),
+                                outcomes={k: int(v) for k, v in sorted(got.items()) if k != 'encountered'}))
     fns_clean = {k: list(v) for k, v in sorted((m.get('fns') or {}).items())}
     out = dict(schema=DIAGNOSTIC_RECORD_SCHEMA if diagnostic else RECORD_SCHEMA,
         harness_version=HARNESS_VERSION, move=move, name=m['name'],
@@ -2410,7 +2719,7 @@ def _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reas
         registry_eligible=False,
         policy_digest=digest(eff),
         contract_digest=digest(specs),
-        reasons=dict(state=enriched_reasons, public='not certified by this harness; a --device run is diagnostic only'),
+        reasons=dict(state=state_reasons, public='not certified by this harness; a --device run is diagnostic only'),
         backend=dict(state=provenance['backend'] + ' (transition.step_with_chance)',
                      public='not run' if provenance['device_leg'] == 'not run' else 'diagnostic only: ' + provenance['device_leg']),
         move_data=dict(type=m['type'], category=m['category'], base_power=m['basePower'], accuracy=m['accuracy'],
@@ -2424,9 +2733,11 @@ def _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reas
         thresholds=[dict(c, note=None) for c in cases] + [
             dict(label=f'{e["id"]} at 100%', note='a 100% effect has no not-applied side') for e in mc.effects(m)
             if e['chance'] >= 100 and e['kind'] != 'weather'],
-        self_test=[dict(entry=x['entry'], leaf=x.get('leaf'), leaves=x['leaves_named'], detected=x['detected'],
+        self_test=[dict(entry=x['entry'], leaf=x.get('leaf'),
+                        leaves=list(x['leaves_named']) if 'leaves_named' in x else ([] if x.get('leaf') is None else [x['leaf']]),
+                        detected=x['detected'],
                         attributed=x.get('attributed'), result=x.get('class') or mc.mutation_class(x),
-                        blocking=x.get('blocking', True), exempt=x.get('exempt'), detail=x.get('detail')) for x in mutations],
+                        blocking=x['blocking'], exempt=x.get('exempt'), detail=x.get('detail')) for x in mutations],
         coverage=dict(basis='lanes compared exactly to their end only (documented-class, unresolved and failed lanes '
                             'contribute nothing)',
                       uses=cov['uses'], hits=cov['hits'], misses=cov['misses'], crits=cov['crits'],
@@ -2454,20 +2765,282 @@ def _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reas
     return out
 
 
-def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations, provenance, cases):
-    """Build and authenticate a registered move-proof record using the committed registered policy exclusively."""
-    out = _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations,
-                        provenance, cases, pol=load_policy(), diagnostic=False)
+def record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, controls=(), boundaries=(),
+           no_self_test=False):
+    """Build and authenticate a registered move-proof record using the committed registered policy exclusively.
+    Rule 8d: derives policy-dependent requirements, handler gaps, state verdict, and state reasons internally;
+    never accepts caller-supplied conclusions."""
+    out = _build_record(move, facts, contract, scenarios, cov, mutations, provenance, cases,
+                        controls=controls, boundaries=boundaries, no_self_test=no_self_test,
+                        pol=load_policy(), diagnostic=False)
     return verify_record(out)
 
 
-def diagnostic_record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations, provenance,
-                      cases, *, policy):
+def diagnostic_record(move, facts, contract, scenarios, cov, mutations, provenance, cases, *, policy, controls=(),
+                      boundaries=(), no_self_test=False):
     """DIAGNOSTIC: build a diagnostic record under an alternative policy. Marked diagnostic=True with
     DIAGNOSTIC_RECORD_SCHEMA and refused by write_record, verify_record, and load_record."""
     check_policy(policy)
-    return _build_record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, public, mutations,
-                         provenance, cases, pol=policy, diagnostic=True)
+    return _build_record(move, facts, contract, scenarios, cov, mutations, provenance, cases,
+                         controls=controls, boundaries=boundaries, no_self_test=no_self_test,
+                         pol=policy, diagnostic=True)
+
+
+def _verify_derived_obligations_and_verdict(rec, pol, move_from_rec, expected_policy, expected_gaps):
+    """Rule 8d + Rule 2b: validate stored evidence structures by exact keys & primitive types, re-derive the complete
+    required policy-dependent obligation inventory (including static exemptions, conditional same_current_type
+    exemptions, blocking/errored self-test rows, and handler requirements), and enforce the verdict it implies."""
+    mid = rec['move']
+    mins = mc.check_minimums(mc.MINIMUMS)
+    # 1. Validate coverage (exact keys and exact non-negative ints — no bool/float)
+    cov = rec.get('coverage')
+    _check_exact_keys(cov, _COVERAGE_KEYS, 'record.coverage')
+    if type(cov['basis']) is not str:
+        raise ValueError('record.coverage.basis must be exact str')
+    for ik in ('uses', 'hits', 'misses', 'crits'):
+        if type(cov[ik]) is not int or cov[ik] < 0:
+            raise ValueError(f'record.coverage.{ik} must be non-negative exact int')
+    for mk in ('applied', 'eligible_applied', 'eligible_not_applied', 'unmet_precondition'):
+        _check_int_map(cov[mk], f'record.coverage.{mk}')
+    # 2. Validate compared scenarios and aggregate counts
+    comp = rec.get('compared')
+    _check_exact_keys(comp, _COMPARED_KEYS, 'record.compared')
+    if type(comp['battles']) is not int or comp['battles'] < 0:
+        raise ValueError('record.compared.battles must be non-negative exact int')
+    if type(comp['requests_compared']) is not int or comp['requests_compared'] < 0:
+        raise ValueError('record.compared.requests_compared must be non-negative exact int')
+    scs = comp['scenarios']
+    if type(scs) is not list:
+        raise ValueError('record.compared.scenarios must be exact list')
+    lane_counts = Counter()
+    total_lanes, total_reqs = 0, 0
+    scenario_names = []
+    scenario_uses_all = {}
+    for i, s in enumerate(scs):
+        _check_exact_keys(s, _STORED_SCENARIO_KEYS, f'record.compared.scenarios[{i}]')
+        if type(s['name']) is not str or not s['name'].strip():
+            raise ValueError(f'record.compared.scenarios[{i}].name must be non-empty exact str')
+        for ik in ('lanes', 'max_steps', 'requests_compared', 'uses'):
+            if type(s[ik]) is not int or s[ik] < 0:
+                raise ValueError(f'record.compared.scenarios[{i}].{ik} must be non-negative exact int')
+        _check_int_map(s['status_counts'], f'record.compared.scenarios[{i}].status_counts')
+        if s['device'] is not None:
+            _check_json_value(s['device'], f'record.compared.scenarios[{i}].device')
+        if type(s['cases']) is not list or any(type(c) is not str for c in s['cases']):
+            raise ValueError(f'record.compared.scenarios[{i}].cases must be exact list of exact str')
+        lane_counts.update(s['status_counts'])
+        total_lanes += s['lanes']
+        total_reqs += s['requests_compared']
+        scenario_names.append(s['name'])
+        scenario_uses_all[s['name']] = s['uses']
+    if comp['battles'] != total_lanes or comp['requests_compared'] != total_reqs:
+        raise ValueError('record.compared totals do not match scenario sums')
+    # 3. Validate unmapped_volatiles, deferred_classes, comparison.defining_state, thresholds
+    unmapped = _check_int_map(rec.get('unmapped_volatiles'), 'record.unmapped_volatiles')
+    expected_deferred = {k[len('DEFERRED:'):]: dict(lanes=v, description=DEFERRED_CLASSES.get(k[len('DEFERRED:'):]))
+                         for k, v in lane_counts.items() if k.startswith('DEFERRED:')}
+    if 'deferred_classes' in rec:
+        _exact_json_equal(rec['deferred_classes'], expected_deferred, 'record.deferred_classes')
+    cmp_sec = rec.get('comparison')
+    if type(cmp_sec) is not dict or type(cmp_sec.get('defining_state')) is not list:
+        raise ValueError('record.comparison.defining_state must be exact list')
+    stored_defining = []
+    for i, d in enumerate(cmp_sec['defining_state']):
+        _check_exact_keys(d, _DEFINING_STATE_KEYS, f'record.comparison.defining_state[{i}]')
+        if type(d['state']) is not str or type(d['compared']) is not bool:
+            raise ValueError(f'record.comparison.defining_state[{i}] malformed')
+        stored_defining.append((d['state'], d['compared']))
+    for ds_name, ds_ok in mc.defining_state(move_from_rec):
+        if (ds_name, ds_ok) not in stored_defining:
+            raise ValueError(f'record.comparison.defining_state missing required {(ds_name, ds_ok)!r}')
+    thresholds = rec.get('thresholds')
+    if type(thresholds) is not list:
+        raise ValueError('record.thresholds must be exact list')
+    expected_threshold_reqs = set()
+    for i, t in enumerate(thresholds):
+        if type(t) is not dict or any(type(k) is not str for k in t):
+            raise ValueError(f'record.thresholds[{i}] must be exact dict with exact str keys')
+        if t.get('note') is None:
+            for sk in ('label', 'field', 'expect'):
+                if type(t.get(sk)) is not str or not t[sk].strip():
+                    raise ValueError(f'record.thresholds[{i}].{sk} must be non-empty exact str')
+            if 'value' not in t or type(t['value']) is not int:
+                raise ValueError(f'record.thresholds[{i}].value must be exact int')
+            if 'effect' in t and (type(t['effect']) is not str or not t['effect'].strip()):
+                raise ValueError(f'record.thresholds[{i}].effect must be non-empty exact str')
+            expected_threshold_reqs.add(f'threshold {t["label"]} ({t["expect"]})')
+        else:
+            if type(t.get('label')) is not str or type(t['note']) is not str:
+                raise ValueError(f'record.thresholds[{i}] note entry malformed')
+    # 4. Validate requirements list (exact keys, exact primitive types, no duplicates)
+    raw_reqs = rec.get('requirements')
+    if type(raw_reqs) is not list:
+        raise ValueError('record.requirements must be exact list')
+    req_by_name = {}
+    reqs_tuples = []
+    for i, r in enumerate(raw_reqs):
+        _check_exact_keys(r, _REQUIREMENT_KEYS, f'record.requirements[{i}]')
+        if type(r['name']) is not str or not r['name'].strip() or type(r['met']) is not bool or type(r['detail']) is not str:
+            raise ValueError(f'record.requirements[{i}] malformed')
+        if r['name'] in req_by_name:
+            raise ValueError(f'record.requirements[{i}]: duplicate requirement {r["name"]!r}')
+        req_by_name[r['name']] = r
+        reqs_tuples.append((r['name'], r['met'], r['detail']))
+    # 5. Enforce complete required obligation inventory from registered policy + stored evidence
+    def _require_met(name, want_met):
+        if name not in req_by_name:
+            raise ValueError(f'record.requirements missing required obligation {name!r} for {mid}')
+        if req_by_name[name]['met'] is not want_met:
+            raise ValueError(f'record.requirements[{name!r}].met is {req_by_name[name]["met"]!r}, expected {want_met!r} for {mid}')
+    _require_met('uses', cov['uses'] >= mins['uses'].value)
+    expected_exec_reqs = {f'executed in {sn}' for sn in scenario_names}
+    got_exec_reqs = {n for n in req_by_name if n.startswith('executed in ')}
+    if got_exec_reqs != expected_exec_reqs:
+        raise ValueError(f'record.requirements scenario execution inventory mismatch for {mid}')
+    for sn in scenario_names:
+        if scenario_uses_all[sn] == 0 and req_by_name[f'executed in {sn}']['met'] is not False:
+            raise ValueError(f'record.requirements[executed in {sn}] cannot be met with 0 uses')
+    want_hits = mc.foe_targeting(move_from_rec) or move_from_rec['target'] != 'self'
+    if want_hits:
+        _require_met('hits', cov['hits'] >= mins['hits'].value)
+    elif 'hits' in req_by_name:
+        raise ValueError(f'record.requirements has unexpected hits requirement for self move {mid}')
+    for e in mc.effects(move_from_rec):
+        _require_met(f'applied {e["id"]}', cov['applied'].get(e['id'], 0) >= mins['applied'].value)
+        if e['chance'] < 100:
+            _require_met(f'eligible non-application {e["id"]}',
+                         cov['eligible_not_applied'].get(e['id'], 0) >= mins['eligible_not_applied'].value)
+    for rname, r in req_by_name.items():
+        if rname.startswith('applied '):
+            eid = rname[len('applied '):]
+            if r['met'] is not (cov['applied'].get(eid, 0) >= mins['applied'].value):
+                raise ValueError(f'record.requirements[{rname!r}].met contradicts coverage.applied for {mid}')
+        elif rname.startswith('eligible non-application '):
+            eid = rname[len('eligible non-application '):]
+            if r['met'] is not (cov['eligible_not_applied'].get(eid, 0) >= mins['eligible_not_applied'].value):
+                raise ValueError(f'record.requirements[{rname!r}].met contradicts coverage.eligible_not_applied for {mid}')
+    got_threshold_reqs = {n for n in req_by_name if n.startswith('threshold ')}
+    if got_threshold_reqs != expected_threshold_reqs:
+        raise ValueError(f'record.requirements threshold inventory mismatch for {mid}')
+    # Contract obligations + independently derived conditional exemptions (ruled)
+    exempt_star = {ex.entry: ex.reason for ex in pol.exemptions if ex.move == mid and ex.leaf == '*'}
+    neg_controls = {e['id']: e['encountered'] for e in rec['contract'] if e['kind'] == 'negative-control'}
+    st = rec['self_test']
+    ruled = set()
+    expected_contract_reqs = {}
+    for e in rec['contract']:
+        if e['kind'] == 'negative-control':
+            continue
+        eid = e['id']
+        rn = f'contract {eid}'
+        if eid in exempt_star:
+            expected_contract_reqs[rn] = True
+            continue
+        cond = next((x for x in pol.conditional_exemptions if eid.startswith(x.entry_prefix)), None)
+        if cond is not None and cond.rule == 'same_current_type':
+            got_enc = e['encountered']
+            same = neg_controls.get(eid + mc.SAME_TYPE, 0)
+            unmet_n = cov['unmet_precondition'].get(eid, 0)
+            unknown = neg_controls.get(eid + mc.UNKNOWN_ENCOUNTER, 0)
+            total = got_enc + unmet_n
+            if (not mc.dynamic_type_move(move_from_rec)
+                    and got_enc == 0
+                    and unknown == 0
+                    and same >= mins['entry'].value
+                    and total == same):
+                expected_contract_reqs[rn] = True
+                ruled.add(eid)
+                continue
+        if not e['placeable']:
+            expected_contract_reqs[rn] = False
+            continue
+        det = [mt for mt in st if mt['entry'] == eid and mc.mutation_class(mt) == 'DETECTED']
+        kind = mc.witness_kind(e)
+        if det:
+            expected_contract_reqs[rn] = True
+        elif kind is None:
+            expected_contract_reqs[rn] = False
+        else:
+            expected_contract_reqs[rn] = e['outcomes'].get('witness', 0) >= mins['entry'].value
+    got_contract_reqs = {n: r['met'] for n, r in req_by_name.items() if n.startswith('contract ')}
+    if got_contract_reqs != expected_contract_reqs:
+        raise ValueError(f'record.requirements contract obligations do not match registered policy for {mid}')
+    for rname, r in req_by_name.items():
+        if rname.startswith('negative control '):
+            nid = rname[len('negative control '):]
+            if r['met'] is not (neg_controls.get(nid, 0) >= mins['entry'].value):
+                raise ValueError(f'record.requirements[{rname!r}].met contradicts negative-control count for {mid}')
+    # Self-test mutation obligations: every blocking or ERRORED mutation not in independently derived `ruled` MUST appear!
+    expected_st_reqs = {}
+    for mt in st:
+        cls = mc.mutation_class(mt)
+        rn = f'self-test {mt["entry"]} {mt.get("leaf") or ""}'.rstrip()
+        if cls == 'ERRORED':
+            expected_st_reqs[rn] = False
+        elif mt['detected'] is None or not mt['blocking']:
+            continue
+        elif mt['entry'] in ruled and cls == 'SURVIVED':
+            continue
+        else:
+            expected_st_reqs[rn] = (cls == 'DETECTED')
+    got_st_reqs = {n: r['met'] for n, r in req_by_name.items() if n.startswith('self-test ')}
+    if got_st_reqs != expected_st_reqs:
+        raise ValueError(f'record.requirements self-test obligations do not match registered policy for {mid}')
+    # Handler obligations from registered policy
+    _, expected_requires = mc._handler_gaps(move_from_rec, expected_policy['handled'])
+    expected_handler_names = {f'handler {h} ({tok})' for h, tok in expected_requires}
+    got_handler_names = {n for n in req_by_name if n.startswith('handler ')}
+    if got_handler_names != expected_handler_names:
+        raise ValueError(f'record.requirements handler obligations do not match registered policy for {mid}')
+    for h, tok in expected_requires:
+        rn = f'handler {h} ({tok})'
+        kind, _, arg = tok.partition(':')
+        if kind == 'applied':
+            _require_met(rn, cov['applied'].get(arg, 0) >= mins['applied'].value)
+        elif kind == 'contract':
+            _require_met(rn, expected_contract_reqs.get(f'contract {arg}') is True)
+        elif kind not in ('outcome', 'role'):
+            _require_met(rn, False)
+    # Refuse unknown requirement categories
+    for rname in req_by_name:
+        if rname in ('uses', 'hits'):
+            continue
+        if not rname.startswith(('executed in ', 'applied ', 'eligible non-application ', 'threshold ',
+                                 'contract ', 'negative control ', 'self-test ', 'handler ', 'boundary ')):
+            raise ValueError(f'record.requirements has unrecognized obligation {rname!r} for {mid}')
+    # 6. Validate verdict, reasons, and registry_eligible against re-derived state_verdict
+    if rec.get('registry_eligible') is not False:
+        raise ValueError(f'record.registry_eligible must be exact False, got {rec.get("registry_eligible")!r}')
+    verdict = rec.get('verdict')
+    _check_exact_keys(verdict, _VERDICT_KEYS, 'record.verdict')
+    if type(verdict['state']) is not str or verdict['state'] not in _VALID_STATES:
+        raise ValueError(f'record.verdict.state invalid: {verdict["state"]!r}')
+    if type(verdict['public']) is not str or verdict['public'] != PUBLIC_VERDICT:
+        raise ValueError(f'record.verdict.public must be {PUBLIC_VERDICT!r}, got {verdict["public"]!r}')
+    reasons = rec.get('reasons')
+    _check_exact_keys(reasons, _REASONS_KEYS, 'record.reasons')
+    if type(reasons['state']) is not list or any(type(x) is not str for x in reasons['state']):
+        raise ValueError('record.reasons.state must be exact list of exact str')
+    if type(reasons['public']) is not str:
+        raise ValueError('record.reasons.public must be exact str')
+    want_state, want_reasons = mc.state_verdict(
+        lane_counts, reqs_tuples, unmapped, stored_defining, handler_gaps=expected_gaps,
+    )
+    # Explicit --no-self-test downgrade: only weakens PROVEN -> THIN when self_test is empty
+    is_no_self_test = (want_state == 'PROVEN' and not st
+                       and verdict['state'] == 'THIN' and reasons['state'] == ['self-test not run'])
+    if not is_no_self_test:
+        if verdict['state'] != want_state:
+            raise ValueError(f'record.verdict.state is {verdict["state"]!r}, but derived verdict is {want_state!r} for {mid}')
+        got_reasons = reasons['state']
+        if len(got_reasons) != len(want_reasons):
+            raise ValueError(f'record.reasons.state does not match derived reasons for {mid}')
+        for gr, wr in zip(got_reasons, want_reasons):
+            if gr == wr:
+                continue
+            if re.fullmatch(r'[A-Z_]+: \d+ lanes', wr) and gr.startswith(wr + ' (') and gr.endswith(')'):
+                continue
+            raise ValueError(f'record.reasons.state entry {gr!r} does not match derived {wr!r} for {mid}')
 
 
 def verify_record(rec):
@@ -2478,9 +3051,12 @@ def verify_record(rec):
       recomputes contract_digest from content (so adding/removing/altering any contract row refuses);
     - independently loads the registered committed policy (verifying POLICY_SHA256) and recomputes the effective policy
       and policy_digest from the record's own move_data and contract rows;
-    - authenticates derived policy content stored in the record (minimums, handler_gaps, self_test blocking/exempt)."""
-    if type(rec) is not dict:
-        raise ValueError(f'record: expected exact dict, got {type(rec).__name__}')
+    - authenticates derived policy content with Rule 2b exact nested key & primitive-type checks before equality
+      (minimums, handler_gaps, self_test blocking/exempt, deferred_classes);
+    - enforces Rule 8d: re-derives the complete policy-dependent obligation inventory (including static and conditional
+      exemptions, blocking/errored self-test rows, and handler obligations) and the state verdict it implies."""
+    if type(rec) is not dict or any(type(k) is not str for k in rec):
+        raise ValueError(f'record: expected exact dict with exact str keys, got {type(rec).__name__}')
     if 'diagnostic' in rec:
         raise ValueError('record: diagnostic record cannot be used as a registered record')
     if 'policy' in rec:
@@ -2530,13 +3106,11 @@ def verify_record(rec):
         if e.get('kind') == 'negative-control':
             if set(e.keys()) != _NEG_CONTROL_KEYS:
                 raise ValueError(f'record.contract[{i}]: negative-control requires exact keys {sorted(_NEG_CONTROL_KEYS)}')
-            if type(e['id']) is not str or '+' not in e['id']:
-                raise ValueError(f'record.contract[{i}].id must be exact str containing "+"')
+            if type(e['id']) is not str or not ('+' in e['id'] or e['id'].endswith((mc.SAME_TYPE, mc.UNKNOWN_ENCOUNTER))):
+                raise ValueError(f'record.contract[{i}].id must be exact str containing "+" or conditional suffix')
             if type(e['encountered']) is not int or e['encountered'] < 0:
                 raise ValueError(f'record.contract[{i}].encountered must be non-negative exact int')
-            outs = e['outcomes']
-            if type(outs) is not dict or any(type(ok) is not str or type(ov) is not int for ok, ov in outs.items()):
-                raise ValueError(f'record.contract[{i}].outcomes must map exact str to exact int')
+            _check_int_map(e['outcomes'], f'record.contract[{i}].outcomes')
             continue
         keys = set(e.keys())
         req = _CONTRACT_REQUIRED_KEYS | _STORED_CONTRACT_EXTRA_KEYS
@@ -2544,9 +3118,7 @@ def verify_record(rec):
             raise ValueError(f'record.contract[{i}]: unexpected or missing keys {sorted(keys)}')
         if type(e['encountered']) is not int or e['encountered'] < 0:
             raise ValueError(f'record.contract[{i}].encountered must be non-negative exact int')
-        outs = e['outcomes']
-        if type(outs) is not dict or any(type(ok) is not str or type(ov) is not int for ok, ov in outs.items()):
-            raise ValueError(f'record.contract[{i}].outcomes must map exact str to exact int')
+        _check_int_map(e['outcomes'], f'record.contract[{i}].outcomes')
         spec = {k: e[k] for k in e if k not in _STORED_CONTRACT_EXTRA_KEYS}
         _check_contract_entry(spec, f'record.contract[{i}]')
         contract_specs.append(_contract_spec(spec))
@@ -2563,52 +3135,11 @@ def verify_record(rec):
     expected_digest = digest(expected_policy)
     if stored_digest != expected_digest:
         raise ValueError(f'record.policy_digest mismatch for {mid}: stored {stored_digest}, expected {expected_digest}')
-    mins = rec.get('minimums')
-    if type(mins) is not dict or mins != expected_policy['minimums']:
-        raise ValueError(f'record.minimums does not match registered policy for {mid}')
-    expected_gaps, _ = mc.handler_gaps(move_from_rec, expected_policy['handled'])
-    gaps = rec.get('handler_gaps')
-    if type(gaps) is not list or gaps != expected_gaps:
-        raise ValueError(f'record.handler_gaps does not match registered policy for {mid}')
-    st = rec.get('self_test')
-    if type(st) is not list:
-        raise ValueError('record.self_test must be exact list')
-    selected_rows = _effective_row_exclusions(pol, move_from_rec, contract_specs)
-    exempt_map = {(ex.entry, ex.leaf): ex.reason for ex in pol.exemptions if ex.move == mid}
-    for i, x in enumerate(st):
-        if (type(x) is not dict or type(x.get('entry')) is not str or type(x.get('blocking')) is not bool
-                or (x.get('leaf') is not None and type(x['leaf']) is not str)
-                or (x.get('exempt') is not None and type(x['exempt']) is not str)):
-            raise ValueError(f'record.self_test[{i}] malformed')
-    for i, x in enumerate(st):
-        eid, leaf = x['entry'], x.get('leaf')
-        if eid.startswith('row '):
-            sel = selected_rows.get(eid[4:])
-            want_exempt = None if sel is None else f'{sel.when}: {sel.reason}'
-            want_blocking = sel is None
-        elif leaf is None:
-            want_exempt = None
-            want_blocking = False
-        else:
-            leaf_path = leaf.split('[')[0]
-            direct = exempt_map.get((eid, leaf)) or exempt_map.get((eid, '*'))
-            if direct is not None:
-                want_exempt = direct
-            else:
-                lx = _leaf_exclusion_of(pol, eid, leaf_path)
-                if lx is None:
-                    want_exempt = None
-                else:
-                    has_backing = any(
-                        u['entry'] == eid and u.get('leaf') is not None
-                        and u['leaf'].startswith(lx.requires_blocking_leaf + '[')
-                        and (exempt_map.get((u['entry'], u['leaf'])) or exempt_map.get((u['entry'], '*'))) is None
-                        for u in st
-                    )
-                    want_exempt = _format_leaf_exclusion(lx) if has_backing else None
-            want_blocking = want_exempt is None
-        if x.get('exempt') != want_exempt or x['blocking'] is not want_blocking:
-            raise ValueError(f'record.self_test[{i}] ({eid} {leaf}) does not match registered policy for {mid}')
+    _check_stored_minimums(rec.get('minimums'), expected_policy['minimums'])
+    expected_gaps, _ = mc._handler_gaps(move_from_rec, expected_policy['handled'])
+    _check_stored_handler_gaps(rec.get('handler_gaps'), expected_gaps)
+    _check_self_test_policy(pol, move_from_rec, contract_specs, rec.get('self_test'), label='record.self_test', stored=True)
+    _verify_derived_obligations_and_verdict(rec, pol, move_from_rec, expected_policy, expected_gaps)
     return rec
 
 
@@ -2894,8 +3425,6 @@ def _prove(move_id, facts, metadata, ep, engine, showdown, args, device, provena
                                        items=set(vocab['items']) & set(facts['formatItems']), holders=holders)
     for e in contract:
         if e['kind'] == 'type':e['move_type'] = move['type']
-    exemptions = [_plain_policy(x) for x in policy.exemptions if x.move == move_id]
-    gaps, requires = mc.handler_gaps(move, [_plain_policy(x) for x in policy.handled])
     blockers = mc.blockers_from_contract(contract, facts)
     scenarios = build_scenarios(move_id, facts, contract, lanes=args.lanes, steps=args.steps)
     if args.scenarios:
@@ -2925,8 +3454,6 @@ def _prove(move_id, facts, metadata, ep, engine, showdown, args, device, provena
     cov = mc.merge_coverage([r['coverage'] for r in results])
     baseline_exact = exact_lanes(results)
     lane_counts = sum((Counter(r['status_counts']) for r in results), Counter())
-    unmapped = sum((Counter(r['unmapped_volatiles']) for r in results), Counter())
-    defining = mc.defining_state(move)
     cases = [c['threshold'] for s in scenarios for c in s.get('lane_cases', []) if c.get('threshold')]
     t_proof = time.time() - t0
     # Self-mutation, ONE leaf at a time: only when every lane is exact (a failing proof needs no self-test to fail).
@@ -2974,15 +3501,9 @@ def _prove(move_id, facts, metadata, ep, engine, showdown, args, device, provena
             mutations.append(m)
     t_self = time.time() - t0 - t_proof
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
-    reqs = mc.requirements(move, contract, cov, scenario_uses(results), cases=cases,
-                           mutations=mutations, controls=controls, exemptions=exemptions, requires=requires,
-                           conditional=[_plain_policy(x) for x in policy.conditional_exemptions],
-                           boundaries=boundary_requirements(move, contract, scenarios, cov))
-    state, reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps,
-                                      lane_details=lane_details(results))
-    if state == 'PROVEN' and args.no_self_test:state, reasons = 'THIN', ['self-test not run']
-    public = PUBLIC_VERDICT      # a device run's comparisons stay in the run's output (diagnostic only)
-    rec = record(move_id, facts, contract, results, cov, reqs, state, reasons, public, mutations, provenance, cases)
+    rec = record(move_id, facts, contract, results, cov, mutations, provenance, cases,
+                 controls=controls, boundaries=boundary_requirements(move, contract, scenarios, cov),
+                 no_self_test=args.no_self_test)
     rec['seconds'] = dict(proof=round(t_proof, 1), self_test=round(t_self, 1))
     rec['comparison']['out_of_format'] = mc.out_of_format(move, facts,
         abilities=set(vocab['abilities']) & set(facts['formatAbilities']), items=set(vocab['items']) & set(facts['formatItems']))

@@ -380,12 +380,29 @@ class FailClosedTests(unittest.TestCase):
     def test_exemptions_are_exact_committed_pairs(self):
         c = [dict(id='ability:wonderguard:defender', kind='ability', name='Wonder Guard', ref='wonderguard',
                   side='defender', why=['onTryHit'], placeable=True)]
-        ex = [dict(move='tackle', entry='ability:wonderguard:defender', leaf='*', reason='rule')]
+        raw = json.loads(mp.POLICY_PATH.read_text())
+        raw['exemptions'] = [x for x in raw['exemptions'] if x['move'] not in ('tackle', 'surf')] + [
+            dict(move='tackle', entry='ability:wonderguard:defender', leaf='*', scope='move', reason='rule')]
+        pol_ex = mp.diagnostic_build_policy(raw)
+        sc = [dict(name='matchups', lanes=4, steps=1, requests_compared=4, uses=10, status_counts={'EXACT': 4},
+                   cases=[], unmapped_volatiles={}, coverage=dict(uses=10), not_exact=[])]
         tackle, surf = facts()['moves']['tackle'], facts()['moves']['surf']
-        met = lambda move: dict((n, ok) for n, ok, _ in mc.requirements(move, c, self.coverage(), {'matchups': 10},
-                                cases=[], mutations=[], exemptions=ex))['contract ability:wonderguard:defender']
+        def met(move):
+            reqs, _, _ = mp.diagnostic_derive_verdict(move, c, sc, self.coverage(), [], [], policy=pol_ex)
+            return dict((n, ok) for n, ok, _ in reqs)['contract ability:wonderguard:defender']
         self.assertTrue(met(tackle))
         self.assertFalse(met(surf))         # another move: the pair does not apply
+        self.assertEqual(mp.diagnostic_effective_policy(surf, c, pol_ex)['exemptions'], [])
+        # Inner defence-in-depth filter on private mc._requirements also scopes exemptions by exact move id
+        ex = [dict(move='tackle', entry='ability:wonderguard:defender', leaf='*', reason='rule')]
+        inner_met = lambda move: dict((n, ok) for n, ok, _ in mc._requirements(
+            move, c, self.coverage(), {'matchups': 10}, cases=[], mutations=[], exemptions=ex))['contract ability:wonderguard:defender']
+        self.assertTrue(inner_met(tackle))
+        self.assertFalse(inner_met(surf))
+        # Rule 8d: the public baseline coverage evaluator accepts no caller-supplied exemptions, conditional, or requires
+        req_params = set(inspect.signature(mc.requirements).parameters)
+        self.assertFalse({'exemptions', 'conditional', 'requires'} & req_params)
+        self.assertFalse(hasattr(mc, 'handler_gaps'))
         for x in mp.load_policy().exemptions:
             self.assertTrue(x.move and x.entry and len(x.reason) > 80, x)
 
@@ -628,7 +645,7 @@ class FailClosedTests(unittest.TestCase):
     def test_color_change_is_exempt_only_when_every_hit_was_of_its_current_type(self):
         f = facts();tackle = f['moves']['tackle']
         c = [dict(id='ability:colorchange:defender', kind='ability', name='Color Change', ref='colorchange', side='defender',
-                  placeable=True)]
+                  why=['onDamagingHit'], placeable=True)]
         out = dict(protected=False, substitute=False, missed=False, hit=True, fainted=False, failed=False, immune=False)
         use = dict(target='p2a: B', lines=['|-damage|p2a: B|50/100'], after=[], before=[])
         met, unmet = mp.encounters(c, use, out, mon(ability='colorchange', types=('normal',)), mon(), move=tackle)
@@ -656,12 +673,13 @@ class FailClosedTests(unittest.TestCase):
             self.assertIn('ability:colorchange:defender' + mc.UNKNOWN_ENCOUNTER, m_, label)
             self.assertNotIn('ability:colorchange:defender' + mc.SAME_TYPE, m_, label)
             self.assertIn('ability:colorchange:defender', u_, label)
-        cond = [x._asdict() for x in mp.load_policy().conditional_exemptions]
         eid = 'ability:colorchange:defender'
-        survived = [dict(entry=eid, leaf='.x[1]', detected=False, attributed=False, blocking=True)]
+        survived = [dict(entry=eid, leaf='.x[1]', detected=False, attributed=False, blocking=True, exempt=None)]
+        sc_cc = [dict(name='matchups', lanes=4, steps=1, requests_compared=4, uses=10, status_counts={'EXACT': 4},
+                      cases=[], unmapped_volatiles={}, coverage=dict(uses=10), not_exact=[])]
         def eval_reqs(move_, cov_, muts=survived):
-            return {n: ok for n, ok, _ in mc.requirements(move_, c, cov_, {'matchups': 10}, cases=[], mutations=muts,
-                                                          conditional=cond)}
+            reqs, _, _ = mp.derive_verdict(move_, c, sc_cc, cov_, muts, [])
+            return {n: ok for n, ok, _ in reqs}
         # pure history: ALL 20 of 20 exact-lane encounters were surviving same-type damaging hits -> exempt
         cov = self.coverage()
         cov['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
@@ -956,11 +974,12 @@ class FailClosedTests(unittest.TestCase):
                          why=['onDamagingHit'], placeable=True)]
         prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
         sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
-                   cases=[], unmapped_volatiles={}, not_exact=[])]
-        rec = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+                   cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
+        rec = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [])
         self.assertEqual(len(rec['policy_digest']), 64)
         self.assertEqual(rec['policy_digest'], mp.diagnostic_policy_digest(tackle, c_tackle, pol))
         self.assertEqual(rec['contract_digest'], mp.digest(c_tackle))
+        self.assertEqual(rec['verdict']['state'], 'THIN')
         self.assertNotIn('policy', rec)
         self.assertEqual(mp.verify_record(rec), rec)
         contract_before = mp.digest(c_tackle)
@@ -968,8 +987,7 @@ class FailClosedTests(unittest.TestCase):
         raw = json.loads(mp.POLICY_PATH.read_text())
         raw['exemptions'] = [dict(x, reason=x['reason'] + ' (revised)') if x['move'] == 'tackle' else x for x in raw['exemptions']]
         pol_alt = mp.diagnostic_build_policy(raw)
-        rec_alt = mp.diagnostic_record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT,
-                                       [], prov, [], policy=pol_alt)
+        rec_alt = mp.diagnostic_record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [], policy=pol_alt)
         self.assertIs(rec_alt['diagnostic'], True)
         self.assertEqual(rec_alt['schema'], mp.DIAGNOSTIC_RECORD_SCHEMA)
         self.assertNotEqual(rec_alt['policy_digest'], rec['policy_digest'])
@@ -1038,11 +1056,13 @@ class FailClosedTests(unittest.TestCase):
         # Retained digest with changed selected declaration in self_test refused at record-reading boundary
         prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
         sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
-                   cases=[], unmapped_volatiles={}, not_exact=[])]
+                   cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
         muts = [dict(entry='row .accuracy', leaf='.accuracy[184]', leaves_named=['.accuracy[184]'],
                      detected=False, attributed=False, blocking=False,
                      exempt=f'{sel_med[".accuracy"].when}: {sel_med[".accuracy"].reason}', detail='still exact')]
-        rec = mp.record('meditate', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, muts, prov, [])
+        cov_med = self.coverage(applied=Counter({'selfboost:atk+1': 20}))
+        rec = mp.record('meditate', f, [], sc, cov_med, muts, prov, [])
+        self.assertEqual(rec['verdict']['state'], 'PROVEN')
         self.assertEqual(mp.verify_record(rec), rec)
         bad_sel = copy.deepcopy(rec)
         bad_sel['self_test'][0]['exempt'] = bad_sel['self_test'][0]['exempt'] + ' (edited)'
@@ -1062,7 +1082,7 @@ class FailClosedTests(unittest.TestCase):
         f['moves']['meditate'] = meditate
         prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
         sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
-                   cases=[], unmapped_volatiles={}, not_exact=[])]
+                   cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
         sel = mp.diagnostic_effective_row_exclusions(pol, meditate, [])
         muts = [
             dict(entry='row .accuracy', leaf='.accuracy[184]', leaves_named=['.accuracy[184]'],
@@ -1071,7 +1091,9 @@ class FailClosedTests(unittest.TestCase):
             dict(entry='row .effects.self_boosts', leaf='.effects.self_boosts[184]', leaves_named=['.effects.self_boosts[184]'],
                  detected=True, attributed=True, blocking=True, exempt=None, detail='caught'),
         ]
-        rec = mp.record('meditate', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, muts, prov, [])
+        cov_med = self.coverage(applied=Counter({'selfboost:atk+1': 20}))
+        rec = mp.record('meditate', f, [], sc, cov_med, muts, prov, [])
+        self.assertEqual(rec['verdict']['state'], 'PROVEN')
         self.assertEqual(mp.verify_record(rec), rec)
         # Record with non-empty contract: adding/removing/altering ANY contract row under retained contract_digest refuses
         c_tackle = [
@@ -1080,7 +1102,7 @@ class FailClosedTests(unittest.TestCase):
             dict(id='ability:pressure:defender', kind='ability', name='Pressure', ref='pressure', side='defender',
                  why=['onDeductPP'], placeable=True),
         ]
-        rec_c = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+        rec_c = mp.record('tackle', f, c_tackle, sc, self.coverage(), [], prov, [])
         self.assertEqual(mp.verify_record(rec_c), rec_c)
         # Remove a non-policy ability row (policy_digest unchanged, contract_digest retained) -> refused!
         removed_row = copy.deepcopy(rec_c);removed_row['contract'].pop(0)
@@ -1106,8 +1128,7 @@ class FailClosedTests(unittest.TestCase):
             mp.write_record(p, rec)
             self.assertEqual(mp.load_record(p), rec)
             # Diagnostic record cannot be written as or read back as a registered record
-            diag = mp.diagnostic_record('meditate', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT,
-                                        muts, prov, [], policy=pol)
+            diag = mp.diagnostic_record('meditate', f, [], sc, cov_med, muts, prov, [], policy=pol)
             diag_path = Path(d) / 'diag.json'
             with self.assertRaises(ValueError):
                 mp.write_record(diag_path, diag)
@@ -1160,11 +1181,232 @@ class FailClosedTests(unittest.TestCase):
         # On a foe-targeting accuracy=True move (Swift), always_hits is selected, so changing accuracy under retained digest refuses
         swift = dict(f['moves']['tackle'], id='swift', name='Swift', accuracy=True, target='allAdjacentFoes')
         f['moves']['swift'] = swift
-        rec_sw = mp.record('swift', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+        rec_sw = mp.record('swift', f, [], sc, self.coverage(), [], prov, [])
+        self.assertEqual(rec_sw['verdict']['state'], 'PROVEN')
         self.assertEqual(mp.verify_record(rec_sw), rec_sw)
         bad_sw = copy.deepcopy(rec_sw);bad_sw['move_data']['accuracy'] = 100
         with self.assertRaises(ValueError):
             mp.verify_record(bad_sw)
+
+    def test_rule8d_shockwave_counterexample_refused_on_construction_and_read(self):
+        """Rule 8d: the exact committed Shock Wave evidence (THIN; sole unmet obligation .always_hit[278] SURVIVED
+        and blocking; both original digests retained) cannot be turned into an accepted PROVEN record via EITHER
+        (a) the registered public constructor record(), OR (b) relabelling a diagnostic_record / omitting its unmet
+        obligation at verify_record() / load_record(). Legitimate conditional exemptions (Color Change same_current_type)
+        still earn PROVEN and round-trip cleanly while tampering with their evidence refuses."""
+        sw_path = ROOT / 'gpu_engine/move_proofs/shockwave.json'
+        sw = mp.load_record(sw_path)
+        self.assertEqual(sw['verdict']['state'], 'THIN')
+        unmet = [r for r in sw['requirements'] if not r['met']]
+        self.assertEqual([r['name'] for r in unmet], ['self-test row .always_hit .always_hit[278]'])
+        ah_mut = next(x for x in sw['self_test'] if x['entry'] == 'row .always_hit')
+        self.assertEqual(ah_mut['result'], 'SURVIVED')
+        self.assertIs(ah_mut['detected'], False)
+        self.assertIs(ah_mut['blocking'], True)
+        self.assertIsNone(ah_mut['exempt'])
+        # Build a diagnostic policy that additionally excludes .always_hit when always_hits holds
+        raw_diag = json.loads(mp.POLICY_PATH.read_text())
+        raw_diag['row_exclusions'] = list(raw_diag['row_exclusions']) + [
+            dict(row='.always_hit', when='always_hits', reason='diagnostic counterexample exclusion')]
+        diag_pol = mp.diagnostic_build_policy(raw_diag)
+        # Reconstruct Shock Wave's exact inputs from the committed record
+        sw_move, sw_specs = mp._move_and_contract_from_record(sw)
+        sw_move_full = dict(sw_move, name=sw['name'])
+        sw_facts = dict(moves={'shockwave': sw_move_full})
+        sw_cov = mc.new_coverage()
+        sw_cov.update(uses=sw['coverage']['uses'], hits=sw['coverage']['hits'],
+                      misses=sw['coverage']['misses'], crits=sw['coverage']['crits'])
+        for k in ('applied', 'eligible_applied', 'eligible_not_applied', 'unmet_precondition'):
+            sw_cov[k] = Counter(sw['coverage'][k])
+        for e in sw['contract']:
+            c_ent = Counter(e['outcomes']);c_ent['encountered'] = e['encountered']
+            sw_cov['entries'][e['id']] = c_ent
+        # Extract per-scenario exact-lane uses and threshold/control/boundary items from committed record
+        exec_uses = {r['name'][len('executed in '):]: int(r['detail'].split()[0])
+                     for r in sw['requirements'] if r['name'].startswith('executed in ')}
+        sw_scenarios = [dict(name=s['name'], lanes=s['lanes'], steps=s['max_steps'],
+                             requests_compared=s['requests_compared'], uses=s['uses'],
+                             status_counts=dict(s['status_counts']), device=s['device'],
+                             cases=[dict(label=lbl) for lbl in s['cases']], unmapped_volatiles={},
+                             coverage=dict(uses=exec_uses[s['name']]), not_exact=[])
+                        for s in sw['compared']['scenarios']]
+        sw_cases = [{k: v for k, v in t.items() if k != 'note'} for t in sw['thresholds'] if t.get('note') is None]
+        for c_thr in sw_cases:
+            lbl = c_thr['label'];exp = c_thr['expect']
+            n_q = int(next(r['detail'] for r in sw['requirements'] if r['name'] == f'threshold {lbl} ({exp})').split()[0])
+            box = dict(hits=0, misses=0, crits=0, hit_no_crit=0, eligible_applied=Counter(), eligible_not_applied=Counter())
+            if exp == 'crit': box['crits'] = n_q
+            elif exp in ('no_crit', 'hit_no_crit'): box['hit_no_crit'] = n_q
+            elif exp == 'hit': box['hits'] = n_q
+            elif exp == 'miss': box['misses'] = n_q
+            sw_cov['cases'][lbl] = box
+        sw_controls = [r['name'][len('negative control '):] for r in sw['requirements'] if r['name'].startswith('negative control ')]
+        sw_boundaries = [(r['name'], r['met'], r['detail']) for r in sw['requirements'] if r['name'].startswith('boundary ')]
+        sw_muts = [dict(entry=x['entry'], leaf=x['leaf'], leaves_named=list(x['leaves']), detected=x['detected'],
+                        attributed=x['attributed'], blocking=x['blocking'], exempt=x['exempt'], detail=x['detail'])
+                   for x in sw['self_test']]
+        sw_prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        # Diagnostic path under diag_pol with .always_hit excluded derives PROVEN (and marks diagnostic=True)
+        diag_muts = [dict(x, blocking=False, exempt='always_hits: diagnostic counterexample exclusion')
+                     if x['entry'] == 'row .always_hit' else x for x in sw_muts]
+        diag_rec = mp.diagnostic_record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_prov,
+                                        sw_cases, policy=diag_pol, controls=sw_controls, boundaries=sw_boundaries)
+        self.assertIs(diag_rec['diagnostic'], True)
+        self.assertEqual(diag_rec['schema'], mp.DIAGNOSTIC_RECORD_SCHEMA)
+        self.assertEqual(diag_rec['verdict']['state'], 'PROVEN')
+        self.assertNotIn('self-test row .always_hit .always_hit[278]', [r['name'] for r in diag_rec['requirements']])
+        # ROUTE (a) — Registered constructor record():
+        # 1. Cannot even accept caller-supplied reqs, state, state_reasons, or policy
+        rec_params = set(inspect.signature(mp.record).parameters)
+        self.assertFalse({'reqs', 'state', 'state_reasons', 'public', 'policy'} & rec_params)
+        with self.assertRaises(TypeError):
+            mp.record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, [], 'PROVEN', [], mp.PUBLIC_VERDICT,
+                      sw_muts, sw_prov, sw_cases)
+        # 2. Registered record() on Shock Wave's exact committed evidence derives THIN (never PROVEN), retaining both digests
+        reg_rec = mp.record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, sw_muts, sw_prov, sw_cases,
+                            controls=sw_controls, boundaries=sw_boundaries)
+        self.assertEqual(reg_rec['verdict']['state'], 'THIN')
+        self.assertEqual(reg_rec['policy_digest'], sw['policy_digest'])
+        self.assertEqual(reg_rec['contract_digest'], sw['contract_digest'])
+        self.assertEqual([r['name'] for r in reg_rec['requirements'] if not r['met']],
+                         ['self-test row .always_hit .always_hit[278]'])
+        # 3. Registered record() and derive_verdict() refuse diagnostic-excluded mutations (blocking=False on .always_hit)
+        with self.assertRaises(ValueError):
+            mp.derive_verdict(sw_move_full, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_cases,
+                              controls=sw_controls, boundaries=sw_boundaries)
+        with self.assertRaises(ValueError):
+            mp.record('shockwave', sw_facts, sw_specs, sw_scenarios, sw_cov, diag_muts, sw_prov, sw_cases,
+                      controls=sw_controls, boundaries=sw_boundaries)
+        # ROUTE (b) — Reader verify_record() / load_record():
+        # 1. Relabelled diagnostic_record (marker stripped, schema relabelled, registered policy_digest restored)
+        relabelled_1 = copy.deepcopy(diag_rec)
+        del relabelled_1['diagnostic']
+        relabelled_1['schema'] = mp.RECORD_SCHEMA
+        relabelled_1['policy_digest'] = sw['policy_digest']
+        with self.assertRaises(ValueError):
+            mp.verify_record(relabelled_1)
+        # 2. Relabelled diagnostic_record with original blocking SURVIVED .always_hit self_test ALSO restored,
+        #    leaving both digests intact, blocking mutation SURVIVED, requirement omitted, verdict PROVEN
+        relabelled_2 = copy.deepcopy(relabelled_1)
+        relabelled_2['self_test'] = copy.deepcopy(sw['self_test'])
+        self.assertEqual(relabelled_2['policy_digest'], sw['policy_digest'])
+        self.assertEqual(relabelled_2['contract_digest'], sw['contract_digest'])
+        with self.assertRaises(ValueError):
+            mp.verify_record(relabelled_2)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p_bad = Path(tmpdir) / 'shockwave_forged.json'
+            p_bad.write_text(json.dumps(relabelled_2))
+            with self.assertRaises(ValueError):
+                mp.load_record(p_bad)
+        # 3. Committed shockwave.json with unmet .always_hit requirement omitted and verdict promoted to PROVEN
+        omit_req = copy.deepcopy(sw)
+        omit_req['requirements'] = [r for r in omit_req['requirements'] if r['name'] != 'self-test row .always_hit .always_hit[278]']
+        omit_req['verdict']['state'] = 'PROVEN';omit_req['reasons']['state'] = []
+        with self.assertRaises(ValueError):
+            mp.verify_record(omit_req)
+        # 4. Committed shockwave.json with unmet .always_hit requirement flipped to met=True and verdict PROVEN
+        flip_req = copy.deepcopy(sw)
+        for r in flip_req['requirements']:
+            if r['name'] == 'self-test row .always_hit .always_hit[278]': r['met'] = True
+        flip_req['verdict']['state'] = 'PROVEN';flip_req['reasons']['state'] = []
+        with self.assertRaises(ValueError):
+            mp.verify_record(flip_req)
+        # 5. Committed shockwave.json with unmet requirement kept False but verdict promoted to PROVEN (with/without reasons)
+        promote_only = copy.deepcopy(sw)
+        promote_only['verdict']['state'] = 'PROVEN';promote_only['reasons']['state'] = []
+        with self.assertRaises(ValueError):
+            mp.verify_record(promote_only)
+        promote_keep_reasons = copy.deepcopy(sw)
+        promote_keep_reasons['verdict']['state'] = 'PROVEN'
+        with self.assertRaises(ValueError):
+            mp.verify_record(promote_keep_reasons)
+        # 5b. Committed shockwave.json with contract obligations omitted (leaving self_test & verdict untouched) refuses
+        omit_contract = copy.deepcopy(sw)
+        omit_contract['requirements'] = [r for r in omit_contract['requirements'] if not r['name'].startswith('contract ')]
+        with self.assertRaises(ValueError):
+            mp.verify_record(omit_contract)
+        # 6. Legitimate conditional exemption (Color Change same_current_type): derives PROVEN and passes verify_record,
+        #    and tampering with its evidence under retained digests is refused by verify_record
+        f = facts()
+        eid = 'ability:colorchange:defender'
+        c_cc = [dict(id=eid, kind='ability', name='Color Change', ref='colorchange', side='defender',
+                     why=['onDamagingHit'], placeable=True)]
+        sc_cc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                      cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
+        cov_cc = self.coverage()
+        cov_cc['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
+        cov_cc['unmet_precondition'][eid] = 20
+        muts_cc = [dict(entry=eid, leaf='.cc[1]', leaves_named=['.cc[1]'], detected=False, attributed=False,
+                        blocking=True, exempt=None, detail='every scenario still exact')]
+        rec_cc = mp.record('tackle', f, c_cc, sc_cc, cov_cc, muts_cc, sw_prov, [])
+        self.assertEqual(rec_cc['verdict']['state'], 'PROVEN')
+        self.assertEqual(mp.verify_record(rec_cc), rec_cc)
+        for label, mutate_fn in (
+            ('same_type below minimum', lambda r: [e.update(encountered=19) for e in r['contract'] if e['id'] == eid + mc.SAME_TYPE]),
+            ('mixed history unmet > same', lambda r: r['coverage']['unmet_precondition'].update({eid: 21})),
+            ('other-type hit added', lambda r: [e.update(encountered=1) for e in r['contract'] if e['id'] == eid]),
+            ('unknown encounter added', lambda r: r['contract'].append(dict(
+                id=eid + mc.UNKNOWN_ENCOUNTER, kind='negative-control', encountered=1, outcomes={}))),
+        ):
+            bad_cc = copy.deepcopy(rec_cc)
+            mutate_fn(bad_cc)
+            with self.subTest(conditional_tamper=label), self.assertRaises(ValueError):
+                mp.verify_record(bad_cc)
+
+    def test_rule2b_nested_json_exact_types_refuse_bool_and_float_for_int(self):
+        """Rule 2b: at the JSON record boundary, validate exact nested keys and exact primitive types (bool is not int;
+        1.0 is not 1; UserString is not str) BEFORE any equality, on minimums and every other derived policy/evidence
+        structure checked at that boundary."""
+        med = mp.load_record(ROOT / 'gpu_engine/move_proofs/meditate.json')
+        blizz = mp.load_record(ROOT / 'gpu_engine/move_proofs/blizzard.json')
+        aero = mp.load_record(ROOT / 'gpu_engine/move_proofs/aeroblast.json')
+        # Synthetic record with a genuine non-empty handler_gaps entry for exact-str checking
+        f_gap = facts()
+        f_gap['moves']['tackle'] = dict(f_gap['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
+        sc_gap = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                       cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
+        prov_gap = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
+        rec_gap = mp.record('tackle', f_gap, [], sc_gap, self.coverage(), [], prov_gap, [])
+        self.assertTrue(rec_gap['handler_gaps'])
+        cases = [
+            ('minimums.entry.value bool True for 1', med, lambda r: r['minimums']['entry'].update(value=True)),
+            ('minimums.entry.value float 1.0 for 1', med, lambda r: r['minimums']['entry'].update(value=1.0)),
+            ('minimums.uses.value float 100.0 for 100', med, lambda r: r['minimums']['uses'].update(value=100.0)),
+            ('minimums.entry extra key', med, lambda r: r['minimums']['entry'].update(extra=1)),
+            ('minimums.entry missing basis', med, lambda r: r['minimums']['entry'].pop('basis')),
+            ('minimums.entry UserString basis', med, lambda r: r['minimums']['entry'].update(basis=UserString(r['minimums']['entry']['basis']))),
+            ('minimums UserString outer key', med, lambda r: r.update(minimums={UserString(k) if k == 'entry' else k: v for k, v in r['minimums'].items()})),
+            ('handler_gaps UserString item', rec_gap, lambda r: r.update(handler_gaps=[UserString(g) for g in r['handler_gaps']])),
+            ('move_data.base_power float', blizz, lambda r: r['move_data'].update(base_power=float(r['move_data']['base_power']))),
+            ('move_data.base_power bool False for 0', med, lambda r: r['move_data'].update(base_power=False)),
+            ('move_data.secondaries.chance float', blizz, lambda r: r['move_data']['secondaries'][0].update(chance=10.0)),
+            ('move_data.secondaries.chance bool', blizz, lambda r: r['move_data']['secondaries'][0].update(chance=True)),
+            ('move_data.boosts value float', med, lambda r: r['move_data']['boosts'].update(atk=1.0)),
+            ('move_data.boosts value bool True for 1', med, lambda r: r['move_data']['boosts'].update(atk=True)),
+            ('coverage.uses float', med, lambda r: r['coverage'].update(uses=float(r['coverage']['uses']))),
+            ('coverage.misses bool False for 0', med, lambda r: r['coverage'].update(misses=False)),
+            ('compared.scenarios.status_counts float', med, lambda r: r['compared']['scenarios'][0]['status_counts'].update(
+                EXACT=float(r['compared']['scenarios'][0]['status_counts']['EXACT']))),
+            ('compared.battles float', med, lambda r: r['compared'].update(battles=float(r['compared']['battles']))),
+            ('requirements.met int 1 for True', med, lambda r: r['requirements'][0].update(met=1)),
+            ('self_test.blocking int 1 for True', blizz, lambda r: r['self_test'][0].update(blocking=1)),
+            ('registry_eligible int 0 for False', med, lambda r: r.update(registry_eligible=0)),
+            ('deferred_classes.lanes float', aero, lambda r: r['deferred_classes']['CC-FAINT'].update(lanes=float(r['deferred_classes']['CC-FAINT']['lanes']))),
+        ]
+        for label, base, mutate_fn in cases:
+            bad = copy.deepcopy(base)
+            mutate_fn(bad)
+            with self.subTest(rule2b=label), self.assertRaises(ValueError):
+                mp.verify_record(bad)
+        # Round-trip exact JSON-decoded boundary checks via load_record (True and 1.0 in JSON text)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for tag, val in (('bool_true', True), ('float_1_0', 1.0)):
+                bad = copy.deepcopy(med)
+                bad['minimums']['entry']['value'] = val
+                p = Path(tmpdir) / f'med_{tag}.json'
+                p.write_text(json.dumps(bad))
+                with self.subTest(load_record=tag), self.assertRaises(ValueError):
+                    mp.load_record(p)
 
     def test_introspective_adversary_every_public_callable_method_and_property(self):
         """WORKER-RULES rules 7-9: explicitly classify EVERY public callable, EVERY parameter of every public callable,
@@ -1202,7 +1444,6 @@ class FailClosedTests(unittest.TestCase):
             'effects': ('not_taker', {'move': NT('pure move-data effect extractor')}),
             'filler_allowed': ('not_taker', {'move': NT('pure move-data predicate')}),
             'foe_targeting': ('not_taker', {'move': NT('pure move-data predicate')}),
-            'handler_gaps': ('not_taker', {'move': NT('pure move dict'), 'handled': NT('plain handled list passed by move_proof from validated policy')}),
             'interaction_contract': ('not_taker', {p: NT('pure simulator-facts contract builder') for p in ('move', 'facts', 'abilities', 'items', 'holders')}),
             'merge_coverage': ('not_taker', {'covs': NT('pure coverage dict merger')}),
             'mutation_class': ('not_taker', {'m': NT('pure mutation dict classifier')}),
@@ -1210,7 +1451,7 @@ class FailClosedTests(unittest.TestCase):
             'out_of_format': ('not_taker', {p: NT('pure simulator-facts filter') for p in ('move', 'facts', 'abilities', 'items')}),
             'parse_uses': ('not_taker', {'lines': NT('protocol lines'), 'move_name': NT('move display name')}),
             'precondition_held': ('not_taker', {'ref': NT('ability/item ref str; reads module PRECONDITIONS'), 'ctx': NT('use context dict')}),
-            'requirements': ('not_taker', {p: NT('pure coverage evaluator reading module MINIMUMS/WITNESSES and plain dicts') for p in ('move', 'contract', 'cov', 'scenario_uses', 'cases', 'mutations', 'controls', 'exemptions', 'requires', 'conditional', 'boundaries')}),
+            'requirements': ('not_taker', {p: NT('policy-free baseline coverage evaluator (Rule 8d: no exemptions/conditional/requires)') for p in ('move', 'contract', 'cov', 'scenario_uses', 'cases', 'mutations', 'controls', 'boundaries')}),
             'same_current_type': ('not_taker', {'ref': NT('ability ref str'), 'c': NT('use context dict')}),
             'self_boosts': ('not_taker', {'move': NT('pure move-data boost extractor')}),
             'state_verdict': ('not_taker', {p: NT('pure verdict reducer') for p in ('lane_counts', 'reqs', 'unmapped', 'defining', 'handler_gaps', 'lane_details')}),
@@ -1242,24 +1483,53 @@ class FailClosedTests(unittest.TestCase):
                 'contract': TK('contract_entries', '_check_contract_entries(contract)'),
                 'policy': TK('MoveProofPolicy', 'check_policy(policy)'),
             }),
+            'derive_verdict': ('taker', {
+                'move': TK('move_dict', '_check_move(move)'),
+                'contract': TK('contract_entries', '_check_contract_entries(contract)'),
+                'scenarios': TK('scenario_results', '_check_scenario_results(scenarios)'),
+                'cov': NT('coverage dict'),
+                'mutations': TK('mutations_list', '_check_self_test_policy(load_policy(), ...)'),
+                'cases': NT('threshold cases validated by _check_threshold_cases'),
+                'controls': NT('negative-control id sequence validated in _derive_outcome'),
+                'boundaries': NT('boundary requirement 3-tuples validated in _derive_outcome'),
+                'no_self_test': NT('exact bool flag'),
+            }),
+            'diagnostic_derive_verdict': ('taker', {
+                'move': TK('move_dict', '_check_move(move)'),
+                'contract': TK('contract_entries', '_check_contract_entries(contract)'),
+                'scenarios': TK('scenario_results', '_check_scenario_results(scenarios)'),
+                'cov': NT('coverage dict'),
+                'mutations': TK('mutations_list', '_check_self_test_policy(policy, ...)'),
+                'cases': NT('threshold cases validated by _check_threshold_cases'),
+                'policy': TK('MoveProofPolicy', 'check_policy(policy)'),
+                'controls': NT('negative-control id sequence validated in _derive_outcome'),
+                'boundaries': NT('boundary requirement 3-tuples validated in _derive_outcome'),
+                'no_self_test': NT('exact bool flag'),
+            }),
             'diagnostic_record': ('taker', {
                 'move': NT('move id checked against facts.moves[move]'),
                 'facts': NT('facts dict whose move entry is checked by _check_move'),
                 'contract': TK('contract_entries', '_check_contract_entries(contract) + bound into contract_digest'),
-                'scenarios': NT('scenario results list'), 'cov': NT('coverage dict'), 'reqs': NT('requirements list'),
-                'state': NT('verdict str'), 'state_reasons': NT('reasons list'), 'public': NT('ignored; forced NOT_RUN'),
-                'mutations': NT('mutation results list'), 'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
+                'scenarios': TK('scenario_results', '_check_scenario_results(scenarios)'),
+                'cov': NT('coverage dict'),
+                'mutations': TK('mutations_list', '_check_self_test_policy(policy, ...)'),
+                'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
                 'policy': TK('MoveProofPolicy', 'check_policy(policy); output marked diagnostic=True & DIAGNOSTIC_RECORD_SCHEMA'),
+                'controls': NT('negative-control id sequence'), 'boundaries': NT('boundary requirement 3-tuples'),
+                'no_self_test': NT('exact bool flag'),
             }),
             'record': ('taker', {
                 'move': NT('move id str checked against facts.moves[move]'),
                 'facts': NT('facts dict whose move entry is checked by _check_move'),
                 'contract': TK('contract_entries', '_check_contract_entries(contract) + bound into contract_digest + verify_record(out)'),
-                'scenarios': NT('scenario results list'), 'cov': NT('coverage dict'), 'reqs': NT('requirements list'),
-                'state': NT('verdict str'), 'state_reasons': NT('reasons list'), 'public': NT('ignored; forced NOT_RUN'),
-                'mutations': NT('mutation results list'), 'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
+                'scenarios': TK('scenario_results', '_check_scenario_results(scenarios)'),
+                'cov': NT('coverage dict'),
+                'mutations': TK('mutations_list', '_check_self_test_policy(load_policy(), ...)'),
+                'provenance': NT('provenance dict'), 'cases': NT('threshold cases'),
+                'controls': NT('negative-control id sequence'), 'boundaries': NT('boundary requirement 3-tuples'),
+                'no_self_test': NT('exact bool flag'),
             }),
-            'verify_record': ('taker', {'rec': TK('stored_record', 'exact dict, non-diagnostic, no partial policy, mandatory 64-hex contract_digest & policy_digest recomputed from content and pinned registered policy, Rule 8b minimums/handler_gaps/self_test')}),
+            'verify_record': ('taker', {'rec': TK('stored_record', 'exact dict, non-diagnostic, no partial policy, mandatory 64-hex contract_digest & policy_digest recomputed from content and pinned registered policy, Rule 2b exact nested primitive types, Rule 8b/8d obligations & verdict')}),
             'write_record': ('taker', {'path': NT('destination Path'), 'rec': TK('stored_record', 'authenticated via verify_record(rec) before writing')}),
             'effective_row_exclusions': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
             'effective_policy': ('taker', {'move_name': TK('move_name', 'exact lowercase alnum str; loads & authenticates committed record via load_record + pinned load_policy')}),
@@ -1441,7 +1711,7 @@ class FailClosedTests(unittest.TestCase):
                 def __eq__(self, other): return True
                 def __hash__(self): return 0
             override_inst = tuple.__new__(_OverrideSub, tuple(good))
-            foreigns = [('None', None), ('FakeReceiver', _FakeReceiver()), ('OverrideSub', override_inst)]
+            foreigns = [('PlainTuple', tuple(good)), ('None', None), ('FakeReceiver', _FakeReceiver()), ('OverrideSub', override_inst)]
             def _assert_value_error(call):
                 try:
                     res = call()
@@ -1555,13 +1825,34 @@ class FailClosedTests(unittest.TestCase):
         ]
         prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
         sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
-                   cases=[], unmapped_volatiles={}, not_exact=[])]
-        good_rec = mp.record('leer', f, good_contract, sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+                   cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
+        bad_scenarios = [
+            ('non_seq', {'not': 'list'}),
+            ('spoof_list', _SpoofList(sc)),
+            ('spoof_entry', [_SpoofDict(sc[0])]),
+            ('bool_status_count', [dict(sc[0], status_counts={'EXACT': True})]),
+            ('float_status_count', [dict(sc[0], status_counts={'EXACT': 4.0})]),
+            ('missing_coverage', [{k: v for k, v in sc[0].items() if k != 'coverage'}]),
+            ('bool_cov_uses', [dict(sc[0], coverage=dict(uses=True))]),
+        ]
+        bad_mutations = [
+            ('non_seq', {'not': 'list'}),
+            ('spoof_list', _SpoofList([])),
+            ('spoof_entry', [_SpoofDict(dict(entry='row .accuracy', leaf='.accuracy[1]', detected=True, attributed=True, blocking=True, exempt=None))]),
+            ('int_blocking', [dict(entry='row .accuracy', leaf='.accuracy[1]', detected=True, attributed=True, blocking=1, exempt=None)]),
+            ('policy_mismatch_nonblocking', [dict(entry='row .always_hit', leaf='.always_hit[1]', detected=False, attributed=False, blocking=False, exempt='always_hits: fake')]),
+            ('mismatched_class', [dict(entry='row .accuracy', leaf='.accuracy[1]', detected=False, attributed=False, blocking=True, exempt=None, result='DETECTED')]),
+        ]
+        good_rec = mp.record('leer', f, good_contract, sc, self.coverage(), [], prov, [])
+        bad_min_bool = copy.deepcopy(good_rec);bad_min_bool['minimums']['entry']['value'] = True
+        bad_min_float = copy.deepcopy(good_rec);bad_min_float['minimums']['entry']['value'] = 1.0
+        bad_promote = copy.deepcopy(good_rec);bad_promote['verdict']['state'] = 'PROVEN';bad_promote['reasons']['state'] = []
+        bad_omit_req = copy.deepcopy(good_rec)
+        bad_omit_req['requirements'] = [r for r in bad_omit_req['requirements'] if not r['name'].startswith('contract ')]
         bad_stored_records = [
             ('non_dict', ['not', 'a', 'dict']),
             ('spoof_dict', _SpoofDict(good_rec)),
-            ('diagnostic_rec', mp.diagnostic_record('leer', f, good_contract, sc, self.coverage(), [], 'PROVEN', [],
-                                                    mp.PUBLIC_VERDICT, [], prov, [], policy=pol)),
+            ('diagnostic_rec', mp.diagnostic_record('leer', f, good_contract, sc, self.coverage(), [], prov, [], policy=pol)),
             ('missing_policy_digest', {k: v for k, v in good_rec.items() if k != 'policy_digest'}),
             ('missing_contract_digest', {k: v for k, v in good_rec.items() if k != 'contract_digest'}),
             ('malformed_digest_upper', dict(good_rec, policy_digest=good_rec['policy_digest'].upper())),
@@ -1570,6 +1861,10 @@ class FailClosedTests(unittest.TestCase):
             ('removed_contract_row_retained_digest', dict(good_rec, contract=[])),
             ('partial_policy_key', dict(good_rec, policy={'exemptions': []})),
             ('rule8b_changed_minimums', dict(good_rec, minimums=dict(good_rec['minimums'], uses={'value': 1, 'basis': 'x'}))),
+            ('rule2b_minimums_bool_for_int', bad_min_bool),
+            ('rule2b_minimums_float_for_int', bad_min_float),
+            ('rule8d_promoted_verdict', bad_promote),
+            ('rule8d_omitted_contract_req', bad_omit_req),
         ]
 
         # 5. Attack EVERY taker parameter of EVERY public taker function in BOTH modules
@@ -1596,9 +1891,10 @@ class FailClosedTests(unittest.TestCase):
                                             fn(bad, leer, good_contract)
                                         elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
                                             fn(leer, good_contract, bad)
+                                        elif fn_name == 'diagnostic_derive_verdict':
+                                            fn(leer, good_contract, sc, self.coverage(), [], [], policy=bad)
                                         elif fn_name == 'diagnostic_record':
-                                            fn('leer', f, good_contract, sc, self.coverage(), [], 'PROVEN', [],
-                                               mp.PUBLIC_VERDICT, [], prov, [], policy=bad)
+                                            fn('leer', f, good_contract, sc, self.coverage(), [], prov, [], policy=bad)
                                         else:
                                             self.fail(f'unhandled record taker {mod_name}.{fn_name}.{pname}')
                         elif kind == 'move_dict':
@@ -1609,6 +1905,10 @@ class FailClosedTests(unittest.TestCase):
                                             fn(pol, bad_m, good_contract)
                                         elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
                                             fn(bad_m, good_contract, pol)
+                                        elif fn_name == 'derive_verdict':
+                                            fn(bad_m, good_contract, sc, self.coverage(), [], [])
+                                        elif fn_name == 'diagnostic_derive_verdict':
+                                            fn(bad_m, good_contract, sc, self.coverage(), [], [], policy=pol)
                                         else:
                                             self.fail(f'unhandled move taker {mod_name}.{fn_name}.{pname}')
                         elif kind == 'contract_entries':
@@ -1619,14 +1919,44 @@ class FailClosedTests(unittest.TestCase):
                                             fn(pol, leer, bad_c)
                                         elif fn_name in ('diagnostic_effective_policy', 'diagnostic_policy_digest'):
                                             fn(leer, bad_c, pol)
+                                        elif fn_name == 'derive_verdict':
+                                            fn(leer, bad_c, sc, self.coverage(), [], [])
+                                        elif fn_name == 'diagnostic_derive_verdict':
+                                            fn(leer, bad_c, sc, self.coverage(), [], [], policy=pol)
                                         elif fn_name == 'record':
-                                            fn('leer', f, bad_c, sc, self.coverage(), [], 'PROVEN', [],
-                                               mp.PUBLIC_VERDICT, [], prov, [])
+                                            fn('leer', f, bad_c, sc, self.coverage(), [], prov, [])
                                         elif fn_name == 'diagnostic_record':
-                                            fn('leer', f, bad_c, sc, self.coverage(), [], 'PROVEN', [],
-                                               mp.PUBLIC_VERDICT, [], prov, [], policy=pol)
+                                            fn('leer', f, bad_c, sc, self.coverage(), [], prov, [], policy=pol)
                                         else:
                                             self.fail(f'unhandled contract taker {mod_name}.{fn_name}.{pname}')
+                        elif kind == 'scenario_results':
+                            for case_label, bad_s in bad_scenarios:
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        if fn_name == 'derive_verdict':
+                                            fn(leer, good_contract, bad_s, self.coverage(), [], [])
+                                        elif fn_name == 'diagnostic_derive_verdict':
+                                            fn(leer, good_contract, bad_s, self.coverage(), [], [], policy=pol)
+                                        elif fn_name == 'record':
+                                            fn('leer', f, good_contract, bad_s, self.coverage(), [], prov, [])
+                                        elif fn_name == 'diagnostic_record':
+                                            fn('leer', f, good_contract, bad_s, self.coverage(), [], prov, [], policy=pol)
+                                        else:
+                                            self.fail(f'unhandled scenario taker {mod_name}.{fn_name}.{pname}')
+                        elif kind == 'mutations_list':
+                            for case_label, bad_mut in bad_mutations:
+                                with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
+                                    with self.assertRaises(ValueError):
+                                        if fn_name == 'derive_verdict':
+                                            fn(leer, good_contract, sc, self.coverage(), bad_mut, [])
+                                        elif fn_name == 'diagnostic_derive_verdict':
+                                            fn(leer, good_contract, sc, self.coverage(), bad_mut, [], policy=pol)
+                                        elif fn_name == 'record':
+                                            fn('leer', f, good_contract, sc, self.coverage(), bad_mut, prov, [])
+                                        elif fn_name == 'diagnostic_record':
+                                            fn('leer', f, good_contract, sc, self.coverage(), bad_mut, prov, [], policy=pol)
+                                        else:
+                                            self.fail(f'unhandled mutations taker {mod_name}.{fn_name}.{pname}')
                         elif kind == 'move_name':
                             for case_label, bad_mn in bad_move_names:
                                 with self.subTest(fn=f'{mod_name}.{fn_name}', param=pname, case=case_label):
@@ -1653,7 +1983,7 @@ class FailClosedTests(unittest.TestCase):
         f = facts()
         prov = dict(backend='cpu', device_leg='not run', engine_source='x', simulator={})
         sc_mis = [dict(name='contract_1', lanes=4, steps=2, requests_compared=4, uses=4,
-                       status_counts={'MISMATCH': 4}, cases=[], unmapped_volatiles={},
+                       status_counts={'MISMATCH': 4}, cases=[], unmapped_volatiles={}, coverage=dict(uses=0),
                        not_exact=[dict(lane=0, case='ability:soundproof:defender', status='MISMATCH',
                                        first_divergence=dict(step=0, diffs=[dict(field='1:0:status'), dict(field='1:0:sleep_turns')]))])]
         details = mp.lane_details(sc_mis)
@@ -1664,12 +1994,13 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual(len(reasons), 1)
         self.assertIn('1:0:status', reasons[0])
         self.assertIn('1:0:sleep_turns', reasons[0])
-        # Even if a bare 'MISMATCH: 4 lanes' is passed to record(), it enriches it with the first divergence fields
-        rec = mp.record('leer', f, [], sc_mis, self.coverage(), [], 'FAILED', ['MISMATCH: 4 lanes'], mp.PUBLIC_VERDICT, [], prov, [])
+        # record() derives FAILED and enriches the reason with the first divergence fields automatically
+        rec = mp.record('leer', f, [], sc_mis, self.coverage(), [], prov, [])
+        self.assertEqual(rec['verdict']['state'], 'FAILED')
         self.assertIn('1:0:status', rec['reasons']['state'][0])
         # UNRESOLVED lanes also carry their first unresolved detail
         sc_unres = [dict(name='contract_1', lanes=4, steps=2, requests_compared=4, uses=4,
-                         status_counts={'UNRESOLVED': 4}, cases=[], unmapped_volatiles={},
+                         status_counts={'UNRESOLVED': 4}, cases=[], unmapped_volatiles={}, coverage=dict(uses=0),
                          not_exact=[dict(lane=0, case='item:stick:attacker@crit0', status='UNRESOLVED',
                                          detail=dict(step=1, unresolved=[dict(role='critical', reason='uncoupled crit draw')]))])]
         st, reasons = mc.state_verdict({'UNRESOLVED': 4}, [('uses', True, '')], Counter(), [], lane_details=mp.lane_details(sc_unres))
@@ -1697,17 +2028,17 @@ class FailClosedTests(unittest.TestCase):
             dict(leer, id='mirrormove', name='Mirror Move', type='Flying', target='normal', boosts=None,
                  fns=dict(move=['onHit'], condition=[], self=[])),
         ]
-        handled_plain = [x._asdict() for x in pol.handled]
+        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                   cases=[], unmapped_volatiles={}, coverage=dict(uses=4), not_exact=[])]
         for m in callers:
             with self.subTest(caller=m['id']):
                 # 1. Explicit caller rule: status_no_damage refuses all five caller moves
                 self.assertFalse(mp.ROW_CONDITIONS['status_no_damage'](m, []))
                 self.assertNotIn('.damage_moves.hits', mp.diagnostic_effective_row_exclusions(pol, m, []))
-                # 2. While their handlers are unhandled, handler_gaps forces HARNESS_GAP (never PROVEN)
-                gaps, _ = mc.handler_gaps(m, handled_plain)
-                self.assertTrue(gaps)
-                st, _ = mc.state_verdict({'EXACT': 64}, [('uses', True, '')], Counter(), [], handler_gaps=gaps)
+                # 2. While their handlers are unhandled, derive_verdict forces HARNESS_GAP (never PROVEN)
+                _, st, reasons = mp.derive_verdict(m, [], sc, self.coverage(), [], [])
                 self.assertEqual(st, 'HARNESS_GAP')
+                self.assertTrue(any('unhandled simulator handler' in r for r in reasons))
                 # 3. Authorising a caller handler while a .hits row exclusion still matches it is refused by diagnostic_build_policy
                 raw = json.loads(mp.POLICY_PATH.read_text())
                 raw['handled'] = list(raw['handled']) + [dict(move=m['id'], scope='move', handler='onHit',
@@ -1723,12 +2054,17 @@ class FailClosedTests(unittest.TestCase):
 
     def test_unhandled_simulator_handlers_make_a_harness_gap(self):
         m = dict(facts()['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
-        gaps, req = mc.handler_gaps(m, [])
-        self.assertEqual(len(gaps), 1)
-        self.assertEqual(mc.state_verdict({'EXACT': 64}, [('uses', True, '')], Counter(), [], handler_gaps=gaps)[0], 'HARNESS_GAP')
-        gaps, req = mc.handler_gaps(m, [dict(move='tackle', scope='move', handler='basePowerCallback', requires=['outcome:failed'])])
-        self.assertEqual((gaps, req), ([], [('move.basePowerCallback', 'outcome:failed')]))
-        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[], requires=req)
+        sc = [dict(name='matchups', lanes=64, steps=1, requests_compared=64, uses=10, status_counts={'EXACT': 64},
+                   cases=[], unmapped_volatiles={}, coverage=dict(uses=10), not_exact=[])]
+        _, st, reasons = mp.derive_verdict(m, [], sc, self.coverage(), [], [])
+        self.assertEqual(st, 'HARNESS_GAP')
+        self.assertTrue(any('move.basePowerCallback' in r for r in reasons))
+        raw = json.loads(mp.POLICY_PATH.read_text())
+        raw['handled'] = list(raw['handled']) + [dict(move='tackle', scope='move', handler='basePowerCallback',
+                                                      requires=['outcome:failed'], reason='diagnostic handler test')]
+        pol_h = mp.diagnostic_build_policy(raw)
+        reqs, st2, _ = mp.diagnostic_derive_verdict(m, [], sc, self.coverage(), [], [], policy=pol_h)
+        self.assertEqual(st2, 'THIN')
         self.assertIn(('handler move.basePowerCallback (outcome:failed)', False), [(n, ok) for n, ok, _ in reqs])
 
     def test_missing_contracts_are_added(self):
@@ -1767,8 +2103,15 @@ class FailClosedTests(unittest.TestCase):
         f = facts();m = f['moves']['leer']
         prov = dict(backend='cpu', device_leg='transition.step_with_public on gpu', engine_source='x', simulator={})
         sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
-                   device={'EXACT': 4}, device_mixed_order_steps=3, cases=[], unmapped_volatiles={})]
-        rec = mp.record('leer', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+                   device={'EXACT': 4}, device_mixed_order_steps=3, cases=[], unmapped_volatiles={},
+                   coverage=dict(uses=4), not_exact=[])]
+        cov_leer = self.coverage(applied=Counter({'boost:def-1': 20}))
+        diag_pub = mp.diagnostic_record('leer', f, [], sc, cov_leer, [], prov, [], policy=mp.load_policy())
+        self.assertEqual(diag_pub['verdict']['state'], 'PROVEN')
+        self.assertEqual(diag_pub['verdict']['public'], 'NOT_RUN')
+        self.assertIs(diag_pub['registry_eligible'], False)
+        rec = mp.record('leer', f, [], sc, cov_leer, [], prov, [])
+        self.assertEqual(rec['verdict']['state'], 'PROVEN')
         self.assertEqual(rec['verdict']['public'], 'NOT_RUN')
         self.assertIs(rec['registry_eligible'], False)
         import contextlib, io

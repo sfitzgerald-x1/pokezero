@@ -897,10 +897,10 @@ def mutation_class(m):
     return 'ERRORED'
 
 
-def handler_gaps(move, handled):
-    """(gaps, requires) for the move's own function handlers (pure). handled: the policy's committed list
-    (move_proof_policy.json 'handled'). Every handler of the move, its condition or its self-effect that is not listed
-    is a gap (the move is HARNESS_GAP); a listed one brings its required evidence (requirement tokens)."""
+def _handler_gaps(move, handled):
+    """Internal (gaps, requires) for the move's own function handlers (pure); called only from move_proof after
+    authenticating the policy. Every handler of the move, its condition or its self-effect that is not listed is a gap
+    (the move is HARNESS_GAP); a listed one brings its required evidence (requirement tokens)."""
     gaps, requires = [], []
     listed = {(h['move'], h['scope'], h['handler']): h for h in handled}
     for scope, names in sorted((move.get('fns') or {}).items()):
@@ -911,12 +911,10 @@ def handler_gaps(move, handled):
     return gaps, requires
 
 
-def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), exemptions=(), requires=(), conditional=(),
-                 boundaries=()):
-    """[(requirement, met, detail)] (pure). cases: threshold_cases; mutations: one per table leaf, dict(entry, leaf,
-    detected, attributed, blocking, exempt); a None detected = not table-driven, so no self-test applies. exemptions:
-    the committed (move, entry) pairs; requires: (handler, token) from handler_gaps; boundaries: (name, met, detail)
-    for modified-threshold pairs (move_proof.boundary_requirements)."""
+def _requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), exemptions=(), requires=(),
+                  conditional=(), boundaries=()):
+    """Internal policy-aware [(requirement, met, detail)] evaluator (pure); called only by move_proof's centralized
+    policy-derivation path after authenticating the policy (Rule 8d)."""
     check_minimums(MINIMUMS)
     check_witnesses(WITNESSES)
     out = []
@@ -1002,6 +1000,13 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         need(f'handler {handler} ({tok})', ok, d)
     for name, met, detail in boundaries:need(name, met, detail)
     return out
+
+
+def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), boundaries=()):
+    """Policy-free baseline [(requirement, met, detail)] evaluator (pure; Rule 8d: accepts no exemptions, conditional
+    exemptions, or handler requires from callers; policy-dependent derivation lives in move_proof.derive_verdict)."""
+    return _requirements(move, contract, cov, scenario_uses, cases=cases, mutations=mutations,
+                         controls=controls, boundaries=boundaries)
 
 
 # ---------------------------------------------------------------------------------------------------- comparison contract
