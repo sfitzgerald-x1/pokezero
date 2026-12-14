@@ -343,7 +343,10 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
     # These are distinct original types, never interchangeable placeholders.
     from . import public_belief
     if compiled_source is None:compiled_source=public_belief.compile_source(source)
-    if type(compiled_source)is not public_belief.SourceTables or compiled_source.source_hash!=source.metadata.source_hash:
+    if (type(compiled_source) is not public_belief.SourceTables
+            or type(source.metadata.source_hash) is not str
+            or type(compiled_source.source_hash) is not str
+            or compiled_source.source_hash!=source.metadata.source_hash):
         raise ValueError('same original compiled constructor-label source required')
     for actual,key in (('species','species'),('level','level'),('moves','moves'),('base_ability','ability'),('item','item'),('hidden_power_type','hidden_power_type')):
         if not np.array_equal(np.asarray(getattr(raw_state,actual)),pool.arrays[key][indices]):

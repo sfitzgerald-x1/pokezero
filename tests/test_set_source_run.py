@@ -721,8 +721,11 @@ class ArchiveTests(unittest.TestCase):
                       vocabulary=Vocabulary(), checkpoint_sha256='b' * 64)
         inputs.update(change)
         verified = 'VERIFIED_DEX' if real_dex is None else real_dex
-        issued = NS(dex=verified if real_dex is None else _frozen_as_compile_encoder_freezes(real_dex),
-                    source=NS(source_hash=record.source_hash))
+        class _IssuedCatalog:
+            pass
+        issued = _IssuedCatalog()
+        issued.dex = verified if real_dex is None else _frozen_as_compile_encoder_freezes(real_dex)
+        issued.source = NS(source_hash=record.source_hash)
         digest = (mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex))
                   if real_dex is None else contextlib.nullcontext())
         with mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
@@ -754,6 +757,7 @@ class ArchiveTests(unittest.TestCase):
         def load():
             with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
                     mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                    mock.patch('gpu_engine.v4_encoder.check_catalog', side_effect=lambda c: c), \
                     mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
                 protocol.load_factory('/unit/a.npz', catalog=catalog, contract=contract, expected_archive_sha256='a' * 64,
                                       expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
@@ -775,6 +779,7 @@ class ArchiveTests(unittest.TestCase):
             with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
                     mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
                     mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex)), \
+                    mock.patch('gpu_engine.v4_encoder.check_catalog', side_effect=lambda c: c), \
                     mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
                 protocol.load_factory('/unit/a.npz', catalog=catalog, contract=contract, expected_archive_sha256='a' * 64,
                                       expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
@@ -867,6 +872,139 @@ class ArchiveTests(unittest.TestCase):
         for source_hash, name in (('f5a5265143d423af', None), (record.source_hash, DEC)):
             catalog = NS(source=NS(source_hash=source_hash), masks=NS(set_posterior_law=3))
             self.assertEqual(catalog_law_declaration(catalog), run_declaration(3, name))
+
+    def test_mutated_issued_catalog_is_refused_by_check_catalog_before_recompilation(self):
+        import jax.numpy as jnp
+        import test_gpu_engine_v4_encoder as v4_fx
+        from gpu_engine import v4_encoder, v5_live_protocol as protocol
+        from pokezero import live_protocol_actor as live
+        from pokezero.live_protocol_actor import ActorContract
+        v4_fx.V4EncoderTests.setUpClass()
+        base = set_source.LINEAGES[DEC]
+        raw_source = replace(v4_fx.V4EncoderTests.public.source,
+                             metadata=replace(v4_fx.V4EncoderTests.public.source.metadata, source_hash=base.source_hash))
+        vocab = v4_fx.V4EncoderTests.vocab
+        dex = v4_fx.V4EncoderTests.inputdex
+        vocab_sha, vocab_binding, vocab_size = set_source.vocabulary_identities(vocab)
+        record = base._replace(source_payload_sha256=set_source.source_payload_sha256(raw_source),
+                               category_vocabulary_sha256=vocab_sha,
+                               category_vocabulary_binding=vocab_binding,
+                               category_vocab_size=vocab_size)
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record})):
+            contract = replace(ActorContract.for_set_source(DEC),
+                               feature_masks=tuple((k, v4_fx.V4EncoderTests.masks[k]) for k in live.MASK_NAMES))
+            checkout = NS(revision=contract.showdown_revision)
+            with mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                    mock.patch('pokezero.declared_binding.checked_dex', return_value=dex):
+                catalog = protocol.compile_declared_catalog(
+                    contract, checkout=checkout, source=raw_source, vocabulary=vocab, checkpoint_sha256='b' * 64)
+            opposite = set_source.write_declaration({'self_moves': not contract.self_moves}, DEC)
+            # Positive control: an intact issued catalog recompiles cleanly for opposite self_moves.
+            taken, recompiled = protocol.take_declaration(opposite, contract=contract, catalog=catalog)
+            self.assertIs(taken.self_moves, not contract.self_moves)
+            self.assertIs(recompiled.masks.self_moves, not contract.self_moves)
+            # Change SourceTables.device in place, keeping hash, species_names, variants and dex intact.
+            changed_device = catalog.source.device._replace(pool=jnp.zeros_like(catalog.source.device.pool))
+            object.__setattr__(catalog.source, 'device', changed_device)
+            # 1) load_factory checks the issued catalog BEFORE take_declaration is entered.
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, opposite)), \
+                    mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                    mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
+                with self.assertRaisesRegex(ValueError, 'original encoder catalog edges required'):
+                    protocol.load_factory(
+                        '/unit/a.npz', catalog=catalog, contract=contract, expected_archive_sha256='a' * 64,
+                        expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                        expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+            # 2) load_factory with the real take_declaration refuses without recompiling.
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, opposite)), \
+                    mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                    mock.patch.object(v4_encoder, 'compile_encoder', side_effect=AssertionError('recompiled')) as recompile:
+                with self.assertRaisesRegex(ValueError, 'original encoder catalog edges required'):
+                    protocol.load_factory(
+                        '/unit/a.npz', catalog=catalog, contract=contract, expected_archive_sha256='a' * 64,
+                        expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                        expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+                recompile.assert_not_called()
+            # 3) Direct take_declaration with opposite self_moves refuses before recompiling.
+            with mock.patch.object(v4_encoder, 'compile_encoder', side_effect=AssertionError('recompiled')) as recompile:
+                with self.assertRaisesRegex(ValueError, 'original encoder catalog edges required'):
+                    protocol.take_declaration(opposite, contract=contract, catalog=catalog)
+                recompile.assert_not_called()
+
+    def test_issued_catalog_record_is_dropped_on_gc_and_reused_id_is_refused(self):
+        import gc
+        import weakref
+        from gpu_engine import v5_live_protocol as protocol
+        from pokezero.live_protocol_actor import ActorContract
+        contract = ActorContract.for_set_source(DEC)
+        catalog = self.issue(contract)
+        key = id(catalog)
+        probe = weakref.ref(catalog)
+        self.assertIn(key, protocol._ISSUED_CATALOGS)
+        self.assertIs(protocol._ISSUED_CATALOGS[key][0](), catalog)
+        saved_entry = protocol._ISSUED_CATALOGS[key]
+        del catalog
+        gc.collect()
+        self.assertIsNone(probe())
+        self.assertNotIn(key, protocol._ISSUED_CATALOGS)
+        class _Replacement:
+            pass
+        replacement = _Replacement()
+        replacement.dex = 'VERIFIED_DEX'
+        replacement.source = NS(source_hash=set_source.LINEAGES[DEC].source_hash)
+        def load(candidate):
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
+                    mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                    mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex)), \
+                    mock.patch('gpu_engine.v4_encoder.check_catalog', side_effect=lambda c: c), \
+                    mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
+                protocol.load_factory(
+                    '/unit/a.npz', catalog=candidate, contract=contract, expected_archive_sha256='a' * 64,
+                    expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                    expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+        # Even if a fresh object reuses the collected catalog's id (or lands on a stale dead-ref entry), it is refused.
+        with mock.patch.dict(protocol._ISSUED_CATALOGS, {id(replacement): saved_entry}):
+            with self.assertRaisesRegex(ValueError, 'a declared contract is served only on a catalog compile_declared_catalog issued'):
+                load(replacement)
+        with self.assertRaisesRegex(ValueError, 'a declared contract is served only on a catalog compile_declared_catalog issued'):
+            load(replacement)
+
+    def test_load_factory_refuses_hostile_contract_and_expectation_sentinels_before_comparing(self):
+        from gpu_engine import v5_live_protocol as protocol
+        from pokezero.live_protocol_actor import ActorContract
+        class _Sentinel:
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+            def __ne__(self, other):
+                raise RuntimeError('compared')
+        def load(contract, **extra):
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
+                    mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
+                protocol.load_factory(
+                    '/unit/a.npz', catalog=None, contract=contract, expected_archive_sha256='a' * 64,
+                    expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                    expected_label_vocabulary_sha256='d' * 64, enable_v5=True, **extra)
+        def mutated(field):
+            c = ActorContract.for_set_source(DEC)
+            object.__setattr__(c, field, _Sentinel())
+            return c
+        cases = (
+            ('contract.set_source', lambda: load(mutated('set_source'), expected_set_source=DEC)),
+            ('contract.mechanics_revision', lambda: load(mutated('mechanics_revision'), expected_set_source=DEC)),
+            ('contract.set_posterior_law',
+             lambda: load(mutated('set_posterior_law'), expected_set_source=DEC, expected_set_posterior_law=3)),
+            ('expected_set_source', lambda: load(ActorContract.for_set_source(DEC), expected_set_source=_Sentinel())),
+            ('expected_mechanics_revision',
+             lambda: load(ActorContract.for_set_source(DEC), expected_set_source=DEC,
+                          expected_mechanics_revision=_Sentinel())),
+            ('expected_set_posterior_law',
+             lambda: load(ActorContract.for_set_source(DEC), expected_set_source=DEC,
+                          expected_set_posterior_law=_Sentinel())),
+        )
+        for label, call in cases:
+            with self.subTest(case=label):
+                with self.assertRaises(ValueError):
+                    call()
 
 
 @unittest.skipUnless(HAS_TORCH, 'requires torch')

@@ -291,6 +291,20 @@ class DeclaredDeviceSourceTests(unittest.TestCase):
             np.testing.assert_array_equal(np.asarray(getattr(declared, name)), np.asarray(getattr(undeclared, name)))
             np.testing.assert_array_equal(np.asarray(getattr(declared, name)), np.asarray(getattr(changed, name)))
 
+    def test_constructor_truth_refuses_hostile_source_hash_sentinels_before_comparing(self):
+        class _Sentinel:
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+            def __ne__(self, other):
+                raise RuntimeError('compared')
+        bad_compiled = replace(self.compiled, source_hash=_Sentinel())
+        bad_source = replace(self.source, metadata=replace(self.source.metadata, source_hash=_Sentinel()))
+        for label, source, compiled in (('compiled_source.source_hash', self.source, bad_compiled),
+                                        ('source.metadata.source_hash', bad_source, self.compiled)):
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, 'same original compiled constructor-label source required'):
+                    self.construct(source, compiled)
+
     # ------------------------------------------------------------------ (1) the recorded encoder's wire-fold prior
 
     def fold(self, law_prior=None):

@@ -1602,6 +1602,37 @@ class InitializerExportTests(unittest.TestCase):
                 layer_provenance.of_initializer_checkpoint(self.run.root, record, expected_declaration_sha256='0' * 64)
             self.assertIn(message, str(caught.exception))
 
+    def test_a_declared_law_carrying_iteration_0_checkpoint_snapshots_without_a_proof(self):
+        path, receipt = self.run.checkpoint('iter0', steps=1, law=3, calc=True)
+        record = dict(iteration=0, path=path.name, sha256=receipt['sha256'], steps=1, rows=0)
+        journal = self.run.root / 'journal'
+        existing = sorted(journal.glob('*.json'))
+        last = json.loads(existing[-1].read_text())
+        event = dict(sequence=len(existing), previous=last['sha256'], kind='CHECKPOINT', payload=record)
+        event['sha256'] = _event_sha(event)
+        (journal / f'{len(existing):09d}.json').write_text(json.dumps(event))
+        snapshot = self.store().snapshot(record, iteration=0)
+        self.assertEqual(snapshot.iteration, 0)
+        self.assertEqual(snapshot.checkpoint_sha256, receipt['sha256'])
+        self.assertTrue((self.run.root / snapshot.archive).exists())
+
+    def test_snapshot_refuses_hostile_iteration_and_checkpoint_before_comparing(self):
+        class _Sentinel:
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+            def __ne__(self, other):
+                raise RuntimeError('compared')
+        class _SubDict(dict):
+            def get(self, *args, **kwargs):
+                raise RuntimeError('compared')
+        store = self.store()
+        with self.assertRaisesRegex(ValueError, "declared run snapshot: the checkpoint record's iteration"):
+            store.snapshot(self.checkpoint, iteration=_Sentinel())
+        with self.assertRaisesRegex(ValueError, "declared run snapshot: the checkpoint record's iteration"):
+            store.snapshot(dict(self.checkpoint, iteration=_Sentinel()), iteration=-1)
+        with self.assertRaisesRegex(ValueError, 'declared run snapshot: checkpoint record must be an exact dict'):
+            store.snapshot(_SubDict(self.checkpoint), iteration=-1)
+
 
 @unittest.skipUnless(HAS_TORCH, 'requires torch')
 class StandaloneLawTests(unittest.TestCase):

@@ -156,6 +156,7 @@ def take_declaration(metadata,*,contract,catalog):
     declared=metadata.get('self_moves',False)
     if type(declared) is not bool:raise ValueError('v5 archive self_moves must be a bool')
     if contract.self_moves==declared and bool(getattr(catalog.masks,'self_moves',False))==declared:return contract,catalog
+    v4_encoder.check_catalog(catalog)
     contract=replace(contract,self_moves=declared)
     catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,checkpoint_sha256=catalog.checkpoint_sha256,
         feature_masks=contract.encoder_masks())
@@ -163,9 +164,16 @@ def take_declaration(metadata,*,contract,catalog):
 
 
 # The serving catalogs this module ISSUED for a declared contract (compile_declared_catalog): issuance lookup by the
-# catalog's id, holding the exact catalog object (so its id is never recycled while issued) and the record it was
-# compiled under. load_factory serves a declared contract only on a catalog it finds here, by `is`.
+# catalog's id, holding a weak reference to the catalog object (evicted when collected so issued catalogs are never
+# retained forever and recycled ids are never accepted) and the record it was compiled under. load_factory serves a
+# declared contract only on a catalog it finds here, by `is`.
 _ISSUED_CATALOGS={}
+
+
+def _evict_issued_catalog(key,ref):
+    entry=_ISSUED_CATALOGS.get(key)
+    if entry is not None and entry[0] is ref:
+        _ISSUED_CATALOGS.pop(key,None)
 
 
 def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sha256):
@@ -206,21 +214,25 @@ def compile_declared_catalog(contract,*,checkout,source,vocabulary,checkpoint_sh
     dex=declared_binding.checked_dex(checked,context='declared serving catalog')   # a fresh copy of the verifier's own
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
         checkpoint_sha256=checkpoint_sha256,feature_masks=contract.encoder_masks())
-    _ISSUED_CATALOGS[id(catalog)]=(catalog,contract,checked,declared_binding.dex_sha256(dex))
+    key=id(catalog)
+    ref=weakref.ref(catalog,lambda dead,k=key:_evict_issued_catalog(k,dead))
+    _ISSUED_CATALOGS[key]=(ref,contract,checked,declared_binding.dex_sha256(dex))
     return catalog
 
 
 def _issued_catalog(catalog,contract):
     """Refuse a declared contract's catalog this module did not issue, or issued for another contract or checkout."""
+    from . import v4_encoder
     from pokezero import declared_binding
     entry=_ISSUED_CATALOGS.get(id(catalog))
-    if entry is None or entry[0] is not catalog:
+    if entry is None or entry[0]() is not catalog:
         raise ValueError('v5 factory: a declared contract is served only on a catalog compile_declared_catalog issued')
     if entry[1]!=contract:
         raise ValueError('v5 factory: the declared catalog was issued for another contract')
     declared_binding.check_checkout(entry[2],context='v5 factory')
     if declared_binding.dex_sha256(catalog.dex)!=entry[3]:
         raise ValueError("v5 factory: the declared catalog's dex was changed after it was issued")
+    v4_encoder.check_catalog(catalog)
 
 
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
@@ -246,20 +258,29 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
         expected_mechanics_revision=expected_mechanics_revision,
         **({} if expected_v5_calc_sha256 is None else dict(expected_v5_calc_sha256=expected_v5_calc_sha256)),
         **({} if expected_set_posterior_law is model.UNSTATED else dict(expected_set_posterior_law=expected_set_posterior_law)))
-    # Duck-typed contracts of existing callers and tests carry no set_source: they are undeclared, exactly as before.
-    declared=getattr(contract,'set_source',None)
+    # Revalidate the contract and check expectation types before any comparison.
+    live.ActorContract.require_set_source_fields(contract)
+    if expected_set_source is not None and type(expected_set_source) is not str:
+        raise ValueError(f'v5 factory: expected_set_source must be None or an exact str, '
+                         f'not {type(expected_set_source).__name__}')
+    if expected_mechanics_revision is not None and type(expected_mechanics_revision) is not str:
+        raise ValueError(f'v5 factory: expected_mechanics_revision must be None or an exact str, '
+                         f'not {type(expected_mechanics_revision).__name__}')
+    declared=contract.set_source
     if declared!=expected_set_source:
         raise ValueError(f"v5 factory: the contract's set source {declared!r} is not the expected {expected_set_source!r}")
-    mechanics=getattr(contract,'mechanics_revision',None)
+    mechanics=contract.mechanics_revision
     if mechanics!=expected_mechanics_revision:
         raise ValueError(f"v5 factory: the contract's mechanics revision {mechanics!r} is not the expected "
                          f"{expected_mechanics_revision!r}")
-    if (declared is not None or mechanics is not None) and expected_set_posterior_law is not model.UNSTATED \
-            and contract.set_posterior_law!=expected_set_posterior_law:
-        raise ValueError(f"v5 factory: the contract's set_posterior_law {contract.set_posterior_law!r} is not the "
-                         f"expected {expected_set_posterior_law!r}")
+    if (declared is not None or mechanics is not None) and expected_set_posterior_law is not model.UNSTATED:
+        if expected_set_posterior_law is not None and type(expected_set_posterior_law) is not int:
+            raise ValueError(f'v5 factory: expected_set_posterior_law must be None or an exact int, '
+                             f'not {type(expected_set_posterior_law).__name__}')
+        if contract.set_posterior_law!=expected_set_posterior_law:
+            raise ValueError(f"v5 factory: the contract's set_posterior_law {contract.set_posterior_law!r} is not the "
+                             f"expected {expected_set_posterior_law!r}")
     if declared is not None or mechanics is not None:
-        live.ActorContract.require_set_source_fields(contract)   # a contract changed after construction is refused here
         # ...and is served only on a catalog this module compiled from verified inputs and issued for that contract
         _issued_catalog(catalog,contract)
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
