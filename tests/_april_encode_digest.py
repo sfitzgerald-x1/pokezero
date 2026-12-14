@@ -6,7 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 
 # measure the tree on PYTHONPATH, never this script's own directory
-sys.path = [p for p in sys.path if p and Path(p).resolve() != Path(__file__).resolve().parent]
+if sys.path and Path(sys.path[0] or '.').resolve() == Path(__file__).resolve().parent:
+    sys.path.pop(0)   # the interpreter's own entry for this script's directory; PYTHONPATH entries stay
 
 import numpy as np
 
