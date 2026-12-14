@@ -183,7 +183,7 @@ _PRESCRIBED_PROFILES: tuple[tuple[Any, ...], ...] = (
         '23b0fc0cf8c48c6fb689876bb617e79149bd00c4089998715057133d989117c0',  # dex_content_sha256
         '6a4fcb1266edfdcd76372e428989af0f3092ef79dc944d62116fbe3e09198a99',  # vocabulary_content_sha256
         916,                                                                 # vocabulary_size
-        '806ac392ef6173f1e87f5c4ac232520709bedea7572107779ed6c12aec68bc18',  # contract_identity_sha256
+        'b30f9c53ed2c3f68e82f24d9e46b7f8fcc3da0a21d99fd0966107e887441d244',  # contract_identity_sha256
         '5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',  # k1_prior_sha256
         '20cbe0f2b3438b127959bcdc8f3d8eb77220ee2185a6a83a28d0ca90cdc3bd16',  # k1_tables_sha256
         '9ea48b303f41fcf088f64a00b734a49589bb047052f6667facf133ed4476c0a0',  # calc_config_sha256
@@ -214,7 +214,7 @@ _PRESCRIBED_PROFILES: tuple[tuple[Any, ...], ...] = (
         '23b0fc0cf8c48c6fb689876bb617e79149bd00c4089998715057133d989117c0',  # dex_content_sha256
         '6a4fcb1266edfdcd76372e428989af0f3092ef79dc944d62116fbe3e09198a99',  # vocabulary_content_sha256
         916,                                                                 # vocabulary_size
-        '806ac392ef6173f1e87f5c4ac232520709bedea7572107779ed6c12aec68bc18',  # contract_identity_sha256
+        'b30f9c53ed2c3f68e82f24d9e46b7f8fcc3da0a21d99fd0966107e887441d244',  # contract_identity_sha256
         '5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',  # k1_prior_sha256
         '20cbe0f2b3438b127959bcdc8f3d8eb77220ee2185a6a83a28d0ca90cdc3bd16',  # k1_tables_sha256
         '9ea48b303f41fcf088f64a00b734a49589bb047052f6667facf133ed4476c0a0',  # calc_config_sha256
@@ -1308,8 +1308,12 @@ def contract_identity_sha256(contract: Any) -> str:
         masks = ActorContract.encoder_masks(contract)
     except Exception as exc:
         raise _refuse(f'contract_identity_sha256: invalid ActorContract ({exc})') from exc
-    if type(masks) is not dict or not all(type(k) is str and type(v) is bool for k, v in masks.items()):
+    if type(masks) is not dict or not masks:
         raise _refuse('contract_identity_sha256: malformed encoder_masks')
+    for k, v in masks.items():
+        want_t = int if (k == 'transition_token_budget' or k == 'set_posterior_law') else bool
+        if type(k) is not str or type(v) is not want_t:
+            raise _refuse(f'contract_identity_sha256: malformed encoder_masks entry {k!r}')
     self_moves = object.__getattribute__(contract, 'self_moves')
     law = object.__getattribute__(contract, 'set_posterior_law')
     if type(self_moves) is not bool or type(law) is not int:
