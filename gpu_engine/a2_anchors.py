@@ -678,3 +678,89 @@ def _ledger(f):
         out[move_key(entry[0])] = (int(entry[1]), f.pp_cols[i] if i < len(f.pp_cols) else None,
                                    f.pp_valid_cols[i] if i < len(f.pp_valid_cols) else None)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------- offline replay
+def _tuple(value):
+    return tuple(_tuple(v) for v in value) if isinstance(value, list) else value
+
+
+def mon_facts_from(d):
+    if d is None:
+        return None
+    return records.MonFacts(physical=d['physical'], species=d['species'],
+                            moves=tuple((m[0], int(m[1])) for m in d['moves']), pp_cols=_tuple(d['pp_cols']),
+                            pp_valid_cols=_tuple(d['pp_valid_cols']), copied_slots=_tuple(d['copied_slots']),
+                            item_held_col=d['item_held_col'], shown_item=d['shown_item'], item_removed=d['item_removed'],
+                            knocked_mark=d['knocked_mark'], sleep_raw=_tuple(d['sleep_raw']),
+                            sleep_cols=_tuple(d['sleep_cols']), status=d['status'])
+
+
+def public_facts_from(d):
+    if d is None:
+        return None
+    return records.PublicFacts(reader=d['reader'], observer=d['observer'],
+                               opponent=tuple(mon_facts_from(m) for m in d['opponent']),
+                               own=tuple(mon_facts_from(m) for m in d['own']),
+                               own_move_pp_fraction=_tuple(d['own_move_pp_fraction']), refusal=d['refusal'])
+
+
+def boundary_from(d):
+    """The inverse of a2_records.to_jsonable for a Boundary: the persisted serialized battle, requests and the replayed
+    reader facts. No simulator process is involved."""
+    facts = {reader: tuple(public_facts_from(p) for p in pair) for reader, pair in (d.get('facts') or {}).items()}
+    return records.Boundary(source=d['source'], case=d['case'], step=d['step'], battle=d['battle'],
+                            requests=tuple(d.get('requests') or (None, None)), owner_lines=_tuple(d.get('owner_lines') or ((), ())),
+                            physical_species=_tuple(d['physical_species']), dev_rows=_tuple(d.get('dev_rows') or (False, False)),
+                            dev_kind=_tuple(d.get('dev_kind') or (0, 0)), dev_legal=_tuple(d.get('dev_legal') or ((), ())),
+                            facts=facts, divergence=d.get('divergence'))
+
+
+def replay(boundaries, manifest=None, *, capabilities, own_pp_readers, source='witness', source_tree=None):
+    """Anchor rows re-evaluated OFFLINE from persisted Boundaries (dicts, in any order): grouped by case, each case in
+    step order, refused (ValueError) unless its steps are present without a gap from its first step."""
+    by_case = {}
+    for d in boundaries:
+        by_case.setdefault(d['case'], []).append(d)
+    rows = []
+    for case, items in sorted(by_case.items()):
+        items.sort(key=lambda d: d['step'])
+        steps = [d['step'] for d in items]
+        if steps != list(range(steps[0], steps[0] + len(steps))):
+            raise ValueError(f'{case}: boundaries missing or repeated (steps {steps[:5]}...)')
+        tracker = AnchorTracker(case, manifest, capabilities=capabilities, source=source, source_tree=source_tree,
+                                own_pp_readers=own_pp_readers)
+        for d in items:
+            rows += tracker.observe(boundary_from(d))
+        rows += tracker.finish()
+    return rows
+
+
+def main(argv=None):
+    import argparse
+    import gzip
+    import json as _json
+    parser = argparse.ArgumentParser(description='Re-evaluate the A2 anchors offline from persisted boundaries.')
+    parser.add_argument('--replay', required=True, help='boundaries.jsonl[.gz]: one a2_records.to_jsonable(Boundary) per line')
+    parser.add_argument('--capabilities', required=True, help='reader_capabilities.json')
+    parser.add_argument('--own-pp-readers', default='D,W,P', help='readers whose frozen manifest writes the own PP columns')
+    parser.add_argument('--source', default='witness')
+    parser.add_argument('--source-tree')
+    parser.add_argument('--out', required=True)
+    args = parser.parse_args(argv)
+    opener = gzip.open if args.replay.endswith('.gz') else open
+    with opener(args.replay, 'rt') as fh:
+        boundaries = [_json.loads(line) for line in fh if line.strip()]
+    capabilities = _json.loads(open(args.capabilities).read())
+    rows = replay(boundaries, capabilities=capabilities, own_pp_readers=tuple(x for x in args.own_pp_readers.split(',') if x),
+                  source=args.source, source_tree=args.source_tree)
+    with open(args.out, 'w') as fh:
+        for row in rows:
+            fh.write(records.canonical_line(row))
+    print(_json.dumps({'boundaries': len(boundaries), 'rows': len(rows)}))
+    return 0
+
+
+if __name__ == '__main__':
+    import sys as _sys
+    _sys.exit(main())

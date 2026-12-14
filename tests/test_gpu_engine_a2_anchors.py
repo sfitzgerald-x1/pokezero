@@ -144,7 +144,7 @@ def failed_readers(rows, anchor):
 # ---------------------------------------------------------------------------------------------------------------
 
 class ImportIndependenceTests(unittest.TestCase):
-    ALLOWED = {'re', 'struct', 'json', 'typing', 'a2_records', 'a2_applicability'}
+    ALLOWED = {'re', 'struct', 'json', 'typing', 'a2_records', 'a2_applicability', 'argparse', 'gzip', 'sys'}   # the last three: the offline CLI
 
     def test_modules_import_no_fold_hook_encoder_or_engine(self):
         for name in ('a2_anchors', 'a2_applicability'):
@@ -349,6 +349,19 @@ class SleepAnchorTests(unittest.TestCase):
                 rows, _ = self._rows(zero)
                 self.assertEqual(failed_readers(rows, 'S-SLEEP.raw'), sorted(READERS))
                 self.assertEqual(failed_readers(rows, 'S-SLEEP.normalized'), sorted(READERS))
+
+    def test_offline_replay_from_persisted_boundaries_equals_online_rows(self):
+        from gpu_engine.a2_records import canonical_line, to_jsonable
+        for kw in (dict(), dict(rest=True), dict(early_bird=True, drag=True), dict(rest=True, faint=True)):
+            with self.subTest(**kw):
+                bt, bs, counts, declared = sleep_case(**kw)
+                good = sleep_facts(bt, bs, counts, declared, rest=kw.get('rest', False), faint=kw.get('faint', False))
+                online, _ = self._rows(good)
+                persisted = [json.loads(json.dumps(to_jsonable(b))) for b in reversed(good)]   # any order on disk
+                offline = anchors.replay(persisted, capabilities=NO_MARK, own_pp_readers=READERS)
+                self.assertEqual([canonical_line(r) for r in offline], [canonical_line(r) for r in online])
+        with self.assertRaises(ValueError):
+            anchors.replay(persisted[:1] + persisted[2:], capabilities=NO_MARK, own_pp_readers=READERS)
 
     def test_rest_origin_and_wake_known(self):
         bt, bs, counts = self._case(rest=True)
