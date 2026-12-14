@@ -23,6 +23,7 @@ at every boundary; an ownership difference stops tensor comparison at that coord
 import argparse
 from collections import Counter
 from contextlib import contextmanager
+import gzip
 import hashlib
 import json
 import os
@@ -249,6 +250,27 @@ def d_row_digest(item, seat):
 def transcript_status(observer):
     return 'pass' if getattr(observer, 'transcript_checked', False) and not observer.channel_mismatch else (
         'fail' if observer.channel_mismatch else 'not_applicable')
+
+
+BAND_LO = 3_508_020_000      # the registered band's first team seed (pair p plays teams BAND_LO + 2p and + 2p + 1)
+
+
+def game_record(key, unit_row, observer, identity):
+    """games.jsonl.gz: per game, its address and seeds, the action (and witness chance) sequence the driver used,
+    the gate's comparison digest, first divergence and eligibility, and the physical identity map."""
+    actions = []
+    for item in observer.rows:
+        if item['seat'] == 0 and item['pending'] is not None:
+            actions.append(dict(step=int(item['index']), gate_actions=item['pending'].get('gate_actions'),
+                                policy=None if item['pending'].get('policy') is None
+                                else np.asarray(item['pending']['policy']).tolist()))
+    return dict(schema='pokezero.a2.game.v1', unit=key, **identity, actions=actions, inputs=observer.game_inputs,
+                comparison_digest=unit_row.get('comparison_digest'),
+                bridge_comparison_digest=unit_row.get('bridge_comparison_digest'),
+                status=unit_row.get('status'), request_steps=unit_row.get('request_steps'),
+                first_divergence_step=unit_row.get('first_divergence_step'),
+                eligibility_reason=unit_row.get('eligibility_reason'),
+                physical_species=[list(x) for x in (observer.physical_species or ())])
 
 
 def note_unit(units, key, unit_row, rows):
@@ -1051,6 +1073,7 @@ class PairObserver:
         self.channel_mismatch = []
         self.display_violations = []
         self.log_seen = 0
+        self.game_inputs = []                     # per step: the actions (and witness chance tapes) the driver used
         self.transcript_checked = bool(getattr(env, 'owner_transcripts', None) is not None)
         self.removed_kinds = Counter()
         self.w_first_step = [None, None]
@@ -2108,6 +2131,8 @@ class WitnessWorker:
                 status = 'SCRIPT_INVALID_FOR_ENGINE';first_divergence = step if first_divergence is None else first_divergence
                 actions = [max(0, a) for a in actions]
             chance = engine.chance([tape], [aux])
+            obs.game_inputs.append(dict(step=step, choices=list(script), engine_actions=list(actions), tape=tape,
+                                        aux={k: (list(v) if isinstance(v, tuple) else v) for k, v in aux.items()}))
             clock = time.monotonic()
             obs.advance(state, np.asarray([actions], np.int32), chance)
             advanced = time.monotonic()
@@ -2348,6 +2373,7 @@ def main(argv=None):
         _PERSIST['dir'] = out / 'd_shards'
         _PERSIST['dir'].mkdir()
     replay_out = (out / 'replay.jsonl').open('x')
+    games_out = gzip.open(out / 'games.jsonl.gz', 'xt')
     import gzip
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
@@ -2442,6 +2468,9 @@ def main(argv=None):
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         note_unit(units, f'pair:{pair}', pair_row, rows)
+                        games_out.write(json.dumps(game_record(f'pair:{pair}', pair_row, worker.observer, dict(
+                            pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
+                            band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
                         shard = persist_unit(f'pair:{pair}', worker.observer.rows)
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=f'pair:{pair}', **shard), sort_keys=True) + '\n')
@@ -2514,6 +2543,9 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         note_unit(units, case_row['case'], case_row, rows)
+                        games_out.write(json.dumps(game_record(case_row['case'], case_row, worker.observer, dict(
+                            scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
+                            teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
                         shard = persist_unit(case_row['case'], worker.observer.rows)
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=case_row['case'], **shard), sort_keys=True) + '\n')
@@ -2529,6 +2561,7 @@ def main(argv=None):
                 showdown.close()
     finally:
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
+        games_out.close()
         (out / 'coverage.json').write_text(json.dumps(dict(schema='pokezero.a2.coverage.v1', activations=[
             dict(case=v[0], step=v[1], reader=k.split('|')[0], token=int(k.split('|')[1].split(':')[0]),
                  kind=k.split('|')[1].split(':')[1], column=int(k.split('|')[1].split(':')[2]),
