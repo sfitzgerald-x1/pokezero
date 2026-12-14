@@ -1257,6 +1257,7 @@ class LiveFoulPlayContinuationTest(unittest.TestCase):
                 },
                 request_history_lines={"p1": (), "p2": ()},
                 belief_set_source=None,
+                simulator_revision="f76228a1354b5d0f307ca2d16101294ad3a2308b",
             )
 
     def test_reconstructs_both_live_request_histories_for_the_restored_shell(self) -> None:
@@ -1277,11 +1278,16 @@ class LiveFoulPlayContinuationTest(unittest.TestCase):
                 "p2": ("|request|{\"rqid\":2}", "|request|{\"rqid\":4}"),
             },
             belief_set_source=None,
+            simulator_revision="24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
         )
         self.assertEqual(boundary.snapshot.latest_turn, 2)
         self.assertEqual(boundary.snapshot.first_requests["p1"], {"rqid": 1})
         self.assertEqual(boundary.snapshot.latest_requests["p2"], {"rqid": 4})
         self.assertEqual(len(boundary.snapshot.request_history["p1"]), 2)
+        # The restored ledger replays the rules of the live simulator's revision.
+        self.assertEqual(
+            boundary.snapshot.belief_engine.simulator_revision, "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+        )
 
     def test_rejects_opening_round_before_creating_a_local_environment(self) -> None:
         boundary = LiveFoulPlayBoundary(

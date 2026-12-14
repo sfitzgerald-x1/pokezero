@@ -920,7 +920,8 @@ def _law_posteriors(inputs,root):
         state=json.loads(inputs.law_state) if inputs.law_state is not None else None
         if state is None:
             fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source),
-                owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
+                owner=view.self_slot,law=_law(inputs),format_id=context.format_id,
+                simulator_revision=context.public_materialization_state.belief_engine.simulator_revision)
             state=fold.state(inputs.lines)
         else:check_law_state(inputs,state,view.self_slot)
         notes=inputs.law_notes

@@ -258,7 +258,8 @@ def builder_views(env, player, request, seed, views):
     for kind in VIEW_KINDS:
         view = build_policy_opponent_view(public_lines=gv.seat_lines(lines, player, keep_silent_ability=kind == 'k'),
             hp_visibility={'p1': 'exact', 'p2': 'exact'}, sampled_self_request=request, opponent_slot=player, battle_id='fp-view',
-            battle_seed=int(seed), format_id=gv.FORMAT, set_source=views['source'], spec=views['spec'], feature_masks=views['masks'])
+            battle_seed=int(seed), format_id=gv.FORMAT, set_source=views['source'], spec=views['spec'], feature_masks=views['masks'],
+            simulator_revision=env._simulator_revision)   # the env's own simulator wrote these lines
         out[kind] = view.observation(category_vocab=views['vocab'], dex=views['dex'])
     return out
 

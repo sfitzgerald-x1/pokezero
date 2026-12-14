@@ -65,6 +65,27 @@ _SHOWDOWN_ROOT_CANDIDATES = (
 )
 
 
+def checkout_simulator_revision(root: Path | str) -> Optional[str]:
+    """The git revision of the simulator checkout at ``root``, or None when it cannot be read.
+
+    The belief ledger replays this checkout's wire, so it is bound to this revision: a registered
+    revision selects that revision's rules, an unregistered one refuses when the ledger is built,
+    and None leaves the ledger to refuse at the first event whose replay depends on the revision.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    revision = completed.stdout.strip() if completed.returncode == 0 else ""
+    return revision or None
+
+
 def default_showdown_root() -> Path:
     """The Showdown checkout to use when a caller does not name one.
 
@@ -493,12 +514,15 @@ class LocalShowdownEnv:
             if self.config.belief_set_source_enabled()
             else None
         )
+        # The revision of the simulator this env drives; the belief ledger replays its wire.
+        self._simulator_revision = checkout_simulator_revision(self.config.resolved_showdown_root())
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
             # Unlike the tier2 producers, this narrowing lives INSIDE the engine (the facts are
             # protocol lines, not inferences), so the mask has to reach the constructor.
             item_belief_narrowing=self.item_belief_narrowing_active(),
+            simulator_revision=self._simulator_revision,
         )
         self._parsed_line_count = 0
         self._belief_fed_count = 0
@@ -625,6 +649,7 @@ class LocalShowdownEnv:
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
             item_belief_narrowing=self.item_belief_narrowing_active(),
+            simulator_revision=self._simulator_revision,
         )
         self._parsed_line_count = 0
         self._belief_fed_count = 0
@@ -891,6 +916,7 @@ class LocalShowdownEnv:
             synthetic_replay.public_events,
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
+            simulator_revision=self._simulator_revision,
         )
         # The reveal ledger is intentionally retained in the belief engine, while the fabricated
         # disclosure lines never become transition-history training features. Future real protocol

@@ -167,6 +167,10 @@ def showdown_game(env, *, factories, runtimes, seed, stream, candidate_seat,
     from .v5_python_collection import OwningEnv, _terminal_winner
     if not isinstance(env, OwningEnv) or set(factories) != {0, 1} or set(runtimes) != {0, 1}:
         raise ValueError('literal owning streams and two separately bound raw factories required')
+    from .live_protocol_actor import require_contract_simulator_revision
+    for side in (0, 1):
+        require_contract_simulator_revision(factories[side].contract, env=env,
+                                            context=f'canary_attribution seat {side}')
     if candidate_seat not in (0, 1) or decision_seconds != 60.:
         raise ValueError('declared candidate seat and original60-second learner required')
     actors = {}; positions = {0: 0, 1: 0}; frames = 0

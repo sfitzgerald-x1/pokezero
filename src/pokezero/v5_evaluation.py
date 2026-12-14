@@ -582,6 +582,8 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     declared_mechanics.require_equal(mechanics,declared_mechanics.read_declaration(runtime,context='runtime'),
         context='evaluation runtime')
     vocabulary=Artifact(**runtime['category_vocabulary']).document();original=ActorContract.for_set_source(set_source,mechanics)
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(original,showdown_root=runtime['showdown']['root'],context='v5_evaluation')
     if mechanics is not None and runtime['showdown']['commit']!=original.showdown_revision:
         raise ValueError(f"evaluation runtime: the mechanics checkout is at {runtime['showdown']['commit']!r}, but the "
                          f"archive is built on mechanics revision {mechanics}")
