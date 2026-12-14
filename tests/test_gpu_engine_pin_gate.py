@@ -1222,5 +1222,144 @@ class FidelityScalingTests(unittest.TestCase):
             self.assertNotIn('0:0:choice_move', fields)
 
 
+
+def _snap(battle, requests=None):
+    from types import SimpleNamespace
+    return SimpleNamespace(bridge_snapshot=dict(battle=battle, boundaryRequests=requests))
+
+
+class _TinyState(tuple):
+    _fields = ('hp', 'turn')
+
+    def __new__(cls, hp, turn):
+        return tuple.__new__(cls, (hp, turn))
+
+    hp = property(lambda self: tuple.__getitem__(self, 0))
+    turn = property(lambda self: tuple.__getitem__(self, 1))
+
+
+def _tiny(hp=100, turn=1):
+    import numpy as np
+    return _TinyState(np.full((1, 2, 6), hp, np.int32), np.array([turn], np.int32))
+
+
+class RandomRowFieldTests(unittest.TestCase):
+    """The per-pair row fields: triggers, orders with drag ties by order, firings observed by the comparator at the
+    firing step, unresolved roles and the per-step comparison digest."""
+
+    def _equal_speed_game(self, checked, *, drag_raw=1):
+        obs = gate.GameStepObserver()
+        obs.begin_game()
+        b = _battle([_mon('Kyogre')], [_mon('Groudon')])
+        obs.on_initial(7, _snap(b), [], None, None)
+        obs.on_compared(7, -1, _tiny(), None, [], ['active_party_indices', '0:0:hp'])
+        audit = [dict(kind='COUPLED', role='entry_tie', side=0, raw=0),
+                 dict(kind='COUPLED', role='drag_entry_tie', side=1, raw=drag_raw)]
+        obs.on_step(7, 0, _snap(b), _snap(b), [], {'p1': 4, 'p2': 4}, audit, None, None)
+        obs.on_compared(7, 0, _tiny(90, 2), {'p1': {4: 4}, 'p2': {0: 0}}, audit, checked)
+        return obs
+
+    def test_row_fields_are_exactly_the_registered_extension(self):
+        obs = self._equal_speed_game(['active_party_indices'])
+        rec = obs.game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(tuple(gate.RANDOM_ROW_KEYS[:6]),
+                         ('game_id', 'status', 'ordinary_turns', 'request_steps', 'attributed_cause', 'first_divergence'))
+        self.assertEqual(set(rec), set(gate.RANDOM_ROW_KEYS[6:]))
+        self.assertEqual(set(rec['triggers']), set(gate.CAUSE_IDS))
+        self.assertIsNone(rec['mismatch_step'])
+        self.assertEqual(rec['digest_steps'], 2)
+        self.assertRegex(rec['comparison_digest'], r'^[0-9a-f]{64}$')
+        for f in rec['firings']:
+            self.assertEqual(tuple(f), gate.FIRING_KEYS)
+        json.dumps(rec)
+
+    def test_per_pair_triggers_and_orders_with_drag_ties_by_order(self):
+        rec = self._equal_speed_game(['active_party_indices']).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(rec['triggers']['equal_speed_switch_in'], 2)
+        self.assertEqual(sum(rec['triggers'].values()), 2)
+        self.assertEqual(rec['order_counts']['p1_first'], 1)
+        self.assertEqual(rec['order_counts']['p2_first'], 1)
+        self.assertEqual((rec['order_counts']['drag_p1_first'], rec['order_counts']['drag_p2_first']), (0, 1))
+        rec0 = self._equal_speed_game(['active_party_indices'], drag_raw=0).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual((rec0['order_counts']['drag_p1_first'], rec0['order_counts']['drag_p2_first']), (1, 0))
+
+    def test_a_firing_is_observed_only_when_its_consequential_field_was_compared(self):
+        seen = self._equal_speed_game(['0:0:hp', 'active_party_indices']).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(seen['firings'], [dict(cause='equal_speed_switch_in', step=0, count=2, observed=True,
+                                                fields=['active_party_indices'])])
+        blind = self._equal_speed_game(['0:0:hp']).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(blind['firings'], [dict(cause='equal_speed_switch_in', step=0, count=2, observed=False,
+                                                 fields=[])])
+
+    def test_a_firing_whose_step_never_reached_a_comparison_is_kept_unobserved(self):
+        obs = gate.GameStepObserver()
+        obs.begin_game()
+        b = _battle([_mon('Kyogre')], [_mon('Groudon')])
+        obs.on_initial(7, _snap(b), [], None, None)
+        audit = [dict(kind='COUPLED', role='switch_tie', side=0, raw=1)]
+        obs.on_step(7, 3, _snap(b), _snap(b), [], {'p1': 4, 'p2': 4}, audit, None, None)
+        rec = obs.game_record(dict(status='STATE_MISMATCH', mismatch_step=3,
+                                   last_step=dict(chance_audit=[dict(kind='UNRESOLVED', role='TIE_ORDER')])))
+        self.assertEqual(rec['firings'], [dict(cause='equal_speed_switch_in', step=3, count=1, observed=False, fields=[])])
+        self.assertEqual(rec['mismatch_step'], 3)
+        self.assertEqual(rec['unresolved_roles'], ['TIE_ORDER'])
+        self.assertEqual(rec['digest_steps'], 0)
+
+    def test_truant_firings_are_never_observed_by_the_comparator(self):
+        self.assertEqual(gate.CONSEQUENTIAL_FIELDS['truant_two_state'], ())
+        self.assertLessEqual(set(gate.CAUSE_IDS), set(gate.CONSEQUENTIAL_FIELDS))
+        with self.assertRaises(TypeError):
+            gate.CONSEQUENTIAL_FIELDS['truant_two_state'] = ('volatile',)
+
+    def test_comparison_digest_follows_state_legal_map_and_chance_roles(self):
+        def digest(state=None, maps=None, events=()):
+            obs = gate.GameStepObserver()
+            obs.begin_game()
+            obs.on_compared(1, 0, state or _tiny(), maps if maps is not None else {'p1': {0: 0}}, list(events), [])
+            return obs.game_record(dict(status='MATCHED_TERMINAL'))['comparison_digest']
+        base = digest()
+        self.assertEqual(base, digest())
+        self.assertNotEqual(base, digest(state=_tiny(hp=99)))
+        self.assertNotEqual(base, digest(state=_tiny(turn=2)))
+        self.assertNotEqual(base, digest(maps={'p1': {0: 1}}))
+        self.assertNotEqual(base, digest(events=[dict(kind='COUPLED', role='entry_tie', side=0, raw=0)]))
+        self.assertNotEqual(digest(events=[dict(kind='COUPLED', role='entry_tie', side=0, raw=0)]),
+                            digest(events=[dict(kind='COUPLED', role='entry_tie', side=0, raw=1)]))
+
+    def test_begin_game_starts_a_fresh_pair_record(self):
+        obs = self._equal_speed_game(['active_party_indices'])
+        first = obs.game_record(dict(status='MATCHED_TERMINAL'))
+        obs.begin_game()
+        fresh = obs.game_record(dict(status='HARNESS_ERROR'))
+        self.assertEqual(sum(fresh['triggers'].values()), 0)
+        self.assertEqual(fresh['firings'], [])
+        self.assertEqual(fresh['digest_steps'], 0)
+        self.assertNotEqual(fresh['comparison_digest'], first['comparison_digest'])
+        self.assertEqual(obs.triggers['equal_speed_switch_in'], 2)   # worker totals keep accumulating
+
+    def test_compare_reports_every_checked_field_without_changing_the_comparison(self):
+        import jax.numpy as j
+        from gpu_engine.fidelity import compare
+        from gpu_engine.state import empty_state
+        s = empty_state(1)._replace(hp=j.full((1, 2, 6), 100), weather=j.array([1]), pp=j.full((1, 2, 6, 4), 15))
+        vocab = dict(items=['_none'], abilities=['_none'], types=['_none', 'normal'], moves=['_none', 'splash'])
+        parties = [[dict(hp=100, status='', fainted=False, item='', itemKnockedOff=False, ability='_none',
+                         types=['Normal'], boosts={'atk': 0, 'def': 0, 'spa': 0, 'spd': 0, 'spe': 0, 'accuracy': 0,
+                                                   'evasion': 0},
+                         moveSlots=[dict(id='splash', pp=15)], volatiles={}) for _ in range(6)] for _ in range(2)]
+        parties[0][1]['moveSlots'][0]['pp'] = 3
+        with patch('gpu_engine.fidelity.native_view', return_value=(dict(field=dict(weather='sunnyday')), parties, [0, 0])):
+            plain = compare(s, None, None, vocab, full_state=True)
+            checked = []
+            same = compare(s, None, None, vocab, full_state=True, checked=checked)
+        self.assertEqual(plain, same)
+        self.assertIn('0:1:pp', {d['field'] for d in same})
+        self.assertIn('active_party_indices', checked)
+        self.assertIn('weather', checked)
+        self.assertIn('0:1:pp', checked)
+        self.assertIn('1:0:encore_counter', checked)
+        self.assertNotIn('0:1:boosts', checked)          # benched: the comparator does not check its boosts
+
+
 if __name__ == '__main__':
     unittest.main()
