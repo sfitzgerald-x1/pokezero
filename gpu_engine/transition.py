@@ -45,7 +45,7 @@ from . import transform as shift
 from . import forecast as forecasting
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, forced_seats, legal_actions, usable_moves
-from .state import DESTINY_BOND, ATTRACT
+from .state import DESTINY_BOND, ATTRACT, TRUANT
 
 
 class MoveTable(NamedTuple):
@@ -780,8 +780,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             initial_status = _active(state.status,state,side)
             initial_loaf = jnp.zeros_like(live)
             if table.entry is not None and table.entry.truant is not None:
+                # Showdown 24c80eef data/mods/gen3/moves.ts:491: Pursuit checks source.volatiles['truant'].
                 initial_loaf = (table.entry.truant[_active(state.ability,state,side)]
-                    & _active(state.truant_loaf,state,side))
+                    & ((_active(state.volatile,state,side) & jnp.uint32(TRUANT)) != 0))
             eligible = (live & ~replacement & (actions[:,side]<4) & switches[:,1-side]
                 & ~struggle[:,side] & (initial_status!=m.SLP) & (initial_status!=m.FRZ)
                 & ~initial_loaf)
@@ -1071,7 +1072,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             early_bird=table.sleep_talk.early_bird[_active(work.ability,work,side)]
         loafing=jnp.zeros_like(live)
         if table.entry is not None and table.entry.truant is not None:
-            loafing=table.entry.truant[_active(work.ability,work,side)] & _active(work.truant_loaf,work,side)
+            # Showdown 24c80eef data/mods/gen4/abilities.ts:570-575 (inherited by Gen 3): checks volatiles['truant'].
+            loafing=table.entry.truant[_active(work.ability,work,side)] & ((_active(work.volatile,work,side) & jnp.uint32(TRUANT)) != 0)
         if _lifecycle_trace:
             from . import engine_sleep_blocked_callbacks as sleep_blocked_callbacks
             _sleep_blocked_old_work=work
@@ -3058,8 +3060,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Fidelity B: the same clearVolatile ends confusion (reachable since Signal Beam starts it) and the Choice
     # lock (choicelock), so a forced-replacement request sees neither; departure clears both later anyway.
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("confusion_counter","choice_move")})
-    # clearVolatile at the faint also ends Destiny Bond (design 2.4).
-    work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,work.volatile & jnp.uint32(~DESTINY_BOND&0xffffffff)))
+    # clearVolatile at the faint also ends Destiny Bond (design 2.4) and volatiles['truant'] (24c80eef).
+    work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
+        work.volatile & jnp.uint32(~(DESTINY_BOND|TRUANT)&0xffffffff)))
     # Fidelity M1: and mustrecharge (design 2.4).
     work=work._replace(recharge_counter=jnp.where(work.hp>0,work.recharge_counter,0))
     # Fidelity M2: and perishsong, yawn and partiallytrapped (design 2.4). A trapper's faint leaves its target's trap
@@ -3102,15 +3105,21 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         _public_trace=terminal_callbacks.capture_final_on_tape(_public_trace,work,active=live)
     ordinary = turn_context & ~defer_residual
     if table.entry is not None and table.entry.truant is not None:
-        # Pinned Gen3 ability residual order27. It flips even when no move
-        # executed (sleep/paralysis/etc), and never on an unfinished residual.
+        # Pinned Gen3 ability residual order27 (data/mods/gen3/abilities.ts:256-264 at 24c80eef).
+        # Flips pokemon.truantTurn (truant_loaf) and syncs volatiles['truant'] (state.volatile bit TRUANT).
+        # Runs even when no move executed (sleep/paralysis/etc), and never on an unfinished residual.
         # An end-of-turn faint replacement enters later and misses this flip.
         for side in range(2):
             active=work.active[:,side]
             old=work.truant_loaf[rows,side,active]
+            old_vol=work.volatile[rows,side,active]
             holder=table.entry.truant[_active(work.ability,work,side)]
             tick=ordinary & ~work.done & (_active(work.hp,work,side)>0) & holder
-            work=work._replace(truant_loaf=work.truant_loaf.at[rows,side,active].set(jnp.where(tick,~old,old)))
+            flipped=~old
+            next_vol=jnp.where(flipped,old_vol | jnp.uint32(TRUANT),old_vol & jnp.uint32(~TRUANT & 0xffffffff))
+            work=work._replace(
+                truant_loaf=work.truant_loaf.at[rows,side,active].set(jnp.where(tick,flipped,old)),
+                volatile=work.volatile.at[rows,side,active].set(jnp.where(tick,next_vol,old_vol)))
     if table.solar_beam is not None:
         work=charging.residual(work,eligible=ordinary)
     if _lifecycle_trace:
