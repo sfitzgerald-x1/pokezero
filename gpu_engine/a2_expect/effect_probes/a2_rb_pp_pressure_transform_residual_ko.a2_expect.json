@@ -1,0 +1,1468 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_pp_pressure_transform_residual_ko",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "tyranitar-2-variant-4",
+   "absol-1-variant-1",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "machamp-1-variant-2",
+   "claydol-1-variant-5"
+  ],
+  [
+   "blissey-1-variant-5",
+   "ditto-1-variant-1",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "machamp-1-variant-2",
+   "heracross-1-variant-1"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 23,
+    "swordsdance": 48
+   },
+   "citation": "sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922; Shadow Ball against a Normal-type target has no effect but its PP is still paid at declaration (sim/battle-actions.ts:339)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 22,
+    "swordsdance": 48
+   },
+   "citation": "sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922; Shadow Ball against a Normal-type target has no effect but its PP is still paid at declaration (sim/battle-actions.ts:339)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 21,
+    "swordsdance": 48
+   },
+   "citation": "sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922; Shadow Ball against a Normal-type target has no effect but its PP is still paid at declaration (sim/battle-actions.ts:339)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 22,
+    "hiddenpower": 24,
+    "shadowball": 21,
+    "swordsdance": 48
+   },
+   "citation": "data/mods/gen4/moves.ts:1466 and data/moves.ts:19835-19860 (Transform), sim/pokemon.ts:1291-1345 (transformInto copies the ability, so the transformed Ditto has Pressure), data/mods/gen4/abilities.ts:374-380 (Pressure: +1 against a foe), data/mods/gen3/scripts.ts:196-209 (the extra is deducted in useMove), sim/battle-actions.ts:339 (one PP per declaration), sim/pokemon.ts:909-922 (deductPP); sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922; Shadow Ball against a Normal-type target has no effect but its PP is still paid at declaration (sim/battle-actions.ts:339); data/conditions.ts:632-666 (sandstorm from Sand Stream lasts indefinitely below Gen 6 and deals baseMaxhp/16 at the residual), sim/pokemon.ts:1621 (truncated); the fainted member keeps its PP"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 22,
+    "hiddenpower": 24,
+    "shadowball": 21,
+    "swordsdance": 48
+   },
+   "citation": "data/mods/gen4/moves.ts:1466 and data/moves.ts:19835-19860 (Transform), sim/pokemon.ts:1291-1345 (transformInto copies the ability, so the transformed Ditto has Pressure), data/mods/gen4/abilities.ts:374-380 (Pressure: +1 against a foe), data/mods/gen3/scripts.ts:196-209 (the extra is deducted in useMove), sim/battle-actions.ts:339 (one PP per declaration), sim/pokemon.ts:909-922 (deductPP); sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922; Shadow Ball against a Normal-type target has no effect but its PP is still paid at declaration (sim/battle-actions.ts:339); data/conditions.ts:632-666 (sandstorm from Sand Stream lasts indefinitely below Gen 6 and deals baseMaxhp/16 at the residual), sim/pokemon.ts:1621 (truncated); the fainted member keeps its PP"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "crunch": 23,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "crunch": 24,
+    "earthquake": 16,
+    "fireblast": 8,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3215 (crunch pp 15); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:5333 (fireblast pp 5); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "doubleedge": 22,
+    "hiddenpower": 24,
+    "shadowball": 21,
+    "swordsdance": 48
+   },
+   "citation": "data/mods/gen4/moves.ts:1466 and data/moves.ts:19835-19860 (Transform), sim/pokemon.ts:1291-1345 (transformInto copies the ability, so the transformed Ditto has Pressure), data/mods/gen4/abilities.ts:374-380 (Pressure: +1 against a foe), data/mods/gen3/scripts.ts:196-209 (the extra is deducted in useMove), sim/battle-actions.ts:339 (one PP per declaration), sim/pokemon.ts:909-922 (deductPP); sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922; Shadow Ball against a Normal-type target has no effect but its PP is still paid at declaration (sim/battle-actions.ts:339); data/conditions.ts:632-666 (sandstorm from Sand Stream lasts indefinitely below Gen 6 and deals baseMaxhp/16 at the residual), sim/pokemon.ts:1621 (truncated); the fainted member keeps its PP"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "doubleedge": 24,
+    "hiddenpower": 24,
+    "shadowball": 24,
+    "swordsdance": 48
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:3891 (doubleedge pp 15); data/moves.ts:8719 (hiddenpowerfighting pp 15); data/moves.ts:16030 (shadowball pp 15); data/mods/gen5/moves.ts:911 (swordsdance pp 30)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:225 (agility pp 30); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:11779 (meteormash pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:13972 (protect pp 10); data/moves.ts:18539 (surf pp 15); data/moves.ts:19746 (toxic pp 10)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bulkup": 32,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:1963 (bulkup pp 20); data/moves.ts:3183 (crosschop pp 5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:15250 (rockslide pp 10)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+  },
+  {
+   "step": 7,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); data/moves.ts:4402 (earthquake pp 10); data/moves.ts:4978 (explosion pp 5); data/moves.ts:14052 (psychic pp 10); data/moves.ts:19746 (toxic pp 10)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
