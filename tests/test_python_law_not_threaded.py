@@ -18,12 +18,17 @@ def law_env(env, law):
     return replace(env, feature_masks=replace(env.feature_masks, set_posterior_law=law))
 
 
-class LawFixture(runtime_fixtures.FactoryTests):
+class LawFixture(unittest.TestCase):
     """The real factory path (live_protocol_runtime.champion_actor_factory -> backend(kind='python-owning') ->
     PythonBackend) over the authored production-history fixture, with the contract's law set as asked (the same
     binding as FactoryTests.bind, the law added before the factory binds the contract)."""
     def runTest(self):   # a fixture holder, not a test case of its own
         pass
+
+    def setUp(self):
+        self.addCleanup(patch.stopall)
+        patch('subprocess.Popen', side_effect=AssertionError('no process')).start()
+        patch('subprocess.run', side_effect=AssertionError('no runtime')).start()
 
     def factory(self, *, law, kind='python-owning'):
         from types import SimpleNamespace
@@ -56,7 +61,11 @@ class LawFixture(runtime_fixtures.FactoryTests):
             encoder_kind=kind, games=2)
         env = replace(env, showdown_root=config.showdown_root, node_binary=config.node_binary,
                       category_vocab=vocab, set_belief_source=None)
-        return runtime_fixtures.champion_actor_factory(config), (model, policy.result, env), contract, env
+        try:
+            factory = runtime_fixtures.champion_actor_factory(config)
+        except PythonLawNotThreaded as error:   # selection refused (the factory is never built)
+            factory = error
+        return factory, (model, policy.result, env), contract, env
 
 
 class ServingRefusalTests(unittest.TestCase):
@@ -64,12 +73,22 @@ class ServingRefusalTests(unittest.TestCase):
         self.fixture = LawFixture(); self.fixture.setUp(); self.addCleanup(self.fixture.doCleanups)
 
     def test_python_owning_serving_refuses_by_name_under_a_declared_law(self):
+        # the real factory refuses at selection: champion_actor_factory builds no python-owning factory under a law
         for law in (2, 3):
-            factory, runtime, contract, _ = self.fixture.factory(law=law)
-            actor = factory.actor(runtime)
-            with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
-                actor.begin_game(battle_id=f'authored-law-{law}', owner='p1', seed=0, stream_id=1)
-            self.assertEqual(actor.status, 'POISONED')
+            factory, _, _, _ = self.fixture.factory(law=law)
+            self.assertIsInstance(factory, PythonLawNotThreaded)
+            self.assertIn(PYTHON_LAW_NOT_THREADED, str(factory))
+            self.assertIn('python-owning', str(factory))
+
+    def test_the_runtime_backend_refuses_under_a_declared_law(self):
+        # live_protocol_runtime.backend itself, reached with a law-off factory and a law contract
+        factory, runtime, off_contract, _ = self.fixture.factory(law=None)
+        law_contract = replace(off_contract, set_posterior_law=3)
+        backend = factory.backend_factory
+        # the factory binds the champion contract; let a law contract past its identity check to reach the selection
+        with patch.object(type(off_contract), '__eq__', lambda a, b: True):
+            with self.assertRaisesRegex(PythonLawNotThreaded, 'live_protocol_runtime.backend python-owning'):
+                backend(law_contract, env_config=runtime[2], battle_id='authored-runtime', owner='p1', stream_id=1)
 
     def test_law_off_still_constructs_and_serves(self):
         factory, runtime, contract, _ = self.fixture.factory(law=None)
@@ -205,7 +224,8 @@ class EncoderChokePointTests(unittest.TestCase):
     def test_law_off_encodes_unchanged(self):
         first, second = self.encode(None), self.encode(None)
         for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
-            self.assertEqual(getattr(first, name).tobytes(), getattr(second, name).tobytes(), name)
+            self.assertEqual(__import__('numpy').asarray(getattr(first, name)).tobytes(),
+                             __import__('numpy').asarray(getattr(second, name)).tobytes(), name)
 
 
 class StateGateRegressionTests(unittest.TestCase):
