@@ -29,7 +29,8 @@ reads); nothing else in the repository passes a set-list root to the vocabulary 
 
 `load` returns a `SetSourceTables` carrier for its caller to use. No public function accepts one back. Whatever emits or
 binds a registered identity takes a pin name and the checkout roots, calls `load` itself, and serialises what it has
-just built: `vocabulary_document` and `lineage_files`. Each document's identities are recomputed from its content (the
+just built: `vocabulary_document`, `lineage_files`, and `load_with_vocabulary_document` (the tables and the vocabulary
+document from one `load`, for the search server's home set source). Each document's identities are recomputed from its content (the
 K1 payload's digest from its canonical JSON, the vocabulary's from its rows), so an embedded digest is a claim checked
 here, never the check.
 

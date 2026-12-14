@@ -657,6 +657,15 @@ def vocabulary_document(name: Any, *, set_source_root: Any, mechanics_root: Any)
     return _vocabulary_document(lineage(name), tables.category_vocabulary)
 
 
+def load_with_vocabulary_document(name: Any, *, set_source_root: Any, mechanics_root: Any) -> tuple[SetSourceTables, dict[str, Any]]:
+    """(tables, runtime vocabulary document) of declared pin ``name`` from ONE ``load``, called here, for a consumer that
+    serves the tables and holds a vocabulary file to the document (the search server's home set source). The document is
+    serialised from the vocabulary ``load`` has just built and verified, its identities recomputed from its content
+    (``_vocabulary_document``); it takes a name and roots, never tables."""
+    tables = load(name, set_source_root=set_source_root, mechanics_root=mechanics_root)
+    return tables, _vocabulary_document(lineage(name), tables.category_vocabulary)
+
+
 def lineage_files(name: Any, *, set_source_root: Any, mechanics_root: Any) -> dict[str, dict]:
     """The files a declared run's runtime binds, by file name: ``category-vocabulary.json`` (``vocabulary_document``)
     and ``k1-tables.json`` (the K1 class tables the v5 calculator reads, ``--v5-calc-k1``). One ``load`` with the K1

@@ -329,7 +329,7 @@ class LineageFileTests(unittest.TestCase):
         self.assertIn(message, str(caught.exception))
 
     def test_no_public_function_takes_tables(self):
-        for function in (set_source.vocabulary_document, set_source.lineage_files):
+        for function in (set_source.vocabulary_document, set_source.lineage_files, set_source.load_with_vocabulary_document):
             with self.subTest(function=function.__name__):
                 self.assertEqual(list(inspect.signature(function).parameters), ['name', 'set_source_root', 'mechanics_root'])
         self.assertFalse(hasattr(set_source, 'checked_tables'))
@@ -345,6 +345,23 @@ class LineageFileTests(unittest.TestCase):
         with mock.patch.object(set_source, 'load', return_value=self.carrier) as load:
             self.assertEqual(set_source.vocabulary_document(DEC, set_source_root='/dec', mechanics_root='/pin'), vocabulary)
         load.assert_called_once_with(DEC, set_source_root='/dec', mechanics_root='/pin')
+
+    def test_load_with_vocabulary_document_loads_once_and_recomputes_the_document(self):
+        import dataclasses
+        from pokezero.category_vocab import CategoryVocabulary
+        with mock.patch.object(set_source, 'load', return_value=self.carrier) as load:
+            tables, document = set_source.load_with_vocabulary_document(DEC, set_source_root='/dec', mechanics_root='/pin')
+        load.assert_called_once_with(DEC, set_source_root='/dec', mechanics_root='/pin')
+        self.assertIs(tables, self.carrier)
+        self.assertEqual(set_source.read_declaration(document), (DEC, self.record.sha256))
+        self.assertEqual((document['tokens'], document['oov_buckets'], document['source_hash']),
+                         (list(self.vocabulary.tokens), 16, DECEMBER_RECORD['source_hash']))
+        other_rows = CategoryVocabulary(self.vocabulary.tokens[:-1], 16, dict(self.vocabulary.aliases))
+        with mock.patch.object(set_source, 'load', return_value=dataclasses.replace(self.carrier, category_vocabulary=other_rows)), \
+                self.assertRaises(SetSourceError) as caught:
+            set_source.load_with_vocabulary_document(DEC, set_source_root='/dec', mechanics_root='/pin')
+            raise AssertionError('load_with_vocabulary_document: went past the vocabulary check')
+        self.assertIn("the category vocabulary is not the lineage's", str(caught.exception))
 
     def test_k1_content_altered_under_its_digest_is_refused(self):
         from collections import UserString
@@ -431,6 +448,7 @@ class AdversaryTests(unittest.TestCase):
         'measure': ('name', ('pin_name', 'set_source_root', 'mechanics_root', 'k1_tables'), ''),
         'load': ('name', ('name', 'set_source_root', 'mechanics_root', 'k1_tables'), ''),
         'vocabulary_document': ('name', ('name', 'set_source_root', 'mechanics_root'), ''),
+        'load_with_vocabulary_document': ('name', ('name', 'set_source_root', 'mechanics_root'), ''),
         'lineage_files': ('name', ('name', 'set_source_root', 'mechanics_root'), ''),
         'set_generator': ('name', ('name',), ''),
         'set_generator_sha256': ('content', ('value',), 'the digest of the object it is given'),
@@ -497,6 +515,7 @@ class AdversaryTests(unittest.TestCase):
                   'load_source': lambda n: set_source.load_source(n, '/nonexistent/dec'),
                   'measure': lambda n: set_source.measure(n, **roots), 'load': lambda n: set_source.load(n, **roots),
                   'vocabulary_document': lambda n: set_source.vocabulary_document(n, **roots),
+                  'load_with_vocabulary_document': lambda n: set_source.load_with_vocabulary_document(n, **roots),
                   'lineage_files': lambda n: set_source.lineage_files(n, **roots),
                   'set_generator': set_source.set_generator,
                   'law_inputs': set_source.law_inputs,
