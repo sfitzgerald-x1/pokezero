@@ -361,8 +361,11 @@ class ServerTests(unittest.TestCase):
         base=['--showdown-root','s','--node-binary','n','--metadata','m','--expected-metadata-sha256','a'*64,'--vocabulary','v',
             '--expected-vocabulary-sha256','b'*64,'--port','9000','--warmup-requests','w.jsonl','--champion-archive','c.npz','--champion-archive-sha256','c'*64,
             '--champion-checkpoint-sha256','d'*64,'--refuse-classes','wish,sleep','--max-requests','2','--session-cap','64','--tree-commit','t'*40]
-        with patch.dict(os.environ,PINNED):args=S.options(base)
-        args.set_source='sets-24c80eef';args.mechanics_revision=ENGINE_MECHANICS_REVISION
+        def opts(argv):
+            with patch.dict(os.environ,PINNED):a=S.options(argv)
+            a.set_source='sets-24c80eef';a.mechanics_revision=ENGINE_MECHANICS_REVISION
+            return a
+        args=opts(base)
         cat=NS(source=NS(source_hash=_set_source.lineage('sets-24c80eef').source_hash))
         meta=dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         made={}
@@ -376,14 +379,13 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(S.build(args),'search')
         self.assertEqual((made['refuse_classes'],made['max_requests'],made['session_cap'],made['tree_commit'],made['binding']),(('wish','sleep'),2,64,'t'*40,'binding'))
         self.assertIs(made['redact_private_reveals'],False)   # off by default
-        with patch.dict(os.environ,PINNED):args=S.options(base+['--redact-private-reveals'])
-        args.set_source='sets-24c80eef';args.mechanics_revision=ENGINE_MECHANICS_REVISION
+        args=opts(base+['--redact-private-reveals'])
         with ExitStack()as stack:
             for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
             S.build(args)
         self.assertIs(made['redact_private_reveals'],True)
         self.assertNotIn('peer_view_b',made)   # off: the search is built exactly as before the flag
-        with patch.dict(os.environ,PINNED):args=S.options(base+['--peer-view-b'])
+        args=opts(base+['--peer-view-b'])
         with ExitStack()as stack:
             for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
             S.build(args)
@@ -391,7 +393,7 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(made['reply'])   # br_fp off by default: the champion's own averaging
         from gpu_engine import depthn_reply_prior as rp
         reply=['--reply-archive','r.npz','--reply-archive-sha256','e'*64,'--reply-checkpoint-sha256','f'*64]
-        with patch.dict(os.environ,PINNED):args=S.options(base+reply)
+        args=opts(base+reply)
         loaded=[]
         with ExitStack()as stack:
             for target,name,value in stand_ins+((S.evaluators,'load',lambda path,**kw:loaded.append((path,kw))or NS(params='reply')),
@@ -401,14 +403,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(loaded,[('r.npz',dict(expected_archive_sha256='e'*64,expected_checkpoint_sha256='f'*64,precision=S.evaluators.PRECISIONS['bf16']))])
         self.assertEqual(made['reply'][0],'reply-prior');self.assertEqual((made['reply'][2],made['reply'][3]),('reply','eager'))
         self.assertEqual(made['reply'][4],dict(archive_sha256='e'*64,checkpoint_sha256='f'*64,view='env'))   # the reply pin's identity
-        with patch.dict(os.environ,PINNED):args=S.options(base+reply+['--peer-view-b'])   # both: br_fp on view b's worlds
+        args=opts(base+reply+['--peer-view-b'])   # both: br_fp on view b's worlds
         with ExitStack()as stack:
             for target,name,value in stand_ins+((S.evaluators,'load',lambda path,**kw:NS(params='reply')),
                     (rp,'ReplyPrior',lambda executor,model,mode,identity:('reply-prior',executor,model.params,mode,identity))):
                 stack.enter_context(patch.object(target,name,side_effect=value))
             S.build(args)
         self.assertEqual((made['peer_view_b'],made['reply'][0],made['root_operator']),(True,'reply-prior','ARGMAX_MEAN_COMPLETED_Q'))
-        with patch.dict(os.environ,PINNED):args=S.options(base+reply+['--peer-view-b','--root-operator','NOISE_GATED_K2'])   # variant B
+        args=opts(base+reply+['--peer-view-b','--root-operator','NOISE_GATED_K2'])   # variant B
         with ExitStack()as stack:
             for target,name,value in stand_ins+((S.evaluators,'load',lambda path,**kw:NS(params='reply')),
                     (rp,'ReplyPrior',lambda executor,model,mode,identity:('reply-prior',executor,model.params,mode,identity))):
@@ -645,7 +647,7 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
 
     def test_build_and_header(self):
         import jax
-        from gpu_engine import constructor_worlds as cw,depthn_reply_prior as rp,private_self_moves
+        from gpu_engine import constructor_worlds as cw,depthn_reply_prior as rp,mechanics_guard,private_self_moves
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import mechanics_revision as _mechanics_revision, set_source as _set_source
         made={};loaded=[];catalog=NS(masks=NS(self_moves=False,set_posterior_law=None))
@@ -654,6 +656,7 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
         _mechanics_revision.write_declaration(v2_meta,ENGINE_MECHANICS_REVISION)
         v2=S.evaluators.V2ArchiveEvaluator(params='v2',config=NS(),meta=v2_meta)
         stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),
+            (mechanics_guard,'require_archive_engine_mechanics',lambda path,**k:ENGINE_MECHANICS_REVISION),
             (S,'build_constructor',lambda a:NS(catalog=catalog,source='source',metadata='metadata')),
             (S.evaluators,'load_v2_from_arguments',lambda a,catalog:loaded.append(('v2',catalog))or v2),
             (S.evaluators,'load',lambda path,**kw:loaded.append((path,kw))or NS(params='h',meta=dict(extra=dict(view='b')))),
