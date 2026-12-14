@@ -913,6 +913,7 @@ class PairObserver:
             raise StepLimit(self.boundaries)
         import jax
         import jax.numpy as j
+        started = time.monotonic()
         carry = self.lane.carry
         if self.routes_fn is None:
             self.routes_fn = scoped(jax.jit(all_routes, static_argnums=2))
@@ -938,6 +939,8 @@ class PairObserver:
             errors=[int(np.asarray(o.error)[0]) for o in observations], requested=np.asarray(requested)[0].tolist(),
             routes=routes, routing=routing, policy=policy, gate_actions=gate.tolist(), lane=out,
             turn=int(np.asarray(carry.state.turn)[0]))
+        _timing(dict(case=self.case, step=self.boundaries, advance_s=round(time.monotonic() - started, 3),
+                     execution='eager' if _ENGINE.get('eager') else 'compiled'))
         return _Advance(out.state, out.invalid_actions)
 
     # ---- one decided boundary -----------------------------------------------------------------------------------------
@@ -1068,6 +1071,22 @@ class PairObserver:
         self.boundary_list.append(boundary)
         self.a1_rows.extend(a1_source_rows(self.case, step, _host_state(carry.state), battle))
         return boundary
+
+
+_TIMING = {'out': None}
+
+
+def _timing(record):
+    """Append one timing record (with the process peak RSS) to timing.jsonl as it happens, flushed, so a run's rates
+    are readable at any milestone and survive a kill."""
+    out = _TIMING['out']
+    if out is None:
+        return
+    import resource
+    record = dict(record, t=round(time.time(), 1), peak_rss_gib=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                                                                       / 2 ** 20, 3))
+    out.write(json.dumps(record, sort_keys=True) + '\n')
+    out.flush()
 
 
 class StepLimit(Exception):
@@ -1329,6 +1348,8 @@ class BridgeWorker:
             except Exception:
                 pass
             self.warm = open_env(self.folder, self.showdown, self.node)
+        _timing(dict(case=f'pair:{pair}', pair_done=True, status=record['status'], request_steps=record['request_steps'],
+                     seconds=pair_row['seconds']))
         return pair_row, rows
 
     def close(self):
@@ -1675,6 +1696,7 @@ def main(argv=None):
     anchors_out = (out / 'anchors.jsonl').open('x')
     facts_out = (out / 'facts.jsonl').open('x')
     a1_out = (out / 'a1_source.jsonl').open('x')
+    _TIMING['out'] = (out / 'timing.jsonl').open('x')
     import gzip
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
@@ -1813,7 +1835,8 @@ def main(argv=None):
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
-            real_wire=False, max_steps=a.max_steps,   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
+            real_wire=False, max_steps=a.max_steps,
+            collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
