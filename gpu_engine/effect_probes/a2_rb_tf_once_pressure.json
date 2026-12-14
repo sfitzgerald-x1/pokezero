@@ -365,10 +365,6 @@
    "move 3"
   ],
   [
-   "move 3",
-   "move 3"
-  ],
-  [
    "move 4",
    "move 3"
   ],
@@ -409,7 +405,7 @@
   {
    "id": "OWN_TRANSFORM_PP_CLAMP_REVERT",
    "obligation": "copied slots at 5 PP, maxpp kept",
-   "firing_step": 5
+   "firing_step": 4
   }
  ]
 }
