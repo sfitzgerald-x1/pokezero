@@ -120,7 +120,7 @@ class LiveLawSeam(unittest.TestCase):
         cls.config = adapter.model_config
         masks = cls.law.base.masks
         cls.contract = live.ActorContract('a' * 64, live._vocab_sha(cls.catalog.vocabulary), cls.catalog.source.source_hash,
-            contract._sha(cls.config.metadata()), tuple((k, masks[k]) for k in live.MASK_NAMES), 'e' * 40,
+            contract._sha(cls.config.metadata()), tuple((k, masks[k]) for k in live.MASK_NAMES), ENGINE_MECHANICS_REVISION,
             categorical_vocab_size=cls.catalog.vocabulary.size, set_posterior_law=3)
 
         def forward(params, inputs, config, **kwargs):
