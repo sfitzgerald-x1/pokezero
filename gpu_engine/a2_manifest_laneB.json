@@ -7040,7 +7040,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -7485,7 +7485,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -16494,7 +16494,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -16930,7 +16930,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -25752,7 +25752,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -26152,7 +26152,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -29496,7 +29496,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -29941,7 +29941,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -38950,7 +38950,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -39386,7 +39386,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -48208,7 +48208,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -48608,7 +48608,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     }
    },
    "family": "opp_pp",
@@ -52011,7 +52011,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     },
     "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
@@ -52496,7 +52496,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     },
     "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
@@ -62201,7 +62201,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     },
     "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
@@ -62677,7 +62677,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     },
     "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
@@ -72170,7 +72170,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     },
     "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
@@ -72602,7 +72602,7 @@
      "case": "effect_probes/a2_rb_coverage_opponent_2/base",
      "step": 1,
      "seat": 0,
-     "status": "pending: scenario EXACT and randbat legality not yet confirmed"
+     "status": "EXACT on both simulators, randbat-legal on c77b19b6990ed2e5 (scott/a2-witnesses ee336227)"
     },
     "provisional": "position derived under the hard support; law 3 accepted provisionally for planning; final coverage cites the observed write (run, case, step, reader)"
    },
