@@ -574,5 +574,9 @@
    "physical": 0,
    "move": null
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T220321Z (tree d1c340f2a2e6), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T220321Z (tree d1c340f2a2e6)"
+ }
 }
