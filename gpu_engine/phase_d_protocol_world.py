@@ -1367,7 +1367,9 @@ def _transform_history(physical,detached,metadata):
     from .phase_d_transform import restore_truant
     arrays={name:np.array(value,copy=True) for name,value in physical._asdict().items()}
     restore_truant(arrays,detached.public,metadata['vocabulary'])
-    physical=physical._replace(truant_loaf=j.asarray(arrays['truant_loaf']))
+    # restore_truant writes the copy's clock and the TRUANT volatile together; keep both (the step's before-move check
+    # reads the volatile).
+    physical=physical._replace(truant_loaf=j.asarray(arrays['truant_loaf']),volatile=j.asarray(arrays['volatile']))
     foe=1-detached.address.owner
     if not bool(physical.transformed[0,foe]):return physical
     slot=int(np.asarray(detached.public.active_slot)[0,foe]);move=int(np.asarray(detached.public.last_moves)[0,foe,slot])

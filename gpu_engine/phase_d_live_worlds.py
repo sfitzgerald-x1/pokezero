@@ -28,7 +28,7 @@ from pokezero.v5_gumbel import Recipe
 from . import device_public_worlds as original, device_public_world_state as materializer
 from . import engine_device_trackers as trackers, engine_device_public_hooks as hooks
 from . import engine_device_public_port as port, engine_device_damage_history as damage
-from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT
+from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT, TRUANT
 
 SCHEMA = 'pokezero.phase-d.live-public-worlds.v1'
 STATUS = (0, 5, 1, 2, 6, 3, 4)
@@ -510,7 +510,10 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         own['last_action_kind'][()]=1;own['last_action_index'][()]=own_slot
     if normalize_id(v['abilities'][int(own['ability'][own_slot])]) == 'truant':
         if not bool(_host(ctx.active.truant_known)[0,owner]):raise Refusal('OWN_TRUANT_PHASE_UNAVAILABLE')
-        own['truant_loaf'][own_slot]=bool(_host(ctx.active.truant_loaf)[0,owner])
+        loaf=bool(_host(ctx.active.truant_loaf)[0,owner])
+        # The clock and the TRUANT volatile together: the step's before-move check reads the volatile.
+        own['truant_loaf'][own_slot]=loaf
+        if loaf:own['volatile'][own_slot] |= TRUANT
     field=ctx.field
     if not replacement and (np.any(_host(ctx.damage.current_dealt)) or np.any(_host(ctx.damage.current_taken))):
         raise Refusal('MIDTURN_DAMAGE_WINDOW_NOT_MATERIALIZED')
