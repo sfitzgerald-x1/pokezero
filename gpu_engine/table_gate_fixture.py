@@ -2193,3 +2193,245 @@ def compile_independent_regression_bundle(world: Any, *, prepared_a: Any = None)
 REGRESSION_PROFILES: MappingProxyType[str, RegressionProfile] = MappingProxyType({
     row[1]: tuple.__new__(RegressionProfile, row) for row in _PRESCRIBED_PROFILES
 })
+
+
+# ------------------------------------------------------------------------------------------------ registered 8-game verification CLI
+
+DIAGNOSE_IDENTICAL_EXIT: int = 4
+
+
+def _write_exclusive_text(path: Path, text: str) -> None:
+    if path.exists() or path.is_symlink():
+        raise _refuse(f'verify_8game_regression_fixture: {path} already exists (exclusive output required)')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            stream.write(text)
+    except BaseException:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _validate_8game_comparison_payload(payload: Any, *, require_diagnostic_flag: bool) -> dict[str, Any]:
+    if type(payload) is not dict:
+        raise _refuse('verify_8game_regression_fixture: comparison payload must be a JSON object')
+    if type(payload.get('schema')) is not str or payload.get('schema') != 'pokezero.table_gate.v1':
+        raise _refuse(f'verify_8game_regression_fixture: unexpected payload schema {payload.get("schema")!r}')
+    if require_diagnostic_flag and payload.get('qualifying') is not False:
+        raise _refuse(
+            f'verify_8game_regression_fixture: diagnose payload must declare qualifying=False, '
+            f'got {payload.get("qualifying")!r}'
+        )
+    if payload.get('identical') is not True:
+        raise _refuse(f'verify_8game_regression_fixture: 8-game fresh replay differed (identical={payload.get("identical")!r})')
+    for key in ('states', 'bytes_compared', 'differing_bytes'):
+        val = payload.get(key)
+        if type(val) is not int:
+            raise _refuse(f'verify_8game_regression_fixture: payload.{key} must be exact int, got {type(val).__name__}')
+    if payload['states'] <= 0 or payload['bytes_compared'] <= 0:
+        raise _refuse(
+            f'verify_8game_regression_fixture: vacuous comparison '
+            f'(states={payload["states"]}, bytes_compared={payload["bytes_compared"]})'
+        )
+    if payload['differing_bytes'] != 0:
+        raise _refuse(
+            f'verify_8game_regression_fixture: differing_bytes={payload["differing_bytes"]} != 0'
+        )
+    return payload
+
+
+def verify_8game_regression_fixture(
+    work_dir: Any,
+    *,
+    simulator_root: Any,
+    envelope_out: Any = None,
+    python: Any = None,
+    timeout: int = 3600,
+    compare_mode: Any = None,
+) -> dict[str, Any]:
+    """Registered verification for the 8-game April regression fixture (``tables-24``):
+
+    1. Verifies the resolved April simulator root against prescribed literals.
+    2. Runs ``table_gate_world record`` (with ``--encoded``) in a fresh subprocess on the 8-game world.
+    3. Runs ``table_gate_world replay`` in a separate fresh subprocess on that recording.
+    4. Runs ``table_gate_world diagnose`` (requiring exact exit code ``4`` = ``DIAGNOSE_IDENTICAL`` and
+       ``qualifying=False``) — or ``compare`` on pre-diagnose trees — in a fresh subprocess.
+    5. Validates exact primitive types and wraps/verifies the result in ``RegressionReceiptEnvelope``
+       (profile ``tables-24``, measurement ``fresh-replay``, payload schema ``pokezero.table_gate.v1``),
+       writing ``envelope_out`` exclusively when requested and re-validating from disk.
+    """
+    import sys
+    if type(work_dir) is not str and not isinstance(work_dir, Path):
+        raise _refuse(f'verify_8game_regression_fixture: work_dir must be str or Path, got {type(work_dir).__name__}')
+    if envelope_out is not None and type(envelope_out) is not str and not isinstance(envelope_out, Path):
+        raise _refuse(
+            f'verify_8game_regression_fixture: envelope_out must be str, Path, or None, '
+            f'got {type(envelope_out).__name__}'
+        )
+    if type(timeout) is not int or timeout <= 0:
+        raise _refuse(f'verify_8game_regression_fixture: timeout must be positive int, got {timeout!r}')
+    if compare_mode is not None and (type(compare_mode) is not str or compare_mode not in ('diagnose', 'compare')):
+        raise _refuse(f'verify_8game_regression_fixture: invalid compare_mode {compare_mode!r}')
+
+    out_path = Path(envelope_out) if envelope_out is not None else None
+    if out_path is not None and (out_path.exists() or out_path.is_symlink()):
+        raise _refuse(f'verify_8game_regression_fixture: {out_path} already exists (exclusive output required)')
+
+    sim = verify_april_simulator_root(simulator_root)
+    if compare_mode is None:
+        from gpu_engine import table_gate_world as tgw
+        mode = 'diagnose' if hasattr(tgw, 'DIAGNOSE_IDENTICAL') else 'compare'
+    else:
+        mode = compare_mode
+
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    if not _is_hex(ENGINE_MECHANICS_REVISION, 40):
+        raise _refuse(f'verify_8game_regression_fixture: malformed ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION!r}')
+
+    wdir = Path(work_dir).resolve()
+    wdir.mkdir(parents=True, exist_ok=True)
+    recording_path = wdir / 'tables24_recording.npz'
+    rec_encoded_path = wdir / 'tables24_record_encoded.npz'
+    rep_encoded_path = wdir / 'tables24_replay_encoded.npz'
+    cmp_json_path = wdir / f'tables24_{mode}.json'
+    py_exe = sys.executable if python is None else str(python)
+
+    env = dict(os.environ)
+    env['POKEZERO_SHOWDOWN_ROOT'] = sim['root']
+    env['PYTHONDONTWRITEBYTECODE'] = '1'
+
+    p_rec = subprocess.run(
+        [py_exe, '-B', '-m', 'gpu_engine.table_gate_world', 'record',
+         str(recording_path), '--encoded', str(rec_encoded_path)],
+        env=env, capture_output=True, text=True, timeout=timeout,
+    )
+    if p_rec.returncode != 0:
+        raise _refuse(
+            f'verify_8game_regression_fixture: record failed (exit {p_rec.returncode}): {p_rec.stderr[-1500:]}'
+        )
+
+    p_rep = subprocess.run(
+        [py_exe, '-B', '-m', 'gpu_engine.table_gate_world', 'replay',
+         str(recording_path), str(rep_encoded_path)],
+        env=env, capture_output=True, text=True, timeout=timeout,
+    )
+    if p_rep.returncode != 0:
+        raise _refuse(
+            f'verify_8game_regression_fixture: replay failed (exit {p_rep.returncode}): {p_rep.stderr[-1500:]}'
+        )
+
+    cmp_env = dict(env, JAX_PLATFORMS='cpu')
+    p_cmp = subprocess.run(
+        [py_exe, '-B', '-m', 'gpu_engine.table_gate_world', mode,
+         str(rec_encoded_path), str(rep_encoded_path), '--json', str(cmp_json_path)],
+        env=cmp_env, capture_output=True, text=True, timeout=timeout,
+    )
+    if mode == 'diagnose':
+        if p_cmp.returncode != DIAGNOSE_IDENTICAL_EXIT:
+            raise _refuse(
+                f'verify_8game_regression_fixture: diagnose exited {p_cmp.returncode}, '
+                f'expected {DIAGNOSE_IDENTICAL_EXIT} (DIAGNOSE_IDENTICAL): {p_cmp.stderr[-1500:]}'
+            )
+        raw_payload = _strict_json_loads(cmp_json_path.read_text(encoding='utf-8'), 'diagnose_json')
+        payload = _validate_8game_comparison_payload(raw_payload, require_diagnostic_flag=True)
+        envelope = wrap_regression_report(
+            payload,
+            profile=PROFILE_TABLES,
+            measurement='fresh-replay',
+            base_mechanics_revision=ENGINE_MECHANICS_REVISION,
+            head_mechanics_revision=ENGINE_MECHANICS_REVISION,
+            payload_schema='pokezero.table_gate.v1',
+        )
+    else:
+        if p_cmp.returncode != 0:
+            raise _refuse(
+                f'verify_8game_regression_fixture: compare exited {p_cmp.returncode}, expected 0: '
+                f'{p_cmp.stderr[-1500:]}'
+            )
+        envelope = read_regression_envelope(
+            cmp_json_path.read_text(encoding='utf-8'),
+            expected_profile=PROFILE_TABLES,
+            expected_measurement='fresh-replay',
+            expected_payload_schema='pokezero.table_gate.v1',
+        )
+        payload = _validate_8game_comparison_payload(envelope.payload(), require_diagnostic_flag=True)
+
+    # Always round-trip validate the published envelope JSON.
+    envelope_text = envelope.to_json(indent=1)
+    verified_env = read_regression_envelope(
+        envelope_text,
+        expected_profile=PROFILE_TABLES,
+        expected_measurement='fresh-replay',
+        expected_payload_schema='pokezero.table_gate.v1',
+    )
+    if out_path is not None:
+        _write_exclusive_text(out_path, envelope_text)
+        read_regression_envelope(
+            out_path.read_text(encoding='utf-8'),
+            expected_profile=PROFILE_TABLES,
+            expected_measurement='fresh-replay',
+            expected_payload_schema='pokezero.table_gate.v1',
+        )
+    return dict(
+        profile=PROFILE_TABLES,
+        measurement='fresh-replay',
+        comparison_command=mode,
+        comparison_exit_code=p_cmp.returncode,
+        states=payload['states'],
+        bytes_compared=payload['bytes_compared'],
+        differing_bytes=payload['differing_bytes'],
+        envelope_sha256=RegressionReceiptEnvelope.sha256.fget(verified_env),
+        envelope=verified_env.to_dict(),
+    )
+
+
+def main(argv: Any = None) -> int:
+    """CLI entry point for registered regression fixture commands (``verify-8game``)."""
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(
+        prog='python -m gpu_engine.table_gate_fixture',
+        description='Registered April regression fixture verification commands.',
+    )
+    sub = parser.add_subparsers(dest='command', required=True)
+    v8 = sub.add_parser(
+        'verify-8game',
+        help='record, replay in a fresh process, diagnose (exit 4), and validate envelope on the 8-game tables-24 world',
+    )
+    v8.add_argument('--work-dir', required=True, help='directory for recording, encodings, and diagnostic JSON')
+    v8.add_argument('--envelope-out', required=True, help='exclusive output path for the validated RegressionReceiptEnvelope JSON')
+    v8.add_argument('--simulator-root', default=None, help='April Showdown checkout (defaults to POKEZERO_SHOWDOWN_ROOT)')
+    v8.add_argument('--timeout', type=int, default=3600, help='timeout in seconds per subprocess')
+    args = parser.parse_args(argv)
+    try:
+        sim_root = args.simulator_root or os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+        if not sim_root:
+            from pokezero.local_showdown import default_showdown_root
+            sim_root = str(default_showdown_root())
+        result = verify_8game_regression_fixture(
+            args.work_dir,
+            simulator_root=sim_root,
+            envelope_out=args.envelope_out,
+            timeout=args.timeout,
+        )
+        env = read_regression_envelope(
+            result['envelope'],
+            expected_profile=PROFILE_TABLES,
+            expected_measurement='fresh-replay',
+            expected_payload_schema='pokezero.table_gate.v1',
+        )
+        print(human_summary_header(env))
+        print(json.dumps({k: v for k, v in result.items() if k != 'envelope'}, sort_keys=True))
+        return 0
+    except RegressionFixtureError as refusal:
+        print(f'refused: {refusal}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    import sys as _sys
+    _sys.exit(main())
