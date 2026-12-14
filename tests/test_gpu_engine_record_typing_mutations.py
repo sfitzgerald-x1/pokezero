@@ -34,8 +34,8 @@ TREE_TEST_FILES = ('__init__.py', '_mutation_evidence.py', TEST_NAME)
 # (row id, file, exact original text, rewrite, named test)
 ROWS = (
     ('decoded row slot types compared by membership', 'gpu_engine/engine_sleep_blocked_callbacks.py',
-     'any(type(dict.__getitem__(row,k))is c for c in t)',
-     'type(dict.__getitem__(row,k))in t',
+     'any(type(dict.__getitem__(row,k))is c for c in t)for k,t',
+     'type(dict.__getitem__(row,k))in t for k,t',
      T + 'DecodedRowTypingTests.test_a_mutable_list_whose_class_claims_bool_is_not_a_defrost_flag'),
     ('record digest primitives compared by equality', 'gpu_engine/pin_gate_receipt.py',
      '        if kind is str or kind is int or kind is bool:\n            return v\n',
