@@ -17,9 +17,9 @@ class BatonTests(unittest.TestCase):
         import jax
         import jax.numpy as j
         from gpu_engine import baton, combat, effects, entry, items, mechanics, pursuit, transition
-        from gpu_engine.state import empty_state, LEECH_SEED
+        from gpu_engine.state import empty_state, LEECH_SEED, TRUANT
         self.jax, self.j, self.tr, self.m = jax, j, transition, mechanics
-        self.empty, self.seeded = empty_state, LEECH_SEED
+        self.empty, self.seeded, self.truant_vol = empty_state, LEECH_SEED, TRUANT
         self.names = ["_none", "batonpass", "pursuit", "splash", "struggle", "protect", "endure", "thunderwave"]
         types = ["_none", "normal", "fighting", "flying", "poison", "ground", "rock", "bug", "ghost", "steel", "fire", "water", "grass", "electric", "psychic", "ice", "dragon", "dark"]
         meta = {"vocabulary": {"moves": self.names, "types": types,
@@ -80,7 +80,7 @@ class BatonTests(unittest.TestCase):
         j = self.j; s = self.live(foe="splash")
         stages = j.array([2, -1, 3, 1, 2, -2, 1])
         s = s._replace(boosts=s.boosts.at[0, 0, 0].set(stages),
-            volatile=s.volatile.at[0, 0, 0].set(self.seeded | 2),
+            volatile=s.volatile.at[0, 0, 0].set(self.seeded | self.truant_vol | 2),
             substitute_hp=s.substitute_hp.at[0, 0, 0].set(100),
             status=s.status.at[0, 0, 1].set(self.m.PSN), hp=s.hp.at[0, 0, 1].set(800),
             item=s.item.at[0, 0, 1].set(2))
@@ -91,7 +91,7 @@ class BatonTests(unittest.TestCase):
         resumed = self.play(paused, [[4, 0]]).state
         self.assertEqual(resumed.boosts[0, 0, 1].tolist(), stages.tolist())
         self.assertEqual((int(resumed.substitute_hp[0, 0, 1]), int(resumed.confusion_counter[0, 0, 1]),
-            int(resumed.volatile[0, 0, 1])), (100, 3, self.seeded))
+            int(resumed.volatile[0, 0, 1])), (100, 3, self.seeded | self.truant_vol))
         self.assertEqual((int(resumed.status[0, 0, 1]), int(resumed.item[0, 0, 1]), int(resumed.choice_move[0, 0, 1])), (self.m.PSN, 2, 0))
         self.assertTrue(bool(j.all(resumed.boosts[0, 0, 0] == 0)))
         self.assertEqual(int(resumed.hp[0, 0, 1]), 675)  # Poison, not outgoing HP.

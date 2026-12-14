@@ -13,6 +13,7 @@ import jax.numpy as jnp
 from . import weather
 from . import mechanics as m
 from . import transform as shift
+from .state import TRUANT
 
 
 class EntryTable(NamedTuple):
@@ -81,7 +82,8 @@ def depart(state,side,table,*,eligible):
     # clearVolatile (sim/pokemon.ts:1509-1561 at f76228a1; :1530-1583 at 24c80eef) and switchIn outgoing cleanup
     # (sim/battle-actions.ts:103-134 at f76228a1; :120-154 at 24c80eef) never reset for any Pokemon: only a Truant
     # holder's onSwitchIn and residual write it (data/mods/gen3/abilities.ts:197-213 at f76228a1; :244-265 at
-    # 24c80eef). Leave truant_loaf untouched on departure.
+    # 24c80eef). Leave truant_loaf untouched on departure; volatile (including TRUANT / volatiles['truant']) is
+    # zeroed below as clearVolatile's this.volatiles = {}.
     if hasattr(state,'transformed'):
         state,_=shift.revert(state,side,eligible)
     # Departure consumers see the current ability first (including a copied
@@ -276,8 +278,9 @@ def run_switch_trace(state,side,table,*,eligible,_weather_trace=None):
 
 
 def run_switch_truant(state,side,table,*,eligible,startup=False):
-    """Gen 3 SwitchIn Truant clock (data/mods/gen3/abilities.ts:247-255), reading pre-Trace ability
-    (fieldEvent('SwitchIn') collects handlers before Trace runs, so copying Truant never triggers onSwitchIn)."""
+    """Gen 3 SwitchIn Truant clock (data/mods/gen3/abilities.ts:247-255 at 24c80eef), reading pre-Trace ability
+    (fieldEvent('SwitchIn') collects handlers before Trace runs, so copying Truant never triggers onSwitchIn).
+    Writes both pokemon.truantTurn (truant_loaf) and volatiles['truant'] (state.volatile bit TRUANT)."""
     if table.truant is None:
         return state
     rows = jnp.arange(state.hp.shape[0])
@@ -285,11 +288,15 @@ def run_switch_truant(state,side,table,*,eligible,startup=False):
     ability = state.ability[rows,side,active]
     starts = eligible & (state.hp[rows,side,active] > 0)
     old_clock = state.truant_loaf[rows,side,active]
+    old_vol = state.volatile[rows,side,active]
     # Gen3 onSwitchIn: turn0 starts ACT; every later entry starts LOAF.
-    # Only a Truant holder's onSwitchIn writes the clock; a non-holder keeps its own.
-    clock = table.truant[ability] & ~jnp.asarray(startup)
-    return state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-        jnp.where(eligible & table.truant[ability],starts & clock,old_clock)))
+    # Only a Truant holder's onSwitchIn writes the clock and truant volatile; a non-holder keeps its own.
+    writes = eligible & table.truant[ability]
+    clock = starts & ~jnp.asarray(startup)
+    next_vol = jnp.where(clock, old_vol | jnp.uint32(TRUANT), old_vol & jnp.uint32(~TRUANT & 0xffffffff))
+    return state._replace(
+        truant_loaf=state.truant_loaf.at[rows,side,active].set(jnp.where(writes, clock, old_clock)),
+        volatile=state.volatile.at[rows,side,active].set(jnp.where(writes, next_vol, old_vol)))
 
 
 def run_switch_post(state,side,table,*,eligible,startup=False):
