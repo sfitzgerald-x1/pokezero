@@ -49,7 +49,8 @@ BRIDGE_MODULUS, BRIDGE_RESIDUE = 10, 3
 FORCED_LOGIT = -1.0e30                # every policy action except the forced one; softmax gives it probability 1
 FIRST_DIFF_CAP = 64                   # first differences kept per decision row (the count is always kept)
 RECIPE_KEYS = ('self_moves', 'set_posterior_law', 'learner', 'category_vocabulary')
-RECIPE_OPTIONAL = {'set_source': 'sets-24c80eef'}     # the recipe's declared set-source pin (set_source.LINEAGES)
+# The recipe's declared set-source pin (set_source.LINEAGES) and mechanics revision (never None on qualifying runs).
+RECIPE_OPTIONAL = {'set_source': 'sets-24c80eef', 'mechanics_revision': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'}
 # Fixed, non-secret placeholders for the actor archive identities a one-game roster needs (no archive is loaded).
 FORCED_ARCHIVES = ('a2' * 32, 'a3' * 32)
 
@@ -198,7 +199,9 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         runtime = {'set_source': {'name': lineage.pin, 'root': str(showdown_root)}, 'showdown': {'root': str(showdown_root)}}
         tables = declared(runtime, doc)
         real = tables.world.source
-        base = ActorContract.for_set_source(lineage.pin, recipe.get('mechanics_revision'))
+        if not recipe.get('mechanics_revision'):
+            raise ValueError('the declared reader path needs the recipe mechanics_revision (never None)')
+        base = ActorContract.for_set_source(lineage.pin, recipe['mechanics_revision'])
         contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
         binding = 'DECLARED'
         constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
@@ -264,7 +267,9 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         sort_keys=True).encode()).hexdigest()
     bindings = rollout.Bindings(model_config.category_vocabulary_sha256, labels_vocab, source_sha, FORCED_ARCHIVES,
                                 learner_mask(recipe) if any(learner_mask(recipe)) else (True, False), 'a4' * 32)
-    factory = Factory(catalog, adapter, law_prior=law_prior)
+    # The owning backend checks its contract against the catalog; a witness catalog is over its literal source.
+    backend_contract = contract if source is real else replace(contract, belief_set_source_hash=catalog.source.source_hash)
+    factory = Factory(catalog, adapter, law_prior=law_prior, contract=backend_contract)
     factory.functions.require_catalog(catalog)
     masks = dict(catalog.masks.__dict__)
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
@@ -277,6 +282,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                    binding if source is real else 'WITNESS_LITERAL',
                    dict(constructors, catalog=_where(v4_encoder.compile_encoder), device_tables=_where(encoder.compile_tables),
                         w_reference=_where(Factory), w_adapter=_where(JaxRecordedAdapter),
+                        w_ingest='pokezero/live_protocol_actor.py JaxBackend.ingest',
                         host_fold='pokezero/recorded_encoder_runner.py JaxRecordedAdapter.law_fold'))
 
 
@@ -441,7 +447,8 @@ class CollectorLane:
 # - Two exact lines that occur only with authored witness sets, never in a Random Battle game: Splash's '|-nothing'
 #   message and the start-of-battle EV-limit warning for authored EVs.
 # Nothing else is removed: the Custom Game tier and rule box go to the owner wire as they are (public_annotations
-# admits them), and |win|/|tie| are consumed as terminal lifecycle controls (feed_owner), not removed.
+# admits them), and |win|/|tie| are consumed as terminal lifecycle controls by the live owning backend's own ingest
+# (device_protocol_reference.BackendReference over live_protocol_actor.JaxBackend), not removed.
 FROZEN_REMOVAL_KINDS = ('debug',)
 FROZEN_REMOVAL_LINES = ('|-nothing', "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other "
                         "player is.")
@@ -468,36 +475,6 @@ def project_channel(lines, removed):
         else:
             removed[key] += 1
     return out
-
-
-def feed_owner(stream, lines):
-    """Feed one owner's projected channel delta to its reader the way the live owning actor does
-    (live_protocol_actor ingest): a canonical |win|/|tie| line is consumed as a terminal lifecycle control, never fed
-    to the feature fold, after the preceding segment is fed and with no held public line pending; nothing but '|' may
-    follow it. Returns the reader's refusal or None."""
-    from pokezero.live_protocol_actor import _terminal
-    segment = []
-    for line in lines:
-        if getattr(stream, 'terminal_line', None) is not None:
-            if line != '|':
-                return stream._refuse(ValueError('post-terminal owner input'), 'TERMINAL')
-            continue
-        try:
-            terminal = _terminal(line)
-        except ValueError as error:
-            return stream._refuse(error, 'TERMINAL')
-        if terminal:
-            if segment:
-                refusal = stream.feed(segment)
-                segment = []
-                if refusal is not None:
-                    return refusal
-            if getattr(stream.adapter.host, 'deferred_activation', None) is not None:
-                return stream._refuse(ValueError('held public line at the terminal control'), 'TERMINAL')
-            stream.terminal_line = line
-        else:
-            segment.append(line)
-    return stream.feed(segment) if segment else (dict(stream.refusal) if stream.refusal is not None else None)
 
 
 def all_routes(observation, state, seat):
@@ -749,8 +726,8 @@ class PairObserver:
         self.display_violations = []
         self.removed_kinds = Counter()
         self.w_first_step = [None, None]
-        self.streams = [self.readers.factory.game(owner_side=s, stream_id=self._stream_id(), battle_id=f'{case}/p{s+1}')
-                        for s in (0, 1)]
+        self.streams = [self.readers.factory.backend_game(owner_side=s, stream_id=self._stream_id(),
+                                                          battle_id=f'{case}/p{s+1}') for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
                                                                           for s in (0, 1)]
         self.p_refusal = [None, None]
@@ -882,7 +859,7 @@ class PairObserver:
         for seat in (0, 1):
             fed = project_channel(self.delta[seat], self.removed_kinds) + (
                 [] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
-            refusal = feed_owner(self.streams[seat], fed)
+            refusal = self.streams[seat].feed(fed)
             if refusal is not None and self.w_first_step[seat] is None:
                 self.w_first_step[seat] = index
             self.delta[seat] = []
@@ -971,7 +948,7 @@ class PairObserver:
         for o in (0, 1):
             facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
                                             self.vocab, rd.catalog, item_held_written=law_on))
-            refusal = feed_owner(self.streams[o], project_channel(lines[o], self.removed_kinds))
+            refusal = self.streams[o].feed(project_channel(lines[o], self.removed_kinds))
             state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
             facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
                                             item_held_written=law_on, refusal=refusal))
@@ -1491,6 +1468,9 @@ def main(argv=None):
                    'owner wire with the witness catalog; the result goes to probe_lines.json')
     p.add_argument('--budget-seconds', type=float, default=None,
                    help='start no new pair or case after this many seconds; the stop is recorded in the receipt')
+    p.add_argument('--actor-archive', default=None, help='QUALIFYING W: the December actor archive load_factory is '
+                   'called with (its weights never reach an observation)')
+    p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--run-name', default=None)
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
     p.add_argument('--family', default=None, choices=('pp', 'item', 'sleep', 'seat'))
@@ -1508,6 +1488,15 @@ def main(argv=None):
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
     recipe = load_recipe(a.recipe)
+    if a.actor_archive or a.actor_archive_sha256:
+        if not (a.actor_archive and a.actor_archive_sha256):
+            p.error('--actor-archive and --actor-archive-sha256 go together')
+        if hashlib.sha256(Path(a.actor_archive).read_bytes()).hexdigest() != a.actor_archive_sha256:
+            raise SystemExit('refused: the actor archive differs from --actor-archive-sha256')
+        # The literal load_factory construction (the qualifying W) is wired once the archive exists; until then a
+        # qualifying run cannot be made, and the runner refuses rather than fall back to the reduced path.
+        raise SystemExit('refused: the qualifying load_factory construction is not wired yet (development runs '
+                         'use the reduced path, labelled non-qualifying)')
     if a.pairs and not a.bridge_rows:
         p.error('--pairs needs --bridge-rows (the game binding)')
     out = Path(a.out)

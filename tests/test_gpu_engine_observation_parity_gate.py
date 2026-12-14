@@ -176,6 +176,91 @@ class OrderedProjectionTests(unittest.TestCase):
                 for lines in (document.get('showdown_lines') or {}).values():
                     self.check_projection(list(lines))
 
+
+class ParityTests(unittest.TestCase):
+    def test_exact_except_one_ulp_on_cumulative_writers(self):
+        from gpu_engine.encoder_parity_policy import cumulative_columns
+        column = next(iter(cumulative_columns()))
+        a, b = view(), view()
+        a['numeric_features'][3, column] = np.float32(0.5)
+        b['numeric_features'][3, column] = np.nextafter(np.float32(0.5), np.float32(1))
+        self.assertEqual(G.first_diffs(a, b), ([], 0))
+        b['numeric_features'][3, 0] = 1e-7
+        diffs, n = G.first_diffs(a, b)
+        self.assertEqual(n, 1)
+        self.assertEqual((diffs[0]['field'], diffs[0]['token'], diffs[0]['column']), ('numeric_features', 3, 0))
+        summary = G.parity_summary(diffs)
+        self.assertEqual(set(summary), set(G.PARITY_FAMILIES))
+        self.assertIsNotNone(summary['numeric_features'])
+        self.assertIsNone(summary['categorical_ids'])
+
+    def test_raw_switch_coordinates_are_not_compared_but_routed_identity_is(self):
+        request = {'side': {'pokemon': [dict(details='Snorlax, L80'), dict(details='Starmie, L80'),
+                                         dict(details='Blissey')]}}
+        state = dict(species=np.asarray([[[1, 2, 3, 0, 0, 0], [0] * 6]]))
+        vocab = dict(species=['_none', 'snorlax', 'starmie', 'blissey'])
+        d = view(legal_action_mask=np.asarray([0, 0, 0, 0, 1, 0, 0, 0, 0], bool), switch_targets=np.asarray([1, 2, 3, 4, 5]))
+        w = view(legal_action_mask=d['legal_action_mask'], switch_targets=np.asarray([1, 2, -1, -1, -1]))
+        self.assertEqual(G.first_diffs(d, w), ([], 0))
+        self.assertIsNone(G.routed_switch_diff(d, w, request, state, 0, vocab))
+        w['switch_targets'] = np.asarray([2, 1, -1, -1, -1])
+        diff = G.routed_switch_diff(d, w, request, state, 0, vocab)
+        self.assertEqual((diff['family'], diff['d'], diff['w']), ('switch_routing', 'starmie', 'blissey'))
+
+    def test_lane_identities(self):
+        request = {'active': [{'moves': [dict(id='tackle'), dict(id='hiddenpowerfire70')]}],
+                   'side': {'pokemon': [dict(details='Snorlax'), dict(details='Starmie')]}}
+        v = view(legal_action_mask=np.asarray([1, 1, 0, 0, 1, 0, 0, 0, 0], bool), switch_targets=np.asarray([1, -1, -1, -1, -1]))
+        self.assertEqual(G.lane_identities(v, request, lambda t: ['snorlax', 'starmie'][t]),
+                         ('move:hiddenpower', 'move:tackle', 'switch:starmie'))
+
+
+class OrderedProjectionTests(unittest.TestCase):
+    """The channel projection is byte-preserving and ordered: only whole lines under a frozen removal (the |debug|
+    kind, and two authored-set literals) are removed; on bridge pairs only |debug| may be removed."""
+
+    def check_projection(self, lines):
+        from collections import Counter
+        removed = Counter()
+        out = G.project_channel(lines, removed)
+        self.assertEqual(out, [x for x in lines if G.removal_key(x) is None])
+        it = iter(lines)
+        for line in out:                      # an ordered subsequence of the input, every kept line byte-identical
+            self.assertTrue(any(line == x for x in it))
+        self.assertEqual(sum(removed.values()), len(lines) - len(out))
+        return out, removed
+
+    def test_frozen_set(self):
+        self.assertEqual(G.FROZEN_REMOVAL_KINDS, ('debug',))
+        self.assertEqual(len(G.FROZEN_REMOVAL_LINES), 2)
+        self.assertEqual(G.BRIDGE_REMOVAL_KINDS, frozenset({'debug'}))
+        lines = ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40', '|debug|BP: 60',
+                 G.FROZEN_REMOVAL_LINES[1], '|move|p1a: A|Splash|p1a: A', '|-nothing', '|-nothing ', '|bigerror|other',
+                 '|turn|2', '|win|p1', '|debugx|kept']
+        out, removed = self.check_projection(lines)
+        self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>',
+                               '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1',
+                               '|debugx|kept'])
+        self.assertEqual(dict(removed), {'debug': 2, 'bigerror:ev-limit': 1, '-nothing': 1})
+        # On a bridge pair only the debug kind may be removed: the other two keys refuse the pair.
+        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror:ev-limit'])
+        _, debug_only = self.check_projection(['|debug|x', '|turn|1', '|debug|y'])
+        self.assertEqual(set(debug_only) - G.BRIDGE_REMOVAL_KINDS, set())
+
+    def test_every_committed_scenario_script_line_projects(self):
+        """Every literal line authored in a committed scenario (expected simulator lines) projects as the ordered
+        projection; the simulator transcripts themselves are projected and counted at run time by the runner."""
+        for directory in G.WITNESS_DIRS:
+            for path in sorted((ROOT / 'gpu_engine' / directory).glob('*.json')):
+                try:
+                    document = json.loads(path.read_text())
+                except ValueError:
+                    continue
+                if not isinstance(document, dict):
+                    continue
+                for lines in (document.get('showdown_lines') or {}).values():
+                    self.check_projection(list(lines))
+
     def test_terminal_controls_are_consumed_not_fed(self):
         fed = []
         class Stream:

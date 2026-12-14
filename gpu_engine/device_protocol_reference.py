@@ -35,7 +35,7 @@ class _RetainEncoded:
 
 
 class Factory:
-    def __init__(self,catalog,public29_adapter,*,law_prior=None):
+    def __init__(self,catalog,public29_adapter,*,law_prior=None,contract=None):
         import jax
         from pokezero.live_protocol_runtime import CompiledEncoderFunctions
         from . import v5_observation
@@ -43,7 +43,7 @@ class Factory:
             raise ValueError('same B2 catalog and public29 adapter required')
         self.catalog=catalog;self.adapter=public29_adapter
         self.functions=CompiledEncoderFunctions(catalog)
-        self.law_prior=law_prior
+        self.law_prior=law_prior;self.contract=contract
         if getattr(catalog.masks,'set_posterior_law',None) is None:
             self.append=jax.jit(lambda encoded,state,side:v5_observation.append_device(
                 encoded,state,public29_adapter,observer_sides=side))
@@ -52,6 +52,25 @@ class Factory:
             self.append=jax.jit(lambda encoded,state,side,post:v5_observation.append_law_device(
                 encoded,state,public29_adapter,observer_sides=side,law_inputs=post))
         self.streams=set();self.battles=set()
+
+    def backend_game(self,*,owner_side,stream_id,battle_id):
+        """An owning reader driven through the live owning actor's own backend (live_protocol_actor.JaxBackend): its
+        ingest segments the channel at every request and consumes |win|/|tie| as terminal lifecycle controls; the
+        view is the backend adapter's encode plus the public29 append, as in game()."""
+        from pokezero.live_protocol_actor import JaxBackend
+        if self.contract is None:raise ValueError('the owning backend needs the reader contract')
+        if type(owner_side)is not int or owner_side not in (0,1):
+            raise ValueError('absolute owning side required')
+        if (owner_side,stream_id) in self.streams or (owner_side,battle_id) in self.battles:
+            raise ValueError('duplicate owning game address')
+        capture=_RetainEncoded(self.functions)
+        backend=JaxBackend(self.contract,catalog=self.catalog,battle_id=battle_id,owner='p'+str(owner_side+1),
+            stream_id=stream_id,compiled_functions=capture)
+        if self.law_prior is not None:
+            # Witness runs only: the approved literal law prior (K1 covers only the real source); serving never sets it.
+            backend.adapter.law_prior=self.law_prior
+        self.streams.add((owner_side,stream_id));self.battles.add((owner_side,battle_id))
+        return BackendReference(backend,capture,self.append,owner_side)
 
     def game(self,*,owner_side,stream_id,battle_id):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter
@@ -134,3 +153,34 @@ class Reference:
         return dict(prefix_sha256=self.prefix.hexdigest(),owner_side=self.owner_side,
             request_count=self.request_count,raw_line_counts=dict(self.raw_line_counts),
             refusal=None if self.refusal is None else dict(self.refusal))
+
+
+class BackendReference(Reference):
+    """Reference over a live JaxBackend: feed() is the backend's own ingest (request segmentation and the terminal
+    lifecycle control exactly as the live owning actor); the last own request seen is kept for view()."""
+    def __init__(self,backend,capture,append,owner_side):
+        super().__init__(backend.adapter,capture,append,owner_side)
+        self.backend=backend
+
+    @property
+    def terminal_line(self):
+        return self.backend.terminal_lifecycle_line
+
+    def feed(self,lines):
+        if not isinstance(lines,(tuple,list)) or any(type(line)is not str for line in lines):
+            return self._refuse(ValueError('literal owning protocol lines required'),'MALFORMED_LINE')
+        if self.refusal is not None:return dict(self.refusal)
+        request=self.request
+        for line in lines:
+            self.prefix.update((line+'\n').encode())
+            pieces=line.split('|',2);kind=pieces[1]if len(pieces)>1 else 'MALFORMED_LINE'
+            self.raw_line_counts[kind]=self.raw_line_counts.get(kind,0)+1
+            if line.startswith('|request|'):
+                self.request_count+=1
+                from pokezero.live_protocol_actor import _packet
+                try:request=_packet(line,'p'+str(self.owner_side+1))
+                except (ValueError,TypeError,AttributeError)as error:return self._refuse(error,'request')
+        try:self.backend.ingest(list(lines))
+        except Exception as error:return self._refuse(error)
+        self.request=request
+        return None
