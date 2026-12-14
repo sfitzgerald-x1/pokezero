@@ -235,6 +235,13 @@ class GuardTests(unittest.TestCase):
     def test_a_membership_test_on_a_data_key_is_not_a_rule_comparison(self):
         self.assertEqual(rs.guard("def f(data):\n    return 'phazed_via_queued_run_switch' in data\n"), [])
 
+    def test_a_stale_value_compared_with_its_field_is_found(self):
+        stale = "def f(rules):\n    return rules.pressure_extra_pp == 'pp_bearing_caller'\n"
+        self.assertTrue(rs.guard(stale))
+        self.assertTrue(rs.guard("def f(rules):\n    return rules.pressure_extra_pp in ('pp_bearing_caller',)\n"))
+        current = "def f(rules):\n    return rules.pressure_extra_pp == 'charged_to_pp_bearing_caller'\n"
+        self.assertEqual(rs.guard(current), [])
+
     def test_a_bare_rule_value_comparison_is_found(self):
         self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))
 

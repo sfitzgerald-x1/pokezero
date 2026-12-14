@@ -17,7 +17,8 @@ Standard library only. The search has four layers.
    reader may not branch on a revision token except to refuse: a ternary, or an if/while/match whose
    test reads a revision token, is a violation unless the branch only raises or returns a constant. It
    also may not compare a rule value as a bare constant: a string equal to one of a field's choices
-   compared with anything other than that field's registry accessor.
+   compared with anything other than that field's registry accessor. And it may not compare a field's
+   accessor with a literal that is not one of that field's current values (a stale value can never match).
 4. Computed dispositions (predicates). A predicate never gives production code a safe disposition
    merely because it has no branch. 'engine implementation' is computed only inside the engine step's
    static import closure.
@@ -295,6 +296,23 @@ def _choices():
     return out
 
 
+def _stale_values(node):
+    """(field, literal) pairs where a registry field accessor is compared, by equality or membership, with a
+    string literal that is not one of that field's current values: a comparison that can never hold."""
+    specs = {spec.name: spec for spec in rr.FIELDS}
+    operands = [node.left] + list(node.comparators)
+    fields = [o.attr for o in operands if isinstance(o, ast.Attribute) and o.attr in specs]
+    if not fields:
+        return []
+    literals = []
+    for o in operands:
+        if isinstance(o, ast.Constant) and isinstance(o.value, str):
+            literals.append(o.value)
+        elif isinstance(o, (ast.Tuple, ast.List, ast.Set)):
+            literals.extend(e.value for e in o.elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    return [(f, v) for f in fields for v in literals if v not in specs[f].choices]
+
+
 def guard(text):
     """Violations of the structural guard in Python source: [(line, reason)]."""
     try:
@@ -311,6 +329,9 @@ def guard(text):
                 out.append((node.lineno, 'branches on a revision'))
         elif isinstance(node, ast.Match) and _reads_revision(node.subject):
             out.append((node.lineno, 'matches on a revision'))
+        elif isinstance(node, ast.Compare) and _stale_values(node):
+            field, value = _stale_values(node)[0]
+            out.append((node.lineno, f'compares {field} with {value!r}, which is not one of its values'))
         elif isinstance(node, ast.Compare) and all(isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)) for op in node.ops):
             # Equality only: a membership test reads a key or a member, not a rule value.
             operands = [node.left] + list(node.comparators)
