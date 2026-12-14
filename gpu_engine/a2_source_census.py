@@ -215,8 +215,10 @@ def move_classes(signature: Mapping) -> list[str]:
     self_vol = (facts.get('self') or {}).get('volatileStatus') if isinstance(facts.get('self'), dict) else None
     if self_vol == 'mustrecharge':
         out.append('request:recharge')
+    applied = {facts.get('volatileStatus'), self_vol}
     lockers = 'condition.onLockMove' in signature['handlers'] or any(
-        'onLockMove' in (names or ()) for dep, names in signature['direct_dependencies'].items() if dep.startswith('condition:'))
+        'onLockMove' in (names or ()) for dep, names in signature['direct_dependencies'].items()
+        if dep.startswith('condition:') and dep.split(':', 1)[1] in applied)
     if lockers and not flags.get('charge') and self_vol != 'mustrecharge':
         out.append('request:locked')
     if facts.get('forceSwitch'):
