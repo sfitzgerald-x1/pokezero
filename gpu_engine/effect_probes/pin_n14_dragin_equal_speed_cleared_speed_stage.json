@@ -5,7 +5,7 @@
  "teams": [
   [
    {
-    "species": "Shuckle",
+    "species": "Forretress",
     "level": 75,
     "nature": "Hardy",
     "ability": "Sturdy",
@@ -14,7 +14,7 @@
      "splash",
      "protect",
      "rest",
-     "encore"
+     "spikes"
     ]
    },
    {
