@@ -359,19 +359,26 @@ def evaluate(sd, cat, keys, scenario, assignment):
             for move, defender, observed, index in cur[len(prev):]:
                 if defender[0] != obs:
                     continue
-                key = (s, move)
+                # the law's support at event time (every line before the damage line): the strike's incoming set and
+                # counts are taken over it only (a variant outside it is never re-run)
+                s_t, r_t = ladder(hard_mask(variants, reveals(cur_lines[:index], names, side, phys)))
+                key = (s, move, tuple(s_t))
                 if key not in strike_cache:
                     mslot = case['sets'][side][phys]['moves'].index(move)
                     recorded, counts, by_roll = [], [], []
-                    for v in variants:
+                    for i, v in enumerate(variants):
+                        if i not in s_t:
+                            recorded.append(None); counts.append(0); by_roll.append(None)
+                            continue
                         sc = variant_scenario(scenario, side, phys, v, mslot, move)
                         recorded.append(drop_at(sd, sc, assignment, s, side, phys, defender))
                         rolls = [drop_at(sd, sc, assignment, s, side, phys, defender, roll=r) for r in range(16)]
                         by_roll.append(rolls)
                         counts.append(sum(1 for d in rolls if d == observed))
-                    strike_cache[key] = dict(observed=observed, recorded=recorded, counts=counts, by_roll=by_roll)
+                    strike_cache[key] = dict(observed=observed, support=list(s_t), recorded=recorded, counts=counts,
+                                             by_roll=by_roll)
                 rec = strike_cache[key]
-                incoming = [i for i, d in enumerate(rec['recorded']) if d == rec['observed']]
+                incoming = [i for i, d in enumerate(rec['recorded']) if d is not None and d == rec['observed']]
                 if incoming:
                     if pin is None:
                         pin = incoming
@@ -381,8 +388,7 @@ def evaluate(sd, cat, keys, scenario, assignment):
                             pin = inter
                         else:
                             conflicts += 1
-                # law verdict at event time: the hard facts of every line before the damage line
-                s_t, r_t = ladder(hard_mask(variants, reveals(cur_lines[:index], names, side, phys)))
+                # law verdict at event time
                 c = rec['counts']
                 if r_t == 2 or not s_t:
                     verdicts.append('no-support')
@@ -423,7 +429,7 @@ def evaluate(sd, cat, keys, scenario, assignment):
                                conflict=law['conflict']),
             verdicts=verdicts,
             scores={str(i): s_ for i, s_ in scores.items()},
-            strikes={f'{k[0]}:{k[1]}': v for k, v in strike_cache.items()})
+            strikes={f'{k[0]}:{k[1]}:{list(k[2])}': v for k, v in strike_cache.items()})
     return out
 
 
