@@ -390,6 +390,19 @@ class CheckoutTests(unittest.TestCase):
                 check(checkout)
             self.assertIn('declared Node executable changed since the checkout was verified', str(caught.exception))
 
+    def test_checked_node_rehashes_the_bytes_even_where_the_file_identity_does_not_move(self):
+        # A filesystem whose stat does not move on a rewrite (coarse timestamps, an in-place copy) passes the identity
+        # check; the executable is about to run, so checked_node re-hashes its bytes and refuses.
+        from pokezero import declared_binding as B
+        checkout = self.verify()
+        stat = B._node_stat(str(self.node), context='unit', when='now')
+        self.node.write_bytes(b'#!/bin/sh\nexit 2\n')
+        with mock.patch.object(B, '_node_stat', return_value=stat):
+            B.check_checkout(checkout)   # the identity alone does not see it
+            with self.assertRaises(B.DeclaredBindingError) as caught:
+                B.checked_node(checkout)
+        self.assertIn('declared Node executable changed since the checkout was verified', str(caught.exception))
+
     def test_the_dex_is_loaded_by_the_declared_node(self):
         checkout = self.verify()
         self.assertEqual(self.loaded_by, [str(self.node)])

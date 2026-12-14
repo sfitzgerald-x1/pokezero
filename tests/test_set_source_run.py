@@ -1431,8 +1431,10 @@ class MechanicsServingTests(unittest.TestCase):
             champion = __import__('pokezero.mechanics_revision', fromlist=['x']).champion_revision()
             with tempfile.TemporaryDirectory() as root, \
                     mock.patch('pokezero.declared_binding._git_state', return_value=(champion, '')):
-                checkout = dict(node=dict(path='/unit/node', sha256='a' * 64), root=root, compiled_tree_sha256='f' * 64,
-                                commit=champion)
+                node = Path(root).resolve() / 'node'   # a real file: the verifier reads and hashes the declared Node
+                node.write_bytes(b'#!/bin/sh\nexit 0\n')
+                checkout = dict(node=dict(path=str(node), sha256=hashlib.sha256(node.read_bytes()).hexdigest()),
+                                root=root, compiled_tree_sha256='f' * 64, commit=champion)
                 self.assertIn(f"evaluation runtime: the mechanics checkout is at {champion!r} (the runtime records "
                               f"{champion!r}), but the run is built on Showdown revision {REV}",
                               self.evaluate(dict(showdown=checkout, category_vocabulary=vocabulary,
