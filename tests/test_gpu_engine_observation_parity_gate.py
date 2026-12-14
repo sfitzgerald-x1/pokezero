@@ -130,6 +130,29 @@ class ParityTests(unittest.TestCase):
                          ('move:hiddenpower', 'move:tackle', 'switch:starmie'))
 
 
+class WireAdaptationTests(unittest.TestCase):
+    def test_removes_only_whole_registered_lines_and_replaces_the_tier_header(self):
+        from collections import Counter
+        from gpu_engine.effect_probe_device import EV_LIMIT_WARNING, TIER_LINE
+        lines = ['|player|p1|p1|', '|tier|[Gen 3] Custom Game', '|raw|<div>Sleep Clause Mod</div>', '|debug|x',
+                 EV_LIMIT_WARNING, '|move|p1a: A|Splash|p1a: A', '|-nothing', '|bigerror|other', '|turn|2', '|win|p1']
+        removed = Counter()
+        out = G.adapt_wire(lines, removed)
+        self.assertEqual(out, ['|player|p1|p1|', TIER_LINE, '|move|p1a: A|Splash|p1a: A', '|bigerror|other', '|turn|2'])
+        self.assertEqual(removed, Counter({'tier': 1, 'raw': 1, 'debug': 1, 'bigerror': 1, '-nothing': 1, 'win': 1}))
+        self.assertEqual(sorted(set(removed) - G.BRIDGE_ADAPTED_KINDS), ['-nothing', 'bigerror'])
+
+    def test_any_other_change_raises(self):
+        from collections import Counter
+        from unittest import mock
+        with mock.patch('gpu_engine.effect_probe_device.wire_lines', lambda lines: list(reversed(lines))):
+            with self.assertRaises(ValueError):
+                G.adapt_wire(['|a|1', '|b|2'], Counter())
+        with mock.patch('gpu_engine.effect_probe_device.wire_lines', lambda lines: [x.replace('1', '9') for x in lines]):
+            with self.assertRaises(ValueError):
+                G.adapt_wire(['|a|1'], Counter())
+
+
 class WitnessLawPriorTests(unittest.TestCase):
     def test_uniform_over_authored_variants_and_hashed(self):
         source = NS(universes={'snorlax': NS(species='Snorlax', variants=(1, 2, 3)), 'starmie': NS(species='Starmie', variants=(1,))})

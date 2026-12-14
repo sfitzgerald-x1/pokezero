@@ -354,17 +354,33 @@ class CollectorLane:
 BRIDGE_ADAPTED_KINDS = frozenset({'tier', 'raw', 'debug', 'win', 'tie'})
 
 
+REGISTERED_ADAPTED_KINDS = frozenset({'tier', 'raw', 'debug', 'win', 'tie', '-nothing', 'bigerror'})
+
+
 def adapt_wire(lines, removed):
     """effect_probe_device.wire_lines (the registered format adaptation, applied identically to every reader's owner
-    channel on every run), counting each removed or replaced line by its kind into `removed` (a Counter)."""
-    from .effect_probe_device import wire_lines
-    out = wire_lines(list(lines))
-    kept = Counter(out)
+    channel on every run), counting each removed or replaced line by kind into `removed` (a Counter), and checking
+    that it did nothing else: the output is the input with whole lines of registered kinds removed, the |tier| header
+    replaced by the Random Battle header, and every other line byte-identical and in order. Any other change raises."""
+    from .effect_probe_device import wire_lines, TIER_LINE
+    lines = list(lines)
+    out = wire_lines(lines)
+    k = 0
     for line in lines:
-        if kept[line]:
-            kept[line] -= 1
-        else:
-            removed[line.split('|')[1] if line.startswith('|') and '|' in line[1:] else line[:16]] += 1
+        kind = line.split('|')[1] if line.startswith('|') and line.count('|') >= 1 else ''
+        if k < len(out) and out[k] == line:
+            k += 1
+            continue
+        if kind == 'tier' and k < len(out) and out[k] == TIER_LINE:
+            removed['tier'] += 1
+            k += 1
+            continue
+        if kind in REGISTERED_ADAPTED_KINDS:
+            removed[kind] += 1
+            continue
+        raise ValueError(f'wire adaptation changed a line outside its registered kinds: kind={kind!r}')
+    if k != len(out):
+        raise ValueError('wire adaptation added or reordered lines')
     return out
 
 
@@ -1315,6 +1331,8 @@ def main(argv=None):
     p.add_argument('--execution', default='eager', choices=('eager', 'compiled'),
                    help='eager (default; CPU): every jitted function op by op; compiled: on an accelerator')
     p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
+    p.add_argument('--expect-w-refusals', type=int, default=None,
+                   help='the W refusal count on the witnesses stated before the run; the run fails unless it is met exactly')
     p.add_argument('--budget-seconds', type=float, default=None,
                    help='start no new pair or case after this many seconds; the stop is recorded in the receipt')
     p.add_argument('--run-name', default=None)
@@ -1400,6 +1418,7 @@ def main(argv=None):
         anchors_out.flush()
     summary = Counter()
     run_started = time.monotonic()
+    witness_w_refusals = 0
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
@@ -1462,6 +1481,7 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         summary.update(case_row['counts'])
+                        witness_w_refusals += sum(1 for r in rows if r['class'] == 'W_REFUSED')
                         print(json.dumps(dict(case=case_row['case'], status=case_row['status'],
                             counts=case_row['counts'], ownership_diffs=sorted({d for r in rows
                                 for d in r['stage1']['diffs']}))), flush=True)
@@ -1477,8 +1497,13 @@ def main(argv=None):
                   parity=parity.report(),
                   files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
                                                                        'run.json')})
+    status = 0
+    if a.expect_w_refusals is not None:
+        header['witness_w_refusals'] = dict(expected=a.expect_w_refusals, observed=witness_w_refusals,
+                                            met=witness_w_refusals == a.expect_w_refusals)
+        status = 0 if witness_w_refusals == a.expect_w_refusals else 1
     (out / 'receipt.json').write_text(json.dumps(R.to_jsonable(header), indent=1, sort_keys=True, default=str) + '\n')
-    return 0
+    return status
 
 
 if __name__ == '__main__':
