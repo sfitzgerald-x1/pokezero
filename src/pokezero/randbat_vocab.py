@@ -228,6 +228,7 @@ def gen3_randbat_category_strings(
     include_turn_merged: bool = False,
     include_feature_pack_v4: bool = False,
     extra_moves: Iterable[str] = (),
+    sets_root: str | Path | None = None,
 ) -> dict[str, list[str]]:
     """Enumerate the categorical strings the encoder emits for the closed Gen 3 universe.
 
@@ -238,8 +239,14 @@ def gen3_randbat_category_strings(
     ``winner:<name>``) are excluded by design. ``include_turn_merged`` adds the
     turn-merged transition families (tt_phase / tt2_*) on top — opt-in, so the base
     vocabulary size (and existing checkpoints' embedding tables) stay unchanged.
+
+    ``sets_root`` (a declared set source, pokezero.set_source): the closed universe of species, moves and abilities is
+    read from that checkout's ``sets.json`` while every dex fact (display names, effect labels, priorities) stays the
+    mechanics checkout's, ``showdown_root``, which is what the encoder reads at play time. Omitted, both are
+    ``showdown_root``, exactly as before. Only ``pokezero.set_source`` passes it: it builds a declared vocabulary
+    fresh (never through the cached builder below) and validates it against the lineage record.
     """
-    entities = gen3_randbat_entities(showdown_root)
+    entities = gen3_randbat_entities(showdown_root if sets_root is None else sets_root)
     dex = load_showdown_dex_cached(showdown_root)
     groups: dict[str, list[str]] = {}
     move_universe = tuple(
@@ -449,9 +456,10 @@ def gen3_category_string_aliases(
     include_turn_merged: bool = False,
     include_feature_pack_v4: bool = False,
     extra_moves: Iterable[str] = (),
+    sets_root: str | Path | None = None,
 ) -> dict[str, str]:
-    """Category string aliases onto existing base rows."""
-    entities = gen3_randbat_entities(showdown_root)
+    """Category string aliases onto existing base rows (``sets_root`` as in :func:`gen3_randbat_category_strings`)."""
+    entities = gen3_randbat_entities(showdown_root if sets_root is None else sets_root)
     aliases: dict[str, str] = {}
     has_unown = any(_normalize_identifier(species) == "unown" for species in entities["species"])
     if has_unown:
