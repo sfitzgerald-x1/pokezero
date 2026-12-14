@@ -1962,8 +1962,42 @@ class RunAgreementTests(unittest.TestCase):
         with _registered(REV):
             self.refused(f"the run declares mechanics revision None, but its archive carries '{REV}'",
                          archive=mechanics_revision.write_declaration({}, REV))
+        # a calculator layer on an archive that declares nothing else, under a run that declares nothing: the
+        # undeclared evaluation, unchanged (its legacy v5 layer is the archive's own); beside a declared set source the
+        # same layer is compared with the run's commitment
+        self.check(archive=dict(v5_calc={'layer': 'unit'}))
         self.refused(f"the run declares calculator commitment None, but its archive carries '{self.CALC}'",
-                     archive=dict(v5_calc={'layer': 'unit'}))
+                     run=set_source.write_declaration({}, DEC),
+                     runtime=dict(set_source=dict(name=DEC, root='/unit/december')),
+                     archive=dict(set_source.write_declaration({}, DEC), v5_calc={'layer': 'unit'}))
+
+    @unittest.skipUnless(HAS_TORCH, 'requires torch')
+    def test_a_real_undeclared_v5_calculator_archive_is_evaluated_as_on_main(self):
+        # An undeclared legacy archive carrying the v5 calculator layer (a v2 checkpoint with the layer, exported as
+        # the fused trainer exports it): the run, the runtime and the archive declare nothing, so nothing is compared.
+        import test_v2_trainer as tt
+        from test_v5_calc_layer import stand_in
+        from pokezero import v2_trainer as v2, v5_evaluation as evaluation
+        model, loss, train = tt.configurations()
+        tables, layer = stand_in(model.width)
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / 'legacy.pt'
+            v2.save_checkpoint(checkpoint, v2.create(model, loss, train, enable_v5=True, self_moves=True,
+                                                     v5_calc=(tables, layer)))
+            archive = Path(directory) / 'legacy.npz'
+            v2.export_actor(checkpoint, archive, expected_self_moves=True)
+            from pokezero import v5_calc_model as cm
+            from pokezero.declared_refusal import archive_metadata
+            self.assertIn(cm.METADATA_KEY, archive_metadata(archive.read_bytes(), context='test'))
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            runtime_document = dict(showdown=dict(root='/unit/showdown'))
+            protocol_document = dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64), model_sha256='e' * 64)
+            with mock.patch.object(evaluation, '_check_request_binding', return_value={}), \
+                    mock.patch.object(evaluation.Artifact, 'document', return_value=runtime_document):
+                evaluation._check_request(NS(archive_path=archive, snapshot=NS(archive_sha256=digest)),
+                                          protocol_document, NS(sha256='0' * 64), 'd' * 64)
+                self.assertEqual(evaluation._run_agreement({}, protocol_document, runtime_document, archive, digest),
+                                 dict(set_source=None, mechanics_revision=None, v5_calc_sha256=None, law=(None, None)))
 
     def test_hostile_str_likes_are_refused_by_type_before_any_comparison(self):
         """A str subclass whose ==, != and hash raise, standing in for each declared value of the run and the runtime:

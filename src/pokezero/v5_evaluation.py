@@ -588,10 +588,15 @@ def _run_agreement(declaration,protocol,runtime,archive_path,archive_sha256):
         if recorded!=expected:
             raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its {side} carries {recorded!r}')
     metadata=bound_archive_metadata(Path(archive_path).read_bytes(),archive_sha256,context='evaluation archive')
-    layer=metadata.get(v5_layer.METADATA_KEY)
+    archive_source=declared_source.read_declaration(metadata,context='v5 archive')[0]
+    archive_mechanics=declared_mechanics.read_declaration(metadata,context='v5 archive')
+    # Neither a set source nor a mechanics revision declared anywhere (the run, and so the runtime, and the archive):
+    # an undeclared archive's legacy v5 calculator layer is its own, as on main, and is not compared with a commitment.
+    undeclared=run_source is None and run_mechanics is None and archive_source is None and archive_mechanics is None
+    layer=None if undeclared else metadata.get(v5_layer.METADATA_KEY)
     sides=(
-        ('set source',run_source,(('archive',declared_source.read_declaration(metadata,context='v5 archive')[0]),)),
-        ('mechanics revision',run_mechanics,(('archive',declared_mechanics.read_declaration(metadata,context='v5 archive')),)),
+        ('set source',run_source,(('archive',archive_source),)),
+        ('mechanics revision',run_mechanics,(('archive',archive_mechanics),)),
         ('calculator commitment',run_calc,(('archive',None if layer is None else calculator_commitment(layer)),)),
         ('set-posterior law',run_law,(('archive',law_flag.read_declaration(metadata,context='v5 archive')),)))
     for key,expected,others in sides:
