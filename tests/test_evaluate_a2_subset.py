@@ -156,8 +156,8 @@ class Fixture:
                 (d / f'{f}.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in r[f]))
             dirs.append(str(d))
         (self.root / 'bridge.jsonl').write_text(''.join(json.dumps(b) + '\n' for b in self.bridge))
-        e = self.root / 'a2_witnesses';e.mkdir(exist_ok=True)
-        (e / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
+        e = self.root / 'gpu_engine' / 'a2_expect';(e / 'a2_witnesses').mkdir(parents=True, exist_ok=True)
+        (e / 'a2_witnesses' / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
         (self.root / 'app.py').write_text(APPLICABILITY)
         (self.root / 'caps.json').write_text(json.dumps(self.capabilities))
         (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
@@ -574,6 +574,15 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_refuses_without_removed_line_counts(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['pairs'][0].pop('removed_line_kinds'), 'removed_line_kinds')
+
+    def test_refuses_an_expect_file_inside_a_scenario_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write();sc = Path(d) / 'gpu_engine' / 'effect_probes';sc.mkdir()
+            (sc / 'x.a2_expect.json').write_text('{}')
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(ev.main(args), 2)
+            self.assertIn('inside scenario directories', err.getvalue())
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')

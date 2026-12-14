@@ -2,7 +2,7 @@
 """Re-derive the December observation parity pre-start verdict from its row files (stdlib only; imports no reader).
 
 usage: evaluate_a2_subset.py --run DIR [--run DIR ...] --bridge-rows ROWS.jsonl --slice-pairs P,P,...
-           --expect-dir DIR [--expect-dir DIR ...] [--collector collector.json]
+           --expect-dir gpu_engine/a2_expect [--collector collector.json]
            [--applicability a2_applicability.py --capabilities reader_capabilities.json]
            [--out verdict.json] [--recheck verdict.json]
 
@@ -767,9 +767,15 @@ def evaluate(args):
     if len(slice_pairs) != 40 or len(set(slice_pairs)) != 40 or any(p % 10 != 3 for p in slice_pairs):
         raise Refuse('--slice-pairs: exactly 40 distinct bridge addresses (p % 10 == 3)')
     expects = []
-    for d in args.expect_dir:
-        files = sorted(Path(d).glob('*.a2_expect.json'))
-        for f in files:
+    root = Path(args.expect_dir)
+    if root.name != 'a2_expect' or not root.is_dir():raise Refuse(f'--expect-dir {root}: the gpu_engine/a2_expect directory')
+    # Expect files never sit in a scenario directory: the probe loads every *.json there.
+    stray = sorted(str(f) for d in CASE_DIRS for f in (root.parent / d).rglob('*.a2_expect.json'))
+    if stray:raise Refuse(f'expect files inside scenario directories: {stray[:5]}')
+    unknown = sorted(str(p) for p in root.iterdir() if p.is_dir() and p.name not in CASE_DIRS)
+    if unknown:raise Refuse(f'{root}: unknown case directories {unknown}')
+    for sub in CASE_DIRS:
+        for f in sorted((root / sub).glob('*.a2_expect.json')):
             e = read_json(f, EXPECT_SCHEMA)
             for k in ('scenario', 'case_id', 'facts', 'authored_by'):
                 if k not in e:raise Refuse(f'{f}: missing {k}')
@@ -780,9 +786,8 @@ def evaluate(args):
                 if not fact['citation']:raise Refuse(f'{f}: a fact has no citation')
                 if 'possession_public' in fact:
                     raise Refuse(f'{f}: possession_public is withdrawn; possession is compared against the truth')
-            # The file names its case directory ('dir'); an older file without it takes the directory it sits in.
-            e['dir'] = e.get('dir', Path(d).name)
-            if e['dir'] not in CASE_DIRS:raise Refuse(f'{f}: dir {e["dir"]!r} is not one of {CASE_DIRS}')
+            if e.get('dir', sub) != sub:raise Refuse(f'{f}: dir {e.get("dir")!r} but it sits under {sub}/')
+            e['dir'] = sub
             expects.append(e)
     if not expects:raise Refuse('no expect files')
     collector = read_json(args.collector) if args.collector else None
@@ -859,7 +864,7 @@ def main(argv=None):
     ap.add_argument('--run', action='append', default=[], required=True)
     ap.add_argument('--bridge-rows', required=True)
     ap.add_argument('--slice-pairs', required=True)
-    ap.add_argument('--expect-dir', action='append', default=[], required=True)
+    ap.add_argument('--expect-dir', required=True, help='gpu_engine/a2_expect (subdirectories per case directory)')
     ap.add_argument('--collector')
     ap.add_argument('--expected-dup-species', help='a2_expected_dup_species.json: the only permitted W refusal events (witnesses)')
     ap.add_argument('--p-setsource-cells', help='a2_p_setsource_cells.json, the frozen P/W skipped cells')
