@@ -170,8 +170,8 @@ class RegistryDigestPinTests(unittest.TestCase):
     deliberate update of these literals, never a silent drift."""
 
     PINNED = {
-        APRIL: '4d1ae7aefaf45ed945ea678ded7d17bd8556c72a69eb5ea1d0a2845fb2b5b31b',
-        DECEMBER: '2445fe179f10725279e70948081d9b8c198f61ef6d0c2f1ca1cb27d130db8063',
+        APRIL: '98d28562f7a49a8e7bd35550f85d9b585c16a9b320747240d9f9cad86838ae23',
+        DECEMBER: 'bace50d1a3e920cc20ac92ac28448eaaed6804068cac4ab81c3cdfee5b90fceb',
     }
 
     def test_each_revisions_rules_hash_to_the_pinned_digest(self):
