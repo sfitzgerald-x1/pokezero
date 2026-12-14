@@ -141,8 +141,11 @@ def python_state(*, spite=False, self_moves=True, stop=None):
     from pokezero.own_moves import own_move_states
     f = fixture()
     lines, final = history(spite=spite, stop=stop)
+    from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION
+    # The fixture's dex and wire are the default (champion) simulator's, so its replay is bound to that revision.
     state = s.normalize_for_player(s.parse_showdown_replay(list(lines), battle_id='self-moves-fixture'), player_id='p1',
-        configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'])
+        configured_showdown_slot='p1', format_id='gen3randombattle', set_source=f['source'],
+        simulator_revision=CHAMPION_SHOWDOWN_REVISION)
     if self_moves:
         state = replace(state, self_move_states=own_move_states(lines, final, maximum_pp=lambda k: f['dex'].move_info(k).max_pp))
     return state

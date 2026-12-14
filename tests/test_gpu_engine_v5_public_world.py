@@ -207,6 +207,9 @@ class PublicWorldTests(unittest.TestCase):
         history=capture.History((1,id(self.f.prepared),3),0,0,3401,self.catalog,constructor,tuple(frames))
         with ExitStack() as stack:
             stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no simulator')))
+            # The literal source-only root has no git process; it stands at the contract's revision.
+            stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
+                                      return_value=self.contract.showdown_revision))
             stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=self.source))
             stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=self.catalog.dex))
             result=capture.public_root(history,config=self.config,contract=self.contract,battle_id='literal-component',seed=31)
@@ -226,6 +229,9 @@ class PublicWorldTests(unittest.TestCase):
             history=replace(history,frames=tuple(frames))
             with ExitStack() as stack:
                 stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no simulator')))
+                # The literal source-only root has no git process; it stands at the contract's revision.
+                stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
+                                          return_value=self.contract.showdown_revision))
                 stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=self.source))
                 stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=self.catalog.dex))
                 result=capture.public_root(history,config=self.config,contract=self.contract,battle_id='literal-component',seed=31)

@@ -321,6 +321,9 @@ class ServingEndpointTests(unittest.TestCase):
                                         archive_sha256='w' * 64, size=champion.categorical_vocab_size)
                 with (stack, mock.patch.object(ActorContract, 'champion', return_value=champion),
                       mock.patch('pokezero.v5_worker._source'), mock.patch('pokezero.v5_worker._probe'),
+                      # the unit root stands at the champion contract's simulator revision (no git process)
+                      mock.patch('pokezero.local_showdown.checkout_simulator_revision',
+                                 return_value=champion.showdown_revision),
                       mock.patch.object(evaluation.subprocess, 'check_output', return_value=json.dumps({'sha256': 'd' * 64})),
                       mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=f.source),
                       mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex)):
