@@ -1,0 +1,469 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_pp_paidfail_status",
+ "note": "Random-battle-legal paid-but-failed moves into blocking abilities, and a lost Focus Punch. Our Breloom pays for Spore into Insomnia Hypno and into Vital Spirit Primeape, then loses its Focus Punch to Primeape's Rock Slide; Kecleon pays for Thunder Wave into Limber Persian; Furret (Choice Band) pays for Trick into Sticky Hold Muk; Blastoise pays for Roar into Soundproof Exploud and into Suction Cups Cradily. Every member is one concrete variant of the December gen-3 random battle source.",
+ "teams": [
+  [
+   {
+    "species": "Breloom",
+    "level": 84,
+    "ability": "Effect Spore",
+    "item": "Leftovers",
+    "moves": [
+     "focuspunch",
+     "hiddenpowerghost",
+     "spore",
+     "substitute"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 30,
+     "spa": 31,
+     "spd": 30,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Kecleon",
+    "level": 92,
+    "ability": "Color Change",
+    "item": "Leftovers",
+    "moves": [
+     "brickbreak",
+     "return",
+     "shadowball",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Furret",
+    "level": 86,
+    "ability": "Keen Eye",
+    "item": "Choice Band",
+    "moves": [
+     "brickbreak",
+     "return",
+     "shadowball",
+     "trick"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Blastoise",
+    "level": 81,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "icebeam",
+     "roar",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "protect",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Hypno",
+    "level": 88,
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "moves": [
+     "protect",
+     "psychic",
+     "toxic",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Primeape",
+    "level": 84,
+    "ability": "Vital Spirit",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Persian",
+    "level": 87,
+    "ability": "Limber",
+    "item": "Leftovers",
+    "moves": [
+     "hypnosis",
+     "irontail",
+     "return",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Exploud",
+    "level": 87,
+    "ability": "Soundproof",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "icebeam",
+     "return",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Muk",
+    "level": 84,
+    "ability": "Sticky Hold",
+    "item": "Leftovers",
+    "moves": [
+     "curse",
+     "explosion",
+     "hiddenpowerground",
+     "sludgebomb"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 30,
+     "spd": 30,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Cradily",
+    "level": 85,
+    "ability": "Suction Cups",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "recover",
+     "rockslide",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 3",
+   "move 4"
+  ],
+  [
+   "move 3",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "switch 3"
+  ],
+  [
+   "switch 3",
+   "switch 5"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "switch 4",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "switch 4"
+  ],
+  [
+   "move 2",
+   "switch 6"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "breloom-2-variant-17",
+   "kecleon-1-variant-1",
+   "furret-2-variant-4",
+   "blastoise-2-variant-8",
+   "metagross-2-variant-4",
+   "skarmory-1-variant-1"
+  ],
+  [
+   "hypno-2-variant-6",
+   "primeape-1-variant-2",
+   "persian-2-variant-5",
+   "exploud-2-variant-6",
+   "muk-2-variant-4",
+   "cradily-1-variant-3"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PAID_BUT_FAILED/INSOMNIA",
+   "context": "insomnia",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "spore"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/VITALSPIRIT",
+   "context": "vitalspirit",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "spore"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/FOCUSPUNCH",
+   "context": "focuspunch",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "focuspunch"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/LIMBER",
+   "context": "limber",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 1,
+   "move": "thunderwave"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/STICKYHOLD",
+   "context": "stickyhold",
+   "firing_step": 7,
+   "side": 0,
+   "physical": 2,
+   "move": "trick"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/SOUNDPROOF",
+   "context": "soundproof",
+   "firing_step": 9,
+   "side": 0,
+   "physical": 3,
+   "move": "roar"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/SUCTIONCUPS",
+   "context": "suctioncups",
+   "firing_step": 10,
+   "side": 0,
+   "physical": 3,
+   "move": "roar"
+  }
+ ]
+}
