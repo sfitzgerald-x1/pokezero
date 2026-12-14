@@ -314,6 +314,34 @@ class CarrierTests(Refusals):
         self.assertEqual(in_engine[0].step, 1000)
 
 
+class BoundTests(Refusals):
+    def test_out_of_range_integers_are_refused_before_use(self):
+        huge = 10 ** 5000
+        for label, change in (('a huge int in an opaque block', lambda p: p['analysis'].update(x=huge)),
+                              ('a huge negative int', lambda p: p['analysis'].update(x=-huge)),
+                              ('MAX_INT + 1 as a milestone', lambda p: p['run'].update(last_declared_games=ep.MAX_INT + 1)),
+                              ('a huge cluster stop', lambda p: p['in_engine']['panels'][0].update(cluster_stop=huge))):
+            plan = plan_instance()
+            change(plan)
+            self.assert_plan_refused(label, plan)
+        for label, games in (('10**5000', huge), ('-10**5000', -huge), ('MAX_INT + 1', ep.MAX_INT + 1)):
+            self.assert_refused(f'a {label} query', lambda: ep.roster_member(plan_instance(), 'P-FIXED', games))
+        self.assertIs(ep.roster_member(plan_instance(), 'P-FIXED', ep.MAX_INT), False)
+
+    def test_an_integer_beyond_the_digit_limit_in_the_file_is_refused(self):
+        data = _bytes(plan_instance()).replace(b'"win": 1.0', b'"win": 1' + b'0' * 5000)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'plan.json'
+            path.write_bytes(data)
+            self.assert_refused('a 5001-digit int', lambda: ep.load(path, hashlib.sha256(data).hexdigest()))
+
+    def test_a_schedule_deriving_too_many_matches_is_refused_before_deriving(self):
+        plan = plan_instance()
+        plan['run'].update(interval_games=1, last_declared_games=ep.MAX_INT)
+        plan['in_engine']['panels'][0].update(step=1, last_declared_games=ep.MAX_INT)
+        self.assert_plan_refused('a schedule of about 2**53 matches', plan, f'more than {ep.MAX_ROSTER_ROWS} matches')
+
+
 class ReaderBoundaryTests(unittest.TestCase):
     def test_the_reader_imports_only_the_rule_sets_and_the_run_types(self):
         import ast

@@ -15,7 +15,8 @@ registered ones is the freeze's job, not this reader's.
   re-derived from the panel schedules on every call and must equal the embedded one exactly.
 
 Every function takes the plan as plain JSON data and re-checks all of it on every call (exact JSON types throughout:
-no subclass, no tuple, finite floats). Nothing returned is accepted back by any function here.
+no subclass, no tuple, finite floats, ints within MAX_INT, at most MAX_ROSTER_ROWS derived matches). Nothing returned
+is accepted back by any function here.
 """
 from __future__ import annotations
 
@@ -33,6 +34,9 @@ RUN_KEYS = ('final_is_last_milestone', 'first_declared_games', 'interval_games',
 PANEL_KEYS = ('cluster_start', 'cluster_stop', 'first_declared_games', 'id', 'last_declared_games',
               'opponent_declared_games', 'opponent_kind', 'step')
 TOTAL_KEYS = ('foulplay_games', 'foulplay_points', 'in_engine_games', 'in_engine_matches')
+# Bounds checked before any int is compared, formatted or serialised, and before a roster is derived.
+MAX_INT = 2 ** 53
+MAX_ROSTER_ROWS = 100_000
 
 
 class EvaluationPlanError(ValueError):
@@ -88,13 +92,16 @@ def _parse(data: bytes) -> dict:
     try:
         plan = json.loads(data.decode('utf-8'), object_pairs_hook=_no_duplicates, parse_constant=_no_constant,
                           parse_float=_finite)
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except EvaluationPlanError:
+        raise
+    except (ValueError, RecursionError):   # undecodable, not JSON, or an int beyond the interpreter's digit limit
         raise _refuse('evaluation plan: not strict UTF-8 JSON') from None
     return plan
 
 
 def _plain(value: Any, depth: int = 0) -> bool:
-    """Exactly JSON data: dict with str keys, list, str, int, finite float, bool or None, by type identity."""
+    """Exactly JSON data: dict with str keys, list, str, int within MAX_INT, finite float, bool or None, by type
+    identity."""
     if depth > 64:
         return False
     kind = type(value)
@@ -104,7 +111,9 @@ def _plain(value: Any, depth: int = 0) -> bool:
         return all(_plain(item, depth + 1) for item in value)
     if kind is float:
         return math.isfinite(value)
-    return value is None or kind is str or kind is int or kind is bool
+    if kind is int:
+        return -MAX_INT <= value <= MAX_INT
+    return value is None or kind is str or kind is bool
 
 
 def _int(value: Any) -> bool:
@@ -152,6 +161,8 @@ def _panels(plan: dict, schedule: tuple[int, int, int]) -> tuple[InEnginePanel, 
         out.append(values)
     if len({panel.id for panel in out}) != len(out):
         raise _refuse('evaluation plan: two in-engine panels share an id')
+    if sum((panel.last_declared_games - panel.first_declared_games) // panel.step + 1 for panel in out) > MAX_ROSTER_ROWS:
+        raise _refuse(f'evaluation plan: the panel schedules derive more than {MAX_ROSTER_ROWS} matches')
     return tuple(out)
 
 
@@ -281,7 +292,7 @@ def panels(plan: Any) -> tuple[tuple[InEnginePanel, ...], FoulPlayCadence]:
 
 def roster_member(plan: Any, panel_id: Any, declared_games: Any) -> bool:
     """True only when (``panel_id``, ``declared_games``) is a match of the in-engine roster."""
-    if type(panel_id) is not str or not _int(declared_games):
-        raise _refuse('evaluation plan: a roster query is a str panel id and an int milestone')
+    if type(panel_id) is not str or not _int(declared_games) or not -MAX_INT <= declared_games <= MAX_INT:
+        raise _refuse('evaluation plan: a roster query is a str panel id and an int milestone within MAX_INT')
     _, _, derived = _checked(plan)
     return any(row[0] == panel_id and row[1] == declared_games for row in derived)
