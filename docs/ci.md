@@ -10,7 +10,7 @@
 | `encode-parity` | Observation parity at the Showdown boundary |
 | `search` | DepthN live search, pricing, reductions, and hedging |
 | `oracle` | Showdown-backed accuracy and ability identity checks |
-| `learn` | V2 optimizer identity, checkpoint/resume, actor export, and distributed layout |
+| `learn` | V2 optimizer identity, checkpoint/resume, actor export, distributed layout, and the certified transition program guard |
 | `serve` | DepthN server and legal fallback, Showdown and Foul Play adapters, and battle progress |
 | `hygiene` | Python syntax floor, credential scanning, and the CI allowlist |
 

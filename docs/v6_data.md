@@ -35,7 +35,7 @@ Scalars are admitted by exact type (`type(x) is`), never `isinstance`, from the 
 
 Examples: legal mask `bool [B, 9]`; action indices `int [B]`; categorical ids `int [B, 1, 29, 41]`; rewards `real [B]`; seeds `int [B]`; battle ids `str_rows`; addresses `records`.
 
-**One validator**, `_admit`, built from the table, is used by direct construction, by the observation join (which constructs), by the writer (which re-admits every record before writing) and by the reader (which admits every field it reads). A field not in the table refuses; a test checks the table covers exactly the `TrainingBatch` fields and the v5 contract's columns, so a field added later without a row fails the suite.
+**One table, two enforcement points.** `_admit`, built from the table, is used by direct construction, by the observation join (which constructs) and by the writer (which re-admits every record before writing). The reader admits the JSON fields through `_admit` and enforces the array schema itself from the same table (`_array_description`, `_checked_bytes`, `_check_bool_bytes`: exact dtype, shape, checksum and bool bytes) before the batch built from those bytes passes the one full validation. A field not in the table refuses; a test checks the table covers exactly the `TrainingBatch` fields and the v5 contract's columns, so a field added later without a row fails the suite.
 
 **Lossless or refused.**
 - An array of an admitted dtype is stored as it is; any other dtype, byte order or shape is refused.
@@ -48,7 +48,9 @@ The complete snapshot is then validated once through the full `TrainingBatch` co
 
 `v6_base` builds a fresh `TrainingBatch` from the validated snapshot on every access, **without re-running the constructor's checks**: arrays are fresh read-only headers over the owned immutable bytes, and JSON values are freshly decoded, so no nested mutable state is shared between accesses. That fast path is private to a snapshot that has passed the full constructor once (`_trusted_batch` accepts only a `_ValidatedSnapshot`, which only `_validate_snapshot` makes); there is no caller flag. Nothing a caller still holds, and no file on disk, can change a constructed batch.
 
-A batch read from a store holds the checked file bytes themselves as its snapshot: the reader validates that snapshot once through the full constructor and keeps no second copy of the arrays. Declaration, vocabulary, inventory and result-identity checks are unchanged.
+A batch read from a store holds the checked file bytes themselves as its snapshot: the reader validates that snapshot once through the full constructor and keeps no second copy of the base and v5 sidecar arrays (the v6 block arrays are copied into the batch's own block bytes).
+
+The fast rebuild is correct only while `TrainingBatch.__post_init__` validates without normalising. `test_the_fast_rebuild_equals_the_full_constructor` compares the fast rebuild with the full constructor field by field and stays a gate: if the constructor ever gains normalisation, that test fails and the fast path must change with it. Declaration, vocabulary, inventory and result-identity checks are unchanged.
 
 **The declaration** is revalidated by the contract.
 

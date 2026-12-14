@@ -114,5 +114,32 @@ class DeviceActivityTests(unittest.TestCase):
             device_activity_summary([SimpleNamespace(device_type='cuda')], 'cuda', 1)
 
 
+class ProfileShapeTests(unittest.TestCase):
+    def test_profiled_checkpoint_must_have_a_declared_run_shape(self):
+        from gpu_engine.v2_profile_learner import check_profile_model
+
+        def model(**changes):
+            return SimpleNamespace(**dict(dict(width=512, layers=3, attention_heads=8, expert_width=512, dropout=.1),
+                                          **changes))
+
+        check_profile_model(model())
+        check_profile_model(model(layers=6, expert_width=2048))
+        for change in (dict(layers=6), dict(expert_width=2048), dict(width=256), dict(attention_heads=4),
+                       dict(dropout=0.)):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, 'declared run shape'):
+                    check_profile_model(model(**change))
+
+    def test_the_profiler_entry_checks_the_loaded_model(self):
+        import ast
+        import inspect
+        from gpu_engine import v2_profile_learner as profile
+
+        tree = ast.parse(inspect.getsource(profile.main))
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and getattr(node.func, 'id', None) == 'check_profile_model']
+        self.assertEqual([ast.unparse(call) for call in calls], ['check_profile_model(model)'])
+
+
 if __name__ == '__main__':
     unittest.main()

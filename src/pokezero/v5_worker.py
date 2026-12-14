@@ -112,6 +112,8 @@ def _plan(document,profile,arm,category_vocabulary):
     bind = phase.bind_campaign_plan if result.compact else phase.bind_plan
     expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
         replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed)
+    if result.compact:
+        expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
     if expected!=result:raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result

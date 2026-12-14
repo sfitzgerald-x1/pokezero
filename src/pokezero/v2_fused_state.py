@@ -2,7 +2,6 @@
 
 from bisect import bisect_left
 from contextlib import contextmanager
-import fcntl
 import hashlib
 from itertools import accumulate
 import json
@@ -14,6 +13,51 @@ import re
 SCHEMA = 'pokezero.v2-fused-state.v1'
 REPORTS = 'reports.jsonl'
 PARENT_RECEIPT = 'cooldown-parent.json'
+FIXED_ROLE_FP32 = 'fixed-role-fp32-v1'
+
+
+def token_backward(declaration):
+    """Legacy scientific records omit the field entirely."""
+    if 'learner_token_backward' not in declaration:
+        return None
+    if declaration['learner_token_backward'] != FIXED_ROLE_FP32:
+        raise ValueError('unknown learner token backward declaration')
+    return FIXED_ROLE_FP32
+
+
+def _report_token_backward(report, previous):
+    mode = token_backward(report.get('training', {}).get('mode', {}))
+    if previous is not None and mode != previous:
+        raise ValueError('committed rounds cannot drop the learner token backward declaration')
+    return mode
+
+
+def declared_token_backward(state):
+    return token_backward(state.get('distribution', {}).get('declared', {}))
+
+
+def token_backward_resume_contract(state, mode, parent_sha256, *, startup=False):
+    """Admit the named packet at its precise cut, including retries after a round commit."""
+    if mode != FIXED_ROLE_FP32:
+        raise ValueError('unknown learner token backward declaration')
+    reports = state['reports']
+    if not reports or state.get('round_ledger', {}).get('completed_rounds') != len(reports):
+        raise ValueError('learner token backward requires a committed compact round')
+    first = next((i for i, report in enumerate(reports)
+                  if token_backward(report['training'].get('mode', {})) is not None), len(reports))
+    old = state['distribution']
+    if startup:
+        initial = state['round_ledger']['initializer']
+        if (first != 0 or initial['iteration'] != -1 or initial['checkpoint_sha256'] != parent_sha256
+                or declared_token_backward(state) != mode
+                or old['declared'].get('fixed_token_startup_sha256') != parent_sha256):
+            raise ValueError('fixed startup requires the original initializer and a fixed first committed round')
+        return old
+    if first == 0 or reports[first - 1]['snapshot']['checkpoint_sha256'] != parent_sha256:
+        raise ValueError('learner token backward activation checkpoint differs from the committed cut')
+    if declared_token_backward(state) == mode:
+        return old
+    return dict(old, declared=dict(old['declared'], learner_token_backward=mode))
 
 
 def verify_campaign_prefix(original, successor, saved):
@@ -124,6 +168,7 @@ def validate_output(out, parent):
 @contextmanager
 def commit_guard(out, committed_bytes, completed_rounds):
     """Only the current pointer may append and then publish the next pointer."""
+    import fcntl
     with (out / '.round-ledger.lock').open('a+b') as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         path = out / 'state.json'
@@ -207,6 +252,7 @@ def committed_prefix(source, rounds, checkpoint_sha256):
 
     Returns the exact report-ledger bytes of those rounds and the snapshot of round ``rounds - 1``, which must
     name ``checkpoint_sha256``. The source may still be appending: only its committed pointer is read.
+    ``state`` describes the source tip. The optional ``learner_token_backward`` describes the selected cut.
     """
     source = Path(source).resolve()
     pointer = (source / 'state.json').read_bytes()
@@ -218,6 +264,7 @@ def committed_prefix(source, rounds, checkpoint_sha256):
         raise ValueError('a branch round must be committed in its source run')
     end = ledger['committed_bytes']
     lines = []
+    mode = None
     with (source / REPORTS).open('rb') as stream:
         for index in range(rounds):
             remaining = end - stream.tell()
@@ -227,13 +274,21 @@ def committed_prefix(source, rounds, checkpoint_sha256):
             report = json.loads(line)['report']
             if report['iteration'] != index or report['snapshot']['iteration'] != index:
                 raise ValueError('source report prefix is out of order')
+            mode = _report_token_backward(report, mode)
             lines.append(line)
     final = json.loads(lines[-1])['report']
     if final['snapshot']['checkpoint_sha256'] != checkpoint_sha256:
         raise ValueError('branch checkpoint is not the committed snapshot of the branch round')
-    return dict(state=state, pointer_sha256=hashlib.sha256(pointer).hexdigest(), prefix=b''.join(lines),
-                latest_snapshot=final['snapshot'], initializer=ledger['initializer'],
-                campaign_schedule=final.get('training', {}).get('campaign_schedule'))
+    if rounds == ledger['completed_rounds'] and final['snapshot'] != ledger['latest_snapshot']:
+        raise ValueError('selected snapshot differs from the committed pointer')
+    if mode != declared_token_backward(state) and (mode is not None or rounds == ledger['completed_rounds']):
+        raise ValueError('selected report and source contract disagree on learner token backward')
+    selected = dict(state=state, pointer_sha256=hashlib.sha256(pointer).hexdigest(), prefix=b''.join(lines),
+                    latest_snapshot=final['snapshot'], initializer=ledger['initializer'],
+                    campaign_schedule=final.get('training', {}).get('campaign_schedule'))
+    if mode is not None:
+        selected['learner_token_backward'] = mode
+    return selected
 
 
 def _strip_branch_keys(contract):
@@ -283,6 +338,11 @@ def write_branch(out, source, rounds, checkpoint_sha256, *, contract, parent_bin
     if state.get('adopted_prefix') is not None:
         raise ValueError('a branch source cannot carry an adopted prefix')
     source_contract = state.get('distribution')
+    # A historical cut can predate activation in the source's current pointer.
+    if declared_token_backward(state) is not None and 'learner_token_backward' not in prefix:
+        declared = dict(source_contract['declared'])
+        del declared['learner_token_backward']
+        source_contract = dict(source_contract, declared=declared)
     if type(source_contract) is not dict or {key: value for key, value in source_contract.items()
                                              if key not in BRANCH_GEOMETRY_KEYS} != _strip_branch_keys(contract):
         raise ValueError('branch changes the source training contract beyond its declared overrides')
@@ -353,6 +413,7 @@ def read_state(out, *, include_full_reports=True, pointer_data=None):
     receipts = {}
     end = ledger['committed_bytes']
     count = ledger['completed_rounds']
+    mode = None
     if type(end) is not int or type(count) is not int or end <= 0 or count <= 0:
         raise ValueError('invalid committed fused report prefix')
     with (out / REPORTS).open('rb') as stream:
@@ -368,6 +429,7 @@ def read_state(out, *, include_full_reports=True, pointer_data=None):
             snapshot = report['snapshot']
             if report['iteration'] != index or snapshot['iteration'] != index:
                 raise ValueError('fused report prefix is out of order')
+            mode = _report_token_backward(report, mode)
             if not include_full_reports:
                 report.pop('ranks', None)
             reports.append(report)
@@ -375,6 +437,8 @@ def read_state(out, *, include_full_reports=True, pointer_data=None):
             receipts[snapshot['checkpoint_sha256']] = body['encoding_receipt']
         if stream.tell() != end or snapshots[-1] != ledger['latest_snapshot']:
             raise ValueError('fused state pointer differs from the report prefix')
+    if declared_token_backward(state) != mode:
+        raise ValueError('committed pointer and report disagree on learner token backward')
     return dict(state, snapshots=snapshots, reports=reports, checkpoint_encoding_receipts=receipts)
 
 

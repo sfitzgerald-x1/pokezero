@@ -74,7 +74,7 @@ class Recording:
     final_public: dict
     capped: np.ndarray
     policy_seed: int
-    compiler_options: object = None
+    compile_spec: object = None        # CompileSpec of the engine programs (None: CompileSpec())
 
     @property
     def states(self):
@@ -151,30 +151,146 @@ def _static_key(value):
         return ('id', id(value))
 
 
-def _with_tables(fn, compiler_options=None):
+class _TablesProgram:
     """jax.jit(fn) whose keyword ``tables`` pytree is split into array leaves (traced arguments) and every other leaf
     (static), so tables of equal shapes, dtypes and static leaves reuse one compiled program. As arguments rather than
     closure constants the tables also stay out of the compiled program, which keeps a CPU compile of the engine step
-    within reach. ``compiler_options``: XLA options for the compile (e.g. a lower optimization level on CPU)."""
-    cache = {}
+    within reach. ``spec``: the CompileSpec every compile of this program uses (e.g. a lower optimization level on CPU).
 
-    def call(*args, tables):
+    The lowered program is ``run(arrays, *args)``: the tables' array leaves first, then the call's positional
+    arguments. ``lower`` gives that lowering without compiling it, so another program (the full gate's direct oracle)
+    can show that it lowers to the same module and compile-cache key (``lowered_identity``). ``requested`` gives the
+    identity (with the compile-cache key) this program requested when it compiled for a call's signature."""
+
+    def __init__(self, fn, spec=None):
+        self.fn, self.spec, self.cache, self.identities = fn, _spec(spec), {}, {}
+
+    def _split(self, args, tables):
         leaves, tree = jax.tree.flatten(tables)
         dynamic = tuple(isinstance(x, (jax.Array, np.ndarray)) for x in leaves)
         statics = tuple(None if d else x for d, x in zip(dynamic, leaves))
         arrays = [x for d, x in zip(dynamic, leaves) if d]
         signature = tuple((np.shape(x), str(getattr(x, 'dtype', type(x)))) for x in jax.tree.leaves((arrays, args)))
         key = (tree, dynamic, tuple(_static_key(x) for x in statics), jax.tree.structure((arrays, args)), signature)
-        if key not in cache:
-            def run(arrays, *inner):
-                it = iter(arrays)
-                rebuilt = jax.tree.unflatten(tree, [next(it) if d else s for d, s in zip(dynamic, statics)])
-                return fn(*inner, tables=rebuilt)
-            jitted = jax.jit(run)
-            cache[key] = jitted if compiler_options is None else \
-                jitted.lower(arrays, *args).compile(compiler_options=dict(compiler_options))
-        return cache[key](arrays, *args)
-    return call
+        return key, tree, dynamic, statics, arrays
+
+    def _jitted(self, tree, dynamic, statics):
+        fn = self.fn
+
+        def run(arrays, *inner):
+            it = iter(arrays)
+            rebuilt = jax.tree.unflatten(tree, [next(it) if d else s for d, s in zip(dynamic, statics)])
+            return fn(*inner, tables=rebuilt)
+        return jax.jit(run)
+
+    def lower(self, *args, tables):
+        """The lowering of this call (not compiled). ``args`` may be jax.ShapeDtypeStruct trees."""
+        _, tree, dynamic, statics, arrays = self._split(args, tables)
+        return self._jitted(tree, dynamic, statics).lower(arrays, *args)
+
+    def requested(self, *args, tables):
+        """The identity this program requested when it compiled for this call's signature (refuses if it has not)."""
+        key = self._split(args, tables)[0]
+        if key not in self.identities:
+            raise Refused('the gate has not compiled this program for this signature (no key to compare with)')
+        return self.identities[key]
+
+    def __call__(self, *args, tables):
+        key, tree, dynamic, statics, arrays = self._split(args, tables)
+        if key not in self.cache:
+            # Always through CompileSpec.compile, so this program and the direct oracle's reach the compiler by the
+            # same path with the same spec.
+            self.cache[key], self.identities[key] = self.spec.compile(self._jitted(tree, dynamic, statics).lower(arrays, *args))
+        return self.cache[key](arrays, *args)
+
+
+def _with_tables(fn, spec=None):
+    return _TablesProgram(fn, spec)
+
+
+class _KeyOnly(Exception):
+    def __init__(self, key, ir_sha256):
+        super().__init__(key)
+        self.key, self.ir_sha256 = key, ir_sha256
+
+
+def stop_at_cache_key(call):
+    """Run ``call`` (which ends in a compile) up to the point where JAX's compile path has its persistent-cache key,
+    and stop it there: nothing is compiled. Returns (cache key, SHA-256 of the module as the cache canonicalises it,
+    debug locations stripped) of the FIRST compile ``call`` requests. Raises if the path does not reach the key (fail
+    closed). Used for a probe (``lowered_identity``) and, in the tests, around an actual compile call to read the key
+    that call really requests."""
+    from jax._src import cache_key as keys
+    from jax._src import compilation_cache, compiler, config
+    real = compiler.compile_or_get_cached
+
+    def key_only(backend, computation, devices, compile_options, *rest, **kw):
+        ignore = config.remove_custom_partitioning_ptr_from_cache_key.value
+        canonical = keys._canonicalize_ir(computation, ignore)
+        raise _KeyOnly(compilation_cache.get_cache_key(computation, devices, compile_options, backend, ignore),
+                       hashlib.sha256(canonical).hexdigest())
+    compiler.compile_or_get_cached = key_only
+    try:
+        call()
+    except _KeyOnly as stopped:
+        return stopped.key, stopped.ir_sha256
+    finally:
+        compiler.compile_or_get_cached = real
+    raise RuntimeError('the compile path did not reach the cache key (nothing to compare)')
+
+
+def lowered_identity(lowered, spec):
+    """What decides whether two lowerings share one compiled executable: the module name, the SHA-256 of the module as
+    the persistent compilation cache canonicalises it, and the persistent-cache key itself, taken from JAX's own
+    compile path under ``spec`` (a CompileSpec) on this process's backend, by the same compile call
+    ``CompileSpec.compile`` makes. The compile is stopped once the key is known: nothing is compiled."""
+    from jax._src.lib.mlir import ir
+    if type(spec) is not CompileSpec:
+        raise TypeError('a CompileSpec is required (compile options are stated in one CompileSpec only)')
+    key, ir_sha256 = stop_at_cache_key(lambda: spec._compile(lowered))
+    module = lowered.compiler_ir('stablehlo')
+    name = ir.StringAttr(module.operation.attributes['sym_name']).value
+    return dict(module=name, ir_sha256=ir_sha256, cache_key=key, backend=jax.default_backend(),
+                compiler_options=spec.compiler_options())
+
+
+@dataclass(frozen=True)
+class CompileSpec:
+    """How an engine program is compiled: the ONE statement of its XLA compiler options. The gate's programs and the
+    full gate's direct oracle compile through ``compile`` and every identity measurement keys through the same
+    ``_compile`` call, so a probe cannot key one way while the compile requests another. ``options``: sorted
+    (name, value) pairs; empty for none. Build with ``CompileSpec.of(dict or None)``."""
+    options: tuple = ()
+
+    @classmethod
+    def of(cls, options=None):
+        return cls(tuple(sorted(dict(options or {}).items())))
+
+    def compiler_options(self):
+        return dict(self.options) or None
+
+    def _compile(self, lowered):
+        return lowered.compile(compiler_options=self.compiler_options())
+
+    def identity(self, lowered):
+        return lowered_identity(lowered, self)
+
+    def compile(self, lowered, *, expect=None, label='program'):
+        """(compiled, identity). First computes the identity (with the compile-cache key) this compile is about to
+        request; with ``expect`` (a cache key) a different key refuses BEFORE anything is compiled."""
+        identity = self.identity(lowered)
+        if expect is not None and identity['cache_key'] != expect:
+            raise Refused(f"{label}: this compile would request cache key {identity['cache_key']}, not the expected "
+                          f'{expect}; refused before compiling')
+        return self._compile(lowered), identity
+
+
+def _spec(spec):
+    if spec is None:
+        return CompileSpec()
+    if type(spec) is not CompileSpec:
+        raise TypeError('a CompileSpec is required (compile options are stated in one CompileSpec only)')
+    return spec
 
 
 class _Targets(NamedTuple):
@@ -185,8 +301,8 @@ class _Targets(NamedTuple):
 class _Programs:
     """The device programs of one engine table set (closed over; the engine never reads a bundle's tables)."""
 
-    def __init__(self, engine_tables, compiler_options=None):
-        self.engine_tables, self.compiler_options = engine_tables, compiler_options
+    def __init__(self, engine_tables, spec=None):
+        self.engine_tables, self.spec = engine_tables, _spec(spec)
         table = engine_tables
 
         def initialize(state, *, tables):
@@ -215,20 +331,27 @@ class _Programs:
                                                          else move_targets[:, s]), state, j.full(b, s, j.int32),
                                                 actions[:, s]) for s in range(2)], axis=1)
 
-        # The options apply to the engine programs only; the encoder compiles at the default level, as in production.
-        self.initialize = _with_tables(initialize, compiler_options)
+        # The spec applies to the engine programs only; the encoder compiles at the default level, as in production.
+        self.initialize = _with_tables(initialize, self.spec)
         self.observe = _with_tables(observe)
-        self.advance = _with_tables(advance, compiler_options)
+        self.advance = _with_tables(advance, self.spec)
         self.engine_actions = jax.jit(engine_actions)
 
 
 _PROGRAMS = {}
 
 
-def _programs(engine_tables, compiler_options=None):
-    key = (id(engine_tables), None if compiler_options is None else tuple(sorted(compiler_options.items())))
+def engine_programs(engine_tables, spec=None):
+    """The gate's device programs for one engine table set and CompileSpec (``initialize``, ``observe``, ``advance``;
+    each has ``lower`` and ``requested``), shared by every recording and replay of that table set in this process."""
+    return _programs(engine_tables, spec)
+
+
+def _programs(engine_tables, spec=None):
+    spec = _spec(spec)
+    key = (id(engine_tables), spec)
     if key not in _PROGRAMS or _PROGRAMS[key].engine_tables is not engine_tables:
-        _PROGRAMS[key] = _Programs(engine_tables, compiler_options)
+        _PROGRAMS[key] = _Programs(engine_tables, spec)
     return _PROGRAMS[key]
 
 
@@ -257,16 +380,17 @@ def _digest(tree):
 
 # ------------------------------------------------------------------------------------------------ record and replay
 
-def record(engine_tables, initial, bundle, *, policy_seed, max_steps=MAX_STEPS, compiler_options=None, progress=None):
+def record(engine_tables, initial, bundle, *, policy_seed, max_steps=MAX_STEPS, compile_spec=None, progress=None):
     """Play the constructed games ``initial`` (a BattleState batch before initialisation) to the end, or to
     ``max_steps`` steps, with a uniform-random legal action for each seat at every step (numpy generator seeded with
     ``policy_seed``), encoding with ``bundle`` only to read each seat's legal request lanes. ``progress``: an optional
-    callable given a short text after initialisation and every 25 steps. ``compiler_options``: XLA options for the
+    callable given a short text after initialisation and every 25 steps. ``compile_spec``: the CompileSpec of the
     engine programs (initialisation and step; kept in the recording, so its replays compile the same way); the encoder
     always compiles at the default level."""
     if type(bundle) is not Bundle:
         raise ValueError('a table Bundle is required')
-    p = _programs(engine_tables, compiler_options)
+    compile_spec = _spec(compile_spec)
+    p = _programs(engine_tables, compile_spec)
     rng = np.random.default_rng(policy_seed)
     tables = bundle.observation
     state, public = p.initialize(initial, tables=tables)
@@ -297,7 +421,7 @@ def record(engine_tables, initial, bundle, *, policy_seed, max_steps=MAX_STEPS, 
     capped = ~np.asarray(state.done)
     final_public = {name: np.asarray(getattr(public, name)) for name in ('species', 'observed_moves', 'physical_to_public')}
     return Recording(engine_tables, initial, np.stack(actions), np.stack(requested), _digest(state), final_public,
-                     capped, int(policy_seed), compiler_options)
+                     capped, int(policy_seed), compile_spec)
 
 
 def _census(numeric):
@@ -315,7 +439,7 @@ def _replay(recording, bundle, progress):
     replay against the recording (decision masks, valid actions, the final engine state)."""
     if type(recording) is not Recording or type(bundle) is not Bundle:
         raise ValueError('a Recording and a table Bundle are required')
-    p = _programs(recording.engine_tables, recording.compiler_options)
+    p = _programs(recording.engine_tables, recording.compile_spec)
     tables = bundle.observation
     state, public = p.initialize(recording.initial, tables=tables)
     note = progress or (lambda text: None)
@@ -382,7 +506,7 @@ def save_recording(path, recording, **identity):
     is stored beside it."""
     import json
     meta = dict(identity, final_digest=recording.final_digest, policy_seed=int(recording.policy_seed),
-                initial_sha256=_digest(recording.initial), compiler_options=recording.compiler_options,
+                initial_sha256=_digest(recording.initial), compiler_options=_spec(recording.compile_spec).compiler_options(),
                 recording_sha256=recording_digest(recording))
     with open(path, 'wb') as stream:
         np.savez_compressed(stream, actions=recording.actions, requested=recording.requested, capped=recording.capped,
@@ -402,7 +526,7 @@ def load_recording(path, engine_tables, initial):
         raise Refused('the recording was not made from the games this tree builds')
     final_public = {k.split('/', 1)[1]: v for k, v in stored.items() if k.startswith('public/')}
     recording = Recording(engine_tables, initial, stored['actions'], stored['requested'], meta['final_digest'], final_public,
-                          stored['capped'], int(meta['policy_seed']), meta['compiler_options'])
+                          stored['capped'], int(meta['policy_seed']), CompileSpec.of(meta['compiler_options']))
     if recording_digest(recording) != meta['recording_sha256']:
         raise Refused('the recording file does not reproduce its own digest')
     return recording, meta
@@ -515,10 +639,12 @@ def params_digest(params, config, compute_dtype='bfloat16'):
 
 def recording_digest(recording):
     """A digest of a recording's decision coordinates and actions: the constructed games, the actions and decision
-    masks of every step, the final engine state and the policy seed."""
+    masks of every step, the final engine state, the policy seed and the normalised CompileSpec of its engine programs
+    (so a stored recording whose compile options were changed no longer reproduces its digest)."""
     return hashlib.sha256('|'.join((_digest(recording.initial), _digest((recording.actions, recording.requested,
                                                                          recording.capped)),
-                                    recording.final_digest, str(recording.policy_seed))).encode()).hexdigest()
+                                    recording.final_digest, str(recording.policy_seed),
+                                    'compile_spec=' + repr(_spec(recording.compile_spec).options))).encode()).hexdigest()
 
 
 def snapshot_digest(snap):

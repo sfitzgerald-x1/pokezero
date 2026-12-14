@@ -58,10 +58,13 @@ MON = tuple(range(1, 13))
 CATALOGUE_LAYOUT = (
     ('state.hail.v1', 'v6__state.hail.v1', 'v6_state', 'float32', (29, 1), (22,)),
     ('state.side_timers.v1', 'v6__state.side_timers.v1', 'v6_state', 'float32', (29, 8), (0,)),
+    ('state.delayed.v1', 'v6__state.delayed.v1', 'v6_state', 'float32', (29, 2), (0,)),
+    ('state.restrict.v1', 'v6__state.restrict.v1', 'v6_state', 'float32', (29, 3), tuple(range(1, 17))),
+    ('state.locked.v1', 'v6__state.locked.v1', 'v6_state', 'float32', (29, 2), MON),
     ('state.stockpile.v1', 'v6__state.stockpile.v1', 'v6_state', 'float32', (29, 1), MON),
     ('bag.overflow.v1', 'v6__bag.overflow.v1', 'v6_bag', 'int64', (29, 6), MON),
 )
-CATALOGUE_ABSENT = ('slot.v1', 'state.delayed.v1', 'state.restrict.v1', 'state.locked.v1')
+CATALOGUE_ABSENT = ('slot.v1',)   # the three duration blocks are carried since their fill at Showdown 24c80eef
 
 
 def catalogue():
@@ -192,7 +195,7 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         del missing['state.side_timers.v1']
         self.assertRefuses(ValueError, "missing ['state.side_timers.v1']", v6_data.V6Batch, v5_batch(), catalogue(),
                            missing)
-        for key in ('slot.v1', 'state.delayed.v1', 'rows.universe.v1', 'not.a.block.v1'):
+        for key in ('slot.v1', 'rows.charge.v1', 'rows.universe.v1', 'not.a.block.v1'):
             self.assertRefuses(ValueError, f"undeclared ['{key}']", v6_data.V6Batch, v5_batch(), catalogue(),
                                dict(good, **{key: np.zeros((2, 29, 1), np.float32)}))
         self.assertRefuses(ValueError, 'block data is a mapping', v6_data.V6Batch, v5_batch(), catalogue(), 'blocks')
@@ -547,6 +550,21 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertRefuses(FileExistsError, str(path), v6_data.write_v6_cache, path, v6_batch())
             self.assertEqual(contract.listing(path), ['keep'])
             self.assertEqual(contract.listing(root), ['store'])
+
+    def test_a_store_written_under_the_catalogue_before_the_duration_fills_is_refused(self):
+        """A store written under the catalogue as it was before the duration fills (digest e472127b) is refused under
+        the current catalogue, naming both digests; read under its own declaration it is accepted."""
+        old = v6.V6Declaration(tuple(contract.before_duration_fills(b) for b in v6.V0_CATALOGUE))
+        self.assertEqual(old.v6_digest, contract.CATALOGUE_BEFORE_DURATION_FILLS)
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'store'
+            v6_data.write_v6_cache(path, v6_data.V6Batch(v5_batch(), old, blocks(declaration=old)))
+            with self.assertRaises(ValueError) as caught:
+                read(path, catalogue())
+            self.assertIn(v6_data.OTHER_DECLARATION, str(caught.exception))
+            self.assertIn(old.v6_digest, str(caught.exception))
+            self.assertIn(catalogue().v6_digest, str(caught.exception))
+            self.assertIs(type(read(path, old)), v6_data.V6Batch)   # control
 
     def test_read_refusals(self):
         with tempfile.TemporaryDirectory() as root:
@@ -1154,6 +1172,8 @@ class FastPathTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertEqual(len(calls), 2)   # one more construction; the access and the projection add none
 
     def test_the_fast_rebuild_equals_the_full_constructor(self):
+        """A gate: the fast rebuild skips TrainingBatch.__post_init__, which is correct only while that constructor
+        validates without normalising. If it ever normalises a field, this comparison fails."""
         batch = v6_batch(nonzero=True)
         fast = batch.v6_base
         full = v6_data._batch_from_snapshot(batch._base.snapshot)
@@ -1926,17 +1946,8 @@ class InvisibilityTests(unittest.TestCase):
                                     '.:v6_contract', '.dataset:TrainingBatch'})
 
     def test_importing_the_carrier_changes_no_v5_or_capture_identity(self):
-        code = ('import json\nfrom pokezero import v5_contract as c, v5_evaluation_capture as capture\n'
-                'a=[c._sha(c.contract_descriptor()), capture.source_binding()]\n'
-                'import pokezero.v6_data\n'
-                'b=[c._sha(c.contract_descriptor()), capture.source_binding()]\nprint(json.dumps([a,b]))\n')
-        out = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, check=True,
-                             env=subproc_env())
-        before, after = json.loads(out.stdout.strip().splitlines()[-1])
-        self.assertEqual(before, after)
-        self.assertEqual(before[0], contract.PINNED['v5_contract_descriptor'])
-        self.assertEqual(contract.sha_json(before[1]), contract.PINNED['capture_source_binding'])
-
+        contract.ImportIdentityAssertions.assert_import_changes_no_identity(self, 'pokezero.v6_data')
+        contract.ImportIdentityAssertions.assert_capture_neither_lists_nor_reaches_v6(self)
 
 if __name__ == '__main__':
     unittest.main()
