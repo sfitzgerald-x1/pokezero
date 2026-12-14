@@ -694,7 +694,22 @@ def _restore_request(value):
 
 
 def _check_request(request,protocol,reference,expected_run_sha256):
-    _check_request_binding(request, protocol['model_sha256'], reference.sha256, expected_run_sha256)
+    declaration=_check_request_binding(request, protocol['model_sha256'], reference.sha256, expected_run_sha256)
+    # The run's own declaration (bound by its digest above) is the authority for what a declared evaluation expects: its
+    # set source, mechanics revision and calculator commitment must be exactly the runtime's and the protocol's (an
+    # omission on either side refuses). An undeclared run with an undeclared protocol and runtime is unchanged.
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    if not (any(key in declaration for key in (declared_source.KEY,declared_mechanics.KEY,'v5_calc_sha256'))
+            or 'v5_calc_sha256' in protocol):
+        return   # an undeclared run: exactly as before (a declared runtime under it refuses in _factory, by name)
+    runtime=Artifact(**protocol['runtime']).document()
+    for key,recorded,expected in (
+            ('set source',declared_source.runtime_declaration(runtime)[0],declaration.get(declared_source.KEY)),
+            ('mechanics revision',declared_mechanics.read_declaration(runtime,context='runtime'),
+             declaration.get(declared_mechanics.KEY)),
+            ('calculator commitment',protocol.get('v5_calc_sha256'),declaration.get('v5_calc_sha256'))):
+        if recorded!=expected:
+            raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its evaluation uses {recorded!r}')
 
 
 def _check_request_binding(request, model_sha256, protocol_sha256, expected_run_sha256, *, declaration=None):
@@ -713,6 +728,7 @@ def _check_request_binding(request, model_sha256, protocol_sha256, expected_run_
     if (request.checkpoint_path!=(request.run_directory/request.snapshot.checkpoint).resolve()
             or request.archive_path!=(request.run_directory/request.snapshot.archive).resolve()):
         raise ValueError('exact published Snapshot path required')
+    return declaration
 
 
 @dataclass(frozen=True)
