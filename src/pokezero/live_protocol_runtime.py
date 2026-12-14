@@ -87,6 +87,18 @@ def _catalog_structure_guard(catalog):
     return validate
 
 
+def catalog_identity(catalog) -> str:
+    """sha256 of a compiled encoder catalog's identity: its fold binding (catalog.binding) and the registry digest and
+    revision of its move ledger's replay rules (MoveTables.rules, exactly a registry record)."""
+    import json
+    import numpy as np
+    from gpu_engine.public_moves import require_ledger_rules
+    rules = require_ledger_rules(catalog.moves.device.rules)
+    payload = dict(catalog_binding=np.asarray(catalog.binding).tolist(), replay_rules_sha256=rules.digest,
+                   replay_rules_revision=rules.revision)
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 @dataclass(frozen=True, eq=False)
 class CompiledEncoderFunctions:
     """One catalog's pure JAX functions; no owner, request, or battle state.
@@ -100,6 +112,9 @@ class CompiledEncoderFunctions:
     # set_posterior_law (2 or 3 on the catalog's masks): the encode that also takes the host fold's law inputs
     # (set_posterior_features.LawInputs); None when the law is off.
     law_encode_step: object = field(init=False)
+    # sha256 over the catalog's fold binding AND its replay rules' registry digest: two catalogs that differ only in
+    # their rules never share an identity (catalog_identity).
+    identity: str = field(init=False)
     _validate: object = field(init=False, repr=False)
 
     def __post_init__(self):
@@ -124,6 +139,7 @@ class CompiledEncoderFunctions:
         object.__setattr__(self, 'step', step)
         object.__setattr__(self, 'encode_step', encode)
         object.__setattr__(self, 'law_encode_step', law_encode)
+        object.__setattr__(self, 'identity', catalog_identity(catalog))
         object.__setattr__(self, '_validate', validate)
         validate(catalog)
 
