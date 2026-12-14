@@ -24,6 +24,9 @@ WITNESS_REVEALS = (
     ('a2_rb_slp_refund/base', 0, 'blissey', {1: ['seismictoss'], 3: ['seismictoss', 'softboiled']}),
     ('a2_rb_item_knockoff_trick/base', 1, 'sableye', {1: ['knockoff'], 2: ['knockoff', 'recover']}),
     ('a2_rb_item_knockoff_trick/base', 0, 'kecleon', {1: ['return'], 2: ['return', 'trick']}),
+    ('a2_rb_coverage_opponent/base', 0, 'girafarig', {4: ['wish'], 5: ['wish', 'protect'], 6: ['wish', 'protect', 'toxic']}),
+    ('a2_rb_coverage_opponent/base', 0, 'charizard', {}),
+    ('a2_rb_coverage_opponent/base', 0, 'swalot', {}),
 )
 
 
