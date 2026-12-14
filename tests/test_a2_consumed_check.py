@@ -635,3 +635,16 @@ def test_refuses_a_p_owner_holding_another_vocabulary_object(sealed, real):
     owner = _p_owner(real, config)
     owner.contract = sealed.c.contract
     refuses('REFUSE_CONSUMED_BINDING', 'p.vocabulary', lambda: sealed.seal.check_p_owner(owner))
+
+
+def test_p_recorded_dex_reads_are_rechecked(sealed, real, monkeypatch):
+    """The Python reader's own record of every dex it read (a2_python_constructed.dex_consumption): each read must be
+    the sealed dex of the registered root; another object refuses at the recheck."""
+    from gpu_engine import a2_python_constructed as PC
+    sealed.seal.check_p_owner(sealed.owner)
+    good = dict(site='t:1', key=real.root, resolved=real.root, id=id(sealed.dex))
+    monkeypatch.setitem(PC._RECORDS, id(sealed.owner), [good])
+    sealed.seal.recheck('u0')
+    sealed.seal.check_p_owner(sealed.owner)
+    monkeypatch.setitem(PC._RECORDS, id(sealed.owner), [good, dict(good, id=id(copy.deepcopy(sealed.dex)))])
+    refuses('REFUSE_CONSUMED_DEX', 'p.dex', lambda: sealed.seal.recheck('u1'))

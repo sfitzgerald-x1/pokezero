@@ -447,7 +447,7 @@ class Seal:
         for index, (owner, record) in enumerate(self._owners):
             for call in dex_consumption(owner):
                 if str(call.get('resolved')) != self.registration['dex']['roots'].get(self.cluster) \
-                        or call.get('id') != id(self.consumed.dex):
+                        or call.get('id') not in {id(self.consumed.dex), record.get('seam_dex_id')}:
                     detail = f'P owner {index} read another dex at {call.get("site")} ({call.get("resolved")})'
                     self.refusal = self.refusal or dict(code='REFUSE_CONSUMED_DEX', item='p.dex', detail=detail)
                     raise ConsumedRefusal('REFUSE_CONSUMED_DEX', 'p.dex', detail)
@@ -524,14 +524,26 @@ class Seal:
 
         from pokezero import dex as D
         root = Path(env.config.resolved_showdown_root())
-        slot = lambda: D._DEX_CACHE.get(root)
-        cached = slot()
         registered_root = self.registration['dex']['roots'].get(self.cluster)
-        check('p.dex', registered_root is not None and str(root) == registered_root and cached is c.dex,
-              f'P reads the dex of {root} (cache object {"the checked one" if cached is c.dex else "another"}), '
-              f'registered {registered_root}')
-        # The slot must keep handing out the checked object; its content is sealed once, as 'dex'.
-        self._seal(f'{key}.dex_slot', slot, id, unit_scoped=True)
+        seam = getattr(env, '_mechanics_dex', None)
+        if seam is None:
+            # P reads load_showdown_dex_cached(root): the path-keyed process cache must hand out W's checked object.
+            slot = lambda: D._DEX_CACHE.get(root)
+            cached = slot()
+            check('p.dex', registered_root is not None and str(root) == registered_root and cached is c.dex,
+                  f'P reads the dex of {root} (cache object {"the checked one" if cached is c.dex else "another"}), '
+                  f'registered {registered_root}')
+            # The slot must keep handing out the checked object; its content is sealed once, as 'dex'.
+            self._seal(f'{key}.dex_slot', slot, id, unit_scoped=True)
+        else:
+            # A reader with its own mechanics-dex seam (a checked copy of the verified checkout): the dex it returns
+            # must have the registered content; its id joins those P's recorded reads may name.
+            own = getattr(seam, '__wrapped__', seam)(root)
+            check('p.dex', registered_root is not None and str(root) == registered_root
+                  and dex_content_sha256(own) == self.registration['dex']['content_sha256'],
+                  f'P\'s own dex seam returns content {dex_content_sha256(own)} for {root}')
+            record['seam_dex_id'] = id(own)
+            self._seal(f'{key}.dex_slot', lambda: own, dex_content_sha256, unit_scoped=True)
         source = env._belief_set_source
         from pokezero import local_showdown as LS
         declared_config = getattr(LS, 'DeclaredSourceConfig', None)
