@@ -147,6 +147,7 @@ jobs:
           tests.test_v2_distributed_launch
           tests.test_v2_foulplay_client
           tests.test_v2_fused_deferred
+          tests.test_v2_fused_numerical_policy
           tests.test_v2_fused_resume_provenance
           tests.test_v2_learner_profile
           tests.test_v2_native_embedding
