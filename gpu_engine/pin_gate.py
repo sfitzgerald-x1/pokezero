@@ -218,13 +218,6 @@ def detect_initial_triggers(initial_battle: dict, initial_events: list[dict]) ->
                 triggers['white_herb_intimidate'] += 1
                 intimidate_targets.discard(holder)
 
-    # Turn-0 Trace copying Truant on switch-in (Cause 10).
-    for line in log:
-        parts = line.split('|')
-        if (len(parts) >= 5 and parts[1] == '-ability'
-                and toid(parts[3]) == 'truant' and 'trace' in '|'.join(parts[4:]).lower()):
-            triggers['trace_copies_truant_switch_in'] += 1
-
     # Turn-0 equal-Speed switch-in tie (deduplicated across insertChoice + runSwitch).
     seen_initial_tie = False
     for event in initial_events or ():
@@ -246,8 +239,6 @@ def new_game_tracker_state() -> dict:
         encore_ended_this_step={0: False, 1: False},
         forecast_after_suppressor={0: False, 1: False},
         grudge_active={0: False, 1: False},
-        traced_truant={0: False, 1: False},
-        traced_truant_followup={0: False, 1: False},
         pending_spikes_ko_runswitch=False,
     )
 
@@ -271,8 +262,6 @@ def detect_step_triggers(
     had_pending_spikes_ko = bool(game_state.get('pending_spikes_ko_runswitch', False))
     game_state['pending_spikes_ko_runswitch'] = False
     game_state['spikes_ko_followup_step'] = had_pending_spikes_ko
-    game_state['traced_truant_followup'] = dict(game_state.get('traced_truant', {0: False, 1: False}))
-    game_state['traced_truant'] = {0: False, 1: False}
 
     # Sync pre-step active species & grudge volatiles from Showdown's pre_battle state.
     current_species: dict[int, str] = {}
@@ -326,16 +315,30 @@ def detect_step_triggers(
                 game_state['active_slower_encore'][side] = False
                 game_state['forecast_after_suppressor'][side] = False
                 game_state['grudge_active'][side] = False
-                current_species[side] = spec
                 last_switch_side = side
                 if tag == 'switch' and not seen_move:
                     pre_move_switches.append((side, spec))
                 # Cause 7B: switch-in item strip of a knocked-off Pokemon holding an item.
-                pre_mon = _find_mon_by_species(pre_battle, side, spec)
-                post_mon = _find_mon_by_species(post_battle, side, spec)
-                if (pre_mon and post_mon and pre_mon.get('itemKnockedOff')
-                        and pre_mon.get('item') and not post_mon.get('item')):
-                    triggers['knock_off_then_trick'] += 1
+                prev_spec = current_species.get(side, '')
+                if prev_spec != spec:
+                    pre_mon = _find_mon_by_species(pre_battle, side, spec)
+                    post_mon = _find_mon_by_species(post_battle, side, spec)
+                    if (pre_mon and post_mon and pre_mon.get('itemKnockedOff')
+                            and pre_mon.get('item') and not post_mon.get('item')):
+                        triggers['knock_off_then_trick'] += 1
+                    # Cause 10: Gen 3 sleep skippedTime refund on switch-out (data/mods/gen3/conditions.ts:20-23).
+                    if prev_spec:
+                        pre_out = _find_mon_by_species(pre_battle, side, prev_spec)
+                        post_out = _find_mon_by_species(post_battle, side, prev_spec)
+                        if pre_out and post_out and pre_out.get('status') == 'slp' and post_out.get('status') == 'slp':
+                            pre_ss = pre_out.get('statusState') or {}
+                            post_ss = post_out.get('statusState') or {}
+                            if int(pre_ss.get('skippedTime') or 0) > 0 or (
+                                post_ss.get('time') is not None and pre_ss.get('time') is not None
+                                and int(post_ss['time']) > int(pre_ss['time'])
+                            ):
+                                triggers['sleep_skipped_time_switch_out'] += 1
+                current_species[side] = spec
             pending_encore = None
             pending_trick = None
             continue
@@ -370,14 +373,10 @@ def detect_step_triggers(
                 game_state['grudge_active'][side] = False
             continue
 
-        if tag == '-ability' and len(parts) >= 4:
-            ab = toid(parts[3])
+        if tag == '-ability' and len(parts) >= 4 and toid(parts[3]) == 'intimidate':
             actor = _parse_side(parts[2])
-            if ab == 'intimidate' and actor is not None:
+            if actor is not None:
                 intimidate_ability_actor = actor
-            elif ab == 'truant' and actor is not None and 'trace' in '|'.join(parts[4:]).lower():
-                triggers['trace_copies_truant_switch_in'] += 1
-                game_state['traced_truant'][actor] = True
             continue
 
         if tag == '-unboost' and len(parts) >= 5 and toid(parts[3]) == 'atk':
@@ -584,9 +583,8 @@ def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state
         return 'encore_slower_after_moved'
     if last_step_triggers.get('pressure_sleep_talk', 0) > 0 and (fields & {'pp', 'legal_actions'} or not fields):
         return 'pressure_sleep_talk'
-    if last_step_triggers.get('trace_copies_truant_switch_in', 0) > 0 or any(game_state.get('traced_truant_followup', {}).values()):
-        if fields & {'pp', 'hp', 'status', 'boosts', 'legal_actions'} or not fields:
-            return 'trace_copies_truant_switch_in'
+    if last_step_triggers.get('sleep_skipped_time_switch_out', 0) > 0 and (fields & {'status_counter', 'status'} or not fields):
+        return 'sleep_skipped_time_switch_out'
     if last_step_triggers.get('grudge_recoil_ko', 0) > 0 and (fields & {'pp', 'legal_actions'} or not fields):
         return 'grudge_recoil_ko'
     if last_step_triggers.get('equal_speed_switch_in', 0) > 0:

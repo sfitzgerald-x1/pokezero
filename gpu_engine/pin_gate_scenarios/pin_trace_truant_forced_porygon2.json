@@ -1,7 +1,6 @@
 {
   "schema": "pokezero.effect_probe.scenario.v1",
   "move": "pin_trace_truant_forced_porygon2",
-  "pin_cause": "trace_copies_truant_switch_in",
   "note": "Cause 10 (pair 3805 pattern): Shedinja faints to Toxic during Residual while Slaking (Truant) is active; Porygon2 (Trace) replaces mid-Residual and Traces Truant; on the next turn Showdown lets Porygon2 act with Ice Beam while current engine makes it loaf.",
   "teams": [
     [
@@ -182,5 +181,6 @@
         15
       ]
     }
-  ]
+  ],
+  "check_group": "preexisting_trace_truant"
 }

@@ -212,6 +212,8 @@ def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
                 check(prefix+'moves',[x['id'] for x in mon['moveSlots']],expected)
                 check(prefix+'pp',[x['pp'] for x in mon['moveSlots']],state.pp[0,side,slot,:len(expected)].tolist())
             elif full_state:
+                if (mon['hp']>0 or int(state.hp[0,side,slot])>0) and mon['status']=='slp':
+                    check(prefix+'status_counter',(mon.get('statusState') or {}).get('time'),int(state.status_counter[0,side,slot]))
                 check(prefix+'item',mon.get('item',''),vocab['items'][int(state.item[0,side,slot])] if int(state.item[0,side,slot]) else '')
                 if hasattr(state,'item_knocked'):
                     check(prefix+'item_knocked',bool(mon.get('itemKnockedOff',False)),bool(state.item_knocked[0,side,slot]))
