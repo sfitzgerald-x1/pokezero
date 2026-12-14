@@ -148,7 +148,8 @@ class ActualFactorySeam(unittest.TestCase):
             ingest=actor_fixture.Backend.ingest
             encode=actor_fixture.Backend.encode
             close=OwnedProvider.close
-        observed=[];contract=ActorContract.champion()
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        observed=[];contract=ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
         raw=OwningActorFactory('jax-owning',contract,lambda c,**kw:Backend(c),
             lambda c,**kw:RawPolicy(c,lambda observation,*,rng:(observed.append(rng),PolicyDecision(0,'unchanged-raw'))[1],lambda:None))
         client=object.__new__(Client);client.rung='R1';client.request=lambda *a,**kw:dict(status='REFUSED',refusal='clock',client_wall_seconds=.1)
