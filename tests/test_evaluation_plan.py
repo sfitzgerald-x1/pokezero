@@ -191,7 +191,7 @@ class HandleTests(Refusals):
         with self.assertRaises(AttributeError):
             handle.extra = 1
 
-    def test_tampered_bytes_or_digest_in_the_store_are_refused(self):
+    def test_changed_bytes_or_digest_in_the_store_are_refused(self):
         handle = self.handle(plan_instance())
         ref, data, digest = ep._STORE[id(handle)]
         try:
@@ -596,6 +596,67 @@ class StateProbeTests(Refusals):
                             ('__reduce_ex__', lambda: handle.__reduce_ex__(2))):
             self.assert_refused(label, call)
         self.assertEqual(ep.panels(handle)[0][0].id, 'P-FIXED')
+
+
+class PublicNameTests(Refusals):
+    """Every public module-level name the reader could consult is documentation: a public constant rebound at run time,
+    after a plan was loaded, changes nothing a reader returns, and refusals keep the module's own error type."""
+    def outputs(self, handle, path, digest):
+        return (ep.panels(handle), [ep.roster_member(handle, panel, games) for panel, games, _, _ in ROSTER],
+                ep.roster_member(handle, 'P-ANCHOR', 3000), ep.document(handle), ep.ruleset(handle).name,
+                ep.load(path, digest).sha256)
+
+    def rebindings(self):
+        return {(ep, 'SCHEMA'): 'pokezero.v5.evaluation_plan.other', (ep, 'TOP_LEVEL'): ep.TOP_LEVEL + ('extra',),
+                (ep, 'RUN_KEYS'): ('run_id',), (ep, 'PANEL_KEYS'): (), (ep, 'TOTAL_KEYS'): (), (ep, 'MAX_INT'): 0,
+                (ep, 'MAX_ROSTER_ROWS'): 0, (ep, 'PANEL_FIELDS'): ('id', 'id') + ep.PANEL_FIELDS[2:],
+                (ep, 'CADENCE_FIELDS'): tuple(reversed(ep.CADENCE_FIELDS)), (ep, 'EvaluationPlan'): object,
+                (ep, 'EvaluationPlanError'): KeyError, (ep, 'InEnginePanel'): tuple, (ep, 'FoulPlayCadence'): tuple,
+                (checked_record, 'LAZY_CLASS_ATTRIBUTES'): frozenset(), (checked_record, 'Seal'): tuple}
+
+    def test_a_public_constant_rebound_after_load_changes_nothing(self):
+        data = _bytes(plan_instance())
+        path, digest = self.write(data), hashlib.sha256(data).hexdigest()
+        handle = ep.load(path, digest)
+        expected = self.outputs(handle, path, digest)
+        error = ep.EvaluationPlanError
+        for (module, name), value in self.rebindings().items():
+            with self.subTest(name=f'{module.__name__}.{name}'), mock.patch.object(module, name, value):
+                self.assertEqual(self.outputs(handle, path, digest), expected)
+                with self.assertRaises(error):
+                    ep.roster_member(handle, 'P-FIXED', True)
+                with self.assertRaises(error):
+                    ep.load(path, '0' * 64)
+
+    def test_every_public_module_level_name_is_listed(self):
+        """A new public module-level name must be added to the rebinding list above (or to the functions below, which
+        are code, not constants)."""
+        functions = {'load', 'verify', 'ruleset', 'panels', 'roster_member', 'document', 'NamedTuple', 'Any', 'Path',
+                     'PosixPath', 'WindowsPath', 'annotations', 'hashlib', 'json', 'math', 're', 'weakref'}
+        listed = {name for (module, name) in self.rebindings() if module is ep}
+        public = {name for name in vars(ep) if not name.startswith('_')}
+        self.assertEqual(public - functions, listed)
+        helper_functions = {'seal', 'capture', 'layout_intact', 'class_intact', 'same', 'fields_resolve_to_slots', 'slots',
+                            'checked_slots', 'build', 'NamedTuple', 'Any', 'Callable', 'annotations'}
+        helper_listed = {name for (module, name) in self.rebindings() if module is checked_record}
+        self.assertEqual({name for name in vars(checked_record) if not name.startswith('_')} - helper_functions, helper_listed)
+
+
+class SealReadingTests(Refusals):
+    """The helper reads a seal's parts by position: a Seal whose named fields resolve elsewhere changes nothing."""
+    def test_seal_fields_resolving_elsewhere_change_nothing(self):
+        handle = self.handle(plan_instance())
+        expected = ep.panels(handle)
+
+        class Other(InEnginePanel):
+            pass
+        checked_record.seal(Other, ep.PANEL_FIELDS)
+        for field, value in (('record_class', Other), ('fields', ('id', 'id') + ep.PANEL_FIELDS[2:]), ('layout', ()),
+                             ('mro', (Other, InEnginePanel, tuple, object)), ('accessors', ())):
+            with self.subTest(field=field), mock.patch.object(checked_record.Seal, field, property(lambda self, v=value: v)):
+                panels = ep.panels(handle)
+                self.assertEqual(panels, expected)
+                self.assertTrue(all(type(panel) is InEnginePanel for panel in panels[0]))
 
 
 class ReaderBoundaryTests(unittest.TestCase):

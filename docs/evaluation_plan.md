@@ -22,4 +22,16 @@ and its execution registration, not by this reader.
 - The Foul Play roster is checked for structure and totals only. It does not establish an opponent cadence or a number
   of games.
 
+## What the reader guarantees
+
+Through its public functions, used as documented, every record the reader returns agrees with the verified plan bytes.
+Ordinary mistakes are refused or change nothing: a public constant rebound at run time (the module's public names are
+documentation; the reader uses private bindings taken at import), a handle copied or pickled, a handle that was only
+loaded passed where a verified one is meant.
+
+It does not claim to withstand code in the same process that deliberately replaces methods or descriptors on its
+classes or on the checked-record helper's. Protection against scoring a wrong plan is independent of the reader: the
+evaluator calls `verify` itself and compares the digest with the execution registration, and the freeze check hashes
+the registered bytes with its own code.
+
 Tests: `tests/test_evaluation_plan.py` and `tests/test_checked_record.py`, in the nightly learner-and-adapters lane.

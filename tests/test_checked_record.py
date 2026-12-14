@@ -94,18 +94,56 @@ class SealTests(unittest.TestCase):
             self, Toy, lambda: checked_record.build(TOY_SEAL, ('a', 1), toy_ok),
             lambda: self.assertTrue(checked_record.class_intact(TOY_SEAL)), (TypeError,))
 
-    def test_only_the_exact_empty_slot_name_cache_is_allowed(self):
-        self.assertTrue(checked_record.empty_slot_name_cache('__slotnames__', []))
-
+    def test_the_slot_name_cache_must_be_exactly_an_empty_list_whenever_present(self):
         class ListLike(list):
             pass
-        for label, (key, value) in {'a non-empty cache': ('__slotnames__', ['x']), 'a tuple': ('__slotnames__', ()),
-                                    'a list subclass': ('__slotnames__', ListLike()), 'None': ('__slotnames__', None),
-                                    'another name': ('__slotnamez__', [])}.items():
-            with self.subTest(case=label):
-                self.assertFalse(checked_record.empty_slot_name_cache(key, value))
-                with mock.patch.object(Toy, key, value, create=True):
-                    self.assertFalse(checked_record.class_intact(TOY_SEAL))
+        others = {'a non-empty list': ['x'], 'a tuple': (), 'a list subclass': ListLike(), 'None': None}
+
+        def fresh():
+            class Fresh(NamedTuple):
+                name: str
+            return Fresh
+        # Present before sealing: only the exact empty list may be sealed.
+        for label, value in others.items():
+            cls = fresh()
+            cls.__slotnames__ = value
+            with self.subTest(case=f'sealed holding {label}'), self.assertRaises(TypeError):
+                checked_record.seal(cls, ('name',))
+        cls = fresh()
+        cls.__slotnames__ = []
+        sealed = checked_record.seal(cls, ('name',))
+        self.assertTrue(checked_record.class_intact(sealed))
+        # Present at sealing and changed afterwards: appended to, or replaced by another value.
+        cls.__slotnames__.append('x')
+        self.assertFalse(checked_record.class_intact(sealed))
+        cls.__slotnames__.clear()
+        self.assertTrue(checked_record.class_intact(sealed))
+        for label, value in others.items():
+            with self.subTest(case=f'replaced by {label}'), mock.patch.object(cls, '__slotnames__', value):
+                self.assertFalse(checked_record.class_intact(sealed))
+        # Added after sealing: the same rule.
+        later = fresh()
+        sealed_later = checked_record.seal(later, ('name',))
+        for label, value in others.items():
+            with self.subTest(case=f'added as {label}'), mock.patch.object(later, '__slotnames__', value, create=True):
+                self.assertFalse(checked_record.class_intact(sealed_later))
+        later.__slotnames__ = []
+        self.assertTrue(checked_record.class_intact(sealed_later))
+        del later.__slotnames__
+        self.assertTrue(checked_record.class_intact(sealed_later))
+
+    def test_a_seal_is_read_by_position(self):
+        record = checked_record.build(TOY_SEAL, ('a', 1), toy_ok)
+
+        class Other(NamedTuple):
+            name: str
+            size: int
+        for field, value in (('record_class', Other), ('fields', ('size', 'name')), ('layout', ()), ('accessors', ())):
+            with self.subTest(field=field), mock.patch.object(checked_record.Seal, field, property(lambda self, v=value: v)):
+                self.assertTrue(checked_record.class_intact(TOY_SEAL))
+                self.assertEqual(checked_record.checked_slots(TOY_SEAL, record, toy_ok), ('a', 1))
+                self.assertIs(type(checked_record.build(TOY_SEAL, ('b', 2), toy_ok)), Toy)
+        self.assertRaises(TypeError, checked_record.class_intact, tuple(TOY_SEAL))
 
 
 if __name__ == '__main__':
