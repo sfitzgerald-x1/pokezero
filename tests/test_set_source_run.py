@@ -808,14 +808,25 @@ class MechanicsContractTests(unittest.TestCase):
                   if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision')}
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
         with _registered(REV):
-            declared = ActorContract.for_set_source(None, REV)
-            self.assertEqual((declared.showdown_revision, declared.mechanics_revision), (REV, REV))
+            declared = ActorContract.for_set_source(DEC, REV)
+            self.assertEqual((declared.set_source, declared.showdown_revision, declared.mechanics_revision), (DEC, REV, REV))
             self.assertEqual(declared.identity()['mechanics_revision'], REV)
-            both = ActorContract.for_set_source(DEC, REV)
-            self.assertEqual((both.set_source, both.showdown_revision), (DEC, REV))
-            self.assertNotEqual(declared.namespace, champion.namespace)
+            self.assertNotEqual(declared.namespace, ActorContract.for_set_source(DEC).namespace)
         with self.assertRaises(ValueError):   # nothing is declarable on the real registry
-            ActorContract.for_set_source(None, REV)
+            ActorContract.for_set_source(DEC, REV)
+
+    def test_the_default_set_source_on_declared_mechanics_is_refused_by_name(self):
+        from pokezero.live_protocol_actor import ActorContract
+        from pokezero.mechanics_revision import MechanicsRevisionError
+        with _registered(REV):
+            with self.assertRaises(MechanicsRevisionError) as caught:
+                ActorContract.for_set_source(None, REV)
+            self.assertIn(f'actor contract: the default set source on mechanics revision {REV} is unsupported',
+                          str(caught.exception))
+            changed = ActorContract.for_set_source(DEC, REV)
+            object.__setattr__(changed, 'set_source', None)   # a contract changed in place to the unsupported pairing
+            with self.assertRaisesRegex(MechanicsRevisionError, 'the default set source on mechanics revision .* is unsupported'):
+                changed.require_set_source_fields()
 
     def test_every_reader_refuses_a_malformed_mechanics_contract(self):
         from collections import UserString
@@ -851,13 +862,28 @@ class MechanicsContractTests(unittest.TestCase):
 
 
 class MechanicsPlanAndRuntimeTests(unittest.TestCase):
+    """The worker fixture with a synthetic lineage (PlanAndRuntimeTests); a declared mechanics revision always goes with a
+    declared set source, the one supported pairing on other mechanics."""
     setUp = PlanAndRuntimeTests.setUp
+    lineage_patch = PlanAndRuntimeTests.lineage_patch
 
-    def runtime_at(self, name, *, revision=None, commit=None):
-        runtime = dict(self.runtime, **({} if revision is None else {'mechanics_revision': revision}))
+    def runtime_at(self, name, record, *, revision=None, commit=None, sets=DEC):
+        vocab = json.loads(Path(self.runtime['category_vocabulary']['path']).read_bytes())
+        document = dict(tokens=vocab['tokens'], oov_buckets=vocab['oov_buckets'], aliases=vocab['aliases'],
+                        category_vocab_sha256=record.category_vocabulary_sha256, source_hash=record.source_hash)
+        if sets is not None:
+            set_source.write_declaration(document, sets)
+        category = self.fx.record(self.root / f'vocabulary-mechanics-{name}.json', document)
+        runtime = dict(self.runtime, **({} if sets is None else
+                                        dict(category_vocabulary=category, set_source=dict(name=sets, root='/unit/december'))),
+                       **({} if revision is None else {'mechanics_revision': revision}))
         if commit is not None:
             runtime['showdown'] = dict(runtime['showdown'], commit=commit)
         return self.fx.record(self.root / f'runtime-mechanics-{name}.json', runtime)
+
+    def plan(self, **declared):
+        return self.fx.record(self.root / f"plan-{'-'.join(map(str, declared.values()))}.json",
+                              replace(self.recipe, **declared).manifest())
 
     def test_undeclared_manifest_carries_no_key(self):
         self.assertNotIn('mechanics_revision', self.recipe.manifest())
@@ -868,34 +894,52 @@ class MechanicsPlanAndRuntimeTests(unittest.TestCase):
             for label, bad in (('unregistered', 'a' * 40), ('a str-like', UserString(REV)), ("the champion's",
                                __import__('pokezero.mechanics_revision', fromlist=['x']).champion_revision())):
                 with self.subTest(value=label), self.assertRaisesRegex(ValueError, 'plan:'):
-                    replace(self.recipe, mechanics_revision=bad)
+                    replace(self.recipe, set_source=DEC, mechanics_revision=bad)
 
     def test_declared_plan_round_trips_with_its_runtime(self):
-        with _registered(REV), mock.patch('pokezero.mechanics_revision.champion_revision',
-                                          return_value=self.contract.showdown_revision):
-            on = replace(self.recipe, mechanics_revision=REV)
+        record, patch = self.lineage_patch()
+        with patch, _registered(REV), mock.patch('pokezero.mechanics_revision.champion_revision',
+                                                 return_value=self.contract.showdown_revision):
+            on = replace(self.recipe, set_source=DEC, mechanics_revision=REV)
             manifest = on.manifest()
             self.assertEqual(manifest['mechanics_revision'], REV)
-            self.assertEqual({k: v for k, v in manifest.items() if k != 'mechanics_revision'}, self.recipe.manifest())
+            self.assertEqual({k: v for k, v in manifest.items() if k != 'mechanics_revision'},
+                             replace(self.recipe, set_source=DEC).manifest())
             document = self.fx.record(self.root / 'plan-mechanics.json', manifest)
-            loaded = self.authored.load(document, self.runtime_at('on', revision=REV, commit=REV), self.contract).plan
+            loaded = self.authored.load(document, self.runtime_at('on', record, revision=REV, commit=REV), self.contract).plan
             self.assertEqual(loaded, on)
+
+    def test_the_default_set_source_on_declared_mechanics_is_refused_by_name(self):
+        record, patch = self.lineage_patch()
+        with patch, _registered(REV), mock.patch('pokezero.mechanics_revision.champion_revision',
+                                                 return_value=self.contract.showdown_revision):
+            with self.assertRaisesRegex(ValueError, f'plan: the default set source on mechanics revision {REV} is unsupported'):
+                replace(self.recipe, mechanics_revision=REV)
+            runtime = self.runtime_at('default-on-rev', record, revision=REV, commit=REV, sets=None)
+            with self.assertRaises(ValueError) as caught:
+                self.authored.load(self.document, runtime, self.contract)
+            self.assertIn(f'runtime: the default set source on mechanics revision {REV} is unsupported', str(caught.exception))
+            from pokezero import v5_worker as w
+            with self.assertRaisesRegex(ValueError, f'runtime: the default set source on mechanics revision {REV} is unsupported'):
+                w._runtime_metadata(dict(self.runtime, mechanics_revision=REV), expected_pool_sha256='p' * 64)
 
     def test_both_directions_refuse_by_name(self):
         champion = self.contract.showdown_revision
-        with _registered(REV), mock.patch('pokezero.mechanics_revision.champion_revision', return_value=champion):
-            declared = self.fx.record(self.root / 'plan-m.json', replace(self.recipe, mechanics_revision=REV).manifest())
+        record, patch = self.lineage_patch()
+        with patch, _registered(REV), mock.patch('pokezero.mechanics_revision.champion_revision', return_value=champion):
+            declared = self.plan(set_source=DEC, mechanics_revision=REV)
+            sets_only = self.plan(set_source=DEC)
             cases = {'a declared runtime on a checkout at the champion revision':
-                         (declared, self.runtime_at('dec-on-apr', revision=REV, commit=champion),
+                         (declared, self.runtime_at('dec-on-apr', record, revision=REV, commit=champion),
                           f"runtime: the mechanics checkout is at {champion!r}, but the run is built on mechanics revision {REV}"),
                      'an undeclared runtime on a checkout at the declared revision':
-                         (self.document, self.runtime_at('apr-on-dec', commit=REV),
+                         (sets_only, self.runtime_at('apr-on-dec', record, commit=REV),
                           f"runtime: the mechanics checkout is at {REV!r}, but the run is built on mechanics revision the champion's"),
                      'a declared plan on an undeclared runtime':
-                         (declared, self.runtime_record,
+                         (declared, self.runtime_at('sets-only', record),
                           f"runtime: built on mechanics revision the champion's ({champion}), but this consumer is built on {REV}"),
                      'an undeclared plan on a declared runtime':
-                         (self.document, self.runtime_at('dec', revision=REV, commit=REV),
+                         (sets_only, self.runtime_at('dec', record, revision=REV, commit=REV),
                           f"runtime: built on mechanics revision {REV}, but this consumer is built on the champion's")}
             for label, (document, runtime, message) in cases.items():
                 with self.subTest(case=label), self.assertRaises(ValueError) as caught:
@@ -906,9 +950,11 @@ class MechanicsPlanAndRuntimeTests(unittest.TestCase):
         from pokezero import v5_run, v5_worker as w, v5_python_backend as python
         with _registered(REV), mock.patch('pokezero.mechanics_revision.champion_revision',
                                           return_value=self.contract.showdown_revision):
-            on = replace(self.recipe, mechanics_revision=REV)
-            with self.assertRaises(v5_run.MissingDependency) as caught:
-                v5_run._run(on, self.root / 'run', backend=None)
+            record, patch = self.lineage_patch()
+            with patch:
+                on = replace(self.recipe, set_source=DEC, mechanics_revision=REV)
+                with self.assertRaises(v5_run.MissingDependency) as caught:
+                    v5_run._run(on, self.root / 'run', backend=None)
             self.assertIn(f'declaring mechanics revision {REV} trains on the V2 fused route only', str(caught.exception))
             inputs = _Sealed(plan=NS(self_moves=False, set_posterior_law=None, set_source=None, mechanics_revision=REV,
                                      pool_sha256='p' * 64))
@@ -929,29 +975,32 @@ class MechanicsArchiveTests(unittest.TestCase):
             digest = _archive(path, metadata)
             return v5_model.load(path, expected_archive_sha256=digest, expected_checkpoint_sha256='b' * 64,
                                  expected_category_vocabulary_sha256='c' * 64, expected_label_vocabulary_sha256='d' * 64,
-                                 enable_v5=True, **({} if expected is None else dict(expected_mechanics_revision=expected)))
+                                 enable_v5=True, expected_set_source=DEC,
+                                 **({} if expected is None else dict(expected_mechanics_revision=expected)))
 
     def test_the_choke_point_refuses_both_directions_naming_both(self):
         from pokezero.mechanics_revision import MechanicsRevisionError
+        sets = set_source.write_declaration({}, DEC)
         with _registered(REV):
             with self.assertRaises(ValueError) as caught:
-                self.load_mechanics({'mechanics_revision': REV}, None)
+                self.load_mechanics(dict(sets, mechanics_revision=REV), None)
             self.assertIn(f"v5 actor archive: built on mechanics revision {REV}, but this consumer is built on the champion's",
                           str(caught.exception))
             with self.assertRaises(ValueError) as caught:
-                self.load_mechanics({}, REV)
+                self.load_mechanics(dict(sets), REV)
             self.assertIn(f"but this consumer is built on {REV}", str(caught.exception))
             with self.assertRaises(ValueError) as caught:   # matching: the next check (the archive's other fields) is reached
-                self.load_mechanics({'mechanics_revision': REV}, REV)
+                self.load_mechanics(dict(sets, mechanics_revision=REV), REV)
             self.assertNotIsInstance(caught.exception, MechanicsRevisionError)
+            self.assertNotIsInstance(caught.exception, SetSourceError)
         with self.assertRaises(MechanicsRevisionError):   # nothing is declarable on the real registry
-            self.load_mechanics({'mechanics_revision': REV}, None)
+            self.load_mechanics(dict(sets, mechanics_revision=REV), None)
 
     def test_archive_mechanics_revision_reads_the_declaration(self):
         from gpu_engine.v5_live_protocol import archive_mechanics_revision
         with tempfile.TemporaryDirectory() as directory, _registered(REV):
             path = Path(directory) / 'a.npz'
-            _archive(path, {'mechanics_revision': REV})
+            _archive(path, set_source.write_declaration({'mechanics_revision': REV}, DEC))
             self.assertEqual(archive_mechanics_revision(path), REV)
             _archive(path, {})
             self.assertIsNone(archive_mechanics_revision(path))
@@ -959,23 +1008,24 @@ class MechanicsArchiveTests(unittest.TestCase):
     def test_take_declaration_and_load_factory_refuse_another_revision(self):
         from gpu_engine import v5_live_protocol as protocol
         from pokezero.live_protocol_actor import ActorContract
-        catalog = NS(source=NS(source_hash='f5a5265143d423af'), masks=NS(set_posterior_law=None, self_moves=False))
+        catalog = NS(source=NS(source_hash=set_source.LINEAGES[DEC].source_hash),
+                     masks=NS(set_posterior_law=None, self_moves=False))
+        metadata = set_source.write_declaration({'mechanics_revision': REV}, DEC)
         with _registered(REV):
             with self.assertRaises(ValueError) as caught:
-                protocol.take_declaration({'mechanics_revision': REV}, contract=ActorContract.champion(), catalog=catalog)
+                protocol.take_declaration(metadata, contract=ActorContract.for_set_source(DEC), catalog=catalog)
             self.assertIn(f"v5 serving contract: built on mechanics revision {REV}, but this consumer is built on the champion's",
                           str(caught.exception))
-            declared = ActorContract.for_set_source(None, REV)
-            self.assertEqual(protocol.take_declaration({'mechanics_revision': REV}, contract=declared, catalog=catalog),
-                             (declared, catalog))
-            for contract, expected in ((ActorContract.champion(), REV), (declared, None)):
+            declared = ActorContract.for_set_source(DEC, REV)
+            self.assertEqual(protocol.take_declaration(metadata, contract=declared, catalog=catalog), (declared, catalog))
+            for contract, expected in ((ActorContract.for_set_source(DEC), REV), (declared, None)):
                 with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})) as load, \
                         mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')), \
                         self.assertRaises(ValueError) as caught:
                     protocol.load_factory('/unit/a.npz', catalog=None, contract=contract, expected_archive_sha256='a' * 64,
                                           expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
                                           expected_label_vocabulary_sha256='d' * 64, enable_v5=True,
-                                          expected_mechanics_revision=expected)
+                                          expected_set_source=DEC, expected_mechanics_revision=expected)
                 self.assertEqual(load.call_args.kwargs['expected_mechanics_revision'], expected)
                 self.assertIn(f"v5 factory: the contract's mechanics revision {contract.mechanics_revision!r} is not the "
                               f"expected {expected!r}", str(caught.exception))
@@ -991,18 +1041,22 @@ class MechanicsTrainerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, _registered(REV):
             paths = {}
             for revision in (None, REV):
-                runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, mechanics_revision=revision)
+                runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, set_source=DEC,
+                                    mechanics_revision=revision)
                 metadata = v2._v5_metadata(runtime)
                 self.assertEqual(m.read_declaration(metadata), revision)
                 if revision is None:
                     self.assertNotIn('mechanics_revision', metadata)
                 paths[revision] = Path(directory) / f'{revision}.pt'
                 v2.save_checkpoint(paths[revision], runtime)
-            self.assertEqual(v2.load_checkpoint(paths[REV], enable_v5=True, mechanics_revision=REV).mechanics_revision, REV)
-            self.assertIsNone(v2.load_checkpoint(paths[None], enable_v5=True).mechanics_revision)
+            self.assertEqual(v2.load_checkpoint(paths[REV], enable_v5=True, set_source=DEC,
+                                                mechanics_revision=REV).mechanics_revision, REV)
+            self.assertIsNone(v2.load_checkpoint(paths[None], enable_v5=True, set_source=DEC).mechanics_revision)
             for path, revision in ((paths[REV], None), (paths[None], REV)):
                 with self.subTest(resume=revision), self.assertRaisesRegex(ValueError, 'checkpoint resume: built on mechanics revision'):
-                    v2.load_checkpoint(path, enable_v5=True, mechanics_revision=revision)
+                    v2.load_checkpoint(path, enable_v5=True, set_source=DEC, mechanics_revision=revision)
+            with self.assertRaisesRegex(ValueError, 'trainer runtime: the default set source on mechanics revision'):
+                v2.create(model, loss, train, enable_v5=True, self_moves=True, mechanics_revision=REV)
             for revision in (None, REV):
                 out = Path(directory) / f'{revision}.npz'
                 v2.export_actor(paths[revision], out, expected_self_moves=True)
@@ -1018,7 +1072,7 @@ class MechanicsServingTests(unittest.TestCase):
         with (mock.patch.object(evaluation.Artifact, 'document', return_value=runtime)), \
                 mock.patch('pokezero.v5_worker._source'), mock.patch('pokezero.v5_worker._probe'), \
                 mock.patch('subprocess.check_output', return_value=json.dumps(dict(sha256='t'))), \
-                mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=None), \
+                mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=DEC), \
                 mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=REV), \
                 mock.patch('pokezero.category_vocab.CategoryVocabulary', side_effect=_past('vocabulary built')):
             with self.assertRaises(ValueError) as caught:
@@ -1029,28 +1083,29 @@ class MechanicsServingTests(unittest.TestCase):
     def test_the_evaluator_refuses_a_runtime_on_another_revision_than_the_archive(self):
         show = dict(node=dict(path='/unit/node'), root='/unit/showdown', compiled_tree_sha256='t', commit=REV)
         vocabulary = dict(path='/unit/v.json', sha256='b' * 64)
+        sets = dict(set_source=dict(name=DEC, root='/unit/december'))
         with _registered(REV):
             self.assertIn(f"evaluation runtime: built on mechanics revision {REV}, but this consumer is built on the champion's",
-                          self.evaluate(dict(showdown=show, category_vocabulary=vocabulary)))
+                          self.evaluate(dict(showdown=show, category_vocabulary=vocabulary, **sets)))
             champion = __import__('pokezero.mechanics_revision', fromlist=['x']).champion_revision()
             self.assertIn(f"evaluation runtime: the mechanics checkout is at {champion!r}, but the archive is built on "
                           f"mechanics revision {REV}",
                           self.evaluate(dict(showdown=dict(show, commit=champion), category_vocabulary=vocabulary,
-                                             mechanics_revision=REV)))
+                                             mechanics_revision=REV, **sets)))
 
     @unittest.skipUnless(HAS_JAX and HAS_TORCH, 'requires JAX and torch')
     def test_the_websocket_factory_refuses_an_archive_on_another_revision_before_the_runtime_is_read(self):
         from pokezero import websocket_ladder, v5_run
         with tempfile.TemporaryDirectory() as directory, _registered(REV):
             root = Path(directory)
-            digest = _archive(root / 'actor.npz', {'mechanics_revision': REV})
+            digest = _archive(root / 'actor.npz', set_source.write_declaration({'mechanics_revision': REV}, DEC))
             snapshot = v5_run.Snapshot(1, 'c.pt', 'b' * 64, 'actor.npz', digest, 'e' * 64)
             with mock.patch.dict(os.environ, {'JAX_PLATFORMS': 'cpu'}), \
                     mock.patch('pokezero.v5_evaluation.Artifact.document', side_effect=_past('runtime read')):
                 with self.assertRaises(ValueError) as caught:
                     websocket_ladder.load_raw_factory(root, runtime=dict(path='/unit/r.json', sha256='a' * 64),
                                                       snapshot=snapshot, expected_archive_sha256=digest,
-                                                      expected_checkpoint_sha256='b' * 64)
+                                                      expected_checkpoint_sha256='b' * 64, expected_set_source=DEC)
             self.assertIn(f"websocket raw actor archive: built on mechanics revision {REV}, but this consumer is built on the "
                           f"champion's", str(caught.exception))
 
@@ -1065,12 +1120,14 @@ class MechanicsServingTests(unittest.TestCase):
             root = Path(directory)
             for label, declared, commit, head in (('declared, checkout at the champion revision', REV, REV, champion),
                                                   ('undeclared, checkout at the declared revision', None, champion, REV)):
-                digest = _archive(root / 'actor.npz', {} if declared is None else {'mechanics_revision': declared})
+                digest = _archive(root / 'actor.npz', set_source.write_declaration(
+                    {} if declared is None else {'mechanics_revision': declared}, DEC))
                 snapshot = v5_run.Snapshot(1, 'c.pt', 'b' * 64, 'actor.npz', digest, 'e' * 64)
                 runtime = dict(versions=versions, precision_policy=dict(jax_matmul='highest', torch_matmul='highest'),
                                showdown=dict(node=dict(path='/unit/node', sha256='a' * 64), root='/unit/showdown',
                                              commit=commit, compiled_tree_sha256='t'),
                                category_vocabulary=dict(path='/unit/v.json', sha256='b' * 64),
+                               set_source=dict(name=DEC, root='/unit/december'),
                                **({} if declared is None else {'mechanics_revision': declared}))
                 output = lambda args, **_: head + '\n' if args[0] == 'git' else json.dumps(dict(sha256='t'))
                 with self.subTest(case=label), mock.patch.dict(os.environ, {'JAX_PLATFORMS': 'cpu'}), \
@@ -1082,7 +1139,7 @@ class MechanicsServingTests(unittest.TestCase):
                     with self.assertRaises(ValueError) as caught:
                         websocket_ladder.load_raw_factory(root, runtime=dict(path='/unit/r.json', sha256='a' * 64),
                                                           snapshot=snapshot, expected_archive_sha256=digest,
-                                                          expected_checkpoint_sha256='b' * 64,
+                                                          expected_checkpoint_sha256='b' * 64, expected_set_source=DEC,
                                                           expected_mechanics_revision=declared)
                     self.assertIn(f'websocket raw actor: the mechanics checkout is at {head} (runtime says {commit})',
                                   str(caught.exception))

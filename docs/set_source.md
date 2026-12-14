@@ -131,6 +131,18 @@ Showdown revision declares it (`pokezero.mechanics_revision`), separately from i
   `v5_model.load(..., expected_mechanics_revision=)`, the choke point every loader passes through. Resume refuses a
   change. The v5 trainer route and the Python routes refuse a declared plan.
 
+### Supported pairings
+| Set source | Mechanics | Status |
+|---|---|---|
+| default (April) | champion's (April), neither declared | supported: the champion, byte-identical to before |
+| declared (`sets-24c80eef`) | declared (`24c80eef`) | supported: the December run |
+| default (April) | declared | refused by name (`mechanics_revision.require_supported`): the default set source is read from the mechanics checkout, so it cannot follow other mechanics |
+| declared (`sets-24c80eef`) | champion's (April) | supported: the December set list played by the April engine. The two dexes agree on every move and species field the tables read |
+
+The refusal fires in the plan, the runtime (before any source is loaded), the contract and the trainer.
+`gpu_engine.v2_engine_eval_runner` is not adapted: it plays two contracts in one game. A declared archive reaching it is
+refused by name at `v5_model.load`. Head-to-head between contracts of different set sources or mechanics is unsupported.
+
 `load_source` runs the declared runtime's Node binary to verify the pin's executed generator build. The runtime binds
 that binary by path and digest, and the run manifest records it.
 

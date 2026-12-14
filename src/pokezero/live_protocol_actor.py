@@ -206,8 +206,9 @@ class ActorContract:
                      and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
                      f"actor contract: set source '{self.set_source}' needs its lineage's source, vocabulary and size")
         if self.mechanics_revision is not None:
-            from .mechanics_revision import check as check_mechanics
+            from .mechanics_revision import check as check_mechanics, require_supported
             revision = check_mechanics(self.mechanics_revision, context='actor contract')   # exactly a registered str
+            require_supported(self.set_source, revision, context='actor contract')
             _require(type(self.showdown_revision) is str and self.showdown_revision == revision,
                      f'actor contract: mechanics revision {revision} needs it as its showdown_revision')
 
@@ -237,8 +238,9 @@ class ActorContract:
         and a declared mechanics revision as its showdown_revision (and the mechanics_revision field); None for both gives
         the champion contract itself. Masks and the model binding are the champion's: callers replace checkpoint and model
         bindings as before."""
-        from .mechanics_revision import check as check_mechanics
+        from .mechanics_revision import check as check_mechanics, require_supported
         revision = check_mechanics(mechanics_revision, context='actor contract')
+        require_supported(name, revision, context='actor contract')
         contract = cls.champion()
         if name is not None:
             from .set_source import lineage

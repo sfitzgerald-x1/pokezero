@@ -392,8 +392,9 @@ class Plan:
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
         from .set_source import check as check_set_source
         check_set_source(self.set_source,context='plan')
-        from .mechanics_revision import check as check_mechanics
+        from .mechanics_revision import check as check_mechanics,require_supported
         check_mechanics(self.mechanics_revision,context='plan')
+        require_supported(self.set_source,self.mechanics_revision,context='plan')
         from .posterior_law_flag import check as check_law
         check_law(self.set_posterior_law,context='plan')
         if type(self.train_both_seats) is not bool:raise ValueError('explicit bool train_both_seats required')
