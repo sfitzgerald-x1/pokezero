@@ -137,25 +137,30 @@ def active_facts(side_view, view, catalog, tokens, legal):
 
 
 def sleep_clause(side_views, physical_species):
-    """((holder, victims) per side) from a reader's side views (device_view / b2_side: 'side' holds
-    sleep_clause_holder, a slot index or -1, and sleep_clause_victims, per-slot bools), mapped onto stable physical
-    indices by each slot's species."""
+    """PublicFacts.sleep_clause: a pair indexed by the VICTIM side s of (holder, victims), as the reader stores them
+    (public_sleep_clause.State, and the device port's mirror of it):
+    - holder: the reader's holder for the INDUCING side 1-s (its victim's slot on side s: the last non-Rest sleep a
+      side-(1-s) move induced, ability-induced sleep excluded), mapped to side s's stable physical index, or -1;
+    - victims: six bools indexed by side s's stable physical index, True where the reader's victim flag is set (the
+      parser victim set: every non-Rest sleep a foe induced, ability-induced included, cleared by a sleep cure or a
+      faint).
+    side_views are the readers' side dictionaries (effect_probe_device.device_view / b2_side), whose 'side' entry of
+    side x holds sleep_clause_holder (the holder for inducing side x, an opponent slot, or -1) and
+    sleep_clause_victims (side x's per-slot victim flags); slots are mapped by species."""
+    def physical(side, slot):
+        mons = side_views[side]['mons']
+        if slot is None or not 0 <= slot < len(mons) or mons[slot] is None:
+            return -1
+        return physical_index(physical_species, side, mons[slot]['species'])
     out = []
-    for side, view in enumerate(side_views):
-        mons = view['mons']
-        def physical(slot):
-            if slot is None or not 0 <= slot < len(mons) or mons[slot] is None:
-                return -1
-            return physical_index(physical_species, side, mons[slot]['species'])
-        info = view['side']
+    for s in (0, 1):
+        holder = int(side_views[1 - s]['side']['sleep_clause_holder'])
         victims = [False] * 6
-        for slot, flag in enumerate(info['sleep_clause_victims']):
-            if flag:
-                p = physical(slot)
-                if 0 <= p < 6:
-                    victims[p] = True
-        holder = int(info['sleep_clause_holder'])
-        out.append((physical(holder) if holder >= 0 else -1, tuple(victims)))
+        for slot, flag in enumerate(side_views[s]['side']['sleep_clause_victims']):
+            p = physical(s, slot) if flag else -1
+            if p >= 0:
+                victims[p] = True
+        out.append((physical(s, holder) if holder >= 0 else -1, tuple(victims)))
     return tuple(out)
 
 

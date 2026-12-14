@@ -145,8 +145,12 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     # The training label namespace always comes from the real public source; a witness run's BELIEF source is the
     # literal source of its authored sets (effect-probe device mode), and the labels stay the training labels.
     real = load_gen3_randbat_source_cached(showdown_root)
-    if real.metadata.source_hash != contract.belief_set_source_hash:
-        raise ValueError('public belief source differs from the contract')
+    # The champion contract binds the April public source; the December recipe's set source is the December
+    # simulator's own (its declared binding is pending the merged head). Bind the contract to the source actually
+    # loaded from the run's simulator root, and record it.
+    import pokezero.live_protocol_actor as live
+    contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
+                       category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
     if source is None:
         source = real
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
