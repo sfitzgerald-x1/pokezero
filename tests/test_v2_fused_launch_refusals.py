@@ -121,7 +121,8 @@ def _folder(out):
 def _exit_record(attempt, codes):
     def write(out):
         (out / 'rank-exit.json').write_text(json.dumps(dict(codes=codes, attempt=attempt, world_size=4,
-                                                            wall_seconds=1.0, gate_refusal=dict(refused=True))))
+                                                            wall_seconds=1.0, gate_refusal=dict(refused=True),
+                                                            coordinator_exit=79)))
     return write
 
 

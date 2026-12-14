@@ -47,7 +47,7 @@ import tempfile
 SCHEMA = 'v2-gate-refusal.v1'
 RESERVED_EXIT = 79          # gpu_engine.v2_distributed.GATE_REFUSAL_EXIT; a test keeps the copies equal
 EXIT_RECORD = 'rank-exit.json'
-EXIT_RECORD_KEYS = frozenset(('attempt', 'codes', 'gate_refusal', 'wall_seconds', 'world_size'))
+EXIT_RECORD_KEYS = frozenset(('attempt', 'codes', 'coordinator_exit', 'gate_refusal', 'wall_seconds', 'world_size'))
 GATES = ('commit_agreement', 'restore')
 CATEGORIES = ('agreement', 'restore', 'record', 'digest_failed')
 RECEIPT_KEYS = ('attempt', 'category', 'checkpoint_sha256', 'committed_rounds', 'evidence', 'gate', 'rank', 'schema',
@@ -283,7 +283,10 @@ def read_exit_record(out):
     """The coordinator's raw exit record for its last attempt, or None when there is none.
 
     ValueError for any record that cannot be trusted: repeated members, a non-object, unknown members, a missing or
-    invalid attempt or world size, an empty or incomplete rank code map, or a code that is not an exact integer.
+    invalid attempt or world size, an empty or incomplete rank code map, a code that is not an exact integer, or a
+    missing or non-integer ``coordinator_exit`` (the coordinator's own return for that attempt). Only runs with
+    rank-state digests read these records, and theirs always carry both the attempt and the coordinator exit; a record
+    in the older form (codes, wall seconds and world size only) lacks them and so stops.
     """
     try:
         data = (Path(out) / EXIT_RECORD).read_bytes()
@@ -305,7 +308,10 @@ def read_exit_record(out):
         raise ValueError('the coordinator exit record needs a code for every rank and nothing else but its outcomes')
     if any(type(code) is not int for code in codes.values()):
         raise ValueError('the coordinator exit record has a code that is not an integer')
-    return dict(attempt=attempt, world_size=world_size, codes=dict(codes))
+    coordinator_exit = record.get('coordinator_exit')
+    if type(coordinator_exit) is not int:
+        raise ValueError("the coordinator exit record needs the coordinator's own exit code as an integer")
+    return dict(attempt=attempt, world_size=world_size, codes=dict(codes), coordinator_exit=coordinator_exit)
 
 
 def admission_findings(out):
@@ -326,6 +332,9 @@ def admission_findings(out):
     else:
         if record is not None and RESERVED_EXIT in record['codes'].values():
             findings.append(f"attempt {record['attempt']} exited with the reserved refusal code {RESERVED_EXIT}")
+        if record is not None and record['coordinator_exit'] == RESERVED_EXIT:
+            findings.append(f"attempt {record['attempt']}: the coordinator returned the reserved refusal code "
+                            f'{RESERVED_EXIT}')
     return findings
 
 

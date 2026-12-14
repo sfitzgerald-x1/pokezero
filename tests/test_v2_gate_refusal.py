@@ -82,10 +82,13 @@ def clear(out, stamp='20261214T093000Z'):
 
 
 def exit_record(out, codes, attempt=ATTEMPT, **extra):
-    """A coordinator exit record as a run with rank-state digests writes it."""
+    """A coordinator exit record as a run with rank-state digests writes it. Its coordinator exit defaults to what the
+    coordinator would return for these rank codes alone."""
+    ranks = [code for key, code in codes.items() if key.isdigit()]
+    returned = 79 if 79 in ranks else 0 if ranks and all(code == 0 for code in ranks) else 1
     (out / 'rank-exit.json').write_text(json.dumps(dict(dict(codes=codes, attempt=attempt, world_size=2,
-                                                             wall_seconds=1.5, gate_refusal=dict(refused=False)),
-                                                        **extra)))
+                                                             wall_seconds=1.5, gate_refusal=dict(refused=False),
+                                                             coordinator_exit=returned), **extra)))
 
 
 class AdmissionTests(unittest.TestCase):
@@ -151,6 +154,8 @@ class AdmissionTests(unittest.TestCase):
                 exit_record(out, {'0': 79, '1': 1}, attempt=attempt)
                 self.refused(out)
                 exit_record(out, {'0': 1, '1': 79, 'deadline': 124}, attempt=attempt)
+                self.refused(out)
+                exit_record(out, {'0': 1, '1': 1}, attempt=attempt, coordinator_exit=79)   # the coordinator's own
                 self.refused(out)
                 clear(out)
                 self.admits(out)
@@ -564,7 +569,7 @@ class ResumeCheckTests(unittest.TestCase):
                              ('HARD_STOP', ['INCOMPLETE_EVIDENCE', 'UNCLEARED_REFUSALS'], [path.name]))
 
     def test_malformed_exit_records_are_hard_stops_in_both_places(self):
-        good = json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2))
+        good = json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2, coordinator_exit=1))
         malformed = {
             'a repeated rank code': good.replace('"0": 1,', '"0": 79, "0": 0,'),
             'a repeated member': good.replace('"world_size": 2', '"world_size": 2, "world_size": 2'),
@@ -572,17 +577,25 @@ class ResumeCheckTests(unittest.TestCase):
             'not JSON': '{"codes":',
             'a NaN code': good.replace('"1": 1', '"1": NaN'),
             'a NaN wall time': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2,
-                                               wall_seconds=float('nan'))),
-            'an unknown member': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2, verdict='retry')),
-            'no attempt': json.dumps(dict(codes={'0': 1, '1': 1}, world_size=2)),
-            'an invalid attempt': json.dumps(dict(codes={'0': 1, '1': 1}, attempt='a/b', world_size=2)),
-            'a bool world size': json.dumps(dict(codes={'0': 1}, attempt=ATTEMPT, world_size=True)),
-            'a float world size': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2.0)),
-            'an empty code map': json.dumps(dict(codes={}, attempt=ATTEMPT, world_size=2)),
-            'an incomplete code map': json.dumps(dict(codes={'0': 1}, attempt=ATTEMPT, world_size=2)),
-            'an unknown code key': json.dumps(dict(codes={'0': 1, '1': 1, 'x': 1}, attempt=ATTEMPT, world_size=2)),
-            'a bool code': json.dumps(dict(codes={'0': True, '1': 1}, attempt=ATTEMPT, world_size=2)),
-            'a float code': json.dumps(dict(codes={'0': 79.0, '1': 1}, attempt=ATTEMPT, world_size=2)),
+                                               wall_seconds=float('nan'), coordinator_exit=1)),
+            'an unknown member': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2, coordinator_exit=1, verdict='retry')),
+            'no attempt': json.dumps(dict(codes={'0': 1, '1': 1}, world_size=2, coordinator_exit=1)),
+            'an invalid attempt': json.dumps(dict(codes={'0': 1, '1': 1}, attempt='a/b', world_size=2, coordinator_exit=1)),
+            'a bool world size': json.dumps(dict(codes={'0': 1}, attempt=ATTEMPT, world_size=True, coordinator_exit=1)),
+            'a float world size': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2.0, coordinator_exit=1)),
+            'an empty code map': json.dumps(dict(codes={}, attempt=ATTEMPT, world_size=2, coordinator_exit=1)),
+            'an incomplete code map': json.dumps(dict(codes={'0': 1}, attempt=ATTEMPT, world_size=2, coordinator_exit=1)),
+            'an unknown code key': json.dumps(dict(codes={'0': 1, '1': 1, 'x': 1}, attempt=ATTEMPT, world_size=2, coordinator_exit=1)),
+            'a bool code': json.dumps(dict(codes={'0': True, '1': 1}, attempt=ATTEMPT, world_size=2, coordinator_exit=1)),
+            'a float code': json.dumps(dict(codes={'0': 79.0, '1': 1}, attempt=ATTEMPT, world_size=2, coordinator_exit=1)),
+            'no coordinator exit': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2,
+                                                   gate_refusal=dict(refused=True))),
+            'a bool coordinator exit': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2,
+                                                       coordinator_exit=True)),
+            'a float coordinator exit': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2,
+                                                        coordinator_exit=79.0)),
+            'the older form, as runs without digests write it': json.dumps(dict(codes={'0': 1, '1': 1},
+                                                                               wall_seconds=2.0, world_size=2)),
         }
         for name, text in malformed.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as directory:
@@ -832,6 +845,7 @@ class CoordinatorMainTests(unittest.TestCase):
                 code, record_, _ = self.coordinate(out, plans)
                 self.assertEqual(code, expected)
                 self.assertIn('gate_refusal', record_)
+                self.assertEqual(record_.get('coordinator_exit'), code)
                 gate = record_.get('gate_refusal') or {}
                 self.assertEqual((gate.get('refused'), gate.get('complete')), (expected == 79, complete))
                 self.assertNotIn('deadline', record_['codes'])
@@ -881,6 +895,40 @@ class CoordinatorMainTests(unittest.TestCase):
             self.assertIn('UNCLEARED_REFUSALS', result['reasons'])
             code, _, _ = self.coordinate(out, [dict(sleep=.1, code=0), dict(sleep=.1, code=0)])
             self.assertEqual((code, self.spawned), (v2_distributed.GATE_REFUSAL_EXIT, []))
+
+    def test_a_refusal_survives_a_failed_marker(self):
+        """Inspection fails, the marker fails before creating anything, the rank codes are ordinary and the exit record
+        is published: both readers still stop on the coordinator's own reserved exit."""
+        import uuid
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            with patch.object(v2_distributed, 'gate_outcome', side_effect=OSError('volume unavailable')), \
+                    patch.object(uuid, 'uuid4', side_effect=OSError('no entropy')):
+                code, record_, _ = self.coordinate(out, [dict(sleep=.1, code=1), dict(sleep=.2, code=1)])
+            self.assertEqual(code, v2_distributed.GATE_REFUSAL_EXIT)
+            self.assertEqual((record_['codes'], record_['coordinator_exit']), ({'0': 1, '1': 1}, 79))
+            folder = out / 'refusals'
+            self.assertEqual(sorted(folder.iterdir()) if folder.is_dir() else [], [])    # no marker was created
+            refuses(self, lambda: gr.refuse_uncleared(out), 'the coordinator returned the reserved refusal code 79')
+            result = check.decide(out, 'coord-r1')
+            self.assertEqual((result['decision'], result['reasons']), ('HARD_STOP', ['UNCLEARED_REFUSALS']))
+            code, _, _ = self.coordinate(out, [dict(sleep=.1, code=0), dict(sleep=.1, code=0)])
+            self.assertEqual((code, self.spawned), (v2_distributed.GATE_REFUSAL_EXIT, []))
+
+    def test_a_failed_exit_record_write_keeps_the_reserved_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            with patch.object(v2_distributed.Path, 'write_text', side_effect=OSError('volume full')):
+                try:
+                    code, _, _ = self.coordinate(out, [dict(sleep=.1, code=79, receipt=True), dict(sleep=.2, code=1)])
+                except OSError as error:
+                    self.fail(f'the write failure replaced the reserved exit: {error}')
+            self.assertEqual(code, v2_distributed.GATE_REFUSAL_EXIT)
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)                  # an ordinary outcome: a write failure still raises, as before
+            with patch.object(v2_distributed.Path, 'write_text', side_effect=OSError('volume full')):
+                with self.assertRaisesRegex(OSError, 'volume full'):
+                    self.coordinate(out, [dict(sleep=.1, code=1), dict(sleep=.2, code=0)])
 
     def test_deadline_precedence(self):
         with tempfile.TemporaryDirectory() as directory:

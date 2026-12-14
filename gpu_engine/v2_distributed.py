@@ -511,6 +511,7 @@ def main(argv=None):
             for rank, process in enumerate(processes):
                 codes.setdefault(rank, process.returncode)
             record = dict(codes=codes, wall_seconds=time.monotonic() - started, world_size=args.ranks)
+            outcome = 0 if len(codes) == args.ranks and all(code == 0 for code in codes.values()) else 1
             if digests:
                 try:
                     gate = gate_outcome(out, os.environ.get('V2_RUN_NAME'), codes)
@@ -520,12 +521,22 @@ def main(argv=None):
                     # The raw codes may be ordinary, and no reader trusts this summary: leave a marker in the refusals
                     # folder, whose presence alone stops admission and resubmission until a person clears it.
                     from pokezero.v2_gate_refusal import mark_incomplete_inspection
-                    mark_incomplete_inspection(out, os.environ.get('V2_RUN_NAME'), f'{type(error).__name__}: {error}')
-                record.update(attempt=os.environ.get('V2_RUN_NAME'), gate_refusal=gate)
-            (out / 'rank-exit.json').write_text(json.dumps(record, indent=2) + '\n')
-    if gate is not None and gate['refused']:
-        return GATE_REFUSAL_EXIT
-    return 0 if len(codes) == args.ranks and all(code == 0 for code in codes.values()) else 1
+                    if mark_incomplete_inspection(out, os.environ.get('V2_RUN_NAME'),
+                                                  f'{type(error).__name__}: {error}') is None:
+                        print('the incomplete-inspection marker could not be written; the exit record carries the '
+                              'refusal as the coordinator exit', file=sys.stderr, flush=True)
+                if gate['refused']:
+                    outcome = GATE_REFUSAL_EXIT
+                # The coordinator's own return, raw: a reserved value here stops the next admission by itself.
+                record.update(attempt=os.environ.get('V2_RUN_NAME'), gate_refusal=gate, coordinator_exit=outcome)
+            try:
+                (out / 'rank-exit.json').write_text(json.dumps(record, indent=2) + '\n')
+            except Exception as error:   # noqa: BLE001 - a decided refusal is returned even when it cannot be recorded
+                if outcome != GATE_REFUSAL_EXIT:
+                    raise
+                print(f'the exit record could not be written ({type(error).__name__}: {error}); returning the reserved '
+                      'exit', file=sys.stderr, flush=True)
+    return outcome
 
 
 if __name__ == '__main__':
