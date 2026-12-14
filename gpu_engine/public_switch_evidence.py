@@ -41,7 +41,8 @@ def queues_without_trigger(simulator_revision):
     Intimidate can wait for a foe replacement ('replacement', 24c80eef). Read from the registry record of the revision
     the fold replays; an unregistered revision refuses."""
     from pokezero.replay_rules import described_rules
-    return described_rules(simulator_revision).entry_ability_after_hazard_ko=='doomed_entrant'
+    rules=described_rules(simulator_revision)
+    return rules.entry_ability_after_hazard_ko=='doomed_entrant'
 
 
 def compile_switch_evidence(source,species,abilities,*,simulator_revision):
