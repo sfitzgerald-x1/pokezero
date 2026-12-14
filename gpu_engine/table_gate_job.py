@@ -29,7 +29,8 @@ against an operator who fabricates the supervisor's manifest. The trusted parts 
 environment and the child measurement code (this module, run by each child from its own tree, which must be the
 supervisor's own gate implementation). Digests in a manifest identify artifacts inside that one job only; nothing may
 pin them across jobs. The offline verifier (``verdict``, ``check_receipt``) cannot establish freshness: an old,
-consistent manifest and its files reproduce an old verdict (historical revalidation, not qualification).
+consistent manifest and its files reproduce an old verdict (historical revalidation, not qualification). A recording
+whose stated and recomputed logical digests agree is still only as good as the engine that recomputed it.
 
 This module imports neither jax nor the engine at module level.
 """
@@ -129,6 +130,7 @@ class Child(NamedTuple):
     visible_devices: str
     runtime: Runtime
     compiles: tuple            # ((cache key, module sha256, outcome), ...) in request order
+    recording: str             # the logical recording digest this child RECOMPUTED from what it read, or ABSENT
     cache_before: int
     cache_after: int
     encoding: str
@@ -259,6 +261,8 @@ def _checked_child(v, what='child'):
             raise Refused(f'{what}.{name}: not a sha256 (64 lower-case hex digits)')
     if not _hex(v.tag, NONCE_HEX):
         raise Refused(f'{what}.tag: not 128 bits of lower-case hex')
+    if v.recording != ABSENT and not _hex(v.recording):
+        raise Refused(f'{what}.recording: not a sha256 (64 lower-case hex digits) or {ABSENT!r}')
     if v.gpu_uuid == ABSENT:
         if v.visible_devices != '':
             raise Refused(f'{what}: CUDA_VISIBLE_DEVICES must be "" for a CPU child')
@@ -657,6 +661,15 @@ def measure_runtime() -> Runtime:
 
 _COMPILES = []
 _OUTCOME = []
+_RECORDING = []
+
+
+def note_recording(logical: str) -> None:
+    """In a supervised child: the logical digest of the recording (or stored fixture) this process RECOMPUTED from what
+    it read (``table_gate.recording_digest`` / ``snapshot_digest``); reported by ``end_measurement``."""
+    if type(logical) is not str or not _hex(logical):
+        raise Refused('note_recording: not a sha256 (64 lower-case hex digits)')
+    _RECORDING.append(logical)
 
 
 def begin_measurement() -> None:
@@ -698,8 +711,9 @@ def end_measurement() -> None:
     path = os.environ.get(REPORT_ENV)
     if not path:
         return
-    text = json.dumps(dict(pid=os.getpid(), runtime=_plain(measure_runtime()), compiles=[list(c) for c in _COMPILES]),
-                      sort_keys=True)
+    recomputed = _RECORDING[-1] if _RECORDING and len(set(_RECORDING)) == 1 else ABSENT
+    text = json.dumps(dict(pid=os.getpid(), runtime=_plain(measure_runtime()), compiles=[list(c) for c in _COMPILES],
+                           recording=recomputed), sort_keys=True)
     with open(path, 'x') as stream:
         stream.write(text)
 
@@ -778,6 +792,22 @@ def _states_of(mode, data):
     return logical, int(len(step)), coordinate_digest(game, step, seat)
 
 
+def _stored_digest(data):
+    """sha256 over every array a stored fixture file holds, in name order: name, shape, dtype and bytes (the canonical
+    corpus's ``fixture_sha256`` pin, as ``table_gate_world.fixture_digest`` computes it)."""
+    import numpy as np
+    h = hashlib.sha256()
+    try:
+        with np.load(io.BytesIO(data), allow_pickle=False) as stored:
+            for name in sorted(stored.files):
+                a = np.ascontiguousarray(stored[name])
+                h.update(f'{name}|{a.shape}|{a.dtype.str}|'.encode())
+                h.update(a.tobytes())
+    except (OSError, ValueError) as error:
+        raise Refused(f'fixture: not a stored fixture ({error})') from None
+    return h.hexdigest()
+
+
 def _measure_recording(mode, path, root):
     """(file sha256, logical digest, decisions, coordinate digest) of the states the children read, measured here."""
     data = Path(path).read_bytes()
@@ -785,8 +815,8 @@ def _measure_recording(mode, path, root):
     logical, decisions, coordinates = _states_of(mode, data)
     if mode == 'fixture':
         pins = _pins(root)
-        if sha != pins['fixture_sha256']:
-            raise Refused('fixture: the states file is not the canonical corpus (its sha256 is not the pinned one)')
+        if _stored_digest(data) != pins['fixture_sha256']:
+            raise Refused('fixture: the states file is not the canonical corpus (its stored arrays are not the pinned ones)')
         logical = pins['snapshot_sha256']
     if type(logical) is not str or not _hex(logical):
         raise Refused('recording: no logical digest')
@@ -924,7 +954,7 @@ def supervise(job_dir, *, base_tree, head_tree, mode, device, xla_flags='', tf32
                 reported = json.loads(stream.read().decode(), object_pairs_hook=_unique_keys)
         except (OSError, ValueError, UnicodeDecodeError):
             raise Refused(f'{role}: no measurement (the child must report its runtime and compiles)') from None
-        if type(reported) is not dict or set(reported) != {'pid', 'runtime', 'compiles'} \
+        if type(reported) is not dict or set(reported) != {'pid', 'runtime', 'compiles', 'recording'} \
                 or type(reported['pid']) is not int or reported['pid'] != process.pid:
             raise Refused(f'{role}: the measurement is not from the process the supervisor launched')
         measured = _from_plain(Runtime, reported['runtime'], f'{role}.runtime')
@@ -940,7 +970,8 @@ def supervise(job_dir, *, base_tree, head_tree, mode, device, xla_flags='', tf32
         outputs[role] = file_digest(out)
         children.append(child(role=role, pid=process.pid, launched_ns=launched, exited_ns=exited, exit_code=code,
                               tree=before, gate=gate_digest(tree), tag=tag, gpu_uuid=gpu_uuid, visible_devices=visible,
-                              runtime=measured, compiles=tuple(tuple(c) for c in compiles), cache_before=cache_before,
+                              runtime=measured, compiles=tuple(tuple(c) for c in compiles),
+                              recording=reported['recording'], cache_before=cache_before,
                               cache_after=_entries(folder), encoding=outputs[role]))
     for role in ROLES:                                  # every file again, at publication
         if file_digest(job_dir / f'{role}.npz') != outputs[role]:
@@ -993,9 +1024,11 @@ def verdict(m: Manifest, files: dict, *, examples: int = 5):
     R1. each file's bytes (read once; every later step uses them) hash to the supervisor's digest: the recording to
         the one it measured, each encoding to its role's, carrying its role's per-launch tag;
     R2. base ran on the manifest's base tree, head-1 and head-2 on its head tree, each with the job's gate code;
-    R3. the recording's decision count and ordered coordinates, recomputed from its bytes (and in replay mode the
-        logical digest it states), are the manifest's; and every encoding is of that recording: its kind, its
-        states_from (the logical digest), its decision count and its ordered decision coordinates;
+    R3. the recording's decision count and ordered coordinates, recomputed from its bytes, and its logical digest (the
+        one the recording file states; in fixture mode the canonical corpus's pins of this gate implementation, the
+        file's sha256 checked against them) are the manifest's; base, head-1 and head-2 each recomputed that same
+        logical digest from what they read (a recorded measurement: absent or another value refuses); and every
+        encoding is of that recording: its kind, its states_from, its decision count and its ordered coordinates;
     R4. the launches are ordered (base, then head-1, then head-2, none overlapping), and head-1 and head-2 ran on the
         same physical GPU and CUDA_VISIBLE_DEVICES with equal runtimes;
     R5. head-2 ran the compiled programs head-1 ran: the same requested cache keys in order with the same module
@@ -1029,9 +1062,19 @@ def verdict(m: Manifest, files: dict, *, examples: int = 5):
         if kids[role].gate != m.gate:
             raise Refused(f"{role}: not launched with the job's gate implementation")
     logical, decisions, coordinates = _states_of(m.mode, data['recording'])                    # R3
-    if (decisions, coordinates) != (m.decisions, m.coordinates) or (logical is not None and logical != m.recording_digest):
+    if m.mode == 'fixture':      # a stored fixture states no logical digest: the canonical corpus's registered pins
+        pins = _pins(Path(__file__).resolve().parents[1])
+        logical = pins['snapshot_sha256']
+        if _stored_digest(data['recording']) != pins['fixture_sha256']:
+            raise Refused('recording: not the canonical corpus this gate implementation pins (fixture mode)')
+    if (decisions, coordinates, logical) != (m.decisions, m.coordinates, m.recording_digest):
         raise Refused("recording: its decisions, coordinates or logical digest, recomputed from its bytes, are not the "
                       "manifest's")
+    for role in ROLES:
+        if kids[role].recording == ABSENT:
+            raise Refused(f"{role}: did not recompute the recording's logical digest (a measurement, not an assumption)")
+        if kids[role].recording != m.recording_digest:
+            raise Refused(f"{role}: recomputed another logical digest than the recording states")
     encodings = {role: G.load_encoded(io.BytesIO(data[role])) for role in ROLES}
     for role, e in encodings.items():
         header = getattr(e, 'header', None) or {}

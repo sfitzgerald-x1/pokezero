@@ -1906,6 +1906,16 @@ def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _stored(path):
+    """The canonical corpus pin's digest of a stored file, spelled out here: every array in name order."""
+    h = hashlib.sha256()
+    with np.load(path, allow_pickle=False) as data:
+        for name in sorted(data.files):
+            a = np.ascontiguousarray(data[name])
+            h.update(f'{name}|{a.shape}|{a.dtype.str}|'.encode() + a.tobytes())
+    return h.hexdigest()
+
+
 def _coordinates(game, step, seat):
     rows = np.stack([np.asarray(step), np.asarray(game), np.asarray(seat)], 1).astype('<i8')
     return hashlib.sha256(rows.tobytes()).hexdigest()
@@ -1936,7 +1946,7 @@ class JobCase(unittest.TestCase):
         launched = 10 ** 18 + index * 10 ** 9
         fields = dict(role=role, pid=4000 + index, launched_ns=launched, exited_ns=launched + 5 * 10 ** 8, exit_code=0,
                       tree=BASE_TREE if role == 'base' else HEAD_TREE, gate=GATE, tag=tag, gpu_uuid='absent',
-                      visible_devices='', runtime=J.runtime(**RUNTIME), compiles=COMPILES[role],
+                      visible_devices='', runtime=J.runtime(**RUNTIME), compiles=COMPILES[role], recording=RECORDING,
                       cache_before=[0, 2, 2][index], cache_after=2, encoding=_sha(path))
         fields.update(changes)
         return fields
@@ -2053,7 +2063,7 @@ class VerdictTests(JobCase):
         m, files = self.job()
         self.refuses('recording: the file is not the recording the supervisor measured', J.verdict, m,
                      dict(files, recording=self.recording(requested=[[[True, False]], [[False, True]], [[False, True]]])))
-        Path(files['recording']).write_bytes(Path(files['recording']).read_bytes()[:-1] + b'\0')
+        Path(files['recording']).write_bytes(Path(files['recording']).read_bytes() + b'\0')   # content under the retained digest
         self.refuses('recording: the file is not the recording the supervisor measured', J.verdict, m, files)
 
     def test_r3_the_recording_is_recomputed_from_its_bytes(self):
@@ -2066,6 +2076,17 @@ class VerdictTests(JobCase):
                 m = J.manifest(**dict(m._asdict(), recording_file=_sha(path)))
                 self.refuses('recording: its decisions, coordinates or logical digest', J.verdict, m,
                              dict(files, recording=path))
+
+    def test_r3_every_child_must_have_recomputed_the_recordings_logical_digest(self):
+        """The logical digest is a recorded measurement of each child, not an assumption about what its load did."""
+        for role in ROLES:
+            with self.subTest(role=role, case='absent'):
+                m, files = self.job(children={role: dict(recording='absent')})
+                self.refuses(f"{role}: did not recompute the recording's logical digest", J.verdict, m, files)
+            with self.subTest(role=role, case='another'):
+                m, files = self.job(children={role: dict(recording='9' * 64)})
+                self.refuses(f'{role}: recomputed another logical digest', J.verdict, m, files)
+        self.refuses('recording: not a sha256', self.job, children={'base': dict(recording='A' * 64)})
 
     def test_r2_a_child_on_another_tree_or_gate_refuses(self):
         m, files = self.job()
@@ -2198,7 +2219,7 @@ class VerdictTests(JobCase):
         self.refuses('head-1: the file is not', J.verdict, m, dict(files, **{'head-1': stranger}))
         self.refuses('base: not launched on the tree', J.verdict, m, files)
         m = self.replaced(m, 'base', tree=BASE_TREE)
-        self.refuses('3 decision states where the recording has 4', J.verdict, m, files)
+        self.refuses('recording: its decisions, coordinates or logical digest', J.verdict, m, files)
         m = J.manifest(**dict(m._asdict(), decisions=3))
         self.refuses('the launches are not one after another', J.verdict, m, files)
         m = self.replaced(m, 'head-2', launched_ns=10 ** 18 + 2 * 10 ** 9)
@@ -2444,6 +2465,7 @@ ADVERSARY_EXEMPT = {
     'begin_measurement': 'takes nothing; installs the compile recorder in a supervised child',
     'end_measurement': 'takes nothing; writes the measured runtime and compiles',
     'launch_tag': 'takes nothing; reads the per-launch tag',
+    'note_recording': 'takes a digest (str) a child recomputed; checked as a sha256',
     'file_digest': 'takes a path; returns a digest of bytes',
     'tree_digest': 'takes a path; returns a digest of bytes',
     'gate_digest': 'takes a path; returns a digest of bytes',
@@ -2634,6 +2656,7 @@ if behaviour == 'touch':
     Path('touched.txt').write_text('x')
 if behaviour == 'measure':
     table_gate_job.begin_measurement()
+    table_gate_job.note_recording(config['recording'] if argv[0] != 'encode' else %(snapshot)r)
     import jax, jax.numpy as jnp
     jax.jit(lambda x: x * 2 + 1)(jnp.arange(4.0)).block_until_ready()
 if argv[0] == 'record':
@@ -2654,8 +2677,9 @@ elif behaviour != 'silent':
     runtime = dict(config['runtime'], compile_cache=os.environ.get('JAX_COMPILATION_CACHE_DIR', 'absent'))
     pid = os.getppid() if behaviour == 'wrong-pid' else os.getpid()
     compiles = [['key-1', '1' * 64, 'miss' if role == 'base' else 'hit']]
+    recomputed = config['recording'] if argv[0] != 'encode' else %(snapshot)r
     with open(os.environ[table_gate_job.REPORT_ENV], 'x') as stream:
-        json.dump(dict(pid=pid, runtime=runtime, compiles=compiles), stream)
+        json.dump(dict(pid=pid, runtime=runtime, compiles=compiles, recording=recomputed), stream)
 """
 REQUESTED = [[[True, False]], [[False, True]], [[True, False]]]   # steps 0, 1, 2 of game 0: seats 0, 1, 0
 
@@ -2673,7 +2697,7 @@ class SupervisorTests(JobCase):
         (root / 'gpu_engine' / 'table_gate_job.py').write_text(Path(J.__file__).read_text())
         (root / 'gpu_engine' / 'table_gate.py').write_text('# stub\n')
         snapshot = 'a' * 64
-        (root / 'gpu_engine' / 'table_gate_world.py').write_text(STUB_WORLD % dict(fixture=_sha(fixture), snapshot=snapshot))
+        (root / 'gpu_engine' / 'table_gate_world.py').write_text(STUB_WORLD % dict(fixture=_stored(fixture), snapshot=snapshot))
         (root / 'tests' / 'fixtures' / 'table_gate').mkdir(parents=True)
         (root / 'tests' / 'fixtures' / 'table_gate' / 'states.npz').write_bytes(Path(fixture).read_bytes())
         runtime = dict(RUNTIME, xla_flags='', tf32_override='0')
@@ -2728,10 +2752,14 @@ class SupervisorTests(JobCase):
         self.assertTrue(report.identical)
         self.assertEqual((receipt.manifest, receipt.evidence, receipt.qualifying), (J.digest(m), 'cpu-replay', False))
 
-    def test_fixture_mode_measures_the_canonical_fixture(self):
+    def test_fixture_mode_measures_the_fixture_and_the_verdict_holds_it_to_the_pins(self):
+        """Fixture mode: the supervisor measures the stub tree's fixture against that tree's pins; the verdict holds the
+        file to THIS gate implementation's registered pins (rule 8b: a stored derivation is not trusted), so a
+        fixture other than the canonical corpus refuses even under a consistent manifest."""
         m, job, _, head = self.run_job(mode='fixture')
         self.assertEqual((m.mode, m.evidence, m.recording_digest, m.decisions), ('fixture', 'cpu-fixture', 'a' * 64, 3))
-        J.verdict(m, dict({role: str(job / f'{role}.npz') for role in ROLES},
+        self.refuses('not the canonical corpus this gate implementation pins', J.verdict, m,
+                     dict({role: str(job / f'{role}.npz') for role in ROLES},
                           recording=str(head / 'tests' / 'fixtures' / 'table_gate' / 'states.npz')))
 
     def test_a_child_measures_its_runtime_and_compiles(self):

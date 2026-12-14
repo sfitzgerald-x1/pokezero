@@ -759,6 +759,8 @@ def main(argv=None):
                 raise table_gate.Refused('the fixture was not recorded from the games this tree builds: ' + json.dumps(identity))
             if label == CANONICAL:
                 admit_canonical_snapshot(snap)
+            if args.command == 'encode':
+                table_gate_job.note_recording(table_gate.snapshot_digest(snap))   # recomputed here, from what it read
             if args.command == 'coverage':
                 print(json.dumps(dict(coverage(snap, world), corpus=label), indent=1, sort_keys=True))
                 return 0
@@ -769,6 +771,7 @@ def main(argv=None):
             recording = table_gate.record(world.engine_tables, world.initial, world.bundle_a, policy_seed=world.POLICY_SEED,
                                           compile_spec=low_optimization(), progress=_progress)
             table_gate.save_recording(args.out, recording, **world.identity())
+            table_gate_job.note_recording(table_gate.recording_digest(recording))
             print(json.dumps(dict(states=recording.states, steps=len(recording.actions), capped=int(recording.capped.sum()),
                                   recording=table_gate.recording_digest(recording)), sort_keys=True), flush=True)
             if args.coverage:
@@ -784,6 +787,7 @@ def main(argv=None):
             args.out = args.encoded
         else:
             recording, _ = table_gate.load_recording(args.recording, world.engine_tables, world.initial)
+            table_gate_job.note_recording(table_gate.recording_digest(recording))   # recomputed here, from what it read
             encoded = table_gate.encode(recording, world.full_bundle_a(), params=world.params(), config=world.config(),
                                         progress=_progress)
         table_gate.validate(encoded, 'complete', 'this encoding')

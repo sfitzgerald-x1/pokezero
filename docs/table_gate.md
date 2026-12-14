@@ -191,8 +191,10 @@ nothing about itself (`gpu_engine/table_gate_job.py`).
   - R1: each file's bytes hash to the supervisor's digest (the recording to the one it measured, each encoding to its
     role's) and each encoding carries its role's tag;
   - R2: each child ran on the tree the manifest names for its role, with the job's gate implementation;
-  - R3: the recording's decision count and coordinates, recomputed from its bytes, are the manifest's, and every
-    encoding is of that recording (kind, logical digest, decision count, ordered coordinates);
+  - R3: the recording's decision count and coordinates, recomputed from its bytes, are the manifest's; base, head-1 and
+    head-2 each recomputed the recording's logical digest from what they read (`recording_digest`, or `snapshot_digest`
+    of the fixture), all three equal to the one the file states (in fixture mode, the canonical corpus's pins); and
+    every encoding is of that recording (kind, logical digest, decision count, ordered coordinates);
   - R4: base, then head-1, then head-2 ran one after another, and the head's two runs were on one physical GPU with
     equal runtimes;
   - R5: head-2 requested head-1's compile keys in order with the same module digests (the same lowered programs) and
@@ -223,7 +225,8 @@ environment and the child measurement code; both trees must run the verified gat
 launched from an arbitrary tree can report an invented runtime. Digests in a manifest identify artifacts inside that one
 job only; nothing pins them across jobs. The offline verifier (`verdict`, `check-receipt`) cannot establish freshness:
 an old, consistent manifest and its files reproduce an old verdict, which is historical revalidation, not qualification;
-a job's own receipt binds its nonce, its verified endpoints and the manifest digest.
+a job's own receipt binds its nonce, its verified endpoints and the manifest digest. A recording whose stated and
+recomputed logical digests agree is still only as good as the engine that recomputed it.
 
 XLA's CPU float output differs between x86_64 and ARM64 by up to 1 ulp. No digest in S0 that is carried across runs
 covers float bytes:

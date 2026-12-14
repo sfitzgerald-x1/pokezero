@@ -117,18 +117,19 @@ ADVERSARY, A_METHODS = A + 'test_every_public_callable_refuses_every_malformed_r
     A + 'test_records_define_no_public_method_or_property_of_their_own'
 S_RUN, S_FIXTURE, S_MEASURE, S_FAILED, S_ARGS = (S + t for t in (
     'test_each_role_is_its_own_launched_process_and_the_job_gives_a_verdict',
-    'test_fixture_mode_measures_the_canonical_fixture', 'test_a_child_measures_its_runtime_and_compiles',
+    'test_fixture_mode_measures_the_fixture_and_the_verdict_holds_it_to_the_pins', 'test_a_child_measures_its_runtime_and_compiles',
     'test_no_manifest_from_a_failed_or_unproven_child', 'test_trees_without_the_supervisors_gate_and_bad_arguments_refuse'))
 JC_CODES = JC + 'test_verdict_and_check_receipt_exit_codes'
 V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ = (V + t for t in (
     'test_r1_a_recording_altered_under_its_retained_digest_refuses', 'test_r3_the_recording_is_recomputed_from_its_bytes',
     'test_sha_fields_are_exactly_64_lowercase_hex', 'test_equality_and_hashing_check_both_records_first'))
 A_CLASSIFIED = A + 'test_every_public_callable_is_classified'
+V_RECOMPUTED = V + 'test_r3_every_child_must_have_recomputed_the_recordings_logical_digest'
 DIAGNOSE = K + 'test_diagnose_measures_but_never_exits_0'
 ALL = ALL + (V_OK, V_QUAL, V_FILES, V_R1, V_TAG, V_SWAP, V_R2, V_EQUAL, V_R3, V_ORDER, V_RUNTIME, V_DEVICE, V_R5,
              V_CPU_REUSE, V_R6, V_R7, V_ACTOR, V_SEQUENCE, V_CACHE, P1, P2, P3, P4, P5, P6, P7, P8, P_ONE, V_RECHECK,
              V_IMMUTABLE, V_OMITTED, ADVERSARY, A_METHODS, S_RUN, S_FIXTURE, S_MEASURE, S_FAILED, S_ARGS, JC_CODES,
-             V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ, A_CLASSIFIED)
+             V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ, A_CLASSIFIED, V_RECOMPUTED)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -577,7 +578,7 @@ MUTATIONS = (
          tests=(V_REC_ALTERED,), expect=(V_REC_ALTERED,)),
     dict(id='m114-recording-claims-trusted', property="rule 8, R3: the recording's decisions, coordinates and logical digest are recomputed from its bytes",
          change="the manifest's recording claims trusted", file=JOB,
-         old="    if (decisions, coordinates) != (m.decisions, m.coordinates) or (logical is not None and logical != m.recording_digest):",
+         old="    if (decisions, coordinates, logical) != (m.decisions, m.coordinates, m.recording_digest):",
          new="    if False:", tests=(V_REC_RECOMPUTED,), expect=(V_REC_RECOMPUTED,)),
     dict(id='m115-sha-syntax-loose', property='rule 9: every embedded sha is exactly 64 lower-case hex characters',
          change='the hex alphabet check removed (length only)', file=JOB,
@@ -588,6 +589,16 @@ MUTATIONS = (
          old="def check_receipt(r: Receipt, m: Manifest, files: dict) -> Receipt:",
          new="def manifest_nonce(m):\n    return m.nonce\n\n\ndef check_receipt(r: Receipt, m: Manifest, files: dict) -> Receipt:",
          tests=(A_CLASSIFIED, ADVERSARY), expect=(A_CLASSIFIED, ADVERSARY)),
+    dict(id='m117-fixture-pins-trusted', property="rule 8b, R3: in fixture mode the recording is held to this gate implementation's registered pins",
+         change='the fixture pin check removed', file=JOB,
+         old="        if _stored_digest(data['recording']) != pins['fixture_sha256']:", new="        if False:",
+         tests=(S_FIXTURE,), expect=(S_FIXTURE,)),
+    dict(id='m118-recomputation-absent-admitted', property="R3: a child that did not recompute the recording's logical digest cannot pass",
+         change='the absent-recomputation refusal removed', file=JOB,
+         old="        if kids[role].recording == ABSENT:", new="        if False:", tests=(V_RECOMPUTED,), expect=(V_RECOMPUTED,)),
+    dict(id='m119-other-recomputation-admitted', property="R3: every child recomputed the logical digest the recording states",
+         change='the recomputed-digest equality check removed', file=JOB,
+         old="        if kids[role].recording != m.recording_digest:", new="        if False:", tests=(V_RECOMPUTED,), expect=(V_RECOMPUTED,)),
 )
 
 def edits(m):
