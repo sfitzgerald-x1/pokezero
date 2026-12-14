@@ -723,7 +723,10 @@ def eligible_steps(bound):
     state AFTER request m, so steps 0..m are eligible (m was decided at an agreeing boundary). Any other stop at m
     (LEGAL_ACTION_MISMATCH, UNRESOLVED_CHANCE_ROLE, HARNESS_ERROR, GPU_INVALID_ACTION, NO_REFERENCE_REQUEST): the
     boundary of m itself is not cleanly played, so steps 0..m-1. INITIAL_*: none."""
-    status, steps = bound['status'], int(bound['request_steps'])
+    status = bound['status']
+    if bound.get('request_steps') is None:
+        return 0, status + ':NO_REQUEST_STEPS'      # e.g. a harness error before any request: nothing eligible
+    steps = int(bound['request_steps'])
     m = bound.get('mismatch_step')
     if status.startswith('MATCHED') or status == 'REQUEST_CAP':
         return steps, None
