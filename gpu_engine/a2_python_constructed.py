@@ -257,11 +257,24 @@ def p_constructed(owner, *, registered_root=None, registered_head=None):
 
     binding, verified = vocabulary_binding(vocabulary, lineage)
     cb_key = None if source is None else (getattr(source.metadata, 'source_hash', None) or 'id:%d' % id(source))
+    cb_source = getattr(getattr(source, 'metadata', None), 'source_hash', None)
+    reads_declared = getattr(env, '_reads_declared_source', None)
+    if callable(reads_declared) and reads_declared() and hasattr(env, '_cb_whitelist_key'):
+        # A declared reader keys its own whitelist cache by (the source's payload digest, the checked dex's digest);
+        # read the key for the dex the env actually consumes (its seam's original, so this read is not recorded).
+        seam = getattr(env, '_mechanics_dex')
+        seam = getattr(seam, '__wrapped__', seam)
+        try:
+            cb_key = list(env._cb_whitelist_key(seam(env.config.resolved_showdown_root())))
+            cb_source = 'declared:' + str(getattr(env.config, 'set_source', None))
+            put('cb_whitelist', lambda: D.digest('cb_whitelist', dict(key=tuple(cb_key), source=cb_source)))
+        except Exception as error:
+            errors['cb_whitelist_key'] = '%s: %s' % (type(error).__name__, str(error)[:300])
     return dict(schema=SCHEMA, digests=digests, total=D.digest('p_constructed', digests), errors=errors,
                 lineage=None if lineage is None else lineage.lineage,
                 source_hash=getattr(getattr(source, 'metadata', None), 'source_hash', None),
                 vocabulary_sha256=D.vocabulary_sha256(vocabulary),
                 vocabulary_aliases_sha256=D.vocabulary_aliases_sha256(vocabulary),
                 vocabulary_verified=verified, vocabulary_binding=binding,
-                cb_whitelist_key=cb_key, cb_whitelist_source=getattr(getattr(source, 'metadata', None), 'source_hash', None),
+                cb_whitelist_key=cb_key, cb_whitelist_source=cb_source,
                 dex_root=dex_root(owner, registered_root, registered_head))
