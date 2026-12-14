@@ -137,7 +137,7 @@ def run_scenario(path, sim, r, ledger):
         if any(e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED') for e in started['audit']):
             owners[-1]['live'] = False; owners[-1]['rec']['stop'] = 'UNRESOLVED_INITIAL_CHANCE'
 
-    def boundary(o, step, channels, requests):
+    def boundary(o, step, channels, requests, ended=False):
         rec = o['rec']
         latest = [None, None]
         for side, text in requests or ():
@@ -151,7 +151,7 @@ def run_scenario(path, sim, r, ledger):
                 o['P'][side].feed(lines, step=step)
             except pv.PRefused:
                 pass
-            if request is None or not sim_seat(request)[0]:
+            if ended or request is None or not sim_seat(request)[0]:
                 continue
             rec['views'] += 1
             w = o['W'][side].view(line)
@@ -200,7 +200,7 @@ def run_scenario(path, sim, r, ledger):
                 o['live'] = False; o['rec']['stop'] = 'UNRESOLVED@%d' % step; continue
             if res['error']:
                 o['live'] = False; o['rec']['stop'] = 'SIM_ERROR@%d' % step; continue
-            boundary(o, step + 1, res['channels'], reply['requests'][i])
+            boundary(o, step + 1, res['channels'], reply['requests'][i], ended=bool(res['snapshot']['ended']))
             pending[i] = bool(res['snapshot'].get('residual_pending'))
             if res['snapshot']['ended']:
                 o['live'] = False
@@ -255,6 +255,7 @@ def main(argv=None):
             done += 1
             for row in rows:
                 records.append(row); stream.write(json.dumps(row, sort_keys=True, default=str) + '\n')
+            stream.flush()
     summary = dict(shard=args.shard, scenarios_total=len(paths), scenarios_done=done, scenario_errors=errors,
                    setup_seconds=setup, seconds=time.monotonic() - start, binding=r.binding,
                    law=args.law, self_moves=bool(args.self_moves),
@@ -268,7 +269,8 @@ def main(argv=None):
     (out / ('summary-%d.json' % index)).write_text(json.dumps(summary, indent=1, sort_keys=True, default=str))
     (out / ('pw_columns-%d.json' % index)).write_text(json.dumps(ledger.document(), indent=1, sort_keys=True, default=str))
     print(json.dumps({k: v for k, v in summary.items() if k != 'scenario_errors'}, sort_keys=True))
-    return 0
+    # A pilot that saw cases but no requested seat measured nothing: fail loudly.
+    return 3 if records and not summary['views'] else 0
 
 
 if __name__ == '__main__':
