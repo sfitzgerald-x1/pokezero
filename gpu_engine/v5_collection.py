@@ -90,14 +90,23 @@ _ACTORS = weakref.WeakKeyDictionary()
 
 def load_actor(prepared, archive, *, expected_archive_sha256, expected_checkpoint_sha256,
         expected_category_vocabulary_sha256, expected_label_vocabulary_sha256,
-        compute_dtype='float32', enable_v5=False):
+        compute_dtype='float32', enable_v5=False, expected_set_source=None):
+    from .mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_engine_belief_source)
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    refuse_regression_fixture_world(prepared, archive, context='v5_collection.load_actor')
     if enable_v5 is not True:raise ValueError('explicit v5 actual collector enablement required')
     if compute_dtype not in ('float32','bfloat16'):raise ValueError('explicit inference precision required')
     r = driver._checked(prepared); driver._checked_witness(r)
-    params, config, metadata = v5_model.load(archive, enable_v5=True,
+    if expected_set_source is None:
+        expected_set_source, _ = require_engine_belief_source(r['catalog'].source, context='v5_collection.load_actor')
+    params, config, metadata = load_engine_v5_model(archive, enable_v5=True,
         expected_archive_sha256=expected_archive_sha256, expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256)
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,
+        expected_set_source=expected_set_source,
+        expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+        context='v5_collection.load_actor')
     # V2 self_moves: the archive's declaration (absent = off) must be the driver catalog's.
     from pokezero.checkpoint_self_moves import archive_self_moves
     declared=archive_self_moves(metadata);catalog_declared=getattr(r['catalog'].masks,'self_moves',False)
@@ -114,10 +123,13 @@ def load_actor(prepared, archive, *, expected_archive_sha256, expected_checkpoin
 
 
 def _checked(actor, session):
+    from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(actor, session, context='v5_collection._checked')
     record = _ACTORS.get(actor) if type(actor) is Actor else None
     if (record is None or record['prepared']() is None or record['prepared']() is not session.prepared
             or any(getattr(actor,name) is not record[name] for name in ('params','config','adapter','metadata'))):
         raise ValueError('original actor and same prepared runtime required')
+    require_metadata_engine_mechanics(json.loads(actor.metadata), context='v5_collection._checked')
     current = driver._session(session)
     r = driver._checked(session.prepared); driver._checked_witness(r,session=session)
     if v5_observation.check_adapter(actor.adapter) is not r['catalog']:

@@ -53,8 +53,16 @@ class Frames(NamedTuple):
     advanced: object
 
 
-def make_collector(prepared, config, *, max_requests, chunk_steps=8):
+def make_collector(prepared, config, *, max_requests, chunk_steps=8, archive_metadata=None):
     """One pure callable per current checkpoint/batch; all carry is current."""
+    from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(prepared, config, archive_metadata,
+        context='b4_device_canary_collection.make_collector')
+    require_admitted_prepared(prepared, context='b4_device_canary_collection.make_collector')
+    if archive_metadata is not None:
+        require_metadata_engine_mechanics(archive_metadata,
+            context='b4_device_canary_collection.make_collector archive')
     require(type(chunk_steps) is int and chunk_steps > 0 and type(max_requests) is int and max_requests > 0,
             'finite device chunk and request cap')
     require(config.tokens == 23 and config.numeric == 132 and config.categorical == 41,

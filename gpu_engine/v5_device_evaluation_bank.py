@@ -192,14 +192,21 @@ def collect(reference, prepared, pool, *, gender_policy, resume=False):
     attempted cell without its immutable completed record stays FAILED; it is
     never replayed. The one collection's declaration/output root stays fixed.
     """
+    from .mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_admitted_prepared, require_metadata_engine_mechanics)
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    refuse_regression_fixture_world(reference, prepared, pool, context='v5_device_evaluation_bank.collect')
     from .v5_device_backend import Prepared
     from .engine_request_source import _gender
     from pokezero.checkpoint_self_moves import archive_self_moves
+    from pokezero import set_source as declared_source
     from . import source_provenance
     if type(resume) is not bool: raise ValueError('explicit no-replay resume mode required')
     plan,batches,games,labels = schema.declaration(reference)
+    require_metadata_engine_mechanics(plan, context='v5_device_evaluation_bank.collect plan')
     if type(prepared) is not Prepared or prepared.source_sha256!=plan['source_sha256'] or prepared.pool_sha256!=plan['pool_sha256']:
         raise ValueError('genuine same frozen nontraining Prepared/pool required')
+    require_admitted_prepared(prepared, context='v5_device_evaluation_bank.collect prepared')
     self_moves = plan.get('self_moves', False)
     catalog_encoding = prepared.catalog.masks.self_moves
     if type(catalog_encoding) is not bool or catalog_encoding != self_moves:
@@ -217,12 +224,17 @@ def collect(reference, prepared, pool, *, gender_policy, resume=False):
     from pokezero.v5_contract import source_variant_census
     if source_variant_census(prepared.source)['source_rows_sha256']!=labels.source_binding_sha256:
         raise ValueError('bank original source-label namespace differs')
+    expected_set_source = declared_source.read_declaration(plan, context='device bank')[0]
+    if expected_set_source is None:
+        expected_set_source = declared_source.name_of_source_hash(prepared.source.metadata.source_hash)
     loaded = {}; parameters = []; config = None
     for actor in plan['actors']:
         key = (actor['archive']['sha256'],actor['checkpoint_sha256'])
         if key not in loaded:
-            loaded[key] = v5_model.load(actor['archive']['path'],expected_archive_sha256=key[0],expected_checkpoint_sha256=key[1],
-                expected_category_vocabulary_sha256=plan['category_vocabulary_sha256'],expected_label_vocabulary_sha256=labels.sha256,enable_v5=True)
+            loaded[key] = load_engine_v5_model(actor['archive']['path'],expected_archive_sha256=key[0],expected_checkpoint_sha256=key[1],
+                expected_category_vocabulary_sha256=plan['category_vocabulary_sha256'],expected_label_vocabulary_sha256=labels.sha256,enable_v5=True,
+                expected_set_source=expected_set_source,expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+                context='v5_device_evaluation_bank.collect')
         params,actual,meta = loaded[key]
         if archive_self_moves(meta) != self_moves:
             raise ValueError('actor archive self_moves differs from the device-bank declaration')

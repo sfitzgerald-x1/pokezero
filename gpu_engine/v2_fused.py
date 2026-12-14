@@ -74,6 +74,9 @@ def journal(run):
 
 
 def prepare(args):
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_engine_mechanics_revision,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(args, context='v2_fused.prepare')
     from pokezero import v5_worker as worker, v5_run as runs, v5_contract as contract, v5_device_smoke as smoke
     material = None
     if args.config:
@@ -93,6 +96,8 @@ def prepare(args):
         declared_source.require_equal(declared_source.runtime_declaration(runtime)[0], plan.set_source, context='runtime')
         declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime, context='runtime'),
                                          plan.mechanics_revision, context='runtime')
+        require_metadata_engine_mechanics(runtime, context='v2_fused.prepare runtime')
+        require_engine_mechanics_revision(plan.mechanics_revision, context='v2_fused.prepare plan')
         inputs = worker.Inputs(plan, profile, json.dumps(runtime), json.dumps(vocabulary), json.dumps(gender), runs._sha(plan.manifest()))
         declared = dict(config_sha256=hashlib.sha256(blob).hexdigest())
     else:
@@ -106,6 +111,8 @@ def prepare(args):
         from pokezero import mechanics_revision as declared_mechanics
         declared_mechanics.require_launch(getattr(plan, 'set_source', None), getattr(plan, 'mechanics_revision', None),
                                           context='training launch')
+        require_metadata_engine_mechanics(runtime, context='v2_fused.prepare runtime')
+        require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None), context='v2_fused.prepare plan')
         declared = dict(declaration_sha256=args.declaration_sha256, runtime_sha256=args.runtime_sha256, plan_arm=args.plan_arm)
     try:worker._probe(runtime)
     except ValueError as error:
@@ -151,12 +158,16 @@ def _run_expectations(plan):
 
 
 def load_actor(plan, snapshot, root, damage_calc=None, v5_calc=None):
-    from gpu_engine import v5_model
-    params, config, meta = v5_model.load(Path(root, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
+    from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_engine_mechanics_revision)
+    refuse_regression_fixture_world(plan, snapshot, context='v2_fused.load_actor')
+    mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+                                                  context='v2_fused.load_actor')
+    params, config, meta = load_engine_v5_model(Path(root, snapshot.archive), expected_archive_sha256=snapshot.archive_sha256,
         expected_checkpoint_sha256=snapshot.checkpoint_sha256, expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
         expected_set_source=getattr(plan, 'set_source', None),
-        expected_mechanics_revision=getattr(plan, 'mechanics_revision', None),
+        expected_mechanics_revision=mechanics, context='v2_fused.load_actor',
         **({} if getattr(plan, 'v5_calc_sha256', None) is None else
            dict(expected_v5_calc_sha256=plan.v5_calc_sha256, calculator_absent_ok=True)))
     if config != plan.model:raise ValueError('loaded actor configuration differs from plan')

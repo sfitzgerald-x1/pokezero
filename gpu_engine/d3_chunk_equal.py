@@ -62,17 +62,23 @@ def initializer_proof(origin, snapshot):
 
 
 def load_actor(plan, snapshot, run_root, initializer_run):
-    from gpu_engine import v5_model
+    from gpu_engine.mechanics_guard import (load_engine_v5_model, refuse_regression_fixture_world,
+        require_engine_mechanics_revision)
+    refuse_regression_fixture_world(plan, snapshot, context='d3_chunk_equal.load_actor')
+    mechanics = require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+        context='d3_chunk_equal.load_actor')
     from gpu_engine.private_self_moves import check_run_actor
     from pokezero.checkpoint_self_moves import archive_self_moves
     from pokezero.v5_run import _sha
 
     if snapshot.model_sha256 != _sha(plan.model.metadata()):
         raise ValueError('snapshot model digest differs from the plan')
-    params, config, meta = v5_model.load(run_root / snapshot.archive, expected_archive_sha256=snapshot.archive_sha256,
+    params, config, meta = load_engine_v5_model(run_root / snapshot.archive, expected_archive_sha256=snapshot.archive_sha256,
         expected_checkpoint_sha256=snapshot.checkpoint_sha256,
         expected_category_vocabulary_sha256=plan.model.category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True)
+        expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True,
+        expected_set_source=getattr(plan, 'set_source', None),
+        expected_mechanics_revision=mechanics, context='d3_chunk_equal.load_actor')
     if config != plan.model:
         raise SystemExit('actor configuration differs')
     proof = None

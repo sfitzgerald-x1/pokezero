@@ -89,6 +89,8 @@ def build(showdown_root, folder):
 def build_production(showdown_root, folder):
     """(prepared, calculator tables, encoder catalog) as the production calls return them, on device: what ``build``
     extracts the leaves from, and what the tests' independent oracle of the production shapes reads directly."""
+    from .mechanics_guard import refuse_regression_fixture_world
+    refuse_regression_fixture_world(showdown_root, folder, context='table_gate_tables.build_production')
     from dataclasses import replace
     import jax
     import numpy as np

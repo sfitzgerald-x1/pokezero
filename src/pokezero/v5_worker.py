@@ -134,8 +134,10 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None):
     return result
 
 
-def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=True):
+def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=True, require_engine_mechanics=False):
     """Shared original artifact validation, without a training Plan."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(runtime_document, context='v5_worker._runtime_metadata')
     from . import set_source as declared_source, mechanics_revision as declared_mechanics
     # A declared set source adds one key, {name, root} (pokezero.set_source), and a declared mechanics revision one key
     # (pokezero.mechanics_revision); an undeclared runtime is exactly as before.
@@ -146,6 +148,8 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=
     set_source,_=declared_source.runtime_declaration(runtime_document)
     mechanics=declared_mechanics.read_declaration(runtime_document,context='runtime')
     declared_mechanics.require_supported(set_source,mechanics,context='runtime')   # before any source is loaded
+    if require_engine_mechanics:
+        require_metadata_engine_mechanics(runtime_document, context='v5_worker._runtime_metadata')
     if runtime_document['schema']!=SCHEMA or re.fullmatch('[0-9a-f]{40}',runtime_document['source_commit']) is None:
         raise ValueError('explicit original worker source commit required')
     from . import v5_phasec as phase
@@ -214,8 +218,10 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     return plan
 
 
-def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runtime_sha256,arm,enable_v5=False,material=None):
+def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runtime_sha256,arm,enable_v5=False,material=None,require_engine_mechanics=False):
     """Hash/read only; no source compiler, engine constructor or model allocation."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_engine_mechanics_revision
+    refuse_regression_fixture_world(declaration, runtime, material, context='v5_worker.load_inputs')
     if enable_v5 is not True:raise ValueError('explicit v5 worker enablement required before artifact access')
     declaration_document=_record(dict(path=str(declaration),sha256=expected_declaration_sha256))
     runtime_document=_record(dict(path=str(runtime),sha256=expected_runtime_sha256))
@@ -228,7 +234,8 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
             raise ValueError('the declared runtime differs from the material plan')
         pool_sha = base['parent_pool']['sha256']
     profile,vocabulary,gender,resolved=_runtime_metadata(
-        runtime_document, expected_pool_sha256=pool_sha, verify_pool_file=material is None)
+        runtime_document, expected_pool_sha256=pool_sha, verify_pool_file=material is None,
+        require_engine_mechanics=require_engine_mechanics)
     if material is not None:
         segment_gender = _record(segment['gender_policy'])
         from gpu_engine.v2_material_contract import gender_semantics
@@ -240,6 +247,8 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
     declared_source.require_equal(declared_source.runtime_declaration(runtime_document)[0],plan.set_source,context='runtime')
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document,context='runtime'),
         plan.mechanics_revision,context='runtime')
+    if require_engine_mechanics:
+        require_engine_mechanics_revision(plan.mechanics_revision, context='v5_worker.load_inputs')
     uses_gender=any(b.gender_seed is not None for iteration in plan.iterations for b in iteration)
     if uses_gender!=(gender is not None):raise ValueError('explicit gender policy must match declared gender recipe')
     return Inputs(plan,profile,json.dumps(runtime_document,sort_keys=True,allow_nan=False),
@@ -313,6 +322,9 @@ def verify_mechanics_checkout(runtime,contract,*,context='runtime'):
 
 def prepare_runtime(inputs):
     """Original training wrapper; compilation is shared with nontraining capture."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_engine_mechanics_revision
+    refuse_regression_fixture_world(inputs, getattr(inputs, 'plan', None), context='v5_worker.prepare_runtime')
+    require_engine_mechanics_revision(getattr(inputs.plan,'mechanics_revision',None), context='v5_worker.prepare_runtime')
     if getattr(inputs.plan,'self_moves',False):raise ValueError(SELF_MOVES_DEVICE_ONLY)
     if getattr(inputs.plan,'set_posterior_law',None) is not None:raise ValueError(LAW_DEVICE_ONLY)
     if getattr(inputs.plan,'set_source',None) is not None:raise ValueError(SET_SOURCE_DEVICE_ONLY)
@@ -356,6 +368,9 @@ def declared_tables(runtime,vocabulary,*,checkout=None):
 
 def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     """Static device preparation only; no retained-FULL driver or actor load."""
+    from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+        require_engine_mechanics_revision, require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(inputs, getattr(inputs, 'plan', None), material_pool, context='v5_worker.prepare_device_runtime')
     from .category_vocab import CategoryVocabulary
     from .dex import load_showdown_dex_cached
     from .randbat import load_gen3_randbat_source_cached
@@ -364,12 +379,17 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     # V2 self_moves: the plan declares it (absent = off: gate scripts pass a bare pool binding); the catalog, and so the
     # prepared device tables every collector encodes with, follow it.
     runtime=inputs.runtime;v=inputs.vocabulary;show=runtime['showdown']
+    refuse_regression_fixture_world(runtime, v, show, context='v5_worker.prepare_device_runtime')
     from . import set_source as declared_source, mechanics_revision as declared_mechanics
     set_source=getattr(inputs.plan,'set_source',None);mechanics=getattr(inputs.plan,'mechanics_revision',None)
+    require_metadata_engine_mechanics(runtime, context='v5_worker.prepare_device_runtime runtime')
+    require_engine_mechanics_revision(mechanics, context='v5_worker.prepare_device_runtime plan')
+    require_engine_mechanics_revision(show.get('commit'), context='v5_worker.prepare_device_runtime showdown')
     declared_source.require_equal(declared_source.runtime_declaration(runtime)[0],set_source,context='runtime')
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime,context='runtime'),mechanics,context='runtime')
     contract=replace(ActorContract.for_set_source(set_source,mechanics),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
         set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
+    require_contract_engine_mechanics(contract, context='v5_worker.prepare_device_runtime contract')
     if set_source is not None or mechanics is not None:
         # A declared run's mechanics checkout is verified itself (git, Node, a fresh dex) before anything is read from it,
         # and every declared consumer below takes its dex from that one verified object (never the path-keyed cache). A
@@ -407,7 +427,8 @@ def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
         # The pool's teams must be drawn by the declared pin's own generator (its header's set_generator); its engine
         # metadata stays the mechanics checkout's (compiled_tree above).
         declared_source.check_bank_generator(metadata,set_source,context='constructor pool')
-    prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'])
+    prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'],
+        mechanics_revision=contract.mechanics_revision)
     return prepared,pool,None,None
 
 
@@ -419,12 +440,15 @@ def prepare_capture_runtime(bank_reference,*,runtime,expected_runtime_sha256,ena
     the original actor loader and collect_declared_bank. This call compiles
     original source; it does not load models or execute the declared games.
     """
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(bank_reference, runtime, context='v5_worker.prepare_capture_runtime')
     if enable_v5 is not True:raise ValueError('explicit v5 capture enablement required before artifact access')
     runtime_document=_record(dict(path=str(runtime),sha256=expected_runtime_sha256))
     from . import v5_evaluation_capture as capture
     bank=capture.load_bank(bank_reference)
     heldout=capture._artifact(bank.document['heldout_roster']).document()
     _,vocabulary,gender,_=_runtime_metadata(runtime_document,expected_pool_sha256=heldout['pool_sha256'])
+    require_metadata_engine_mechanics(runtime_document, context='v5_worker.prepare_capture_runtime')
     uses_gender=any(b.gender_seed is not None for b in bank.batches)
     if uses_gender!=(gender is not None):raise ValueError('explicit gender policy must match declared gender recipe')
     _source(runtime_document);_memory(runtime_document['memory_policy'],apply=True);_probe(runtime_document)
@@ -434,6 +458,9 @@ def prepare_capture_runtime(bank_reference,*,runtime,expected_runtime_sha256,ena
 
 def _prepare_runtime(runtime,vocabulary,*,expected_pool_sha256):
     """Original checked compilation only. Never load champion weights or teams."""
+    from gpu_engine.mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(runtime, vocabulary, context='v5_worker._prepare_runtime')
+    require_metadata_engine_mechanics(runtime, context='v5_worker._prepare_runtime')
     from .category_vocab import CategoryVocabulary
     from .dex import load_showdown_dex_cached
     from .randbat import load_gen3_randbat_source_cached

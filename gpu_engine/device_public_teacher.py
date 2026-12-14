@@ -81,6 +81,11 @@ def make_executor(engine_tables, observation_tables, *, enable_device_teacher=Fa
     is evaluated. Callers supply already loaded/compiled original actor heads
     separately. BF16 policy/value selection remains those actors' responsibility.
     """
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(engine_tables, observation_tables,
+        context='device_public_teacher.make_executor')
+    require_admitted_tables(engine_tables, observation_tables,
+        context='device_public_teacher.make_executor')
     if enable_device_teacher is not True:
         raise ValueError('explicit direct-device teacher enablement required')
     if type(batch_joint) is not bool:

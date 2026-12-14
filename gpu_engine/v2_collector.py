@@ -770,6 +770,10 @@ class RefillCollector:
             max_requests=4096, chunk_steps=8, shrink_factor=4, min_lanes=128, rows_per_game=DEFAULT_ROWS_PER_GAME,
             emit_frames=False, donate=True, layout_counts=None, telemetry=False, calc_gate=None,
             skip_dead_actors=False, skip_diagnostics=False):
+        from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+        refuse_regression_fixture_world(engine_tables, observation_tables, model_config, labels, roster,
+            context='v2_collector.RefillCollector')
+        require_admitted_tables(engine_tables, observation_tables, context='v2_collector.RefillCollector')
         if skip_diagnostics and not skip_dead_actors:
             raise ValueError('skip diagnostics need skip_dead_actors')
         self.skip_diagnostics = bool(skip_diagnostics)
