@@ -21,8 +21,8 @@ Faults:
   hook, so its caller block never runs. W masks opposing Pressure off for a Sleep-Talk-called record_move, whose own
   charge is already zero, so only the caller's extra disappears. P makes the called-move caller charge a no-op.
 - item_shared: a knocked-off Pokemon keeps a received item at its next switch-in or drag-in (no December strip). The
-  device and wire strip gates return False. The belief ledger's rule rows are replaced by copies whose knocked-off
-  field is False.
+  device and wire strip gates return False. The belief ledger's rule lookup (replay_rules_of) returns a view of the
+  registry record whose knocked_off_item reads 'never_received' (the April value); every other field is the record's.
 - sleep_shared: the skipped-sleep refund at re-entry instead of at departure (the April timing). Each reader's
   revision rule lookup returns False, which restores the April form in both places.
 - prior_shared: a common-mode corruption of a LITERAL law prior, the uniform test prior that replaces K1 on directed
@@ -63,12 +63,12 @@ TARGETS = {
         'P': ('pokezero.belief', 'PublicBattleBeliefEngine._charge_called_pressure_pp'),
     },
     # The December knocked-off strip at every arrival. D and W: the gate each reader's strip is called under (patched to
-    # False, the April form). P: the strip is inline in the switch-in handler, so the seam is the knocked-off field of
-    # the registered rule rows, replaced on copied rows only (the Sleep Talk rule in the same rows is untouched).
+    # False, the April form). P: the strip is inline in the switch-in handler, under the registry record its rule lookup
+    # returns, so the seam is that lookup: its record's knocked_off_item reads the April value, every other field unchanged.
     'item_shared': {
         'D': ('gpu_engine.engine_device_public_hooks', 'knocked_item_lost_on_switch_in'),
         'W': ('gpu_engine.public_items', 'knocked_item_lost_on_switch_in'),
-        'P': ('pokezero.belief', '_SIMULATOR_RULES'),
+        'P': ('pokezero.belief', 'replay_rules_of'),
     },
     # The December refund at departure, in all three readers. The seam is each reader's revision rule lookup, forced
     # False: that restores the April form both ways (no refund at departure, the refund back at re-entry). Replacing
@@ -179,12 +179,29 @@ def _item_shared(found):
     def wire_gate(*args, **kwargs):
         return False
 
-    owner_p, attr_p, rows, _ = found['P']
-    field = 'knocked_off_item_lost_on_switch_in'
-    if not rows or any(field not in getattr(r, '_fields', ()) for r in rows):
-        raise FaultRefused(f'item_shared: pokezero.belief._SIMULATOR_RULES has no {field} field')
-    april = type(rows)(r._replace(**{field: False}) for r in rows)
-    return [(owner_d, attr_d, device_gate), (owner_w, attr_w, wire_gate), (owner_p, attr_p, april)]
+    owner_p, attr_p, lookup, _ = found['P']
+
+    class AprilKnocked:
+        """The registry record with knocked_off_item read as April's 'never_received'; every other field delegated."""
+        __slots__ = ('_record',)
+
+        def __init__(self, record):
+            object.__setattr__(self, '_record', record)
+
+        def __getattr__(self, name):
+            return 'never_received' if name == 'knocked_off_item' else getattr(self._record, name)
+
+        def __setattr__(self, name, value):
+            raise AttributeError('read-only rule record')
+
+    @functools.wraps(lookup)
+    def python_lookup(*args, **kwargs):
+        record = lookup(*args, **kwargs)
+        if not hasattr(record, 'knocked_off_item'):
+            raise FaultRefused('item_shared: the belief ledger rule record has no knocked_off_item field')
+        return AprilKnocked(record)
+
+    return [(owner_d, attr_d, device_gate), (owner_w, attr_w, wire_gate), (owner_p, attr_p, python_lookup)]
 
 
 def corrupt_literal_prior(prior):

@@ -222,8 +222,9 @@ print(json.dumps(dict(armed=armed, changed=changed, same=engine._variant_pins ==
         self.assertEqual(r, dict(armed='refused', changed=False, same=True, conflicts={'k': 1}, nopin='refused'))
 
     def test_faults_without_their_fixed_code_refuse_by_target(self):
-        for name in ('item_shared', 'sleep_shared'):
+        for name, fixed in (('item_shared', _has_item_fix), ('sleep_shared', _has_sleep_fix)):
             with self.subTest(name=name):
+                if fixed():continue   # the fixed code is in this tree: the agreement tests below cover the fault
                 rc, out, err = self.run_py(f'''
 from gpu_engine import a2_faults as f
 try:
@@ -258,6 +259,46 @@ class PressureSharedTests(unittest.TestCase):
         clean_p = dict(self.clean['python']);fault_p = dict(self.fault['python'])
         clean_p.pop('sleeptalk');fault_p.pop('sleeptalk');self.assertEqual(fault_p, clean_p)
         self.assertEqual(self.clean['python'].get('icebeam'), 4)
+
+
+def _has_item_fix():
+    try:
+        from gpu_engine import public_items
+    except Exception:
+        return False
+    return hasattr(public_items, 'knocked_item_lost_on_switch_in')
+
+
+@unittest.skipUnless(importlib.util.find_spec('jax') and _has_item_fix(), 'requires JAX and the knocked-off strip fix')
+class ItemSharedTests(unittest.TestCase):
+    """Under item_shared all three readers keep the received item at re-entry (April); clean, all three strip it."""
+    @classmethod
+    def setUpClass(cls):
+        run = lambda name: subprocess.run([sys.executable, '-B', str(ROOT / 'tests' / 'a2_faults_item_child.py'), name],
+            capture_output=True, text=True, timeout=1500, env=dict(os.environ, JAX_PLATFORMS='cpu',
+            PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / 'src'), str(ROOT / 'tests')])))
+        cls.out = {}
+        for name in ('none', 'item_shared'):
+            p = run(name)
+            if p.returncode:raise AssertionError(f'{name}: {p.stderr[-3000:]}')
+            cls.out[name] = json.loads(p.stdout.strip().splitlines()[-1])
+
+    def test_clean_readers_strip_at_re_entry(self):
+        r = self.out['none']
+        for back in ('switch', 'drag'):
+            with self.subTest(back=back):
+                self.assertEqual(r['W'][back], [True, '', 'choiceband'])
+                self.assertEqual(r['P'][back], [True, '', 'choiceband'])
+                self.assertIs(r['D'][back], True)
+                self.assertEqual(r['W']['bench'], [False, 'choiceband', 'choiceband'])
+
+    def test_fault_keeps_the_item_identically_in_all_three_readers(self):
+        r = self.out['item_shared']
+        for back in ('switch', 'drag'):
+            with self.subTest(back=back):
+                self.assertEqual(r['W'][back], [False, 'choiceband', 'choiceband'])
+                self.assertEqual(r['P'][back], [False, 'choiceband', 'choiceband'])
+                self.assertIs(r['D'][back], False)
 
 
 def _has_sleep_fix():
