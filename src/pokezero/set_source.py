@@ -270,7 +270,7 @@ def law_inputs(name: Any) -> tuple[str, str]:
 
 def name_of_source_hash(source_hash: Any) -> str | None:
     """The declarable pin whose lineage has this source hash, or None (the default, or no lineage)."""
-    for name in LINEAGES:
+    for name in _registry():
         if lineage(name).source_hash == source_hash:
             return name
     return None
@@ -278,7 +278,7 @@ def name_of_source_hash(source_hash: Any) -> str | None:
 
 def name_of_label_vocabulary(label_vocabulary_sha256: Any) -> str | None:
     """The declarable pin whose lineage has this label vocabulary, or None (the default's, or no lineage's)."""
-    for name in LINEAGES:
+    for name in _registry():
         if lineage(name).label_vocabulary_sha256 == label_vocabulary_sha256:
             return name
     return None
