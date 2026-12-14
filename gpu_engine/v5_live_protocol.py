@@ -168,6 +168,7 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source)
     if contract.set_source!=expected_set_source:
         raise ValueError(f"v5 factory: the contract's set source {contract.set_source!r} is not the expected {expected_set_source!r}")
+    contract.require_set_source_fields()   # a contract changed after construction is refused here, at its use
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.
