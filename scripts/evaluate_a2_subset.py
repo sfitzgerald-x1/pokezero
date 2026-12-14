@@ -178,7 +178,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           'd93ac270507833e8ff1c8adc1926a7a5c60125bc11eee12c055540cce21ffc35',
                           '8a3e0dd242ba1093fa26f8ba692aef4bd77a3a74410789eeb917a4bb226b7ea5',
                           '9d48990504b4d10abc53915e99b4ecbfe2e5efc511fc54ae4f2e8774ae0b481c',
-                          '070a9b27fb1ff8d7d5ec01871290e05d0f3cb940e85a52cf5b11283377fe611a')
+                          '070a9b27fb1ff8d7d5ec01871290e05d0f3cb940e85a52cf5b11283377fe611a',
+                          '04f04bc763d3b33a4a529a6fc4f1e9e058f5806d2cb86391e62f48cfc550024b')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -191,7 +192,7 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 registration note (2026-12-14 17:03Z',
                           'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z',
                           'A2 registration note (2026-12-14 19:14Z', 'A2 registration note (2026-12-14 19:30Z',
-                          'A2 registration note (2026-12-14 19:41Z')
+                          'A2 registration note (2026-12-14 19:41Z', 'Runtime registration (2026-12-14 19:48Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -862,7 +863,8 @@ REGISTERED_GUARD_SHA256 = None
 # REGISTERED_REGISTRATION_SHA256, the same value as the consumed check's own constant. No second copy is kept here.
 NODE_VERSION = 'v22.22.2'
 NODE_ARCHES = ('x86-64', 'arm64')
-# Registered by the lead at 19:48Z: registration/A2-CONSUMED-REGISTRATION.371eb125.json (the consumed check's own constant).
+# Registered by the lead at 19:48Z (plan 04f04bc7, note "Runtime registration"): registration/A2-CONSUMED-REGISTRATION.
+# 371eb125.json, the consumed check's own constant. The dex roots and the Node shas are read from that file only.
 REGISTERED_REGISTRATION_SHA256 = '371eb125d5f44cdb2839d31f348b527e9a3865e0f1e0bb434bc6894249034210'
 REGISTRATION_SCHEMA = 'pokezero.a2.consumed_registration.v1'
 # The dex root the Python reader consumed (the lead, 18:28Z): run.json dex_root (the consumption-time record, from P's
