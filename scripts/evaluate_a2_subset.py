@@ -809,8 +809,14 @@ def activation_ledger(runs, roster, manifest_mod, manifest_path, v, out_path=Non
     # The manifest's own post-run check: every planned-witness cell shows an observed first activation.
     observed = getattr(manifest_mod, 'check_observed_coverage', None)
     if observed is not None:
-        try:observed(manifest, coverage)
+        activations = []
+        for cell, at in sorted(first.items()):
+            reader, rest = cell.split('|', 1);token, kind, column = rest.split(':')
+            activations.append(dict(case=at['case'], step=at['step'], reader=reader, token=int(token), kind=kind,
+                                    column=int(column)))
+        try:elsewhere = observed(manifest, activations)
         except ValueError as exc:v.fail('-', 'activation', f'a2_manifest.check_observed_coverage: {exc}')
+        else:v.counts['activation.planned_witness_not_at_own_boundary'] = len(elsewhere or [])
     return first
 
 

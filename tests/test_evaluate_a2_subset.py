@@ -722,7 +722,9 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(rc, 1);self.assertIn('activation', {f['check'] for f in v['failures']})
 
     def test_manifest_observed_coverage_check(self):
-        stub = MANIFEST_STUB + "\ndef check_observed_coverage(manifest, coverage):\n    if 'D|9:numeric:1' not in coverage['first']:raise ValueError('planned cell D|9:numeric:1 not observed')\n"
+        stub = MANIFEST_STUB + ("\ndef check_observed_coverage(manifest, activations):\n"
+                                "    if not any(a['token'] == 9 and a['column'] == 1 for a in activations):"
+                                "raise ValueError('planned cell D|9:numeric:1 not observed')\n    return []\n")
         with tempfile.TemporaryDirectory() as d:
             args = Fixture(d).write();(Path(d) / 'mm.py').write_text(stub)
             out = Path(d) / 'v.json'
