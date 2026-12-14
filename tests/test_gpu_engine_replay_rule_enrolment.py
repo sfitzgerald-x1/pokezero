@@ -114,6 +114,8 @@ def landed_site_problem(pair, row, hand, enrolled, read):
         return 'the site must read the registry or the law, or be a wire fold of a module that does'
     if len(row) != 3 or type(row[2]) is not str or not row[2]:
         return 'a wire fold names nothing: it must name the upstream module whose decision it folds'
+    if row[2].startswith('tests.'):
+        return invariant_site_problem(pair, row, read)
     upstream = row[2]
     if (pair[0], upstream) not in enrolled:
         return f'a wire fold names {upstream}, which is not an enrolled {pair[0]} module'
@@ -127,6 +129,61 @@ def landed_site_problem(pair, row, hand, enrolled, read):
     if findings or constants:
         return f'a wire fold has a rule of its own: {findings[:2] or constants[:2]}'
     return None
+
+
+# The required sites accepted as identical at both revisions. A change to this list is a reviewed change; a row
+# that merely satisfies the form is not enough (the enrolment test compares the table's list with this one).
+EXPECTED_REVISION_INVARIANT_ROWS = (
+    ('hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'),
+    ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'),
+)
+INVARIANCE_ASSERTION = 'assert_identical_at_both_revisions'
+
+
+def _test_function_source(test_id):
+    """The source of a named test (module.Class.method or module.function), or None."""
+    parts = test_id.split('.')
+    path = ROOT / 'tests' / (parts[1] + '.py')
+    if not path.is_file():
+        return None
+    tree = ast.parse(path.read_text())
+    scope = tree.body
+    node = None
+    for name in parts[2:]:
+        node = next((n for n in scope if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name == name), None)
+        if node is None:
+            return None
+        scope = node.body
+    return node
+
+
+def invariant_site_problem(pair, row, read, registered=None):
+    """Why a revision-invariant required site is not acceptable, or None. The row is
+    ('wire fold, no rule of its own', reason, witness test id): the pair is one of the registered rows; the named
+    test exists and calls the invariance assertion (the same inputs at both simulator checkouts give identical
+    outputs); and the module has no revision branch, no rule comparison and no rule value constant."""
+    registered = _revision_invariant_rows() if registered is None else registered
+    if pair not in registered:
+        return 'is not a registered revision-invariant row (a reviewed change to REVISION_INVARIANT_ROWS)'
+    test = row[2]
+    node = _test_function_source(test) if _test_exists(test) else None
+    if node is None:
+        return f'names the witness test {test}, which does not exist'
+    calls = {n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, 'attr', None)
+             for n in ast.walk(node) if isinstance(n, ast.Call)}
+    if INVARIANCE_ASSERTION not in calls:
+        return f'names {test}, which does not assert identical outputs at both revisions ({INVARIANCE_ASSERTION})'
+    text = read(pair[1])
+    findings = rs.guard(text) if pair[1].endswith('.py') else []
+    constants = rs.rule_constants(text) if pair[1].endswith('.py') else []
+    if findings or constants:
+        return f'a revision-invariant site has a rule of its own: {findings[:2] or constants[:2]}'
+    return None
+
+
+def _revision_invariant_rows():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'REVISION_INVARIANT_ROWS', ()))
 
 
 def _test_exists(test_id):
@@ -269,6 +326,61 @@ def fold(line, rules):
         raise ValueError('wrong world')
     return 0
 '''
+
+
+class RevisionInvariantSiteTests(unittest.TestCase):
+    """The revision-invariant form: exactly the registered rows, a witness that asserts the invariance, no rule."""
+    PAIR = EXPECTED_REVISION_INVARIANT_ROWS[0]
+    WITNESS = 'tests.test_gpu_engine_replay_rule_enrolment.RevisionInvariantSiteTests._witness_example'
+    CLEAN = 'def bind(state, source):\n    return state if source is None else state\n'
+
+    def _witness_example(self):
+        from tests.replay_rule_invariance import assert_identical_at_both_revisions
+        assert_identical_at_both_revisions(self, lambda revision, root: 1, roots={r: None for r in rr.DESCRIBED_REVISIONS})
+
+    def _silent_example(self):
+        self.assertTrue(True)
+
+    def _problem(self, row, text=None, registered=EXPECTED_REVISION_INVARIANT_ROWS):
+        return invariant_site_problem(self.PAIR, row, lambda path: self.CLEAN if text is None else text,
+                                      registered=registered)
+
+    def test_the_registered_rows_are_exactly_the_reviewed_two(self):
+        self.assertEqual(_revision_invariant_rows(), EXPECTED_REVISION_INVARIANT_ROWS)
+
+    def test_a_registered_site_with_an_invariance_witness_is_accepted(self):
+        self.assertIsNone(self._problem((WIRE, 'binds identically at both revisions', self.WITNESS)))
+
+    def test_a_row_outside_the_registered_list_is_refused(self):
+        self.assertIn('not a registered', self._problem((WIRE, 'binds identically at both revisions', self.WITNESS),
+                                                        registered=()))
+
+    def test_a_row_naming_nothing_is_refused(self):
+        hand = {self.PAIR: (WIRE, 'binds identically at both revisions')}
+        problem = landed_site_problem(self.PAIR, hand[self.PAIR], hand, {self.PAIR}, lambda path: self.CLEAN)
+        self.assertIn('names nothing', problem)
+
+    def test_a_row_naming_a_missing_test_is_refused(self):
+        missing = 'tests.test_gpu_engine_replay_rule_enrolment.RevisionInvariantSiteTests.no_such_test'
+        self.assertIn('does not exist', self._problem((WIRE, 'binds identically at both revisions', missing)))
+
+    def test_a_witness_that_does_not_assert_the_invariance_is_refused(self):
+        silent = 'tests.test_gpu_engine_replay_rule_enrolment.RevisionInvariantSiteTests._silent_example'
+        self.assertIn('does not assert', self._problem((WIRE, 'binds identically at both revisions', silent)))
+
+    def test_a_revision_branch_or_a_rule_constant_is_refused(self):
+        row = (WIRE, 'binds identically at both revisions', self.WITNESS)
+        branch = "def bind(state, revision):\n    return 1 if revision == '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7' else 0\n"
+        self.assertIn('rule of its own', self._problem(row, text=branch))
+        self.assertIn('rule of its own', self._problem(row, text="CLEANUP = 'next_update'\n"))
+
+    def test_the_invariance_assertion_compares_outputs(self):
+        from tests.replay_rule_invariance import assert_identical_at_both_revisions
+        roots = {r: None for r in rr.DESCRIBED_REVISIONS}
+        with self.assertRaises(AssertionError):
+            assert_identical_at_both_revisions(self, lambda revision, root: revision, roots=roots)
+        with self.assertRaises(AssertionError):
+            assert_identical_at_both_revisions(self, lambda revision, root: 1, roots={rr.DESCRIBED_REVISIONS[0]: None})
 
 
 class LandedSiteTests(unittest.TestCase):

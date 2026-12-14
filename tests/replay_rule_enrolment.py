@@ -843,6 +843,13 @@ HAND = {
     ('white_herb_entry_drop', 'src/pokezero/v5_calc_reference.py'): ('unrelated match', "ko_case (line 70) models White Herb on a repeated move's drops; not the entry drop"),
 }
 
+# Required sites accepted as identical at both simulator revisions: exactly these, a reviewed list. Each row names
+# a witness test that asserts identical outputs at both checkouts (tests/replay_rule_invariance.py).
+REVISION_INVARIANT_ROWS = (
+    ('hazard_ko_source_cleanup', 'gpu_engine/engine_device_public_hooks.py'),
+    ('hazard_ko_source_cleanup', 'gpu_engine/phase_d_protocol_world.py'),
+)
+
 # Test modules that state each revision's expected values by name; the structural guard admits their revision branches.
 TEST_ORACLES = ()
 
