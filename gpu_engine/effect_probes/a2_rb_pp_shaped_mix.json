@@ -1,0 +1,489 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_pp_shaped_mix",
+ "note": "Random-battle-legal recording-shaped turns. Choice Band Aerodactyl Earthquakes the Pressure Zapdos twice (each paying two) and is knocked out by its Thunderbolt after the second; Breloom (male), infatuated by Cute Charm Clefable (female), cannot move for love and is knocked out by its Fire Blast; Raichu's Thunderbolt does not affect Quagsire, whose Earthquake knocks it out; Noctowl's Whirlwind fails on Suction Cups Cradily and Noctowl faints to Misdreavus's Perish Song the same turn. Every gender is set. Every member is one concrete variant of the December gen-3 random battle source.",
+ "teams": [
+  [
+   {
+    "species": "Aerodactyl",
+    "level": 73,
+    "ability": "Rock Head",
+    "item": "Choice Band",
+    "moves": [
+     "doubleedge",
+     "earthquake",
+     "hiddenpowerflying",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 30,
+     "atk": 30,
+     "def": 30,
+     "spa": 30,
+     "spd": 30,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Breloom",
+    "level": 84,
+    "ability": "Effect Spore",
+    "item": "Leftovers",
+    "moves": [
+     "machpunch",
+     "skyuppercut",
+     "spore",
+     "substitute"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Raichu",
+    "level": 83,
+    "ability": "Static",
+    "item": "Leftovers",
+    "moves": [
+     "hiddenpowerice",
+     "surf",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 2,
+     "def": 30,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Noctowl",
+    "level": 94,
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "moves": [
+     "hypnosis",
+     "return",
+     "toxic",
+     "whirlwind"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "protect",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   }
+  ],
+  [
+   {
+    "species": "Zapdos",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "hiddenpowerice",
+     "protect",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 2,
+     "def": 30,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   },
+   {
+    "species": "Clefable",
+    "level": 85,
+    "ability": "Cute Charm",
+    "item": "Leftovers",
+    "moves": [
+     "fireblast",
+     "return",
+     "shadowball",
+     "softboiled"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "F"
+   },
+   {
+    "species": "Quagsire",
+    "level": 84,
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "icebeam",
+     "protect",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Misdreavus",
+    "level": 85,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "meanlook",
+     "perishsong",
+     "protect",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "F"
+   },
+   {
+    "species": "Cradily",
+    "level": 85,
+    "ability": "Suction Cups",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "recover",
+     "rockslide",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "N"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 3"
+  ],
+  [
+   "move 2",
+   "move 3"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 3",
+   ""
+  ],
+  [
+   "move 4",
+   "switch 3"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "switch 4",
+   ""
+  ],
+  [
+   "move 3",
+   "switch 4"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "switch 5"
+  ],
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "switch 5",
+   ""
+  ]
+ ],
+ "axes": [],
+ "tape_steps": {
+  "4": {
+   "phazing.1": 59
+  },
+  "5": {
+   "effect.0.4": 0
+  }
+ },
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "aerodactyl-1-variant-1",
+   "breloom-1-variant-13",
+   "raichu-1-variant-5",
+   "noctowl-1-variant-4",
+   "swampert-1-variant-2",
+   "skarmory-1-variant-1"
+  ],
+  [
+   "zapdos-1-variant-1",
+   "clefable-1-variant-1",
+   "quagsire-1-variant-1",
+   "misdreavus-2-variant-8",
+   "cradily-1-variant-3",
+   "metagross-2-variant-4"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "pressure",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "earthquake"
+  },
+  {
+   "branch": "FAILED_BEFORE_PAYMENT/ATTRACT",
+   "context": "attract",
+   "firing_step": 6,
+   "side": 0,
+   "physical": 1,
+   "move": "machpunch"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 9,
+   "side": 0,
+   "physical": 2,
+   "move": "thunderbolt"
+  },
+  {
+   "branch": "PAID_BUT_FAILED/SUCTIONCUPS",
+   "context": "suctioncups",
+   "firing_step": 15,
+   "side": 0,
+   "physical": 3,
+   "move": "whirlwind"
+  }
+ ]
+}
