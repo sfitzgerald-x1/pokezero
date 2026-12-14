@@ -25,10 +25,10 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # effect block, residual_order.py in SOURCE_PINS and the domain lists) and 53dc3add (ordinary_law's effect bank).
   # Certify the integrated gate bodies and pin inventories at the merge commit.
   # The pin move's PR 2 (lane N17) changes chance_consumers.py's and phase_d_chance.py's entry-tie declarations
-  # (entry_ties.0 active on a non-resuming double voluntary switch; the drag and draws.1.10 reasons) at 698a321d.
-  certified={'chance_consumers.py':'698a321d0d098c22c2ceb99791c5e55d348318c3',
+  # (entry_ties.0 active on a non-resuming double voluntary switch; the drag and draws.1.10 reasons) at 8492d1fd.
+  certified={'chance_consumers.py':'8492d1fdf1a1f9aae86230a5af0f557246e6f3de',
              'chance_consumers_pins.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'phase_d_chance.py':'698a321d0d098c22c2ceb99791c5e55d348318c3',
+             'phase_d_chance.py':'8492d1fdf1a1f9aae86230a5af0f557246e6f3de',
              'conditional_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
              'engine_source_frame_witness.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
              'ordinary_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2'}
