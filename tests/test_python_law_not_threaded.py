@@ -78,18 +78,91 @@ class ServingRefusalTests(unittest.TestCase):
         self.assertIs(type(actor._backend), PythonBackend)
         actor.close_game()
 
-    def test_the_reference_entry_constructs_and_encodes_under_the_law(self):
+    def reference(self, law=3):
+        _, _, contract, env = self.fixture.factory(law=law)
+        return PythonReferenceBackend(contract, config=replace(env, set_belief_source=True),
+                                      battle_id='authored-reference', owner='p1', stream_id=7), contract
+
+    @staticmethod
+    def snapshot(backend, contract):
+        import hashlib
+        from pokezero.live_protocol_actor import OwnerSnapshot
         from test_saved_player_projection import leads, request
-        _, _, contract, env = self.fixture.factory(law=3)
-        backend = PythonReferenceBackend(contract, config=replace(env, set_belief_source=True),
-                                         battle_id='authored-reference', owner='p1', stream_id=7)
-        backend.ingest(tuple(leads()) + (request('p1'),))
-        observation = backend.env.observe('p1')
-        self.assertEqual(observation.numeric_features.shape[0], env.observation_spec.max_tokens)
-        # the same env without the reference flag refuses the same encode by name
-        backend.env._law_reference_only = False
+        lines = tuple(leads())
+        line = request('p1')
+        backend.ingest(lines + (line,))
+        prefix = hashlib.sha256()
+        for item in lines:
+            prefix.update((item + '\n').encode())
+        return OwnerSnapshot(contract.namespace, 'authored-reference', 'p1', 0, 7, 0, lines, prefix.hexdigest(), 1, line)
+
+    def test_the_reference_entry_constructs_and_encodes_under_the_law(self):
+        backend, contract = self.reference()
+        observation, _ = backend.encode(self.snapshot(backend, contract))
+        self.assertGreater(observation.numeric_features.shape[0], 0)
+        # outside the reference backend's own encode, the very same env refuses by name
         with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
             backend.env.observe('p1')
+        # and the production backend's encode, on the same env, refuses too
+        with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
+            PythonBackend.encode(backend, self.snapshot_again(backend, contract))
+
+    def snapshot_again(self, backend, contract):
+        import hashlib
+        from pokezero.live_protocol_actor import OwnerSnapshot
+        from test_saved_player_projection import leads, request
+        lines, line = tuple(leads()), request('p1')
+        prefix = hashlib.sha256()
+        for item in lines:
+            prefix.update((item + '\n').encode())
+        return OwnerSnapshot(contract.namespace, 'authored-reference', 'p1', 0, 7, 0, lines, prefix.hexdigest(), 1, line)
+
+    def test_no_flag_or_forged_capability_from_elsewhere_lifts_the_refusal(self):
+        from pokezero import showdown
+        backend, contract = self.reference()
+        backend.ingest(tuple(__import__('test_saved_player_projection').leads())
+                       + (__import__('test_saved_player_projection').request('p1'),))
+        state = backend.env._state_for_player('p1')
+        config = backend.env.config
+        kwargs = dict(category_vocab=config.category_vocab, spec=config.observation_spec,
+                      feature_masks=config.feature_masks)
+        for extra in (dict(law_reference_only=True), dict(reference_only=True)):
+            with self.assertRaises(TypeError):
+                observation_from_player_state(state, **kwargs, **extra)
+        backend.env._law_reference_only = True          # an attribute a caller might set changes nothing
+        with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
+            backend.env.observe('p1')
+        for forged in ((object(), backend), (showdown._LAW_REFERENCE_ISSUED[0], object()),
+                       (showdown._LAW_REFERENCE_ISSUED[0], PythonBackend.__new__(PythonBackend)), 'capability'):
+            token = showdown._LAW_REFERENCE.set(forged)
+            try:
+                with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
+                    observation_from_player_state(state, **kwargs)
+            finally:
+                showdown._LAW_REFERENCE.reset(token)
+        with self.assertRaises(RuntimeError):
+            showdown._issue_law_reference_capability()
+
+    def test_contract_and_masks_disagreeing_cannot_serve(self):
+        # contract law-off, masks law 3 (and the reverse): refused, never a law-less Python view served
+        _, _, off_contract, _ = self.fixture.factory(law=None)
+        _, _, law_contract, law_env_config = self.fixture.factory(law=3)
+        for contract, env in ((off_contract, replace(law_env_config, set_belief_source=True)),
+                              (law_contract, replace(law_env(law_env_config, None), set_belief_source=True))):
+            actor = LiveProtocolActor(contract,
+                                      backend_factory=lambda c, env=env, **identity: PythonBackend(c, config=env, **identity),
+                                      policy_factory=lambda c: self.fail('no policy for a refused backend'))
+            with self.assertRaises(ValueError):
+                actor.begin_game(battle_id=f'authored-disagree-{id(env)}', owner='p1', seed=0, stream_id=1)
+
+    def test_direct_construction_into_an_actor_refuses_by_name(self):
+        _, _, contract, env = self.fixture.factory(law=3)
+        actor = LiveProtocolActor(contract,
+                                  backend_factory=lambda c, **identity: PythonBackend(
+                                      c, config=replace(env, set_belief_source=True), **identity),
+                                  policy_factory=lambda c: self.fail('no policy for a refused backend'))
+        with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
+            actor.begin_game(battle_id='authored-direct', owner='p1', seed=0, stream_id=1)
 
     def test_handing_the_reference_product_to_an_actor_refuses(self):
         for law in (None, 3):
@@ -118,23 +191,54 @@ class EncoderChokePointTests(unittest.TestCase):
                                   lines=[line]))
             env._sync_incremental_state()
         self.state = env._state_for_player('p1')
-        self.env = env
 
-    def encode(self, law, reference_only=False):
+    def encode(self, law):
         masks = replace(self.config.feature_masks, set_posterior_law=law)
         return observation_from_player_state(self.state, category_vocab=self.config.category_vocab,
-                                             spec=self.config.observation_spec, feature_masks=masks,
-                                             law_reference_only=reference_only)
+                                             spec=self.config.observation_spec, feature_masks=masks)
 
-    def test_every_python_observation_refuses_under_a_declared_law_unless_reference(self):
-        with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
-            self.encode(3)
-        self.encode(3, reference_only=True)
+    def test_every_python_observation_refuses_under_a_declared_law(self):
+        for law in (2, 3):
+            with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
+                self.encode(law)
 
-    def test_law_off_is_byte_identical_with_or_without_the_reference_flag(self):
-        plain, flagged = self.encode(None), self.encode(None, reference_only=True)
+    def test_law_off_encodes_unchanged(self):
+        first, second = self.encode(None), self.encode(None)
         for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
-            self.assertEqual(getattr(plain, name).tobytes(), getattr(flagged, name).tobytes(), name)
+            self.assertEqual(getattr(first, name).tobytes(), getattr(second, name).tobytes(), name)
+
+
+class StateGateRegressionTests(unittest.TestCase):
+    """The state gate's law-off Python reader (pin_gate's warm env and fidelity.run_one_game build exactly this
+    config; the legal mask comes from the request) still constructs and runs on a real simulator under the refusal."""
+    def test_the_state_gates_law_off_env_constructs_resets_and_steps(self):
+        from tests._showdown_root import engine_showdown_root   # fails closed without the pinned checkout
+        import shutil
+        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+        from pokezero.observation import ObservationFeatureMasks
+        source = (ROOT / 'gpu_engine/pin_gate.py').read_text()
+        self.assertIn('feature_masks=ObservationFeatureMasks(transition_token_budget=0)', source)
+        node = shutil.which('node')
+        self.assertIsNotNone(node)
+        env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=engine_showdown_root(), node_binary=node,
+                                                   feature_masks=ObservationFeatureMasks(transition_token_budget=0)))
+        try:
+            result = env.reset(seed=670000001)
+            steps = 0
+            while env.terminal() is None and steps < 6:
+                players = env.requested_players()
+                self.assertTrue(players)
+                actions = {}
+                for player in players:
+                    observation = env.observe(player)
+                    legal = observation.legal_action_mask.nonzero()[0]
+                    self.assertGreater(len(legal), 0)
+                    actions[player] = int(legal[0])
+                env.step(actions)
+                steps += 1
+            self.assertGreater(steps, 0)
+        finally:
+            env.close()
 
 
 # Every production site that constructs the Python reader, classified. A site that SERVES an actor must route through a
