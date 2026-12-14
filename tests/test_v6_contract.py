@@ -1375,6 +1375,7 @@ SCANNED_CONSUMERS = {
     ('gpu_engine/v5_model.py', 'export'): ('test_loaders_own_schema_checks',),
     ('gpu_engine/v5_model.py', 'forward'): ('test_actor_forward',),
     ('gpu_engine/v5_observation.py', 'compile_adapter'): ('test_device_adapter',),
+    ('gpu_engine/table_gate_fixture.py', 'calc_config_sha256'): ('test_regression_fixture_calculator_digest',),
 }
 # Boundary points the scan cannot see, each with its direct tests. ``guard`` names the guard line inside the function to
 # rewrite. A point without one is a boundary refusal whose check is delegated (to a scanned guard it calls, or to an
@@ -1727,6 +1728,13 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                 self.assertRefuses(ValueError, 'explicit v5 batch and exact category/label namespaces required',
                                    require_v5_bindings, columns(**stamp), config())
         self.assertRefuses(AttributeError, NO_DECLARATION_ATTRIBUTE, require_v5_bindings, columns(), catalogue())
+
+    def test_regression_fixture_calculator_digest(self):
+        from gpu_engine import table_gate_fixture as fixture_module
+        self.assertEqual(len(fixture_module.calc_config_sha256(config(**SMALL))), 64)   # control
+        for slot in (catalogue(), v6_observation()):
+            self.assertRefuses(ValueError, 'calc_config_sha256: expected exact V5ModelConfig',
+                               fixture_module.calc_config_sha256, slot)
 
     def test_model_builder(self):
         from pokezero.v5_model import build_v5_model
