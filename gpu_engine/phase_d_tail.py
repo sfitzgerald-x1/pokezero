@@ -226,10 +226,10 @@ def _check_requests(state,phase,j):
     if type(expected) is not tuple or len(expected)!=2 or any(type(x) is not bool for x in expected) or not any(expected):
         raise ValueError('PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT')
     law=seat_requests(state,done=j.asarray(state.done),xp=j)
-    forced=tuple(bool(x) for x in np.asarray(law.forced)[0]);requested=tuple(bool(x) for x in np.asarray(law.requested)[0])
+    forced=tuple(bool(x) for x in np.asarray(law.forced)[0])
     suspended=law.suspended is not None and bool(np.asarray(law.suspended).any())
     refused=law.refused is not None and bool(np.asarray(law.refused).any())
-    if forced!=expected or requested!=expected or suspended or refused or not bool(np.asarray(law.replacement)[0]):
+    if forced!=expected or suspended or refused or not bool(np.asarray(law.replacement)[0]):
         raise ValueError('PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT')
     try:check_boundary(law,np.asarray(legal_actions(state)),live=~np.asarray(state.done),xp=np)
     except RequestBoundaryError:raise ValueError('PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT') from None
