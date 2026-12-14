@@ -22,7 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
 from pokezero import v5_phasec as phase, v5_run as run
 from pokezero.live_protocol_actor import ActorContract
-from test_v5_worker import WorkerTests, record, refuses
+import test_v5_worker as worker_tests   # a module import, so unittest does not collect WorkerTests here too
+from test_v5_worker import record, refuses
 
 
 def sha(path):
@@ -37,7 +38,7 @@ class ScratchInitializerTests(unittest.TestCase):
         cls.tool = tool
         cls.directory = tempfile.TemporaryDirectory()
         root = Path(cls.directory.name)
-        cls.recipe, cls.contract, cls.declaration, cls.runtime, _ = WorkerTests.fixture(None, root)
+        cls.recipe, cls.contract, cls.declaration, cls.runtime, _ = worker_tests.WorkerTests.fixture(None, root)
         cls.results = [cls.build(root / name, seed=2_000_000_000) for name in ('first', 'second')]
 
     @classmethod
