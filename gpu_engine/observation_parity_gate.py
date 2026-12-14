@@ -596,7 +596,18 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                                        census['species_variants'])
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size, category_vocabulary_sha256=category_binding(vocabulary),
                                  label_vocabulary=labels_vocab)
-    engine = transition.tables_from_metadata(metadata)
+    admitted = None
+    if declared_set_tables is not None:
+        # The production builder of operational tables (mechanics_guard.compile_admitted_tables, as
+        # v5_device_backend.prepare calls it): it verifies the December mechanics and the declared belief source,
+        # compiles both tables itself and admits the pair, which RefillCollector requires.
+        from .mechanics_guard import compile_admitted_tables
+        admitted = compile_admitted_tables(metadata, catalog, source=source, declared=recipe['mechanics_revision'],
+                                           context='observation_parity_gate.prepare_readers')
+        engine = admitted[0]
+        constructors['tables'] = _where(compile_admitted_tables)
+    else:
+        engine = transition.tables_from_metadata(metadata)
     law_prior = law_sha = None
     if source is not real:
         from . import device_set_posterior, engine_device_belief
@@ -605,7 +616,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
             law_prior, law_sha = a2_witness_law_prior(source)
             # The SAME object for D (the belief tables' law lanes) and W (the host fold and the v5 tail).
             engine_device_belief.register_law_prior(catalog.source.source_hash, law_prior)
-    tables = encoder.compile_tables(metadata, catalog=catalog)
+    tables = admitted[1] if admitted is not None else encoder.compile_tables(metadata, catalog=catalog)
     adapter = v5_observation.compile_adapter(catalog, model_config=model_config, law_prior=law_prior)
     labels = rollout.compile_labels(metadata, labels_vocab)
     source_sha = hashlib.sha256(json.dumps(dict(public_source_sha256=source.metadata.source_hash,
