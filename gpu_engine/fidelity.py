@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -178,6 +179,18 @@ def native_view(snapshot,original,vocab):
     return battle,parties,active
 
 
+def _attract_source(battle,original,side,relation):
+    """The attract condition's effectState.source as the opposing side's original party index (-1 without one)."""
+    if not relation:return -1
+    reference=relation.get('source') if isinstance(relation,dict) else None
+    match=re.fullmatch(r'\[Pokemon:p([12])([a-f])\]',reference) if isinstance(reference,str) else None
+    if match is None:return 'UNRESOLVED'
+    owner=int(match[1])-1;current=ord(match[2])-ord('a')
+    if owner!=1-side:return 'SAME_SIDE'
+    rows=battle['sides'][owner]['pokemon']
+    return original[owner].index(toid(rows[current]['set']['species']))
+
+
 def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
     battle,parties,active=native_view(snapshot,original,vocab)
     differences=[]
@@ -195,6 +208,12 @@ def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
             if int(state.gender[0,side,slot])>=0:
                 check(prefix+'gender',{'':0,'N':0,'M':1,'F':2}[mon.get('gender','')],int(state.gender[0,side,slot]))
             check(prefix+'attract','attract' in mon.get('volatiles',{}),bool(int(state.volatile[0,side,slot])&128))
+            if hasattr(state,'attract_source'):
+                # The relation's recorded source, mapped from the simulator's own reference ([Pokemon:pNx], x its
+                # current position) to the opposing original party index; -1 without the relation.
+                relation=mon.get('volatiles',{}).get('attract')
+                check(prefix+'attract_source',_attract_source(battle,original,side,relation),
+                    int(state.attract_source[0,side,slot]))
             # Showdown serializes a KO as status="fnt"; the tensor keeps
             # major status separate from HP/faint. Compare major status only
             # while either representation is alive, retaining independent KO

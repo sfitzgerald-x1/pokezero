@@ -93,6 +93,7 @@ FIELD_POLICY = {
     "transform_hidden_power": "saved original Hidden Power type and power for the revert; refuses with the flag",
     "queued_switch_target": "suspended Gen 3 instaswitch party slot (-1 none) awaiting a Spikes-KO replacement; refuses while active",
     "queued_run_switch": "installed Gen 3 entrant whose runSwitch awaits a Spikes-KO replacement; refuses while active",
+    "attract_source": "infatuation source party index (-1 none); maps to the native volatile only while it is the opposing active, else refuses",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -159,6 +160,7 @@ NATIVE_PATHS = {
                     "transform_hidden_power")},
     "queued_switch_target": ("UNRESOLVED: Gen 3 suspended instaswitch target in BattleQueue (refused unless -1)",),
     "queued_run_switch": ("UNRESOLVED: Gen 3 suspended runSwitch in BattleQueue (refused unless False)",),
+    "attract_source": ("side[].volatile_statuses.ATTRACT: the native source is the opposing active (refused otherwise)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -181,7 +183,7 @@ SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hi
     "happiness", "gender", "hp", "max_hp", "status", "status_counter", "sleep_skipped", "rest_origin", "choice_move", "last_move",
     "encore_move", "encore_counter", "charge_move", "charge_counter", "item", "ability", "base_ability", "volatile",
     "confusion_counter", "protect_counter", "substitute_hp", "trap_source", "truant_loaf", "item_knocked",
-    "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source")}
+    "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source", "attract_source")}
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
@@ -366,7 +368,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             return None, gaps, (), False, False
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
-        "queued_switch_target", "queued_run_switch",
+        "queued_switch_target", "queued_run_switch", "attract_source",
         *TRANSFORM_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
@@ -412,6 +414,16 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         add("entry_pending", "UNRESOLVED_ENTRY", "Initial entry events must be resolved by the bound caller, never silently by this mapper")
     if any(x != -1 for x in data.get("queued_switch_target", (-1, -1))) or any(data.get("queued_run_switch", (False, False))):
         add("queued_switch_target", "SWITCH_QUEUE_UNREPRESENTED", "A suspended Gen 3 Spikes-KO switch/runSwitch queue has no native representation")
+    if "attract_source" in data:
+        for side in range(2):
+            for p in range(6):
+                held = bool(int(data["volatile"][side][p]) & 128); source = data["attract_source"][side][p]
+                # valid: no relation and -1; a relation and its source 0..5; a legacy relation with -1 (the opposing active)
+                if type(source) is not int or not -1 <= source < 6 or (not held and source != -1):
+                    add(f"side[{side}].attract_source", "INVALID_ATTRACT_SOURCE", "Expected -1 or an opposing party index set with ATTRACT")
+                elif held and source >= 0 and (p != data["active"][side] or source != data["active"][1 - side]):
+                    add(f"side[{side}].attract_source", "ATTRACT_SOURCE_UNREPRESENTED",
+                        "The native infatuation's source is the opposing active; a departed source awaiting its Update has no native representation")
     inventory = {_move(metadata, data, side, p, move) for side in range(2) for p in range(6)
                  for move in data["moves"][side][p]}
     use_last = bool(inventory & CONDITIONAL_LAST)

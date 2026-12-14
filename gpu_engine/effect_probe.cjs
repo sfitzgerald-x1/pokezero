@@ -133,6 +133,9 @@ function snapshot(battle) {
           mustrecharge:v.mustrecharge ? v.mustrecharge.duration : null,
           destinybond:!!v.destinybond,
           attract:!!v.attract,
+          // the relation's recorded source (effectState.source) as its side's original party index, compared with the
+          // engine's attract_source: two engines must not agree on the bit while disagreeing on when it ends
+          attract_source:v.attract && v.attract.source ? originalIndex(v.attract.source) : null,
           substitute:v.substitute ? v.substitute.hp : null,
           // move_proof's comparison contract: Protect/Detect/Endure's stall counter and the linked trap volatiles
           stall:v.stall ? (v.stall.counter ?? null) : null, stall_duration:v.stall ? (v.stall.duration ?? null) : null,

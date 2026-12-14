@@ -244,6 +244,18 @@ def compare_lane(view, snapshot, vocab, *, mask, destiny_bond=None, transform=Fa
         check(p + 'destiny_bond', v['destinybond'],
               bool(int(view['volatile'][side, active]) & destiny_bond) if destiny_bond is not None else False)
         check(p + 'attract', v.get('attract', False), bool(int(view['volatile'][side, active]) & 128))
+        if 'attract_source' in view:
+            # The recorded source, mapped independently from the simulator's identity (its original party index).
+            source = v.get('attract_source')
+            check(p + 'attract_source', -1 if source is None else source, int(view['attract_source'][side, active]))
+    if 'attract_source' in view:
+        # The engine's own source-bit relation, independent of any digest: a recorded source exactly where ATTRACT is
+        # set (a legacy relation may still read -1), and never a source without the bit.
+        for side in range(2):
+            for slot in range(6):
+                held = bool(int(view['volatile'][side, slot]) & 128); source = int(view['attract_source'][side, slot])
+                if not -1 <= source < 6 or (not held and source != -1):
+                    check(f'{side}:{slot}:attract_source_relation', 'consistent', f'bit={held} source={source}')
     for side in range(2):
         check(f'{side}:mask', snapshot['sides'][side]['mask'], [bool(x) for x in mask[side]])
     done = bool(view['done'])
