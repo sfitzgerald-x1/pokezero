@@ -956,10 +956,31 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
 
         # Row 6: Extracted (engine_tables, observation_tables) pair from RegressionPrepared supplied
         # to EVERY external raw-table collector/search/eval/teacher/benchmark entry -> EngineMechanicsMismatch
+        import numpy as np
+        cfg = F.build_regression_calc_config(self.world_24)
+        bindings = v5_device_rollout.Bindings(
+            cfg.category_vocabulary_sha256,
+            cfg.label_vocabulary,
+            'c' * 64,
+            ('d' * 64, 'e' * 64),
+            (True, True),
+            'f' * 64,
+        )
+        roster = v2_collector.Roster(
+            None,
+            bindings,
+            ('d' * 64,),
+            ((0, 0),),
+            np.zeros((1,), np.int32),
+            np.zeros((1,), np.int32),
+            np.zeros((1,), np.int64),
+            np.zeros((1, 2), np.int32),
+            np.ones((1, 2), bool),
+        )
         for label, call in (
             ('require_admitted_tables', lambda: mg.require_admitted_tables(reg_engine, reg_obs, context='neg:row6')),
-            ('RefillCollector', lambda: v2_collector.RefillCollector(reg_engine, reg_obs, None, None, None, lanes=1)),
-            ('make_collector', lambda: v5_device_rollout.make_collector(reg_engine, reg_obs, None, None, None, sampling_seed=1)),
+            ('RefillCollector', lambda: v2_collector.RefillCollector(reg_engine, reg_obs, cfg, None, roster, lanes=1)),
+            ('make_collector', lambda: v5_device_rollout.make_collector(reg_engine, reg_obs, cfg, None, bindings, sampling_seed=1)),
             ('make_batch', lambda: v2_engine_evaluation_device.make_batch(reg_engine, reg_obs, None, None, max_requests=16)),
             ('make_executor', lambda: device_public_teacher.make_executor(reg_engine, reg_obs)),
             ('make_step', lambda: v2_search_head_to_head.make_step(reg_engine, reg_obs, None, sampling_seed=1, max_requests=16)),
