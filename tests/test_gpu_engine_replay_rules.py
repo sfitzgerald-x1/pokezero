@@ -147,6 +147,13 @@ class RecordTests(unittest.TestCase):
                 rr.described_rules(bad)
 
 
+def _landed_parts():
+    """The stack parts this tree declares landed (tests/replay_rule_enrolment.LANDED_PARTS; the enrolment test checks
+    the declaration against the tree's own signals)."""
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'LANDED_PARTS', ()))
+
+
 def _successor_contract():
     """A world contract on the successor revision, built the way this tree builds one. A tree that can declare
     mechanics declares it, with the set source that goes with those mechanics; a tree that cannot (no
@@ -316,9 +323,14 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             rr.engine_rules(SUCCESSOR)
 
-    def test_the_engine_on_this_tree_is_the_champion_revision(self):
-        # The engine's mechanics change with the engine; this tree does not change them.
-        self.assertEqual(rr.ENGINE_REVISION, CHAMPION)
+    def test_the_engine_revision_follows_the_landed_parts(self):
+        # The engine's mechanics move with the engine pin (part 1). Before it lands they are the champion's.
+        if 'part 1' in _landed_parts():
+            self.assertEqual(rr.ENGINE_REVISION, SUCCESSOR)
+            from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+            self.assertEqual(ENGINE_MECHANICS_REVISION, rr.ENGINE_REVISION)
+        else:
+            self.assertEqual(rr.ENGINE_REVISION, CHAMPION)
         from gpu_engine import engine_request_source
         self.assertEqual(engine_request_source.SHOWDOWN, rr.ENGINE_REVISION)
 
@@ -336,12 +348,27 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(ReplayRuleError):
             rr.world_rules(Lookalike())
 
-    def test_no_new_world_is_admitted_on_this_tree(self):
-        self.assertEqual(rr.ADMITTED_WORLD_REVISIONS, (CHAMPION,))
+    def test_the_admitted_worlds_follow_the_landed_parts(self):
+        # Before part 1 lands only the champion's world is admitted. Once it lands, exactly the two described worlds
+        # are, and nothing else.
         other = _successor_contract()
         self.assertEqual(other.showdown_revision, SUCCESSOR)
+        if 'part 1' in _landed_parts():
+            self.assertEqual(set(rr.ADMITTED_WORLD_REVISIONS), {CHAMPION, SUCCESSOR})
+            self.assertEqual(len(rr.ADMITTED_WORLD_REVISIONS), 2)
+            self.assertIs(rr.world_rules(other), rr.described_rules(SUCCESSOR))
+        else:
+            self.assertEqual(rr.ADMITTED_WORLD_REVISIONS, (CHAMPION,))
+            with self.assertRaises(ReplayRuleError):
+                rr.world_rules(other)
+        from dataclasses import replace
+        from pokezero.live_protocol_actor import ActorContract
+        try:
+            unknown = replace(ActorContract.champion(), showdown_revision='0' * 40)
+        except ValueError:
+            return                              # the tree refuses an unknown revision at construction already
         with self.assertRaises(ReplayRuleError):
-            rr.world_rules(other)
+            rr.world_rules(unknown)
 
 
 def _normalised(text):
