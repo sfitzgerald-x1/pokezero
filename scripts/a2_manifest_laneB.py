@@ -654,7 +654,7 @@ def build():
                 prev['columns'] = [start, row['column']]
                 prev['names'] = 'see column map'
                 continue
-        out.append(row)
+        out.append(dict(row))
     return rows, out
 
 
@@ -685,6 +685,7 @@ def check(expanded, collapsed):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True)
+    parser.add_argument('--summary', help='optional plain-text per-cell summary (December recipe) for review')
     args = parser.parse_args()
     expanded, collapsed = build()
     cell_count = check(expanded, collapsed)
@@ -721,6 +722,19 @@ def main():
     text = json.dumps(document, indent=1, sort_keys=False) + '\n'
     with open(args.out, 'w') as handle:
         handle.write(text)
+    if args.summary:
+        lines = []
+        index = {}
+        for r in expanded:
+            if r['recipe'] == 'sm_law3':
+                index.setdefault((r['role'], r['kind'], r['column']), {})[r['reader']] = r
+        for (role, kind, column), by in sorted(index.items(), key=lambda x: (x[0][0], x[0][1], -1 if x[0][2] is None else x[0][2])):
+            d = by['D']
+            ev = ' '.join(f"{k}:{evidence_kind(by[k]['evidence'])}" for k in READERS)
+            refs = ','.join(d['evidence'].get('witness') or [])
+            lines.append(f"{role}\t{kind}\t{column}\t{','.join(d['names'])}\t{d['family']}\t{ev}\t{refs}")
+        with open(args.summary, 'w') as handle:
+            handle.write('\n'.join(lines) + '\n')
     print(json.dumps(dict(out=args.out, sha256=hashlib.sha256(text.encode()).hexdigest(), cells=cell_count,
                           rows=len(collapsed), row_counts=counts, evidence=by_kind, outstanding=len(pending))))
     return 0
