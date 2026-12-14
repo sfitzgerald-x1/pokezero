@@ -260,13 +260,13 @@ def variant_key(assignment: Sequence[tuple]) -> str:
     return '|'.join(f'{role}={rid}' + (f':{move}' if move else '') for role, rid, move in assignment)
 
 
-def expected_keys(census, templates: Mapping[str, Mapping]) -> set:
+def expected_keys(census, templates: Mapping[str, Mapping], branches: Sequence[Branch] = None) -> set:
     """The unit-key set the census and this table require: for every branch, filler assignment, context, recorded
     owner request, reader, own member and real slot. ``templates`` gives each branch context's recorded boundaries and
     own team (moves per member AFTER substitution are taken from the assigned rows for varying roles)."""
     keys = set()
     rows = {row_id(r): r for r in census['rows']}
-    for branch in BRANCHES:
+    for branch in (BRANCHES if branches is None else branches):
         for context in branch.contexts:
             template = templates.get(template_name(branch, context))
             if template is None:

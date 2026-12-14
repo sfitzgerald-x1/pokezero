@@ -320,19 +320,29 @@ def reproduce_example(template, census, effects_name) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ readers
-def own_moves_reader(lines, request, maximum_pp, history=None):
-    from pokezero.own_moves import OwnMoveHistory, move_key
-    history = history or OwnMoveHistory(simulator_revision=MECHANICS_REVISION)
-    states = history.states(lines, request, maximum_pp=maximum_pp)
-    return {s.ident: (s.moves, s.pp) for s in states}
+def history_factory(source):
+    """A fresh OwnMoveHistory of the launched head, bound to the declared source's always-Pressure species where the
+    head takes them (own_moves.pressure_species, a required argument once the readers are source-bound)."""
+    import inspect
+    from pokezero import own_moves
+    kwargs = {'simulator_revision': MECHANICS_REVISION}
+    if 'pressure_species' in inspect.signature(own_moves.OwnMoveHistory.__init__).parameters:
+        kwargs['pressure_species'] = own_moves.pressure_species(source)
+    return lambda: own_moves.OwnMoveHistory(**kwargs)
 
 
-def make_wire_reader(catalog):
-    def wire_reader(lines, request, maximum_pp, history=None):
+def make_own_moves_reader(new_history):
+    def own_moves_reader(lines, request, maximum_pp):
+        states = new_history().states(lines, request, maximum_pp=maximum_pp)
+        return {s.ident: (s.moves, s.pp) for s in states}
+    return own_moves_reader
+
+
+def make_wire_reader(catalog, new_history):
+    def wire_reader(lines, request, maximum_pp):
         import numpy as np
         from gpu_engine.private_self_moves import parse_own_moves
-        from pokezero.own_moves import OwnMoveHistory
-        history = history or OwnMoveHistory(simulator_revision=MECHANICS_REVISION)
+        history = new_history()
         parsed = parse_own_moves(request, owner_side=0, catalog=catalog, lines=list(lines), history=history)
         names = catalog.moves.names
         out = {}
@@ -483,7 +493,7 @@ def evaluate(census: Mapping, allowlist: Mapping, impossible: Mapping, templates
                 combo['check'] = {'expansion': str(error)}
                 continue
             usable[name] = template
-    expected = table.expected_keys(census, usable)
+    expected = table.expected_keys(census, usable, table.BRANCHES)
     removed = set()
     observed, mismatches_by = [], {}
     results = [] if results_path is not None else None
@@ -594,7 +604,8 @@ def run(set_source: str, root: str, mechanics_root: str | None, out_dir: Path) -
         effects_name = lambda move: names.get(move, move)
         top = {name: int(pp) for name, pp in zip(catalog.moves.names, list(catalog.device.max_pp))}
         maximum_pp = lambda key: top.get(key, 0)
-        readers = {'own_moves': own_moves_reader, 'wire': make_wire_reader(catalog)}
+        new_history = history_factory(source)
+        readers = {'own_moves': make_own_moves_reader(new_history), 'wire': make_wire_reader(catalog, new_history)}
         result = evaluate(census, allowlist, impossible, templates, readers,
                           drift=lambda template: R.drift_check(template, str(mechanics)), effects_name=effects_name,
                           maximum_pp=maximum_pp, results_path=out_dir / 'guard_units.jsonl')
