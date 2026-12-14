@@ -1775,15 +1775,44 @@ class ForecastRootTypeTests(unittest.TestCase):
         seen = []
         original = engine_world._apply_forecast_types
 
-        def spy(sides, *, weather, payload=None):
-            seen.append(payload)
-            return original(sides, weather=weather, payload=payload)
+        def spy(sides, *, weather, payload=None, rules=None):
+            seen.append((payload, rules))
+            return original(sides, weather=weather, payload=payload, rules=rules)
 
+        from pokezero import replay_rules as rr
         payload = _payload(_dex())
+        record = rr.described_rules(rr.SUCCESSOR_REVISION)
         with patch.object(engine_world, "_apply_forecast_types", spy):
             battle_spec_from_payload(payload, _override(), dex=_dex())
-        self.assertEqual(len(seen), 1)
-        self.assertIs(seen[0], payload)
+            battle_spec_from_payload(payload, _override(), dex=_dex(), replay_rules=record)
+        self.assertEqual(len(seen), 2)
+        self.assertIs(seen[0][0], payload)
+        self.assertIsNone(seen[0][1])
+        self.assertIs(seen[1][1], record)
+
+    def test_the_forme_rule_is_read_from_the_world_replay_rules(self) -> None:
+        # forecast_with_suppressor: April re-formes Castform on switch-in, December only after entry hazards, so a
+        # Castform shown no forme since it entered is still its base forme at December. April stays as today.
+        from pokezero import replay_rules as rr
+        april = rr.described_rules(rr.CHAMPION_REVISION)
+        december = rr.described_rules(rr.SUCCESSOR_REVISION)
+        self.assertEqual(april.forecast_with_suppressor, "reformed_on_switch_in")
+        self.assertEqual(december.forecast_with_suppressor, "reformed_after_entry_hazard")
+        castform = self._mon("castform", "forecast", ("Normal",))
+        other = self._mon("snorlax", "immunity", ("Normal",))
+        sides = {"p1": SideSpec((castform,)), "p2": SideSpec((other,))}
+        unseen = {"sides": {"p1": {"liveTypeOverride": None}}}
+        rainy = {"sides": {"p1": {"liveTypeOverride": "forme:Castform-Rainy"}}}
+        for weather, derived in (("rain", "Water"), ("sun", "Fire"), ("hail", "Ice")):
+            with self.subTest(weather=weather):
+                for rules in (None, april):
+                    self.assertEqual(_apply_forecast_types(sides, weather=weather, payload=unseen, rules=rules)
+                                     ["p1"].pokemon[0].types, (derived,))
+                self.assertEqual(_apply_forecast_types(sides, weather=weather, payload=unseen, rules=december)
+                                 ["p1"].pokemon[0].types, ("Normal",))
+        for rules in (None, april, december):
+            self.assertEqual(_apply_forecast_types(sides, weather="sun", payload=rainy, rules=rules)
+                             ["p1"].pokemon[0].types, ("Water",))
 
 
 class BatonPassBoundaryTests(unittest.TestCase):
