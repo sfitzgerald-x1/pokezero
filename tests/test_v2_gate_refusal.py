@@ -820,8 +820,9 @@ class CoordinatorMainTests(unittest.TestCase):
                 out = Path(directory)
                 code, record_, _ = self.coordinate(out, plans)
                 self.assertEqual(code, expected)
-                self.assertEqual(record_['gate_refusal']['refused'], expected == 79)
-                self.assertEqual(record_['gate_refusal']['complete'], complete)
+                self.assertIn('gate_refusal', record_)
+                gate = record_.get('gate_refusal') or {}
+                self.assertEqual((gate.get('refused'), gate.get('complete')), (expected == 79, complete))
                 self.assertNotIn('deadline', record_['codes'])
                 result = check.decide(out, 'coord-r1')
                 self.assertEqual(result['decision'], 'HARD_STOP' if expected == 79 else 'RESUBMIT_ALLOWED')
