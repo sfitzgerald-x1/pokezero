@@ -1650,7 +1650,58 @@ def witness_catalog_source(scenarios, showdown, showdown_root):
     from . import effect_probe_device as dev
     teams = {json.dumps(s['teams'], sort_keys=True): s['teams'] for s in scenarios}
     sets = [showdown.ask(cmd='prepare', teams=t)['sets'] for _, t in sorted(teams.items())]
-    return dev.literal_source(sets, load_showdown_dex_cached(showdown_root))
+    if _UNIVERSE['document'] is not None:
+        sets = apply_universe(sets, _UNIVERSE['document'])
+    source = dev.literal_source(sets, load_showdown_dex_cached(showdown_root))
+    if _UNIVERSE['document'] is not None:
+        check_universe_lanes(source, _UNIVERSE['document'])
+    return source
+
+
+_UNIVERSE = {'document': None, 'sha256': None}
+
+
+def apply_universe(set_lists, universe):
+    """The authored sets with each declared species' variants REPLACED by the universe file's declared_variants (the
+    played set may be deliberately absent). Every other species keeps its authored sets."""
+    from . import effect_probe_device as dev
+    declared = {dev._norm(k): v for k, v in (universe.get('declared_variants') or {}).items()}
+    template = {}
+    out = []
+    for sets in set_lists:
+        kept = []
+        for team in sets:
+            row = []
+            for member in team:
+                key = dev._norm(member['species'])
+                if key in declared:
+                    template.setdefault(key, member)
+                    continue
+                row.append(member)
+            kept.append(row)
+        out.append(kept)
+    for key, variants in sorted(declared.items()):
+        base = template.get(key)
+        if base is None:
+            raise ValueError(f'universe declares {key}, which no bound scenario plays')
+        out.append([[dict(base, moves=list(v['moves']), ability=v['ability'], item=v['item'], level=int(v['level']))
+                     for v in variants]])
+    return out
+
+
+def check_universe_lanes(source, universe):
+    """The compiled literal source's lanes for every species the universe file lists equal the file's lanes."""
+    from . import effect_probe_device as dev
+    norm = lambda x: dev._norm(x or '')
+    for key, lanes in (universe.get('species') or {}).items():
+        compiled = source.universes.get(dev._norm(key))
+        if compiled is None:
+            raise ValueError(f'universe species {key} is not in the compiled source')
+        got = [(tuple(norm(m) for m in v.moves), norm(v.ability), norm(v.item), int(v.level)) for v in compiled.variants]
+        want = [(tuple(norm(m) for m in x['moves']), norm(x['ability']), norm(x['item']), int(x['level']))
+                for x in sorted(lanes, key=lambda x: x['lane'])]
+        if got != want:
+            raise ValueError(f'universe {key}: compiled lanes {got} differ from the declared lanes {want}')
 
 
 WITNESS_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses')
@@ -1914,6 +1965,8 @@ def main(argv=None):
     p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
+    p.add_argument('--universe', default=None, help='a declared belief universe file: the witness literal source is '
+                   'compiled from exactly it; the run\'s witnesses must equal its bound scenarios')
     p.add_argument('--run-name', default=None, help="the roster entry's name")
     p.add_argument('--applicability', default=None, help='the frozen applicability file (its sha256 is recorded)')
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
@@ -2081,6 +2134,14 @@ def main(argv=None):
         if scenario_paths:
             from . import effect_probe as EP
             scenarios = [EP.load_scenario(q) for q in scenario_paths]
+            if a.universe:
+                # A declared universe binds exactly its scenarios: a run never pools another scenario's sets into it.
+                universe = json.loads(Path(a.universe).read_text())
+                names = sorted({q.stem for q in scenario_paths})
+                if universe.get('schema') != 'pokezero.a2.belief_universe.v1' or names != sorted(universe['scenarios']):
+                    raise SystemExit(f'refused: --universe binds {sorted(universe.get("scenarios") or [])}, '
+                                     f'the run has {names}')
+                _UNIVERSE.update(document=universe, sha256=_file_sha(a.universe))
             showdown = EP.Showdown(a.node, a.showdown_root)
             try:
                 source = witness_catalog_source(scenarios, showdown, a.showdown_root)
@@ -2135,6 +2196,7 @@ def main(argv=None):
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
             real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
+            universe=a.universe, universe_sha256=_UNIVERSE['sha256'],
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
