@@ -192,10 +192,17 @@ class PaddingProofTests(unittest.TestCase):
             clean = P.drive(collector, params)
             mutated = P.drive(build(blocks, labels, config, lanes=8, chunk=3, min_lanes=2), params,
                               mutate=P.make_empty_lane_live(0))
+            # More lanes than games: the mutated lane was never assigned (stream 0) at the first chunk.
+            never = P.drive(build(blocks, labels, config, lanes=32, chunk=3, min_lanes=2), params,
+                            mutate=P.make_empty_lane_live(0))
         self.assertEqual(P.inertness(clean), [])
+        # A retired lane made live replays its old game's carry under roster game 0.
         self.assertTrue(mutated.mutations)
         rules = {v['rule'] for v in P.inertness(mutated)}
-        self.assertIn('requested_lane_without_game', rules)
+        self.assertIn('stream_game_mismatch', rules)
+        self.assertIn('lane_step_after_terminal', rules)
+        self.assertEqual(never.mutations[0]['chunk'], 0)
+        self.assertIn('requested_lane_without_game', {v['rule'] for v in P.inertness(never)})
 
     def test_scripted_replay_reproduces_the_recorded_inputs_in_a_batched_layout(self):
         from typing import NamedTuple
