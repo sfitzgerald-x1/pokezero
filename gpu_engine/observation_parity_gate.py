@@ -277,6 +277,30 @@ def game_record(key, unit_row, observer, identity):
 
 
 NODE_CHILDREN = dict(checked=False, record=None)
+# The hazard field cells the reviewer requires on every counted decision (token 0 numeric 117 / 118), with activation.
+HAZARD_CELLS = {'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118}
+HAZARD = dict(compared=0, readers={r: {name: 0 for name in HAZARD_CELLS} for r in ('D', 'W', 'P')},
+              p_compared=0, first_difference=None)
+
+
+def note_hazard(row, views, diffs_dw):
+    """hazard_activation: per compared D/W decision, count non-zero 117/118 per reader and keep the first D/W
+    difference on either cell (first_diffs compares both exactly on every compared row)."""
+    HAZARD['compared'] += 1
+    for reader, view in views.items():
+        if view is None:
+            continue
+        if reader == 'P':
+            HAZARD['p_compared'] += 1
+        numeric = np.asarray(view['numeric_features'])
+        for name, column in HAZARD_CELLS.items():
+            if float(numeric[0, column]) != 0.0:
+                HAZARD['readers'][reader][name] += 1
+    if HAZARD['first_difference'] is None:
+        for d in diffs_dw:
+            if d.get('field') == 'numeric_features' and d.get('token') == 0 and d.get('column') in HAZARD_CELLS.values():
+                HAZARD['first_difference'] = dict(case=row.get('case'), step=row.get('step'), seat=row.get('seat'), **d)
+                break
 _P_CONSTRUCTED = dict(record=None, root=None)
 
 
@@ -1973,6 +1997,8 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                 diffs_dw.append(routed);n += 1
             row['parity'] = parity_summary(diffs_dw)
             row['parity_detail'] = dict(dw=dict(n_diffs=n, first_diffs=diffs_dw))
+            note_hazard(row, dict(D=d_view_, W=w[0], P=p_view),
+                        diffs_dw)
             if parity is not None:
                 parity.add(decision_id=f'{observer.case}/{index}/{seat}', turn=row['turn'] or 0,
                            line_kinds=sorted({x.split('|', 2)[1] for x in item['lines'] if x.startswith('|')}),
@@ -2944,7 +2970,10 @@ def main(argv=None):
             arch=node_identity['arch'], dex_root_configured=dex_root,
             consumed_check=consumed_final(),
             law_prior_consumed_sha256=consumed_final().get('law_prior_consumed_sha256'),
-            w_p_source='online', process_identity=_PROCESS['identity'], p_constructed=_P_CONSTRUCTED['record'],
+            w_p_source='online', process_identity=_PROCESS['identity'],
+            hazard_activation=dict(cells=HAZARD_CELLS, compared_decisions=HAZARD['compared'],
+                                   p_compared_decisions=HAZARD['p_compared'], nonzero=HAZARD['readers'],
+                                   first_difference=HAZARD['first_difference']), p_constructed=_P_CONSTRUCTED['record'],
             dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
