@@ -443,5 +443,9 @@
    "physical": 2,
    "move": "meteormash"
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T193537Z (tree 4ce20106a97f), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T193537Z (tree 4ce20106a97f), EXACT 1/1 at 24c80eef"
+ }
 }
