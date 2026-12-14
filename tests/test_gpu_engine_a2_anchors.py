@@ -1,0 +1,675 @@
+"""Simulator anchors (gpu_engine/a2_anchors.py) and their frozen applicability predicates: controls (stdlib only).
+
+The battles here are hand-built in the December simulator's `State.serializeBattle` shape, each step written from the
+simulator source it cites (statusState time/skippedTime/startTime, deductPP's clamp, the Gen 3 switch-in strip). The
+reader facts are authored by hand per case; the correct values are written out, never produced by the anchor. Each
+fault family has a one-side fault (one reader wrong) and a BOTH-SIDES fault (D, W and P wrong the same way, so they
+agree with each other): the anchor must flag every wrong reader in both.
+"""
+import ast
+import copy
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+from gpu_engine import a2_anchors as anchors
+from gpu_engine import a2_applicability as app
+from gpu_engine.a2_records import Boundary, MonFacts, PublicFacts, READERS
+
+ROOT = Path(__file__).resolve().parents[1]
+NO_MARK = {'readers': {r: {'knocked_mark': False} for r in READERS}}
+MARK_D = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': False}, 'P': {'knocked_mark': False}}}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A serialized battle, built step by step.
+
+def mon(species, moves, *, item='', ability='', types=('normal',), index=0):
+    return {'set': {'species': species.title(), 'name': species.title()}, 'pzIndex': index, 'status': '',
+            'statusState': {}, 'item': item, 'itemKnockedOff': False, 'ability': ability, 'baseAbility': ability,
+            'isActive': False, 'hp': 100, 'maxhp': 100, 'fainted': False, 'transformed': False, 'types': list(types),
+            'moveSlots': [{'id': mid, 'move': mid, 'pp': pp, 'maxpp': maxpp, 'target': target, 'used': False}
+                          for mid, pp, maxpp, target in moves]}
+
+
+class Battle:
+    def __init__(self, team1, team2):
+        self.sides = [[mon(**m, index=i) for i, m in enumerate(team)] for team in (team1, team2)]
+        self.order = [list(range(len(t))) for t in self.sides]     # simulator side.pokemon order (active first)
+        self.log = ['|start']
+        self.step = 0
+
+    def m(self, side, physical):
+        return self.sides[side][physical]
+
+    def name(self, side, physical):
+        return f'p{side + 1}a: {self.m(side, physical)["set"]["name"]}'
+
+    def active(self, side):
+        return next(i for i, x in enumerate(self.sides[side]) if x['isActive'])
+
+    def lines(self, *lines):
+        self.log.extend(lines)
+
+    def switch(self, side, physical, kind='switch'):
+        old = [i for i, x in enumerate(self.sides[side]) if x['isActive']]
+        for i in old:
+            self.sides[side][i]['isActive'] = False
+        self.sides[side][physical]['isActive'] = True
+        self.order[side].remove(physical)
+        self.order[side].insert(0, physical)
+        species = self.m(side, physical)['set']['species']
+        self.log += [f'|split|p{side + 1}', f'|{kind}|{self.name(side, physical)}|{species}|100/100',
+                     f'|{kind}|{self.name(side, physical)}|{species}|100/100']
+
+    def boundary(self, requests=(None, None), facts=None):
+        battle = {'sides': [{'pokemon': [copy.deepcopy(self.sides[s][i]) for i in self.order[s]]} for s in range(2)],
+                  'log': list(self.log)}
+        b = Boundary('witness', 'test/base', self.step, battle, tuple(requests), ((), ()),
+                     tuple(tuple(x['set']['species'].lower() for x in self.sides[s]) for s in range(2)),
+                     (True, True), (3, 3), ((), ()), facts or {}, None)
+        self.step += 1
+        return b
+
+
+def _mon_in(b, side, physical):
+    return next(x for x in b.battle['sides'][side]['pokemon'] if x['pzIndex'] == physical)
+
+
+def ledger(b, side, physical, only=None):
+    """((move, maxpp - pp), ...) of a Pokemon's base slots at boundary b, optionally only the named moves."""
+    m = _mon_in(b, side, physical)
+    slots = m.get('baseMoveSlots') or m['moveSlots']
+    return tuple((ms['id'], ms['maxpp'] - ms['pp']) for ms in slots if only is None or ms['id'] in only)
+
+
+def facts_for(battle, b, declared, overrides=None):
+    """{reader: (PublicFacts p1-obs, PublicFacts p2-obs)}: correct neutral facts for every own Pokemon and every
+    opponent in `declared` ({(side, physical): set of declared move ids}; a key present = seen), then the per-reader
+    overrides[reader][(observer, side, physical)] = MonFacts. Neutral: PP ledgers from the battle (correct while no
+    clamp hides a charge), not asleep, item never named."""
+    out = {}
+    for reader in READERS:
+        pair = []
+        for observer in range(2):
+            own, opp = [], []
+            for side, bucket in ((observer, own), (1 - observer, opp)):
+                for physical in range(len(battle.sides[side])):
+                    species = battle.sides[side][physical]['set']['species'].lower()
+                    spec = None
+                    if side == observer:
+                        spec = mf(species, physical, moves=ledger(b, side, physical), held=None)
+                    elif (side, physical) in declared:
+                        spec = mf(species, physical, moves=ledger(b, side, physical, declared[(side, physical)]), held=1.0)
+                    spec = ((overrides or {}).get(reader) or {}).get((observer, side, physical), spec)
+                    bucket.append(spec)
+            pair.append(PublicFacts(reader, observer, tuple(opp), tuple(own), (), None))
+        out[reader] = tuple(pair)
+    return out
+
+
+def mf(species, physical, *, moves=(), pp_cols=None, valid=None, copied=(), held=None, shown='', removed=False,
+       knocked=None, sleep=(0, 0, False, 0), cols=(0.0, 0.0, 0.0), status=''):
+    return MonFacts(physical, species, tuple(moves), tuple(pp_cols if pp_cols is not None else [None] * len(moves)),
+                    tuple(valid if valid is not None else [None] * len(moves)), tuple(copied), held, shown, removed,
+                    knocked, tuple(sleep), tuple(cols), status)
+
+
+def run(battle_steps, tracker):
+    rows = []
+    for b in battle_steps:
+        rows += tracker.observe(b)
+    return rows + tracker.finish()
+
+
+def fails(rows, anchor=None):
+    return [r for r in rows if r['status'] == 'fail' and (anchor is None or r['anchor'] == anchor)]
+
+
+def failed_readers(rows, anchor):
+    return sorted({x for r in fails(rows, anchor) for x in r['failed']})
+
+
+# ---------------------------------------------------------------------------------------------------------------
+
+class ImportIndependenceTests(unittest.TestCase):
+    ALLOWED = {'re', 'struct', 'json', 'typing', 'a2_records', 'a2_applicability'}
+
+    def test_modules_import_no_fold_hook_encoder_or_engine(self):
+        for name in ('a2_anchors', 'a2_applicability'):
+            tree = ast.parse((ROOT / 'gpu_engine' / f'{name}.py').read_text())
+            imported = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported |= {a.name.split('.')[-1] for a in node.names}
+                elif isinstance(node, ast.ImportFrom):
+                    imported |= ({node.module.split('.')[-1]} if node.module else {a.name for a in node.names})
+            self.assertLessEqual(imported, self.ALLOWED, name)
+
+    def test_fresh_process_loads_only_the_record_types(self):
+        code = ('import sys, json; import gpu_engine.a2_anchors; '
+                'print(json.dumps(sorted(m for m in sys.modules if m.startswith(("gpu_engine", "pokezero", "jax", "numpy")))))')
+        out = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), ['gpu_engine', 'gpu_engine.a2_anchors', 'gpu_engine.a2_applicability',
+                                           'gpu_engine.a2_records'])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# S-SLEEP
+
+def sleep_case(*, early_bird=False, rest=False, drag=False):
+    """p2's Snorlax B (physical 0) and bench Skarmory (physical 1) against p1's Smeargle A.
+    Step 1: A's Spore puts B to sleep and B, slower, attempts a plain move in the same turn (cant slp with no move
+    line: skippedTime stays 0, data/mods/gen3/conditions.ts:35-39); or B uses Rest (time 3, startTime 3).
+    Step 2: B attempts Sleep Talk (cant slp, then Sleep Talk and the called Body Slam: skippedTime 1, :35-37).
+    Step 3: B leaves (a voluntary switch, or A's Roar drags it): time += skippedTime, skippedTime 0 (:20-23).
+    Returns (battle, boundaries, B's public count per boundary, declared moves per boundary)."""
+    ability = 'earlybird' if early_bird else 'thickfat'
+    bt = Battle([dict(species='smeargle', moves=[('spore', 24, 24, 'normal'), ('roar', 32, 32, 'normal')])],
+                [dict(species='snorlax', moves=[('sleeptalk', 16, 16, 'self'), ('bodyslam', 24, 24, 'normal'),
+                                                ('rest', 16, 16, 'self')], ability=ability),
+                 dict(species='skarmory', moves=[('spikes', 32, 32, 'foeSide')])])
+    bt.switch(0, 0)
+    bt.switch(1, 0)
+    u = 2 if early_bird else 1
+    out = [bt.boundary()]
+    declared = [{(0, 0): set(), (1, 0): set()}]
+    B = bt.m(1, 0)
+    if rest:
+        B['hp'] = 50
+        bt.lines(f'|move|{bt.name(1, 0)}|Rest|{bt.name(1, 0)}', f'|-status|{bt.name(1, 0)}|slp|[from] move: Rest')
+        B['status'], B['statusState'] = 'slp', {'id': 'slp', 'time': 3, 'startTime': 3, 'skippedTime': 0}
+        B['moveSlots'][2]['pp'] -= 1
+        counts = [None, 0]
+        declared.append({(0, 0): set(), (1, 0): {'rest'}})
+    else:
+        bt.lines(f'|move|{bt.name(0, 0)}|Spore|{bt.name(1, 0)}', f'|-status|{bt.name(1, 0)}|slp|[from] move: Spore',
+                 f'|cant|{bt.name(1, 0)}|slp')
+        bt.m(0, 0)['moveSlots'][0]['pp'] -= 1
+        B['status'], B['statusState'] = 'slp', {'id': 'slp', 'time': 5 - u, 'skippedTime': 0}
+        counts = [None, 1]
+        declared.append({(0, 0): {'spore'}, (1, 0): set()})
+    out.append(bt.boundary())
+    bt.lines(f'|cant|{bt.name(1, 0)}|slp', f'|move|{bt.name(1, 0)}|Sleep Talk|{bt.name(1, 0)}',
+             f'|move|{bt.name(1, 0)}|Body Slam|{bt.name(0, 0)}|[from]move: Sleep Talk')
+    B['moveSlots'][0]['pp'] -= 1
+    B['statusState']['time'] -= u
+    B['statusState']['skippedTime'] = 1
+    counts.append(counts[-1] + 1)
+    declared.append({k: set(v) for k, v in declared[-1].items()})
+    declared[-1][(1, 0)] |= {'sleeptalk', 'bodyslam'}
+    out.append(bt.boundary())
+    declared.append({k: set(v) for k, v in declared[-1].items()})
+    if drag:
+        bt.lines(f'|move|{bt.name(0, 0)}|Roar|{bt.name(1, 0)}')
+        bt.m(0, 0)['moveSlots'][1]['pp'] -= 1
+        bt.switch(1, 1, kind='drag')
+        declared[-1][(0, 0)].add('roar')
+    else:
+        bt.switch(1, 1)
+    declared[-1][(1, 1)] = set()
+    B['statusState']['time'] += B['statusState']['skippedTime']
+    B['statusState']['skippedTime'] = 0
+    counts.append(counts[-1] - 1)
+    out.append(bt.boundary())
+    return bt, out, counts, declared
+
+
+def sleep_facts(bt, boundaries, counts, declared, *, rest, wrong=None, wrong_readers=(), revealed=False):
+    """Correct reader facts, B's sleep authored by hand: count per boundary, skipped 1 only after the Sleep Talk turn,
+    REST_SLEEP for Rest, WAKE_KNOWN 1 on B's own token for Rest (and on the opponent's when `revealed`). `wrong`
+    replaces the count at given boundary indexes for the named readers."""
+    out = []
+    for i, b in enumerate(boundaries):
+        over = {}
+        for reader in READERS:
+            over[reader] = {}
+            count = counts[i]
+            if wrong is not None and reader in wrong_readers and wrong.get(i) is not None:
+                count = wrong[i]
+            if count is None:
+                continue
+            for observer in range(2):
+                own = observer == 1
+                wake = 1.0 if rest and (own or revealed) else 0.0
+                moves = ledger(b, 1, 0) if own else ledger(b, 1, 0, declared[i][(1, 0)])
+                over[reader][(observer, 1, 0)] = mf('snorlax', 0, moves=moves, held=None if own else 1.0, status='slp',
+                    sleep=(count, 1 if i == 2 else 0, rest, 0),
+                    cols=(anchors.f32(min(count, 5) / 5), 1.0 if rest else 0.0, wake))
+        out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
+    return out
+
+
+class SleepAnchorTests(unittest.TestCase):
+    def _rows(self, boundaries, capabilities=NO_MARK, corrupt=None):
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
+        return run(boundaries, tracker), tracker
+
+    def _case(self, wrong=None, wrong_readers=(), revealed=False, **kw):
+        bt, bs, counts, declared = sleep_case(**kw)
+        return bt, sleep_facts(bt, bs, counts, declared, rest=kw.get('rest', False), wrong=wrong,
+                               wrong_readers=wrong_readers, revealed=revealed), counts
+
+    def test_induced_sleep_same_step_attempt_sleep_talk_and_departure_refund(self):
+        bt, bs, counts = self._case()
+        self.assertEqual(counts, [None, 1, 2, 1])
+        rows, tracker = self._rows(bs)
+        self.assertEqual(tracker.identity_failures, 0)
+        self.assertFalse(fails(rows), fails(rows)[:3])
+        raw = [r for r in rows if r['anchor'] == 'S-SLEEP.raw' and r['side'] == 1 and r['physical'] == 0]
+        self.assertEqual([r['expected'][0] for r in raw if r['observer'] == 0], [1, 2, 1])
+        # the bench value changes at the departure boundary itself, before any re-entry
+        self.assertEqual([r['expected'] for r in raw if r['step'] == 3], [[1, 0, False], [1, 0, False]])
+
+    def test_drag_out_refund(self):
+        bt, bs, _ = self._case(drag=True)
+        rows, tracker = self._rows(bs)
+        self.assertEqual(tracker.identity_failures, 0)
+        self.assertFalse(fails(rows), fails(rows)[:3])
+
+    def test_early_bird_two_units_per_attempt_refund_in_attempts(self):
+        bt, bs, _ = self._case(early_bird=True)
+        rows, tracker = self._rows(bs)
+        self.assertEqual(tracker.identity_failures, 0)
+        self.assertFalse(fails(rows), fails(rows)[:3])
+        # a reader counting timer units (2 per attempt, refund 1 unit) instead of attempts is caught
+        bt, bs, _ = self._case(early_bird=True, wrong={1: 2, 2: 4, 3: 3}, wrong_readers=('D',))
+        rows, _ = self._rows(bs)
+        self.assertEqual(failed_readers(rows, 'S-SLEEP.raw'), ['D'])
+
+    def test_rest_origin_and_wake_known(self):
+        bt, bs, counts = self._case(rest=True)
+        self.assertEqual(counts, [None, 0, 1, 0])
+        rows, tracker = self._rows(bs)
+        self.assertEqual(tracker.identity_failures, 0)
+        self.assertFalse(fails(rows), fails(rows)[:3])
+        wake = [r for r in rows if r['anchor'] == 'S-SLEEP.normalized' and r['key'] == 'WAKE_KNOWN'
+                and r['side'] == 1 and r['physical'] == 0 and r['step'] >= 1]
+        own = [r for r in wake if r['role'] == 'own']
+        opp = [r for r in wake if r['role'] == 'opponent']
+        self.assertTrue(own and all(r['status'] == 'ok' and r['expected'] == 1.0 for r in own))
+        self.assertTrue(opp and all(r['status'] == 'UNANCHORED_SIMULATOR' and r['reason'] == 'WAKE_KNOWN_CANDIDATE_SET'
+                                    for r in opp))
+
+    def test_revealed_ability_rest_is_anchored(self):
+        bt, bs, counts, declared = sleep_case(rest=True)
+        reveal = f'|-ability|{bt.name(1, 0)}|Thick Fat'
+        cut = len(bs[0].battle['log'])
+        for b in bs[1:]:
+            b.battle['log'].insert(cut, reveal)
+        good = sleep_facts(bt, bs, counts, declared, rest=True, revealed=True)
+        rows, _ = self._rows(good)
+        self.assertFalse(fails(rows), fails(rows)[:3])
+        opp = [r for r in rows if r['anchor'] == 'S-SLEEP.normalized' and r['key'] == 'WAKE_KNOWN'
+               and r['role'] == 'opponent' and r['side'] == 1 and r['physical'] == 0 and r['step'] >= 1]
+        self.assertTrue(opp and all(r['status'] == 'ok' and r['expected'] == 1.0 for r in opp))
+        rows, _ = self._rows(sleep_facts(bt, bs, counts, declared, rest=True, revealed=False))
+        self.assertEqual(failed_readers(rows, 'S-SLEEP.normalized'), ['D', 'P', 'W'])
+
+    def test_one_side_and_both_sides_april_refund_fault(self):
+        april = {3: 2}      # April: the bench keeps the pre-departure count until re-entry
+        for wrong_readers in (('D',), ('W',), ('P',), ('D', 'W'), ('D', 'W', 'P')):
+            bt, bs, _ = self._case(wrong=april, wrong_readers=wrong_readers)
+            rows, _ = self._rows(bs)
+            self.assertEqual(failed_readers(rows, 'S-SLEEP.raw'), sorted(wrong_readers))
+            self.assertEqual(failed_readers(rows, 'S-SLEEP.normalized'), sorted(wrong_readers))
+
+    def test_timer_delta_inconsistent_with_attempts_is_an_identity_failure(self):
+        bt, bs, _ = self._case()
+        snorlax = next(x for x in bs[2].battle['sides'][1]['pokemon'] if x['pzIndex'] == 0)
+        snorlax['statusState']['time'] += 1      # no timer unit consumed by the attempt
+        rows, tracker = self._rows(bs)
+        self.assertGreater(tracker.identity_failures, 0)
+        self.assertTrue([r for r in rows if r['reason'] == 'ANCHOR_IDENTITY'])
+
+    def test_hidden_timer_leak_check(self):
+        bt, bs, _ = self._case()
+        # D's SLEEP_TURNS on the opponent token at the departure boundary follows something other than the public
+        # count: count 1 already showed 0.2 at step 1, now 0.4 for the same public key
+        b = bs[3]
+        d = list(b.facts['D'])
+        opp = list(d[0].opponent)
+        opp[0] = opp[0]._replace(sleep_cols=(anchors.f32(0.4), 0.0, 0.0))
+        d[0] = d[0]._replace(opponent=tuple(opp))
+        bs[3] = b._replace(facts={**b.facts, 'D': tuple(d)})
+        rows, _ = self._rows(bs)
+        self.assertTrue([r for r in rows if r['reason'] == 'HIDDEN_TIMER_LEAK' and r['failed'] == ['D']])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# S-PP
+
+def pp_case(*, sleep_talk_pp=1, pressure=True, delta_override=None):
+    """p1's Snorlax S (asleep, Sleep Talk at `sleep_talk_pp` of 16) against p2's Dusclops D.
+    Step 1: S attempts; Sleep Talk is charged 1 (sim/battle-actions.ts runMove), then the called Body Slam's Pressure
+    extra is charged to the CALLER (data/mods/gen3/scripts.ts:196-209). At 1 PP the extra is clamped
+    (sim/pokemon.ts:909-922): effective 1, raw 2. Returns (battle, boundaries, declared per boundary)."""
+    bt = Battle([dict(species='snorlax', moves=[('sleeptalk', sleep_talk_pp, 16, 'self'), ('bodyslam', 24, 24, 'normal')])],
+                [dict(species='dusclops', moves=[('willowisp', 24, 24, 'normal')],
+                      ability='pressure' if pressure else 'frisk')])
+    bt.switch(0, 0)
+    bt.switch(1, 0)
+    S = bt.m(0, 0)
+    S['status'], S['statusState'] = 'slp', {'id': 'slp', 'time': 4, 'skippedTime': 0}
+    bt.lines(f'|-status|{bt.name(0, 0)}|slp')
+    if pressure:
+        bt.lines(f'|-ability|{bt.name(1, 0)}|Pressure')
+    b0 = bt.boundary()
+    bt.lines(f'|cant|{bt.name(0, 0)}|slp', f'|move|{bt.name(0, 0)}|Sleep Talk|{bt.name(0, 0)}',
+             f'|move|{bt.name(0, 0)}|Body Slam|{bt.name(1, 0)}|[from]move: Sleep Talk')
+    charge = 1 + (1 if pressure else 0)
+    delta = min(charge, sleep_talk_pp) if delta_override is None else delta_override
+    S['moveSlots'][0]['pp'] -= delta
+    S['statusState']['time'] -= 1
+    S['statusState']['skippedTime'] = 1
+    b1 = bt.boundary()
+    return bt, [b0, b1], [{(0, 0): set(), (1, 0): set()}, {(0, 0): {'sleeptalk', 'bodyslam'}, (1, 0): set()}]
+
+
+def pp_facts(bt, bs, declared, raw_per_step, *, wrong=None):
+    """Snorlax's raw ledger authored by hand (raw_per_step: Sleep Talk's cumulative charges), both observers;
+    wrong = (readers, raw_per_step) replaces it for the named readers."""
+    out = []
+    for i, b in enumerate(bs):
+        over = {}
+        for reader in READERS:
+            raw = wrong[1][i] if wrong and reader in wrong[0] else raw_per_step[i]
+            frac = anchors.f32(max(0, 16 - raw) / 16)
+            spec = mf('snorlax', 0, moves=(('sleeptalk', raw), ('bodyslam', 0)), pp_cols=(frac, 1.0), valid=(True, True),
+                      status='slp', sleep=(1 if i else 0, 1 if i else 0, False, 0),
+                      cols=(anchors.f32(0.2) if i else 0.0, 0.0, 0.0))
+            opp = spec._replace(item_held_col=1.0) if i else spec._replace(item_held_col=1.0, moves=(), pp_cols=(), pp_valid_cols=())
+            over[reader] = {(0, 0, 0): spec, (1, 0, 0): opp}
+        out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
+    return out
+
+
+class PPAnchorTests(unittest.TestCase):
+    def _rows(self, bs, corrupt=None):
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=NO_MARK, corrupt=corrupt)
+        return run(bs, tracker), tracker
+
+    def test_one_pp_caller_pressure_clamp_raw_and_effective_separately(self):
+        bt, bs, dc = pp_case()
+        # raw: 15 (already used at the start) + 2 (1 base + 1 Pressure extra on the caller); effective clamps at 16
+        rows, tracker = self._rows(pp_facts(bt, bs, dc, [15, 17]))
+        self.assertEqual(tracker.identity_failures, 0)
+        raw = [r for r in rows if r['anchor'] == 'S-PP.raw' and r['key'] == 'move:sleeptalk' and r['step'] == 1]
+        eff = [r for r in rows if r['anchor'] == 'S-PP.effective' and r['key'] == 'move:sleeptalk' and r['step'] == 1]
+        self.assertTrue(raw and all(r['status'] == 'ok' and r['expected'] == 17 for r in raw), raw)
+        self.assertTrue(eff and all(r['status'] == 'ok' and r['expected']['used'] == 16 for r in eff), eff)
+        # the called move is never charged
+        called = [r for r in rows if r['anchor'] == 'S-PP.raw' and r['key'] == 'move:bodyslam']
+        self.assertTrue(called and all(r['expected'] == 0 and r['status'] == 'ok' for r in called))
+
+    def test_april_rule_one_side_and_both_sides_caught_by_raw_only_at_the_clamp(self):
+        for wrong in (('D',), ('W',), ('P',), ('D', 'W', 'P')):
+            bt, bs, dc = pp_case()
+            rows, _ = self._rows(pp_facts(bt, bs, dc, [15, 17], wrong=(wrong, [15, 16])))
+            self.assertEqual(failed_readers(rows, 'S-PP.raw'), sorted(wrong))
+            # at the clamp the effective expenditure and fraction agree (both 16/16): the raw anchor carries it
+            self.assertEqual(failed_readers(rows, 'S-PP.effective'), [])
+
+    def test_april_rule_unclamped_caught_by_both(self):
+        good = [6, 8]
+        for wrong in (('D',), ('D', 'W', 'P')):
+            bt, bs, dc = pp_case(sleep_talk_pp=10)
+            rows, _ = self._rows(pp_facts(bt, bs, dc, good, wrong=(wrong, [6, 7])))
+            self.assertEqual(failed_readers(rows, 'S-PP.raw'), sorted(wrong))
+            self.assertEqual(failed_readers(rows, 'S-PP.effective'), sorted(wrong))
+        rows, _ = self._rows(pp_facts(*pp_case(sleep_talk_pp=10), good))
+        self.assertFalse(fails(rows), fails(rows)[:3])
+        self.assertFalse(fails(rows))
+
+    def test_rule_self_check_on_an_unclamped_step(self):
+        bt, bs, dc = pp_case(sleep_talk_pp=10, delta_override=1)     # Pressure present, but the simulator charged 1
+        rows, tracker = self._rows(pp_facts(bt, bs, dc, [6, 7]))
+        self.assertEqual(tracker.identity_failures, 1)
+        self.assertTrue([r for r in rows if r['reason'] == 'ANCHOR_RULE_SELF_CHECK'])
+
+    def test_no_pressure_control(self):
+        bt, bs, dc = pp_case(sleep_talk_pp=1, pressure=False)
+        rows, tracker = self._rows(pp_facts(bt, bs, dc, [15, 16]))
+        self.assertEqual(tracker.identity_failures, 0)
+        self.assertFalse(fails(rows, 'S-PP.raw'))
+
+    def test_copied_slots_excluded_and_over_declaration_fails(self):
+        bt = Battle([dict(species='ditto', moves=[('transform', 16, 16, 'normal')])],
+                    [dict(species='snorlax', moves=[('bodyslam', 24, 24, 'normal')])])
+        bt.switch(0, 0)
+        bt.switch(1, 0)
+        b0 = bt.boundary()
+        D = bt.m(0, 0)
+        bt.lines(f'|move|{bt.name(0, 0)}|Transform|{bt.name(1, 0)}', f'|-transform|{bt.name(0, 0)}|{bt.name(1, 0)}')
+        D['moveSlots'][0]['pp'] -= 1
+        D['baseMoveSlots'] = copy.deepcopy(D['moveSlots'])
+        D['moveSlots'] = [{'id': 'bodyslam', 'move': 'bodyslam', 'pp': 5, 'maxpp': 5, 'target': 'normal', 'virtual': True}]
+        D['transformed'] = True
+        b1 = bt.boundary()
+        bt.lines(f'|move|{bt.name(0, 0)}|Body Slam|{bt.name(1, 0)}')
+        D['moveSlots'][0]['pp'] -= 1
+        b2 = bt.boundary()
+        declared = [{(0, 0): set(), (1, 0): set()}, {(0, 0): {'transform'}, (1, 0): set()},
+                    {(0, 0): {'transform', 'bodyslam'}, (1, 0): set()}]
+        out = []
+        for i, b in enumerate((b0, b1, b2)):
+            over = {}
+            for reader in READERS:
+                moves = (('transform', 0 if i == 0 else 1),) + ((('bodyslam', 1),) if i == 2 else ())
+                over_declared = ('transform',) if (reader == 'W' and i == 2) else ()
+                over[reader] = {(1, 0, 0): mf('ditto', 0, moves=moves, held=1.0,
+                                              copied=(('bodyslam',) if i == 2 else ()) + over_declared)}
+            out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
+        rows, _ = self._rows(out)
+        copied = [r for r in rows if r['key'] == 'move:bodyslam' and r['side'] == 0]
+        self.assertTrue(copied and all(r['status'] == 'excluded' and r['reason'] == 'COPIED_SLOT' for r in copied))
+        self.assertEqual([r['failed'] for r in rows if r['reason'] == 'READER_OVER_DECLARES_COPIED'], [['W']])
+        # the Pokemon's other slot stays anchored
+        self.assertTrue([r for r in rows if r['key'] == 'move:transform' and r['status'] == 'ok' and r['observer'] == 1])
+
+    def test_own_fraction_pseudo_moves_skipped_by_rule(self):
+        bt, bs, dc = pp_case(sleep_talk_pp=10)
+        bs = pp_facts(bt, bs, dc, [6, 8])
+        req = {'active': [{'moves': [{'id': 'recharge', 'move': 'Recharge'}]}], 'side': {}}
+        req2 = {'active': [{'moves': [{'id': 'sleeptalk', 'pp': 8, 'maxpp': 16}, {'id': 'bodyslam', 'pp': 24, 'maxpp': 24}]}]}
+        b = bs[1]
+        facts = dict(b.facts)
+        for reader in READERS:
+            pair = list(facts[reader])
+            pair[0] = pair[0]._replace(own_move_pp_fraction=(0.5 if reader != 'D' else 0.4375, 1.0))
+            pair[1] = pair[1]._replace(own_move_pp_fraction=(1.0,))
+            facts[reader] = tuple(pair)
+        bs[1] = b._replace(requests=(req2, req), facts=facts)
+        rows, _ = self._rows(bs)
+        lanes = [r for r in rows if r['anchor'] == 'S-PP.own_fraction']
+        self.assertEqual([(r['observer'], r['status'], r['reason']) for r in lanes if r['observer'] == 1],
+                         [(1, 'excluded', 'PSEUDO_MOVE_NO_PP')])
+        self.assertEqual(sorted((r['key'], r['status'], tuple(r['failed'])) for r in lanes if r['observer'] == 0),
+                         [('lane:0:sleeptalk', 'fail', ('D',)), ('lane:1:bodyslam', 'ok', ())])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# S-ITEM
+
+def item_case(kind='switch'):
+    """p2's Hypno H (physical 0, Leftovers) and bench Starmie (physical 1) against p1's Tyranitar T (Choice Band).
+    Step 1: T knocks off H's Leftovers (data/mods/gen4/moves.ts knockoff: item '', itemKnockedOff true; -enditem).
+    Step 2: H Tricks; T's Band goes to H (-item H), T receives nothing (-enditem T [silent]): H holds it while marked.
+    Step 3: H leaves (switch): holding on the bench.
+    Step 4: H re-enters by `kind` (switch, or T's Roar drags it in): the Gen 3 strip, item '' and no item line
+    (sim/battle-actions.ts:162-166). Returns (battle, boundaries, declared per boundary)."""
+    bt = Battle([dict(species='tyranitar', moves=[('knockoff', 32, 32, 'normal'), ('roar', 32, 32, 'normal')],
+                      item='choiceband'), dict(species='blissey', moves=[('softboiled', 16, 16, 'self')])],
+                [dict(species='hypno', moves=[('trick', 16, 16, 'normal')], item='leftovers'),
+                 dict(species='starmie', moves=[('surf', 24, 24, 'allAdjacentFoes')], item='lumberry')])
+    bt.switch(0, 0)
+    bt.switch(1, 0)
+    H = bt.m(1, 0)
+    steps = [bt.boundary()]
+    declared = [{(0, 0): set(), (1, 0): set()}]
+    bt.lines(f'|move|{bt.name(0, 0)}|Knock Off|{bt.name(1, 0)}',
+             f'|-enditem|{bt.name(1, 0)}|Leftovers|[from] move: Knock Off|[of] {bt.name(0, 0)}')
+    bt.m(0, 0)['moveSlots'][0]['pp'] -= 1
+    H['item'], H['itemKnockedOff'] = '', True
+    steps.append(bt.boundary())
+    declared.append({(0, 0): {'knockoff'}, (1, 0): set()})
+    bt.lines(f'|move|{bt.name(1, 0)}|Trick|{bt.name(0, 0)}', f'|-activate|{bt.name(1, 0)}|move: Trick|[of] {bt.name(0, 0)}',
+             f'|-item|{bt.name(1, 0)}|Choice Band|[from] move: Trick',
+             f'|-enditem|{bt.name(0, 0)}|Choice Band|[silent]|[from] move: Trick')
+    H['moveSlots'][0]['pp'] -= 1
+    H['item'] = 'choiceband'
+    bt.m(0, 0)['item'] = ''
+    steps.append(bt.boundary())
+    declared.append({(0, 0): {'knockoff'}, (1, 0): {'trick'}})
+    bt.switch(1, 1)
+    steps.append(bt.boundary())
+    declared.append({(0, 0): {'knockoff'}, (1, 0): {'trick'}, (1, 1): set()})
+    d = {k: set(v) for k, v in declared[-1].items()}
+    if kind == 'drag':
+        bt.lines(f'|move|{bt.name(0, 0)}|Roar|{bt.name(1, 1)}')
+        bt.m(0, 0)['moveSlots'][1]['pp'] -= 1
+        d[(0, 0)].add('roar')
+    bt.switch(1, 0, kind=kind)
+    H['item'] = ''
+    steps.append(bt.boundary())
+    declared.append(d)
+    return bt, steps, declared
+
+
+# correct opponent-view item facts of H per boundary: (held, shown, removed)
+ITEM_TRUTH = [(True, '', False), (False, 'leftovers', True), (True, 'choiceband', False), (True, 'choiceband', False),
+              (False, 'choiceband', True)]
+
+
+def item_facts(bt, bs, declared, *, wrong_readers=(), knocked=None):
+    """Correct opponent-view item facts of H (and of T after it lost its Band to the Trick), authored by hand;
+    wrong_readers keep H's received item after the re-entry (no strip); knocked lists readers exposing a mark."""
+    out = []
+    for i, b in enumerate(bs):
+        over = {}
+        for reader in READERS:
+            held, shown, removed = ITEM_TRUTH[i]
+            if reader in wrong_readers and i == 4:
+                held, removed = True, False
+            mark = None if knocked is None or reader not in knocked else (i >= 1)
+            over[reader] = {(0, 1, 0): mf('hypno', 0, moves=ledger(b, 1, 0, declared[i][(1, 0)]),
+                                          held=1.0 if held else 0.0, shown=shown, removed=removed, knocked=mark)}
+            if i >= 2:
+                over[reader][(1, 0, 0)] = mf('tyranitar', 0, moves=ledger(b, 0, 0, declared[i][(0, 0)]), held=0.0,
+                                             shown='choiceband', removed=True,
+                                             knocked=None if mark is None else False)
+            elif mark is not None:
+                over[reader][(1, 0, 0)] = mf('tyranitar', 0, moves=ledger(b, 0, 0, declared[i][(0, 0)]), held=1.0,
+                                             knocked=False)
+            if mark is not None and i >= 3:
+                over[reader][(0, 1, 1)] = mf('starmie', 1, moves=(), held=1.0, knocked=False)
+        out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
+    return out
+
+
+class ItemAnchorTests(unittest.TestCase):
+    def _rows(self, bs, capabilities=NO_MARK, corrupt=None):
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
+        return run(bs, tracker), tracker
+
+    def _h(self, rows, anchor):
+        return [r for r in rows if r['anchor'] == anchor and r['observer'] == 0 and r['side'] == 1 and r['physical'] == 0]
+
+    def test_marked_but_holding_interval_and_both_strips(self):
+        for kind in ('switch', 'drag'):
+            bt, bs, dc = item_case(kind)
+            rows, _ = self._rows(item_facts(bt, bs, dc))
+            item_fails = [r for r in fails(rows) if r['anchor'].startswith('S-ITEM')]
+            self.assertFalse(item_fails, item_fails[:3])
+            poss = self._h(rows, 'S-ITEM.possession')
+            self.assertEqual([(r['step'], r['status'], (r['expected'] or {}).get('held')) for r in poss],
+                             [(0, 'excluded', None), (1, 'ok', False), (2, 'ok', True), (3, 'ok', True), (4, 'ok', False)])
+            knocked = self._h(rows, 'S-ITEM.knocked')
+            self.assertTrue(all(r['status'] == 'NOT_REPRESENTED' and r['reason'] == 'READER_KEEPS_NO_MARK' for r in knocked))
+            self.assertEqual([r['expected'] for r in self._h(rows, 'S-ITEM.revealed')],
+                             ['', 'leftovers', 'choiceband', 'choiceband', 'choiceband'])
+
+    def test_no_strip_fault_one_side_and_both_sides(self):
+        for kind in ('switch', 'drag'):
+            for wrong in (('D',), ('W',), ('P',), ('D', 'W', 'P')):
+                bt, bs, dc = item_case(kind)
+                rows, _ = self._rows(item_facts(bt, bs, dc, wrong_readers=wrong))
+                self.assertEqual(failed_readers(rows, 'S-ITEM.possession'), sorted(wrong))
+                self.assertEqual(failed_readers(rows, 'S-ITEM.removed'), sorted(wrong))
+
+    def test_knocked_mark_only_against_readers_that_keep_it(self):
+        bt, bs, dc = item_case()
+        rows, _ = self._rows(item_facts(bt, bs, dc, knocked=('D',)), capabilities=MARK_D)
+        knocked = self._h(rows, 'S-ITEM.knocked')
+        self.assertTrue([r for r in knocked if r['status'] == 'ok' and r['covers'] == ['D']])
+        self.assertTrue([r for r in knocked if r['status'] == 'NOT_REPRESENTED' and r['covers'] == ['P', 'W']])
+        # a reader whose manifest says "no mark" but that exposes one is a capability mismatch
+        rows, _ = self._rows(item_facts(bt, bs, dc, knocked=('D', 'W')), capabilities=MARK_D)
+        self.assertTrue([r for r in rows if r['reason'] == 'CAPABILITY_MANIFEST_MISMATCH' and r['failed'] == ['W']])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Corrupted anchor extraction and identity mapping (extension 2 item 1.1): each must be caught against correct
+# readers (the readers agree with each other, so the corrupted anchor is the odd one out).
+
+class CorruptedControlTests(unittest.TestCase):
+    def _detected(self, bs, corrupt, anchor_prefix, capabilities=NO_MARK):
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
+        rows = run(bs, tracker)
+        return [r for r in fails(rows) if r['anchor'].startswith(anchor_prefix)]
+
+    def test_each_corruption_is_caught(self):
+        bt, bs, counts, declared = sleep_case()
+        clean_sleep = sleep_facts(bt, bs, counts, declared, rest=False)
+        self.assertFalse(fails(run(clean_sleep, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
+        self.assertTrue(self._detected(clean_sleep, 'timer_off_by_one', 'S-SLEEP'))
+        bt, bs, dc = pp_case()
+        clean_pp = pp_facts(bt, bs, dc, [15, 17])
+        self.assertFalse(fails(run(clean_pp, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
+        self.assertTrue(self._detected(clean_pp, 'no_clamp', 'S-PP.raw'))
+        bt, bs, dc = item_case()
+        clean_item = item_facts(bt, bs, dc)
+        self.assertFalse(fails(run(clean_item, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
+        self.assertTrue(self._detected(clean_item, 'possession_from_shown', 'S-ITEM.possession'))
+        self.assertTrue(self._detected(clean_item, 'swap_physical', 'S-ITEM'))
+        self.assertTrue(self._detected(clean_item, 'swap_seat', ''))
+        self.assertTrue(self._detected(clean_sleep, 'swap_seat', 'S-SLEEP'))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+
+class ApplicabilityTests(unittest.TestCase):
+    def test_reported_classifications_equal_the_predicate_enumeration(self):
+        bt, bs, dc = item_case('drag')
+        bs = item_facts(bt, bs, dc)
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=NO_MARK)
+        reported, expected = set(), set()
+        history = app.History()
+        for b in bs:
+            for r in tracker.observe(b):
+                if r['status'] not in ('ok', 'fail'):
+                    for reader in r['covers']:
+                        reported.add((b.step, r['observer'], r['side'], r['physical'], r['anchor'], r['key'], reader,
+                                      r['status'], r['reason']))
+            history.update(b)
+            for c in app.cells(history, b, NO_MARK, READERS):
+                if c['classification'] != app.ANCHORED:
+                    for reader in c['readers']:
+                        expected.add((b.step, c['observer'], c['side'], c['physical'], c['anchor'], c['key'], reader,
+                                      app.status_of(c['classification']), c['classification']))
+        self.assertTrue(expected)
+        self.assertEqual(reported, expected)
+
+    def test_classifications_are_only_the_registered_ones(self):
+        self.assertEqual(set(app.CLASSIFICATIONS), {'COPIED_SLOT', 'PSEUDO_MOVE_NO_PP', 'UNDETERMINED_POSSESSION',
+                                                    'WAKE_KNOWN_CANDIDATE_SET', 'READER_KEEPS_NO_MARK'})
+
+    def test_side_ident_is_not_a_pokemon(self):
+        self.assertIsNone(app.ident('p1: someone'))
+        self.assertEqual(app.ident('p2a: Hypno'), (1, 'Hypno'))
+
+
+if __name__ == '__main__':
+    unittest.main()
