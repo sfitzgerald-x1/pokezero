@@ -186,6 +186,37 @@ class CoordinatorTests(unittest.TestCase):
         with patch.object(v2_distributed, 'GATE_REFUSAL_GRACE', 30):
             self.assertEqual(v2_distributed._wait_workers(completed, 4, time.monotonic() + 0.2), {2: 1, 'deadline': 124})
 
+    def test_the_grace_never_extends_the_deadline(self):
+        completed = queue.Queue()
+        completed.put((2, 1))
+        start = time.monotonic()
+        with patch.object(v2_distributed, 'GATE_REFUSAL_GRACE', 30):
+            codes = v2_distributed._wait_workers(completed, 4, start + 0.3)
+        self.assertEqual(codes, {2: 1, 'deadline': 124})
+        self.assertLess(time.monotonic() - start, 2.0)    # ended at the deadline, not at the 30 s grace
+
+    def test_a_wedged_peer_is_not_waited_for_beyond_the_grace(self):
+        completed = queue.Queue()
+        completed.put((0, 1))                              # ranks 1 to 3 never exit (wedged)
+        start = time.monotonic()
+        with patch.object(v2_distributed, 'GATE_REFUSAL_GRACE', 0.3):
+            codes = v2_distributed._wait_workers(completed, 4, start + 60)
+        self.assertEqual(codes, {0: 1})
+        self.assertLess(time.monotonic() - start, 2.0)
+
+    def test_a_slow_peer_cannot_turn_a_refusal_into_a_non_refusal_or_the_reverse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write(out)                                     # rank 0 published its receipt, then the grace ran out
+            for codes in ({0: 1}, {0: 1, 1: 1}, {1: 1}, {}):    # whatever the slow peers did or did not report
+                with self.subTest(codes=codes):
+                    self.assertTrue(v2_distributed.gate_outcome(out, ATTEMPT, codes)['refused'])
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)                          # an ordinary failure, with no receipt and no reserved exit
+            for codes in ({0: 1}, {0: 1, 1: 1, 2: 1, 3: 1}, {0: 1, 'deadline': 124}, {'idle': 124}):
+                with self.subTest(codes=codes):
+                    self.assertFalse(v2_distributed.gate_outcome(out, ATTEMPT, codes)['refused'])
+
     def test_gate_outcome_is_derived_from_receipts_and_codes(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)

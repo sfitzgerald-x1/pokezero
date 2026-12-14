@@ -167,7 +167,7 @@ def write_receipt(out, *, attempt, gate, rank, world_size, committed_rounds, che
                    category=derive_category(gate, evidence, world_size))
     checked_receipt(receipt)
     folder = Path(out) / 'refusals'
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     path = folder / receipt_name(attempt, committed_rounds, rank)
     data = _encode(receipt)
     with tempfile.NamedTemporaryFile(dir=folder, prefix='.', suffix='.partial', delete=False) as stream:
