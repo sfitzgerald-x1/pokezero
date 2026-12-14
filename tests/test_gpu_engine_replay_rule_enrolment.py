@@ -64,6 +64,8 @@ def _hand():
 
 
 def hand_problems(row):
+    if row is None:
+        return ['unclassified']
     if type(row) is not tuple or not row or row[0] not in HAND_KINDS:
         return ['malformed or unknown kind']
     kind = row[0]
@@ -136,6 +138,7 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_every_enrolled_pair_has_a_disposition(self):
         missing = sorted(pair for pair in result().pairs if disposition(pair) is None)
+        self.assertLess(len(result().pairs), 20000, 'the search is out of its expected range')
         self.assertEqual(missing, [], 'pairs with neither a hand row nor a predicate')
 
     def test_no_stale_hand_rows(self):
@@ -149,7 +152,7 @@ class EnrolmentTests(unittest.TestCase):
     def test_engine_implementation_only_inside_the_kernel_closure(self):
         hand, _ = _hand()
         kernel = result().kernel
-        self.assertEqual(sorted(p for p, row in hand.items() if row[0] == ENGINE and p[1] not in kernel), [])
+        self.assertEqual(sorted(p for p, row in hand.items() if row and row[0] == ENGINE and p[1] not in kernel), [])
 
     def test_required_present_sites_are_found_and_labelled(self):
         hand, required = _hand()
@@ -175,7 +178,7 @@ class EnrolmentTests(unittest.TestCase):
     def test_a_landed_part_leaves_no_pending_migration(self):
         hand, _ = _hand()
         landed = landed_parts()
-        self.assertEqual(sorted(p for p, row in hand.items() if row[0] == PENDING and row[1] in landed), [])
+        self.assertEqual(sorted(p for p, row in hand.items() if row and row[0] == PENDING and row[1] in landed), [])
 
     def test_no_part_has_landed_on_this_tree(self):
         # The signals read the tree; this tree carries none of the parts.

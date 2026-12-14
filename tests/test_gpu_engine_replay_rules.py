@@ -306,37 +306,30 @@ class SourceWitnessTests(unittest.TestCase):
                     roots[head] = Path(root)
         return roots
 
-    def test_every_source_statement_holds_at_its_revision(self):
+    def test_every_source_statement_holds_at_each_available_revision(self):
+        """Each statement holds at its own revision. With both checkouts, each field also has a statement that is
+        true at one revision and false at the other."""
         roots = self._roots()
         if not roots:
             self.skipTest('no Showdown checkout at a described revision')
         checked = 0
         for spec in rr.FIELDS:
-            for revision, statements in spec.sources.items():
-                root = roots.get(revision)
-                if root is None:
-                    continue
-                for statement in statements:
-                    text = _normalised((root / statement.path).read_text())
-                    self.assertEqual(_normalised(statement.text) in text, statement.present,
-                                     f'{spec.name} at {revision[:8]}: {statement.path}: {statement.text!r}')
-                    checked += 1
-        self.assertGreater(checked, 0)
-
-    def test_both_revisions_are_witnessed_when_both_checkouts_exist(self):
-        roots = self._roots()
-        if set(roots) != set(rr.DESCRIBED_REVISIONS):
-            self.skipTest('both described Showdown checkouts are needed')
-        for spec in rr.FIELDS:
-            # A statement that distinguishes the two revisions: true at one and false at the other.
             distinguishing = 0
             for revision, statements in spec.sources.items():
-                other = roots[next(r for r in rr.DESCRIBED_REVISIONS if r != revision)]
+                root = roots.get(revision)
+                other = roots.get(next(r for r in rr.DESCRIBED_REVISIONS if r != revision))
                 for statement in statements:
-                    there = _normalised(statement.text) in _normalised((other / statement.path).read_text())
-                    distinguishing += there != statement.present
-            self.assertGreater(distinguishing, 0, spec.name)
-
+                    if root is not None:
+                        text = _normalised((root / statement.path).read_text())
+                        self.assertEqual(_normalised(statement.text) in text, statement.present,
+                                         f'{spec.name} at {revision[:8]}: {statement.path}: {statement.text!r}')
+                        checked += 1
+                    if other is not None:
+                        there = _normalised(statement.text) in _normalised((other / statement.path).read_text())
+                        distinguishing += there != statement.present
+            if len(roots) == 2:
+                self.assertGreater(distinguishing, 0, spec.name)
+        self.assertGreater(checked, 0)
 
 if __name__ == '__main__':
     unittest.main()
