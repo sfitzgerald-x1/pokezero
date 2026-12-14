@@ -998,9 +998,9 @@ def legal_guard_tags(root):
     return tags
 
 
-def production_anchor(runs, tag, own):
-    """An S-PP anchor at the tag's coordinate in a clean non-custom run with a complete consumed check, compared in D,
-    W and P and equal to the simulator in all three."""
+def production_anchors(runs, tag, own):
+    """Every S-PP anchor at the tag's coordinate in a clean non-custom run with a complete consumed check, compared
+    in D, W and P and equal to the simulator in all three, as (run, anchor)."""
     for r in runs:
         cc = r.meta.get('consumed_check')
         if r.meta['kind'] not in CLEAN_KINDS or is_custom(r) or not isinstance(cc, dict) or cc.get('complete') is not True:continue
@@ -1011,8 +1011,42 @@ def production_anchor(runs, tag, own):
                     and tag['side'] in (None, a['side']) and tag['physical'] in (None, a['physical'])
                     and (tag['move'] is None or a['key'] == f'move:{tag["move"]}')
                     and all(a.get(x) is not None and a[x] == a['expected'] for x in READERS)):
-                return r.name, a
-    return None
+                yield r, a
+
+
+def _toid(text):
+    return ''.join(ch for ch in str(text).split(',')[0].lower() if ch.isalnum())
+
+
+def case_requests(run, case):
+    """{step: (requests, physical_species)} of one case, from the run's persisted boundaries (cached per run)."""
+    cache = run.__dict__.setdefault('_requests', {})
+    if case not in cache:
+        if not run.boundaries_path.is_file():raise Refuse(f'{run.name}: a tagged legal case needs boundaries.jsonl (the shape test)')
+        got = {}
+        for b in iter_jsonl(run.boundaries_path, BOUNDARY_SCHEMA, ('source', 'case', 'step')):
+            if b['case'] == case:got[b['step']] = (b.get('requests'), b.get('physical_species'))
+        cache[case] = got
+    return cache[case]
+
+
+def recording_shaped(run, anchor, firing_step):
+    """The ruling's shape test: between firing_step (exclusive) and the anchor's boundary (inclusive), the paying
+    member (the anchor's side and physical) is never the requested ACTIVE member of its own side at an ordinary own
+    request (not wait, not forceSwitch), so the readers' PP there is their estimate, never a request's. Returns
+    (shaped, reason); a species repeated on the side makes the mapping ambiguous and counts as not shaped."""
+    side, physical = anchor['side'], anchor['physical']
+    reqs = case_requests(run, anchor['case'])
+    for step in range(firing_step + 1, anchor['step'] + 1):
+        if step not in reqs:return False, f'no persisted boundary at step {step}'
+        requests, species = reqs[step]
+        req = (requests or [None, None])[side]
+        if not isinstance(req, dict) or req.get('wait') or (req.get('forceSwitch') and any(req['forceSwitch'])):continue
+        actives = [m for m in ((req.get('side') or {}).get('pokemon') or []) if m.get('active')]
+        own = [list(species[side]).index(_toid(m.get('details', ''))) for m in actives if list(species[side]).count(_toid(m.get('details', ''))) == 1]
+        if len(own) != len(actives):return False, f'step {step}: an active species is ambiguous on side {side}'
+        if physical in own:return False, f'step {step}: the paying member is the requested active member'
+    return True, None
 
 
 def check_guard_coverage(runs, guard, table, scenario_dir, v, legal_root=None, legality=None):
@@ -1068,9 +1102,15 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v, legal_root=None, l
                 legality.require(tag['file'])
                 if tag['case'] and not any(k[1] == tag['case'] for r in runs for k in r.by_key):
                     raise Refuse(f'{tag["file"]}: a2_guard_keys case_id names {tag["case"]}, which no run holds')
-                hit = production_anchor(runs, tag, own)
-                if hit is None:v.fail('-', 'guard_tags', f'{tag["file"]}: tag {name}/{ctx} at step >= {tag["firing_step"]} has no D/W/P PP comparison equal to the simulator')
-                else:found.append(hit)
+                hits = list(production_anchors(runs, tag, own))
+                if not hits:
+                    v.fail('-', 'guard_tags', f'{tag["file"]}: tag {name}/{ctx} at step >= {tag["firing_step"]} has no D/W/P PP comparison equal to the simulator')
+                    continue
+                shapes = [recording_shaped(r, a, tag['firing_step']) for r, a in hits]
+                if any(ok for ok, _ in shapes):found.append(tag);v.count('guard.tags.shaped')
+                else:
+                    v.count('guard.tags.non_shaped')   # reported, never counted, not a failure on its own
+                    v.counts.setdefault('guard.non_shaped', []).append(f'{Path(tag["file"]).name} {name}/{ctx}: {shapes[0][1]}')
             if found:v.count('guard.covered')
             else:gaps.append(f'{name}/{ctx}')
             continue

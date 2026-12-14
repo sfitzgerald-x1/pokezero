@@ -1065,6 +1065,21 @@ class EvaluatorTests(unittest.TestCase):
         rc, err, v = self.run_guard(case_ok);self.assertEqual(rc, 0, err)
         def case_other(fx, g, t, sc):sc['__legal__'][0]['case_id'] = 'other'
         rc, err, _ = self.run_guard(case_other);self.assertEqual(rc, 2);self.assertIn('which no run holds', err)
+        # The recording-shape test: the paying member requested as the active member after the firing step is not shaped.
+        def requested_active(fx, g, t, sc, wait=False):
+            sc['__legal__'][0]['firing_step'] = 0
+            req = {'wait': True} if wait else {'active': [{}], 'side': {'pokemon': [{'details': 'Snorlax, L80', 'active': True}]}}
+            for b in fx.runs['clean']['boundaries']:
+                if b['case'] == WIT:b.update(requests=[req, None], physical_species=[['snorlax', '', '', '', '', ''], [''] * 6])
+        rc, err, v = self.run_guard(requested_active)
+        self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP', err)
+        rc, err, v = self.run_guard(lambda fx, g, t, sc: requested_active(fx, g, t, sc, wait=True))
+        self.assertEqual(rc, 0, err);self.assertEqual(v['counts'].get('guard.tags.shaped'), 1)   # a wait request: shaped
+        def both(fx, g, t, sc):
+            requested_active(fx, g, t, sc);sc['__legal__'].append(dict(sc['__legal__'][0], firing_step=1))
+        rc, err, v = self.run_guard(both)
+        self.assertEqual(rc, 0, err)                                              # one shaped tag covers; the other is reported
+        self.assertEqual(v['counts'].get('guard.tags.non_shaped'), 1);self.assertIn('requested active member', json.dumps(v['counts']['guard.non_shaped']))
         def stray_tag(fx, g, t, sc):sc['__legal__'].append(dict(sc['__legal__'][0], branch='NOPE'))
         rc, err, _ = self.run_guard(stray_tag);self.assertEqual(rc, 2);self.assertIn('not in the table', err)
         def any_member(fx, g, t, sc):
