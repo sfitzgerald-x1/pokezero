@@ -43,7 +43,6 @@ from . import focus_punch as focusing
 from . import infatuation
 from . import transform as shift
 from . import forecast as forecasting
-from . import request_law
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, legal_actions, usable_moves
 from .state import DESTINY_BOND, ATTRACT
@@ -449,7 +448,7 @@ def action_mask(state,table):
     hp = state.hp[rows,sides,state.active]
     trapped = traits.switch_trapped(table.combat,state.ability[rows,sides,state.active],
         state.types[rows,sides,state.active],hp)
-    forced = request_law.raw_forced(state, hp=hp)
+    forced = state.forced_switch | (hp <= 0)
     return jnp.concatenate((mask[...,:4],mask[...,4:] & ~(trapped & ~forced)[...,None]),axis=-1)
 
 
@@ -617,8 +616,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     rows = jnp.arange(state.hp.shape[0])
     sides = jnp.arange(2)[None, :]
     active_hp = jnp.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
-    _requests = request_law.seat_requests(state, hp=active_hp)
-    forced, replacement, requested = _requests.forced, _requests.replacement, _requests.requested
+    forced = state.forced_switch | (active_hp <= 0)
+    replacement = jnp.any(forced, axis=1)
+    requested = ~replacement[:, None] | forced
     valid = jnp.take_along_axis(action_mask(state,table), jnp.clip(actions, 0, 8)[..., None], axis=2)[..., 0]
     invalid = ~state.done & jnp.any(requested & (~valid | (actions < 0) | (actions > 8)), axis=1)
     live = ~state.done & ~invalid

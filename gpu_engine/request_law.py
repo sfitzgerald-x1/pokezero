@@ -1,8 +1,11 @@
 """The engine's request law: which seats a battle state requests, which wait, and which must switch.
 
-One definition, read by the step, by the request masks and by every caller that admits or records a
-decision, so no caller derives its own. A seat's raw forced switch is an engine-boundary surrogate for
-the simulator's switch flag: a pending forced switch, or a fainted active.
+One definition for every caller that admits or records a decision, so no caller derives its own. The
+host and benchmark request helpers read it now. The step, both request masks and the other engine copies
+still carry their own expressions and move onto it with the suspended-replacement change. The
+enrolment table lists them, and an agreement test feeds each one its production input. A seat's raw forced
+switch is an engine-boundary surrogate for the simulator's switch flag: a pending forced switch, or a
+fainted active.
 
 A replacement boundary requests only its forced seats and leaves the other side waiting; any other live
 boundary requests both seats. A seat whose replacement is suspended (queued behind another entrant) is

@@ -49,8 +49,9 @@ KINDS = (IDENTITY, ENGINE, AUDIT, UNRELATED, PENDING, READS, WIRE)
 PARTS = ('part 1', 'part 2', 'part 3')
 
 # The request copies the foundation leaves to part 2, which migrates them with its suspension body.
-PART2_REQUEST_COPIES = ('gpu_engine/engine_device_observation.py', 'gpu_engine/engine_request_source.py',
-                        'gpu_engine/engine_lifecycle_callbacks.py', 'gpu_engine/species_diagnostic.py')
+PART2_REQUEST_COPIES = ('gpu_engine/transition.py', 'gpu_engine/state.py', 'gpu_engine/engine_device_observation.py',
+                        'gpu_engine/engine_request_source.py', 'gpu_engine/engine_lifecycle_callbacks.py',
+                        'gpu_engine/species_diagnostic.py')
 
 
 def keys():

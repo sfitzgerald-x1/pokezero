@@ -10,8 +10,6 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from . import request_law
-
 FLINCH = 1  # volatile bit 0; cleared at the end of each ordinary turn
 LEECH_SEED = 4  # volatile bit 2; opposite singles slot receives the drain
 ROOTED = 8  # represented Ingrain condition; the move itself remains pending
@@ -218,7 +216,7 @@ def legal_actions(state: BattleState) -> jax.Array:
     active_hp = jnp.take_along_axis(state.hp, state.active[..., None], axis=2)[..., 0]
     moves=usable_moves(state)
     moves = moves.at[..., 0].set(moves[..., 0] | ~jnp.any(moves, axis=-1))
-    forced = request_law.raw_forced(state, hp=active_hp)
+    forced = state.forced_switch | (active_hp <= 0)
     moves &= ~forced[..., None]
     bench_hp = jnp.take_along_axis(state.hp, bench_indices(state.active), axis=2)
     active_volatile=jnp.take_along_axis(state.volatile,state.active[...,None],axis=2)[...,0]
