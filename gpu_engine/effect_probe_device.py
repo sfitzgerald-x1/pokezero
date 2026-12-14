@@ -320,7 +320,7 @@ def literal_source(set_lists, dex):
     return Gen3RandbatSource(metadata, universes, move_metadata=move_metadata, species_metadata=species)
 
 
-def compile_b2(set_lists, showdown_root):
+def compile_b2(set_lists, showdown_root, *, field_screens=False):
     """The B2 catalog (v4_encoder.compile_encoder, champion masks, the Showdown dex) over the literal source of
     `set_lists`. The device's belief tables are compiled from the same catalog (engine_device_observation.compile_tables,
     as the production collector does), so both narrow over the same source variants."""
@@ -352,7 +352,8 @@ def compile_b2(set_lists, showdown_root):
     # The champion's masks, self_moves declared off: the probe compares the public carry, never an override's encode.
     if os.environ.get('OBS_SELF_MOVES', ''):raise ValueError('the device probe runs with self_moves declared off: unset OBS_SELF_MOVES')
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, CategoryVocabulary(tuple(sorted(labels))),
-        checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'], feature_masks=dict(CHAMPION_CONTRACT['feature_masks'], self_moves=False))
+        checkpoint_sha256=CHAMPION_CONTRACT['checkpoint_sha256'], feature_masks=dict(CHAMPION_CONTRACT['feature_masks'], self_moves=False),
+        field_screens=field_screens)
     return catalog
 
 

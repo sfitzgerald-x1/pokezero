@@ -24,12 +24,12 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # 72670171 and 3b0cc40e (plan_for_state's effect axes and SUSPENDED_ROOT_SAVED_BLOCKS, conditional_law's saved
   # effect block, residual_order.py in SOURCE_PINS and the domain lists) and 53dc3add (ordinary_law's effect bank).
   # Certify the integrated gate bodies and pin inventories at the merge commit.
-  certified={'chance_consumers.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'chance_consumers_pins.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'phase_d_chance.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'conditional_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'engine_source_frame_witness.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'ordinary_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2'}
+  # The side-screens group re-certifies all six at its own commit 75b01a1d: side_screens.py joins the transition domain
+  # lists (the bodies of chance_consumers.py, phase_d_chance.py and conditional_law.py) and the pinned-file inventories
+  # (the domain/kernel tables and the frame witness's SOURCE_PINS); nothing else in their bodies changed.
+  certified={name:'75b01a1d6f3dd557c4f3a450fd85e054c3fab85e' for name in (
+             'chance_consumers.py','chance_consumers_pins.py','phase_d_chance.py','conditional_law.py',
+             'engine_source_frame_witness.py','ordinary_law.py')}
   constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
   for file in ('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
                'engine_source_frame_witness.py','phase_d_chance.py'):
@@ -46,7 +46,7 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
      if isinstance(target,ast.Name) and target.id in ('SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS')}
    self.assertEqual(mappings(old),mappings(current),file)
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
-  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit residual_order secondary self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
+  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit residual_order secondary self_destruct side_screens sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
   # the per-module domain pins (they replaced one KERNEL_SHA256 / DOMAIN_SHA256 over these modules): every module, in order
   domain=[(n+'.py',hashlib.sha256((ROOT/'gpu_engine'/(n+'.py')).read_bytes()).hexdigest())for n in modules]
   for file,key in [('conditional_law.py','KERNEL_PINS'),('chance_consumers_pins.py','DOMAIN_PINS'),('ordinary_law.py','DOMAIN_PINS'),('phase_d_chance.py','DOMAIN_PINS')]:self.assertEqual(list(constant(file,key).items()),domain,(file,key))

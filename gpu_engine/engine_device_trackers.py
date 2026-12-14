@@ -146,6 +146,9 @@ class Trackers(NamedTuple):
     # The shared set-posterior law's device fold (engine_device_law.Fold), present only under set_posterior_law 3.
     law:object=None
     set_posterior_prior:object=None
+    # [B,2,2] public Reflect / Light Screen turns remaining per side (gpu_engine/side_screens.py device hooks), present only
+    # when the engine state carries the side-condition leaves. No encoder reads it (no v5 column exists).
+    side_screens:object=None
 
 
 class Tendency(NamedTuple):

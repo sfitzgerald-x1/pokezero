@@ -25,10 +25,33 @@ from pokezero.showdown import showdown_choice_for_action
 
 SCHEMA = 'pokezero.B4-conditional-gameplay-stream-comparison.v1'
 MAX_RECORD_BYTES = 16*1024**2
-STATE_FIELDS = frozenset(BattleState._fields)
-PRE_CURE_FIELDS = STATE_FIELDS - {'shed_skin_draws'}
-PRE_TRANSFORM_FIELDS = PRE_CURE_FIELDS - set(TRANSFORM_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+# Every accepted saved-state schema is an explicit committed field list, never derived from the current BattleState
+# (a new engine leaf must not silently change which saved packets decode). Newest first.
+PRE_TRANSFORM_FIELDS = frozenset((
+    'species', 'level', 'hidden_power_type', 'hidden_power_power', 'happiness', 'gender', 'types', 'base_types', 'stats',
+    'hp', 'max_hp', 'status', 'status_counter', 'sleep_skipped', 'rest_origin', 'moves', 'pp', 'disabled', 'choice_move',
+    'last_move', 'last_action_kind', 'last_action_index', 'encore_move', 'encore_counter', 'charge_move', 'charge_counter',
+    'item', 'ability', 'base_ability', 'boosts', 'volatile', 'confusion_counter', 'protect_counter', 'substitute_hp',
+    'active', 'entry_pending', 'active_turns', 'trapped', 'trap_source', 'forced_switch', 'baton_pass', 'queued_actor',
+    'queued_actions', 'queued_stall', 'pending_residual', 'residual_draws', 'phazing_draws', 'secondary_draws',
+    'sleep_talk_draws', 'replacement_count', 'spikes', 'wish_counter', 'wish_amount', 'weather', 'weather_counter', 'turn',
+    'keys', 'done', 'winner', 'truant_loaf', 'item_knocked', 'effect_draws', 'recharge_counter', 'perish_counter',
+    'yawn_counter', 'partial_trap_counter', 'partial_trap_source'))
+# + Transform's leaves (no saved Shed Skin cure bank yet)
+PRE_CURE_FIELDS = PRE_TRANSFORM_FIELDS | frozenset((
+    'transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp', 'transform_hidden_power'))
+# + the saved Shed Skin cure bank: the complete layout before Reflect / Light Screen
+PRE_SCREEN_FIELDS = PRE_CURE_FIELDS | frozenset(('shed_skin_draws',))
+# + Reflect / Light Screen turns (side_screens.py): the current layout
+SCREEN_FIELDS = ('reflect_turns', 'light_screen_turns')
+STATE_FIELDS = PRE_SCREEN_FIELDS | frozenset(SCREEN_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_SCREEN_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+assert set(TRANSFORM_FIELDS) == PRE_CURE_FIELDS - PRE_TRANSFORM_FIELDS
+
+
+def missing_saved_cure(fields):
+    """A layout from before the saved Shed Skin bank: its suspended turns lack saved chance operands."""
+    return 'shed_skin_draws' not in fields
 
 
 class ChanceControl:
@@ -105,10 +128,11 @@ def _state_values(packet, layout):
     layout_fields = set(layout)
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
-    if fields != STATE_FIELDS and 'shed_skin_draws' in layout:
-        spec=layout['shed_skin_draws']
-        if tuple(spec['shape'])!=(2,) or np.dtype(spec['dtype'])!=np.dtype('int32'):
-            raise ValueError('actual state shape/type changed: shed_skin_draws')
+    for name in ('shed_skin_draws', *SCREEN_FIELDS):
+        if name not in fields and name in layout:
+            spec=layout[name]
+            if tuple(spec['shape'])!=(2,) or np.dtype(spec['dtype'])!=np.dtype('int32'):
+                raise ValueError('actual state shape/type changed: '+name)
     values = {}
     for name in BattleState._fields:
         if name not in fields:
@@ -128,9 +152,26 @@ def _state_values(packet, layout):
     return values, fields != STATE_FIELDS
 
 
+def _no_screens(values):
+    """A layout from before Reflect / Light Screen: no screen was ever active, so both timers are 0 (not a missing
+    chance operand; closed and suspended turns both decode)."""
+    return {**values, **{name: np.zeros((1, 2), np.int32) for name in SCREEN_FIELDS}}
+
+
+def restore_state(values):
+    """Decode a validated older layout. Missing screens are filled as inactive; missing saved chance operands (the
+    layouts before the Shed Skin bank) decode only on a closed turn."""
+    if missing_saved_cure(values.keys()):
+        return _restore_closed_state(values)
+    if values.keys() != PRE_SCREEN_FIELDS:
+        raise ValueError('literal complete actual state packet required')
+    return BattleState(**_no_screens(values))
+
+
 def _restore_closed_state(values):
-    # Both older layouts lack the saved cure bank. A closed turn has no saved
+    # Both layouts before the saved cure bank lack it. A closed turn has no saved
     # residual operands. The pre-Transform kernel also has no Transform state.
+    # None of them has Reflect / Light Screen (inactive).
     if values['pending_residual'].any():
         raise ValueError('legacy suspended state lacks saved Shed Skin draws')
     if values.keys() == PRE_TRANSFORM_FIELDS:
@@ -141,13 +182,13 @@ def _restore_closed_state(values):
         for field in TRANSFORM_FIELDS:
             dtype = np.bool_ if field == 'transformed' else np.int32
             values[field] = np.zeros((1, *SHAPES[field]), dtype)
-    return BattleState(**values, shed_skin_draws=np.zeros((1, 2), np.int32))
+    return BattleState(**_no_screens(values), shed_skin_draws=np.zeros((1, 2), np.int32))
 
 
 def decode_state(packet, layout):
     values, old = _state_values(packet, layout)
     if old:
-        return _restore_closed_state(values)
+        return restore_state(values)
     return BattleState(**values)
 
 

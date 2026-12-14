@@ -37,6 +37,7 @@ def facts():
         move('substitute', 'Normal', 'Status', 0, target='self'), move('protect', 'Normal', 'Status', 0, target='self'),
         move('psybeam', 'Psychic', 'Special', 65, secondaries=[sec(10, volatileStatus='confusion')]),
         move('reflect', 'Psychic', 'Status', 0, target='allySide', sideCondition='reflect'),
+        move('safeguard', 'Normal', 'Status', 0, target='allySide', sideCondition='safeguard'),
         move('thunderbolt', 'Electric', 'Special', 95), move('flash', 'Normal', 'Status', 0, accuracy=70, boosts={'accuracy': -1}),
     ]}
     chart = {t.lower(): {} for t in mc.GEN3_TYPES}
@@ -118,8 +119,10 @@ class ContractTests(unittest.TestCase):
     def test_defining_state(self):
         f = facts()
         self.assertEqual(mc.defining_state(f['moves']['swagger']), [('volatile confusion', True)])
-        self.assertEqual(mc.defining_state(f['moves']['reflect']), [('side condition reflect', False)])
-        self.assertFalse(mc.filler_allowed(f['moves']['reflect']))
+        # Reflect's side condition is compared (effect_probe.compare_lane, side_screens); Safeguard's is not yet.
+        self.assertEqual(mc.defining_state(f['moves']['reflect']), [('side condition reflect', True)])
+        self.assertEqual(mc.defining_state(f['moves']['safeguard']), [('side condition safeguard', False)])
+        self.assertFalse(mc.filler_allowed(f['moves']['safeguard']))
         self.assertEqual(mc.defining_state(dict(f['moves']['protect'], volatileStatus='protect')),
                          [('volatile protect', True), ('stall counter', True)])
 

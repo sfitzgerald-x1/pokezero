@@ -176,6 +176,9 @@ def audit_evidence(payload,plan,entry):
 def _batched(raw):
     import numpy as np
     from .state import BattleState
+    # A saved root from before Reflect / Light Screen has no timer fields: no screen was active (the future-state
+    # mapper admits it the same way). Every other field is still required.
+    raw={**{name:[0,0] for name in mapping.SCREEN_FIELDS if name not in raw},**raw}
     return BattleState(**{name:np.asarray([raw[name]],dtype=np.uint32 if name in ('keys','volatile')
         else None) for name in BattleState._fields})
 

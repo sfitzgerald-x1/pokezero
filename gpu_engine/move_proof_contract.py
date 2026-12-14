@@ -614,14 +614,14 @@ COMPARED = (
     'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, '
     'perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect\'s stall counter, the mapped '
     'volatile set (a bench mon must hold none)',
-    'each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the linked Mean Look / Block trap '
-    '(trapped and trapper), both legal-action masks',
+    'each side: active slot, Spikes layers, Reflect and Light Screen turns remaining (side_screens), Wish (turns; '
+    'Gen 3 stores no HP), the linked Mean Look / Block trap (trapped and trapper), both legal-action masks',
     'field: weather and its remaining turns; winner',
 )
 NOT_COMPARED = (
     'protocol text and message order on the CPU leg (the device leg compares the public fields the model reads)',
     'volatiles of fainted mons',
-    'Reflect, Light Screen, Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, '
+    'Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, '
     'Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, '
     'Helping Hand, Follow Me, Stockpile and two-turn charge volatiles (moves that create them are not filler; a move '
     'under proof that defines one of them is HARNESS_GAP)',
@@ -640,7 +640,7 @@ TURN_LOCAL = {
                       "1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
     'substitutebroken': 'a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)',
 }
-COMPARED_SIDE = {'spikes': 'spikes'}
+COMPARED_SIDE = {'spikes': 'spikes', 'reflect': 'reflect', 'lightscreen': 'lightscreen'}
 COMPARED_SLOT = {'wish': 'wish'}
 
 

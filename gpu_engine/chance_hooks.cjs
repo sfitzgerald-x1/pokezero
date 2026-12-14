@@ -47,7 +47,8 @@ function validTape(c){
     &&(hasEntryTies(c)?(row(c.entry_ties,[2,2])&&typeof c.resuming==='boolean'):
       c.entry_ties===undefined&&c.resuming===undefined)
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
-    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
+    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1)
+    &&(c.screen_tie_order===undefined||c.screen_tie_order===0||c.screen_tie_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
   const strictNoRng=options.strictNoRng===true;
@@ -125,6 +126,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       &&h.effect===gen3Dex?.conditions.get(id)&&!h.effect.onEnd
       &&h.state===p.volatiles[id]&&Number.isInteger(h.state?.duration)&&h.state.duration>0
       &&!h.state.linkedPokemon;
+  };
+  const screenCountdown=(b,h)=>{
+    const side=h.effectHolder,id=h.effect?.id;
+    return ['reflect','lightscreen'].includes(id)&&side&&b.sides[side.n]===side&&!h.callback
+      &&h.end===side.removeSideCondition&&h.effect===gen3Dex?.conditions.get(id)
+      &&h.state===side.sideConditions[id]&&Number.isInteger(h.state?.duration)&&h.state.duration>0;
   };
   const localWish=(b,h)=>{
     const p=h.effectHolder;
@@ -522,6 +529,24 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         &&x.effectHolder&&Array.isArray(x.effectHolder.moveSlots))&&group.some(x=>x.effect.id==='whiteherb')
         &&new Set(group.map(x=>x.effectHolder)).size===group.length){
         audit({kind:'INERT_ITEM_TIE',nonce:c.nonce,effects:group.map(x=>x.effect.id),sides:group.map(x=>x.effectHolder.side?.n)});return;
+      }
+      // Side screens: both sides' Reflect (side residual order 1) or Light Screen (order 2) tie at Speed 0, subOrder 4.
+      // Each is a duration-only handler (no Residual callback) on its own side's condition: a countdown, and at 0 the
+      // side's own -sideend. Neither reads or writes the other side; side 0's runs first unless the tape asks otherwise.
+      if(singles(battle)&&fieldEventId==='Residual'&&group.length===2&&group.every(h=>screenCountdown(battle,h))
+        &&group[0].effect.id===group[1].effect.id&&group[0].effectHolder!==group[1].effectHolder){
+        // A tape's screen_tie_order 1 runs side 1's first: the proof replays both orders (gpu_engine/screens_proof.py).
+        group.sort((a,b)=>c.screen_tie_order===1?b.effectHolder.n-a.effectHolder.n:a.effectHolder.n-b.effectHolder.n);
+        items.splice(start,2,...group);
+        audit({kind:'INERT_SCREEN_TIE',nonce:c.nonce,effect:group[0].effect.id,order:c.screen_tie_order||0});return;
+      }
+      // Side screens' damage handlers: every Reflect / Light Screen onAnyModifyDamagePhase1 on the field ties (Speed 0,
+      // the same priority and subOrder). Each returns a modifier only for a hit on its own side by the other side in its
+      // own category, so at most one of the group acts on any hit and the order cannot change it.
+      if(singles(battle)&&runEventId==='ModifyDamagePhase1'&&group.every(h=>['reflect','lightscreen'].includes(h.effect?.id)
+        &&h.effectHolder&&battle.sides[h.effectHolder.n]===h.effectHolder&&h.state===h.effectHolder.sideConditions[h.effect.id]
+        &&originalCallback(h,'AnyModifyDamagePhase1'))){
+        audit({kind:'INERT_SCREEN_DAMAGE_TIE',nonce:c.nonce,effects:group.map(h=>h.effect.id),sides:group.map(h=>h.effectHolder.n)});return;
       }
       // Residual handler pairs on both actives: partiallytrapped (subOrder 9) and Perish.
       const residual={partiallytrapped:['partial_trap_tie',0],perishsong:['perish_tie',1]}[group[0]?.effect?.id];

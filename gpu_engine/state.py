@@ -101,6 +101,11 @@ class BattleState(NamedTuple):
     transform_pp: jax.Array            # [B,2,4], saved base PP, Transform's own cost already paid
     transform_hidden_power: jax.Array  # [B,2,2], saved original Hidden Power type and power
     shed_skin_draws: jax.Array     # [B,2], independent residual cure rolls saved across suspended turns
+    # Side conditions (gpu_engine/side_screens.py): sideConditions.reflect / lightscreen effectState.duration, 0 inactive.
+    # Defaults None so a state rebuilt from a recording made before these leaves loads unchanged; the step then runs
+    # without side conditions. empty_state always creates them.
+    reflect_turns: jax.Array = None       # [B,2]
+    light_screen_turns: jax.Array = None  # [B,2]
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -149,7 +154,7 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         transformed=jnp.zeros((b,2),jnp.bool_),transform_species=side(),
         transform_stats=jnp.zeros((b,2,5),jnp.int32),transform_moves=jnp.zeros((b,2,4),jnp.int32),
         transform_pp=jnp.zeros((b,2,4),jnp.int32),transform_hidden_power=jnp.zeros((b,2,2),jnp.int32),
-        shed_skin_draws=side())
+        shed_skin_draws=side(),reflect_turns=side(),light_screen_turns=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:

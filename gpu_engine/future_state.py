@@ -91,6 +91,10 @@ FIELD_POLICY = {
     "transform_moves": "saved original move ids for the revert; refuses with the flag",
     "transform_pp": "saved base PP for the revert; refuses with the flag",
     "transform_hidden_power": "saved original Hidden Power type and power for the revert; refuses with the flag",
+    # Gen 3 Reflect / Light Screen (side_screens.py): turns remaining per side, 0 inactive. No certified native mapping
+    # of their Gen 3 durations and halving, so a live screen refuses by name; zero is the pre-screen state.
+    "reflect_turns": "Gen 3 Reflect turns remaining per side; a live Reflect refuses (no certified native side-condition mapping)",
+    "light_screen_turns": "Gen 3 Light Screen turns remaining per side; a live Light Screen refuses (no certified native mapping)",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -155,6 +159,8 @@ NATIVE_PATHS = {
     **{name: ("UNRESOLVED: side[].pokemon[].pre_transform + base stats/moves (refused while transformed)",)
        for name in ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
                     "transform_hidden_power")},
+    "reflect_turns": ("UNRESOLVED: side[].side_conditions.reflect (refused while nonzero)",),
+    "light_screen_turns": ("UNRESOLVED: side[].side_conditions.light_screen (refused while nonzero)",),
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -181,7 +187,8 @@ SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hi
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
-    "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species")})
+    "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species", "reflect_turns",
+    "light_screen_turns")})
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
@@ -189,6 +196,7 @@ SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 
     transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
 TRANSFORM_FIELDS = ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
     "transform_hidden_power")
+SCREEN_FIELDS = ("reflect_turns", "light_screen_turns")
 
 
 @dataclass(frozen=True)
@@ -361,7 +369,7 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             return None, gaps, (), False, False
     expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
         "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
-        *TRANSFORM_FIELDS}  # legacy fields remain explicitly unknown
+        *TRANSFORM_FIELDS, *SCREEN_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -421,6 +429,14 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         if data.get("transformed", (False, False))[side] or any(not _all(data.get(name, ((0,),)*2)[side])
                 for name in TRANSFORM_FIELDS[1:]):
             add(side_name+".transformed", "TRANSFORM_UNREPRESENTED", "A live Transform (or its saved base) needs the native pre_transform mapping, not certified here")
+        # Reflect / Light Screen: zero (or absent, a state from before the leaves) maps to no native side condition;
+        # a live timer refuses by name until a native Gen 3 screen mapping is certified.
+        for name in SCREEN_FIELDS:
+            turns = data.get(name, (0, 0))[side]
+            if type(turns) is not int or turns < 0:
+                add(side_name+"."+name, "INVALID_SIDE_SCREEN", "Expected a nonnegative turns-remaining count")
+            elif turns:
+                add(side_name+"."+name, "SIDE_SCREEN_UNREPRESENTED", "A live Gen 3 Reflect/Light Screen needs a certified native side-condition mapping")
     genders = data.get("gender", ((-1,)*6,)*2)
     if original_genders is not None and genders != original_genders:
         add("gender", "RETAINED_GENDER_CHANGED", "Gender differs from original constructor provenance")

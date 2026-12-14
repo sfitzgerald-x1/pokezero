@@ -160,6 +160,8 @@ def initialize(state,belief_tables=None,*,port_tables=None):
     if belief_tables is not None and getattr(belief_tables,'law_strike',None) is not None:
         from . import engine_device_law
         t=t._replace(law=engine_device_law.empty(b))   # set_posterior_law 3's device fold
+    if getattr(state,'reflect_turns',None) is not None:
+        t=t._replace(side_screens=j.zeros((b,2,2),j.int32))   # side_screens: no screen exists at battle start
     c=Context(t,belief_tables,port_tables)
     for side in range(2):c=install(c,state,side,j.ones(b,bool),initial=True)
     # Original startup emits switches, then TURN1 before the first request.

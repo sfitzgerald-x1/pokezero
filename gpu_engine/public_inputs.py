@@ -141,9 +141,12 @@ class PublicEvent:
                 raise ValueError("ordinary raw boundary carries no identity")
         elif self.kind==Kind.FIELD:
             d=self.payload
-            if (self.actor_side,self.actor_slot,self.target_slot)!=(-1,-1,-1) or d[0] not in (public_field.WEATHER,public_field.SPIKES,public_field.WISH):
+            # REFLECT, LIGHT_SCREEN and SCREEN_UPKEEP come only from a screen-enabled field catalog (public_field); a
+            # fold without the screen leaf refuses them on device.
+            if (self.actor_side,self.actor_slot,self.target_slot)!=(-1,-1,-1) or d[0] not in (public_field.WEATHER,public_field.SPIKES,public_field.WISH,
+                    public_field.REFLECT,public_field.LIGHT_SCREEN,public_field.SCREEN_UPKEEP):
                 raise ValueError("field fact requires its named operation and public side only")
-            if self.target_side not in ((-1,) if d[0]==public_field.WEATHER else (0,1)):
+            if self.target_side not in ((-1,) if d[0] in (public_field.WEATHER,public_field.SCREEN_UPKEEP) else (0,1)):
                 raise ValueError("field operation has an incompatible public side")
             if (any(d[4:]) or d[1]<0 or d[2] not in (0,1) or d[3] not in (0,1)
                     or d[0]!=public_field.WEATHER and (d[1] not in (0,1) or any(d[2:]))):
@@ -772,8 +775,14 @@ def fold_chunk(cursor: StreamCursor, beliefs: public_belief.BeliefState,
         context_identity = actor_identity & (target_identity | (absent_target & (kind != Kind.TRANSFORM)))
         cure_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,6]>=0)&(row[:,6]<=1)&(row[:,7]==-1)
         raw_identity=jnp.where((row[:,8]&3)==2,copy_identity&(row[:,4]!=row[:,6]),boundary_identity)
+        # The screen extension (public_field.REFLECT..SCREEN_UPKEEP) is admitted only by a screen-enabled field context;
+        # without it these expressions are the original ones.
+        field_screens=context is not None and getattr(context.field,'screen_turns',None) is not None
+        # (the side test stays inside the jnp.where, after the slot tests, so the switched-off fold traces in the
+        # original order and lowers to the original program)
         field_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,7]==-1)&jnp.where(
-            row[:,8]==public_field.WEATHER,row[:,6]==-1,(row[:,6]>=0)&(row[:,6]<=1))
+            ((row[:,8]==public_field.WEATHER)|(row[:,8]==public_field.SCREEN_UPKEEP)) if field_screens
+            else row[:,8]==public_field.WEATHER,row[:,6]==-1,(row[:,6]>=0)&(row[:,6]<=1))
         damage_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,7]==-1)&jnp.where(
             row[:,8]==public_damage.CLOSE,row[:,6]==-1,(row[:,6]>=0)&(row[:,6]<=1))
         tendency_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,7]==-1)&(row[:,6]>=-1)&(row[:,6]<=1)
@@ -819,7 +828,7 @@ def fold_chunk(cursor: StreamCursor, beliefs: public_belief.BeliefState,
                 item_payload=(d[:,0]>0)&(d[:,1]>0)&(d[:,2]>=0)&(d[:,2]<=6)&jnp.all(d[:,3:]==0,axis=1)
                 payload_ok &= jnp.where(kind==Kind.RAW_BEGIN,raw_payload,jnp.where(kind==Kind.ITEM,item_payload,True))
             if field_enabled:
-                field_payload=(d[:,0]>=public_field.WEATHER)&(d[:,0]<=public_field.WISH)&(d[:,1]>=0)&jnp.all(d[:,4:]==0,axis=1)
+                field_payload=(d[:,0]>=public_field.WEATHER)&(d[:,0]<=(public_field.SCREEN_UPKEEP if field_screens else public_field.WISH))&(d[:,1]>=0)&jnp.all(d[:,4:]==0,axis=1)
                 field_payload &= ((d[:,2]==0)|(d[:,2]==1))&((d[:,3]==0)|(d[:,3]==1))
                 field_payload &= jnp.where(d[:,0]==public_field.WEATHER,True,
                     ((d[:,1]==0)|(d[:,1]==1))&jnp.all(d[:,2:]==0,axis=1))
