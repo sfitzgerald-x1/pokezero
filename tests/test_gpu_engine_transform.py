@@ -408,7 +408,8 @@ class TransitionTests(unittest.TestCase):
         """Already-transformed side-0 actives. Lane 0 switches out: the base returns (stats, moves, PP as last paid, Hidden
         Power, ability, types), flag and saves clear. Lane 1 faints to the foe's Tackle at 1 HP: the faint revert.
         Lane 2 a copied Natural Cure cures at the switch. Lane 3 a copied Truant's clock stays with the
-        departing mon; lane 4 a real Truant holder's clock resets as before."""
+        departing mon; lane 4 a real Truant holder's clock also persists on the bench (Showdown's clearVolatile
+        never resets pokemon.truantTurn for any Pokemon; run_switch_truant overwrites it on re-entry)."""
         copy = {'transformed': [((0,), True)], 'transform_species': [((0,), 2)], 'transform_moves': [((0, 0), TRANSFORM)],
                 'transform_pp': [((0, 0), 15)], 'transform_stats': [((0, k), 150 + k) for k in range(5)],
                 'transform_hidden_power': [((0, 0), WATER), ((0, 1), 70)], 'moves': [((0, 0, 0), TACKLE)],
@@ -436,7 +437,8 @@ class TransitionTests(unittest.TestCase):
             self.assertEqual((o['transform_species'][lane, 0], o['transform_moves'][lane, 0].sum()), (0, 0), lane)
         self.assertEqual(o['hp'][1, 0, 0], 0)
         self.assertEqual(o['status'][2, 0, 0], 0)
-        self.assertEqual(o['truant_loaf'][[3, 4], 0, 0].tolist(), [True, False])
+        self.assertEqual(o['truant_loaf'][[3, 4], 0, 0].tolist(), [True, True])
+        self.assertEqual(o['volatile'][[3, 4], 0, 0].tolist(), [0, 0])
 
     def test_update_cure_choice_lock_and_copied_truant(self):
         """Lane 0: a paralyzed user copies Limber: cured right after its action. Lane 1: a confused user copies Own Tempo.

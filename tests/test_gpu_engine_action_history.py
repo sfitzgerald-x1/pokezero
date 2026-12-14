@@ -118,7 +118,9 @@ class ActionHistoryTests(unittest.TestCase):
                 r=self.play(s,chance=c)
                 self.assert_history(r,side,self.h.MOVE,0)
                 self.assertEqual(int(r.pp[0,side,0,0]),9)
-            s=self.live();s=s._replace(truant_loaf=s.truant_loaf.at[0,side,0].set(True))
+            from gpu_engine.state import TRUANT
+            s=self.live();s=s._replace(truant_loaf=s.truant_loaf.at[0,side,0].set(True),
+                volatile=s.volatile.at[0,side,0].set(self.j.uint32(TRUANT)))
             table=self.table._replace(entry=self.table.entry._replace(truant=self.j.array([True])))
             r=self.play(s,table=table)
             self.assert_history(r,side,self.h.NONE,-1)

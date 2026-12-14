@@ -10,6 +10,7 @@ import re
 import numpy as np
 
 from pokezero.dex import normalize_id
+from .state import TRUANT
 
 
 def copied_request(current,side_moves,vocabulary):
@@ -219,7 +220,11 @@ def restore_truant(arrays,public,vocabulary):
         port=public.public_port
         if port is None or not bool(np.asarray(port.known)[0,side]):
             raise ValueError('PUBLIC_TRANSFORM_TRUANT_PHASE_UNAVAILABLE')
-        arrays['truant_loaf'][0,side,at]=bool(np.asarray(port.loaf)[0,side])
+        loaf=bool(np.asarray(port.loaf)[0,side])
+        arrays['truant_loaf'][0,side,at]=loaf
+        if 'volatile' in arrays:
+            if loaf:arrays['volatile'][0,side,at]|=np.uint32(TRUANT)
+            else:arrays['volatile'][0,side,at]&=~np.uint32(TRUANT)
 
 
 def retained_copy(state,public,request,lines,metadata,catalog,owner):
