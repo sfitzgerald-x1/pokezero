@@ -305,6 +305,12 @@ class EvaluatorTests(unittest.TestCase):
         def m(fx):fx.runs['clean']['facts'][1]['facts']['W'][1]['sleep_clause'] = [[-1, [False] * 6], [-1, [False] * 6]]
         self.assert_fails('authored', m)
 
+    def test_victims_either_encoding(self):
+        self.assertEqual(ev.victim_indices([True, False, False, False, False, True]), [0, 5])
+        self.assertEqual(ev.victim_indices([0, 5]), [0, 5])
+        self.assertIsNone(ev.victim_indices([5, 0]));self.assertIsNone(ev.victim_indices(2))
+        self.assertEqual(ev.victim_indices([]), [])
+
     def test_pp_column_helper(self):
         self.assertEqual(ev.pp_column(4, 5), 0.8);self.assertEqual(ev.pp_column(-1, 5), 0.0)
         self.assertIsNone(ev.pp_column(3, 0))

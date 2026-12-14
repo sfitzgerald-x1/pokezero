@@ -113,7 +113,7 @@ MON_FIELD = {
 MOVE_FIELD = ('moves.charged', 'pp.remaining', 'copied')
 # Side-scoped facts (physical null) held in every reader's PublicFacts.sleep_clause[side] = (holder, victims), where
 # holder is the stable physical index of the side's Sleep Clause holder or -1, and victims is six bools indexed by
-# stable physical index (a2_records v1.2).
+# stable physical index (a2_records v1.2); authored victims may be either six flags or a sorted index list.
 SIDE_FIELD = {'sleep_clause_holder': 0, 'sleep_clause_victims': 1}
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
@@ -126,6 +126,16 @@ CLASSIFIED_RULE = {'UNANCHORED_SIMULATOR': ('S-SLEEP.', 'wake_known_candidate_se
                    'NOT_REPRESENTED': ('S-ITEM.knocked', 'reader_keeps_no_mark')}
 # pp.max is authored beside pp.remaining for the same move; it is used only by pp_column.
 AUX_FIELD = ('pp.max',)
+
+
+def victim_indices(value):
+    """Sleep Clause victims as a sorted list of stable physical indices, from either encoding: six flags indexed by
+    physical index (the reader records) or a sorted index list. Anything else is None (and never equal)."""
+    if isinstance(value, list) and len(value) == 6 and all(type(x) is bool for x in value):
+        return [i for i, x in enumerate(value) if x]
+    if isinstance(value, list) and all(type(x) is int and 0 <= x < 6 for x in value) and value == sorted(set(value)):
+        return value
+    return None
 
 
 def pp_column(remaining, max_pp):
@@ -410,8 +420,9 @@ def check_authored(run, expects, collector, capabilities, v):
                     clause = readers[reader][obs_seat].get('sleep_clause')
                     try:got = clause[fact['side']][SIDE_FIELD[field]]
                     except (TypeError, IndexError, KeyError):got = None
-                    if field == 'sleep_clause_victims' and got is not None:got = [bool(x) for x in got]
-                    if got != fact['value']:v.fail(run.name, 'authored', f'{where}: {reader}={got!r}, expected {fact["value"]!r}')
+                    want = fact['value']
+                    if field == 'sleep_clause_victims':got, want = victim_indices(got), victim_indices(want)
+                    if got != want:v.fail(run.name, 'authored', f'{where}: {reader}={got!r}, expected {fact["value"]!r}')
             elif field in AUX_FIELD:
                 pass
             elif field in SEAT_FIELD:
