@@ -49,7 +49,7 @@ function main() {
     const emit = (step, error) => {
       const battle = JSON.parse(JSON.stringify(State.serializeBattle(b)));
       const requests = b.sides.map(s => (s.activeRequest ? JSON.parse(JSON.stringify(s.activeRequest)) : null));
-      process.stdout.write(JSON.stringify({case:`${scenario.move}/base`, step, battle, requests,
+      process.stdout.write(JSON.stringify({case:`${path.basename(path.dirname(file))}/${scenario.move}/base`, step, battle, requests,
         physical_species:physical, ended:!!b.ended, error:error || null}) + '\n');
     };
     let step = 0;

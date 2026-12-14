@@ -1,43 +1,43 @@
 {
  "authored_from": [
   [
-   "effect_probes/a2_item_consumed_berry.json",
+   "a2_witnesses/a2_item_consumed_berry.json",
    "0bcb051f7a0ac4565cce31af4f4228663324733e0e86ccdfa37a95bffe3f44b6"
   ],
   [
-   "effect_probes/a2_pp_pressure_clamp.json",
+   "a2_witnesses/a2_pp_pressure_clamp.json",
    "3cc28cfab481dc0fd084139a9b422f092e5a3810de7005d71f4655febdb667e8"
   ],
   [
-   "effect_probes/a2_pp_pseudo_moves.json",
+   "a2_witnesses/a2_pp_pseudo_moves.json",
    "2e335abdc83d2f9040bfbb3dd36ed5c66bbfba553ede4dff77a4921521a06d98"
   ],
   [
-   "effect_probes/a2_seat_spikes_ko_control.json",
+   "a2_witnesses/a2_seat_spikes_ko_control.json",
    "37ab02a38d4a1c0fc75d5b365d30ff9f54f51841ad31684df0bed3150fc66314"
   ],
   [
-   "effect_probes/a2_seat_spikes_ko_suspended_p2.json",
+   "a2_witnesses/a2_seat_spikes_ko_suspended_p2.json",
    "5142260ad917feee0d1a69cc3ab3b84353212b53f133213476edb5976066c456"
   ],
   [
-   "effect_probes/a2_slp_early_bird.json",
+   "a2_witnesses/a2_slp_early_bird.json",
    "720e74c454601a11fa6193f1790f664db1276d8dfc3e04afdf821e12148503d1"
   ],
   [
-   "effect_probes/a2_slp_induced_refund.json",
+   "a2_witnesses/a2_slp_induced_refund.json",
    "7d34f4b2602f73ce09864786b18936509f197e18fda59b3d45c56c347552c635"
   ],
   [
-   "effect_probes/a2_slp_rest_drag.json",
+   "a2_witnesses/a2_slp_rest_drag.json",
    "f90905ae1e73e011ee80b46918a2476bdf924c913072540f937ea62d21f7cf82"
   ],
   [
-   "effect_probes/a2_slp_skipped_reset_control.json",
+   "a2_witnesses/a2_slp_skipped_reset_control.json",
    "40d6de3c114148ae28d84d79a9c50f22742816f717397ca03ede203cca43f943"
   ],
   [
-   "effect_probes/a2_slp_wake_known_candidates.json",
+   "a2_witnesses/a2_slp_wake_known_candidates.json",
    "71db3b62165710a311e4ea12b09b7a6d84c57a645e85fcea388fded419ea7e6f"
   ],
   [
@@ -2209,23 +2209,23 @@
    "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc"
   ]
  ],
- "authored_from_sha256": "08359658deac64739c29c7afd6ab11349d8332291247d4e766b904fff5a2b01b",
+ "authored_from_sha256": "b888fac6acdc59b46c7d3fc45b3f6715246b2d895b0209b418b5842b031248ff",
  "event_count": 71,
  "events": [
   {
    "admitted_positive": null,
-   "case": "a2_slp_rest_drag/base",
+   "case": "a2_witnesses/a2_slp_rest_drag/base",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
-   "scenario": "effect_probes/a2_slp_rest_drag.json",
+   "scenario": "a2_witnesses/a2_slp_rest_drag.json",
    "species": [
     "skarmory"
    ]
   },
   {
    "admitted_positive": null,
-   "case": "counter/foe_crit=15,foe_roll=0",
+   "case": "effect_probes/counter/foe_crit=15,foe_roll=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2236,7 +2236,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "counter/foe_crit=15,foe_roll=15",
+   "case": "effect_probes/counter/foe_crit=15,foe_roll=15",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2247,7 +2247,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "counter/foe_crit=0,foe_roll=0",
+   "case": "effect_probes/counter/foe_crit=0,foe_roll=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2258,7 +2258,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "counter/foe_crit=0,foe_roll=15",
+   "case": "effect_probes/counter/foe_crit=0,foe_roll=15",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2269,7 +2269,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "cutecharm_trace/base",
+   "case": "effect_probes/cutecharm_trace/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2280,7 +2280,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "destinybond/base",
+   "case": "effect_probes/destinybond/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2290,8 +2290,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_expire_distinct/base",
-   "case": "destinybond_expire/base",
+   "admitted_positive": "effect_probes/destinybond_expire_distinct/base",
+   "case": "effect_probes/destinybond_expire/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2301,8 +2301,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_ko_distinct/base",
-   "case": "destinybond_ko/base",
+   "admitted_positive": "effect_probes/destinybond_ko_distinct/base",
+   "case": "effect_probes/destinybond_ko/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2312,8 +2312,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_ko_distinct/base",
-   "case": "destinybond_ko/base",
+   "admitted_positive": "effect_probes/destinybond_ko_distinct/base",
+   "case": "effect_probes/destinybond_ko/base",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2323,8 +2323,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=15,roll=0",
-   "case": "destinybond_m1_banette_machamp/crit=15,roll=0",
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=0",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2334,8 +2334,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=15,roll=15",
-   "case": "destinybond_m1_banette_machamp/crit=15,roll=15",
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=15",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=15",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2345,8 +2345,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=0,roll=0",
-   "case": "destinybond_m1_banette_machamp/crit=0,roll=0",
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=0,roll=0",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=0,roll=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2356,8 +2356,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m1_banette_machamp_distinct/crit=0,roll=15",
-   "case": "destinybond_m1_banette_machamp/crit=0,roll=15",
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=0,roll=15",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=0,roll=15",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2367,8 +2367,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=0",
-   "case": "destinybond_m3_qwilfish_dusclops/roll=0",
+   "admitted_positive": "effect_probes/destinybond_m3_qwilfish_dusclops_distinct/roll=0",
+   "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2378,8 +2378,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=15",
-   "case": "destinybond_m3_qwilfish_dusclops/roll=15",
+   "admitted_positive": "effect_probes/destinybond_m3_qwilfish_dusclops_distinct/roll=15",
+   "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=15",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2389,8 +2389,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=0",
-   "case": "destinybond_m3_qwilfish_dusclops/roll=0",
+   "admitted_positive": "effect_probes/destinybond_m3_qwilfish_dusclops_distinct/roll=0",
+   "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2400,8 +2400,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m3_qwilfish_dusclops_distinct/roll=15",
-   "case": "destinybond_m3_qwilfish_dusclops/roll=15",
+   "admitted_positive": "effect_probes/destinybond_m3_qwilfish_dusclops_distinct/roll=15",
+   "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=15",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2411,8 +2411,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m4_gengar_vigoroth_distinct/base",
-   "case": "destinybond_m4_gengar_vigoroth/base",
+   "admitted_positive": "effect_probes/destinybond_m4_gengar_vigoroth_distinct/base",
+   "case": "effect_probes/destinybond_m4_gengar_vigoroth/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2422,8 +2422,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m6_gengar_electrode_distinct/base",
-   "case": "destinybond_m6_gengar_electrode/base",
+   "admitted_positive": "effect_probes/destinybond_m6_gengar_electrode_distinct/base",
+   "case": "effect_probes/destinybond_m6_gengar_electrode/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2433,8 +2433,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m7_gengar_volbeat_distinct/base",
-   "case": "destinybond_m7_gengar_volbeat/base",
+   "admitted_positive": "effect_probes/destinybond_m7_gengar_volbeat_distinct/base",
+   "case": "effect_probes/destinybond_m7_gengar_volbeat/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2444,8 +2444,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m7_gengar_volbeat_distinct/base",
-   "case": "destinybond_m7_gengar_volbeat/base",
+   "admitted_positive": "effect_probes/destinybond_m7_gengar_volbeat_distinct/base",
+   "case": "effect_probes/destinybond_m7_gengar_volbeat/base",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2455,8 +2455,8 @@
    ]
   },
   {
-   "admitted_positive": "destinybond_m9_wobbuffet_dusclops_distinct/base",
-   "case": "destinybond_m9_wobbuffet_dusclops/base",
+   "admitted_positive": "effect_probes/destinybond_m9_wobbuffet_dusclops_distinct/base",
+   "case": "effect_probes/destinybond_m9_wobbuffet_dusclops/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2466,8 +2466,8 @@
    ]
   },
   {
-   "admitted_positive": "facade_status_distinct/base",
-   "case": "facade_status/base",
+   "admitted_positive": "effect_probes/facade_status_distinct/base",
+   "case": "effect_probes/facade_status/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2477,8 +2477,8 @@
    ]
   },
   {
-   "admitted_positive": "hyperbeam_roar_distinct/base",
-   "case": "hyperbeam_roar/base",
+   "admitted_positive": "effect_probes/hyperbeam_roar_distinct/base",
+   "case": "effect_probes/hyperbeam_roar/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2488,8 +2488,8 @@
    ]
   },
   {
-   "admitted_positive": "perishsong_last_faster_distinct/base",
-   "case": "perishsong_last_faster/base",
+   "admitted_positive": "effect_probes/perishsong_last_faster_distinct/base",
+   "case": "effect_probes/perishsong_last_faster/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2499,8 +2499,8 @@
    ]
   },
   {
-   "admitted_positive": "perishsong_tie_distinct/tie=0",
-   "case": "perishsong_tie/tie=0",
+   "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=0",
+   "case": "effect_probes/perishsong_tie/tie=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2510,8 +2510,8 @@
    ]
   },
   {
-   "admitted_positive": "perishsong_tie_distinct/tie=1",
-   "case": "perishsong_tie/tie=1",
+   "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=1",
+   "case": "effect_probes/perishsong_tie/tie=1",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2521,8 +2521,8 @@
    ]
   },
   {
-   "admitted_positive": "perishsong_tie_distinct/tie=0",
-   "case": "perishsong_tie/tie=0",
+   "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=0",
+   "case": "effect_probes/perishsong_tie/tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2532,8 +2532,8 @@
    ]
   },
   {
-   "admitted_positive": "perishsong_tie_distinct/tie=1",
-   "case": "perishsong_tie/tie=1",
+   "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=1",
+   "case": "effect_probes/perishsong_tie/tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2544,7 +2544,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_attract_perish_source_end_turn_replacement/cant=0",
+   "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2555,7 +2555,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_attract_perish_source_end_turn_replacement/cant=1",
+   "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=1",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2566,7 +2566,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_attract_perish_source_end_turn_replacement/cant=0",
+   "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2577,7 +2577,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_attract_perish_source_end_turn_replacement/cant=1",
+   "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2588,7 +2588,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
+   "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2599,7 +2599,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
+   "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2610,7 +2610,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2621,7 +2621,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2632,7 +2632,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2643,7 +2643,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2654,7 +2654,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_chlorophyll_eff_0/move_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0/move_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2665,7 +2665,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_chlorophyll_eff_0/move_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0/move_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2676,7 +2676,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_chlorophyll_raw_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0/drag_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2687,7 +2687,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_chlorophyll_raw_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0/drag_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2698,7 +2698,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_drought_vs_swiftswim_res/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res/drag_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2709,7 +2709,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_drought_vs_swiftswim_res/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res/drag_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2720,7 +2720,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_fresh_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_0/drag_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2731,7 +2731,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_fresh_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_0/drag_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2742,7 +2742,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_fresh_m1/base",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_m1/base",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2753,7 +2753,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_fresh_p1/base",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_p1/base",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2764,7 +2764,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_sitrus_update_tie/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie/drag_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2775,7 +2775,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_sitrus_update_tie/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie/drag_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2786,7 +2786,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_spikes_survive_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0/drag_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2797,7 +2797,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_spikes_survive_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0/drag_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2808,7 +2808,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_swiftswim_eff_0/move_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0/move_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2819,7 +2819,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_swiftswim_eff_0/move_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0/move_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2830,7 +2830,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_swiftswim_raw_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0/drag_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2841,7 +2841,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_swiftswim_raw_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0/drag_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2852,7 +2852,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_weather_setter_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_weather_setter_0/drag_tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2863,7 +2863,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_drag_weather_setter_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_weather_setter_0/drag_tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2874,7 +2874,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2885,7 +2885,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2896,7 +2896,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=0",
+   "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2907,7 +2907,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=1",
+   "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=1",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2918,7 +2918,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=2",
+   "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=2",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2929,7 +2929,7 @@
   },
   {
    "admitted_positive": null,
-   "case": "pin_n2_encore_slower_locked_recharge/encore_roll=3",
+   "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=3",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2939,8 +2939,8 @@
    ]
   },
   {
-   "admitted_positive": "wrap_tie_distinct/tie=0",
-   "case": "wrap_tie/tie=0",
+   "admitted_positive": "effect_probes/wrap_tie_distinct/tie=0",
+   "case": "effect_probes/wrap_tie/tie=0",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2950,8 +2950,8 @@
    ]
   },
   {
-   "admitted_positive": "wrap_tie_distinct/tie=1",
-   "case": "wrap_tie/tie=1",
+   "admitted_positive": "effect_probes/wrap_tie_distinct/tie=1",
+   "case": "effect_probes/wrap_tie/tie=1",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2961,8 +2961,8 @@
    ]
   },
   {
-   "admitted_positive": "wrap_tie_distinct/tie=0",
-   "case": "wrap_tie/tie=0",
+   "admitted_positive": "effect_probes/wrap_tie_distinct/tie=0",
+   "case": "effect_probes/wrap_tie/tie=0",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2972,8 +2972,8 @@
    ]
   },
   {
-   "admitted_positive": "wrap_tie_distinct/tie=1",
-   "case": "wrap_tie/tie=1",
+   "admitted_positive": "effect_probes/wrap_tie_distinct/tie=1",
+   "case": "effect_probes/wrap_tie/tie=1",
    "first_step": 0,
    "owner": 1,
    "reason": "ambiguous own species",
@@ -2983,8 +2983,8 @@
    ]
   },
   {
-   "admitted_positive": "wrap_trapper_dragged_back_distinct/base",
-   "case": "wrap_trapper_dragged_back/base",
+   "admitted_positive": "effect_probes/wrap_trapper_dragged_back_distinct/base",
+   "case": "effect_probes/wrap_trapper_dragged_back/base",
    "first_step": 0,
    "owner": 0,
    "reason": "ambiguous own species",
@@ -2997,165 +2997,154 @@
  "missing_positive": [
   {
    "owner": 1,
-   "scenario": "a2_slp_rest_drag",
+   "scenario": "a2_witnesses/a2_slp_rest_drag",
    "species": [
     "skarmory"
    ]
   },
   {
    "owner": 1,
-   "scenario": "counter",
+   "scenario": "effect_probes/counter",
    "species": [
     "blissey"
    ]
   },
   {
    "owner": 0,
-   "scenario": "cutecharm_trace",
+   "scenario": "effect_probes/cutecharm_trace",
    "species": [
     "jynx"
    ]
   },
   {
    "owner": 0,
-   "scenario": "destinybond",
+   "scenario": "effect_probes/destinybond",
    "species": [
     "gengar"
    ]
   },
   {
    "owner": 0,
-   "scenario": "pin_attract_perish_source_end_turn_replacement",
+   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement",
    "species": [
     "metagross"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_attract_perish_source_end_turn_replacement",
+   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement",
    "species": [
     "metagross"
    ]
   },
   {
    "owner": 0,
-   "scenario": "pin_attract_switch_spikes_ko_chain_source_returns",
+   "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns",
    "species": [
     "shedinja"
    ]
   },
   {
    "owner": 0,
-   "scenario": "pin_gate_attract_switch_spikes_ko_chain_source_returns",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns",
    "species": [
     "shedinja"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_chlorophyll_eff_0",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0",
    "species": [
     "sunflora"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_chlorophyll_raw_0",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0",
    "species": [
     "sunflora"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_drought_vs_swiftswim_res",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res",
    "species": [
     "groudon"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_fresh_0",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_0",
    "species": [
     "snorlax"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_fresh_m1",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_m1",
    "species": [
     "snorlax"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_fresh_p1",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_p1",
    "species": [
     "snorlax"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_sitrus_update_tie",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie",
    "species": [
     "snorlax"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_spikes_survive_0",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0",
    "species": [
     "snorlax"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_swiftswim_eff_0",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0",
    "species": [
     "lotad"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_swiftswim_raw_0",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0",
    "species": [
     "lotad"
    ]
   },
   {
    "owner": 1,
-   "scenario": "pin_n16_drag_weather_setter_0",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_weather_setter_0",
    "species": [
     "kyogre"
    ]
   },
   {
    "owner": 0,
-   "scenario": "pin_n16_inert_yawn_sleepclause_prior",
+   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior",
    "species": [
     "snorlax"
    ]
   },
   {
    "owner": 0,
-   "scenario": "pin_n2_encore_slower_locked_recharge",
+   "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge",
    "species": [
     "skarmory"
    ]
   }
  ],
- "name_collisions": [
-  "pin_n11_truant_pursuit_after_repeat",
-  "pin_n11_truant_repeat_residual_faint",
-  "pin_n11_truant_repeat_trace",
-  "pin_n11_truant_repeat_voluntary",
-  "pin_n12_pursuit_dbond_lastmon_entry_ability",
-  "pin_n12_pursuit_dbond_lastmon_no_spikes",
-  "pin_n12_pursuit_dbond_lastmon_spikes_chip",
-  "pin_n12_pursuit_dbond_lastmon_spikes_extra_bench",
-  "pin_n12_pursuit_dbond_lastmon_spikes_snorlax_tie",
-  "pin_n12_pursuit_dbond_lastmon_spikes_tie"
- ],
+ "name_collisions": [],
  "reason": "ambiguous own species",
- "rule": "- a case's owner side `s` is an exception when its authored team repeats a species (identity: the species name\n    normalised to lowercase alphanumerics, as the simulator's request `details` spells it);\n  - the owning wire parses the whole own team from every own request (`side.pokemon`, all six members whether or not\n    they have arrived), and refuses when two request rows share a species\n    (gpu_engine/public_sleep.py parse_own_status: 'own species must identify one request row without ambiguity');\n  - in Gen 3 singles both seats receive a request at the battle's start (Custom Game has no team preview), so the\n    first refusal boundary is the initial boundary, step 0 (step convention: initial = 0); the refusal is sticky, so\n    every later step of that owner is refused for the same first reason;\n  - every case of a scenario (its axes' Cartesian product, case id 'base' without axes) and both owners are\n    enumerated separately, so an earlier refusal of another kind cannot hide an expected one.\nThe equivalent positive (`admitted_positive`, '<scenario>/<case_id>') is the case of the scenario `<name>_distinct`\n(the same script with the repeated member replaced by a distinct species) with the same case id (else its first case),\nwhen that scenario exists and itself repeats no species; otherwise it is null and the scenario is listed in\n`missing_positive`. A positive's admission (compared at every step, no refusal) is checked by the run.",
+ "rule": "- a case's owner side `s` is an exception when its authored team repeats a species (identity: the species name\n    normalised to lowercase alphanumerics, as the simulator's request `details` spells it);\n  - the owning wire parses the whole own team from every own request (`side.pokemon`, all six members whether or not\n    they have arrived), and refuses when two request rows share a species\n    (gpu_engine/public_sleep.py parse_own_status: 'own species must identify one request row without ambiguity');\n  - in Gen 3 singles both seats receive a request at the battle's start (Custom Game has no team preview), so the\n    first refusal boundary is the initial boundary, step 0 (step convention: initial = 0); the refusal is sticky, so\n    every later step of that owner is refused for the same first reason;\n  - every case of a scenario (its axes' Cartesian product, case id 'base' without axes) and both owners are\n    enumerated separately, so an earlier refusal of another kind cannot hide an expected one;\n  - a case key is '<dir>/<scenario>/<case_id>', dir being the witness directory's basename.\nThe equivalent positive (`admitted_positive`, '<scenario>/<case_id>') is the case of the scenario `<name>_distinct`\nin the same directory (the same script with the repeated member replaced by a distinct species), with the same case id\n(else its first case), when that scenario exists and itself repeats no species; otherwise it is null and the scenario is listed in\n`missing_positive`. A positive's admission (compared at every step, no refusal) is checked by the run.",
  "schema": "pokezero.a2.expected_dup_species.v1"
 }

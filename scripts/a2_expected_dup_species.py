@@ -15,13 +15,15 @@ Rule, from the authored scenario files alone:
     first refusal boundary is the initial boundary, step 0 (step convention: initial = 0); the refusal is sticky, so
     every later step of that owner is refused for the same first reason;
   - every case of a scenario (its axes' Cartesian product, case id 'base' without axes) and both owners are
-    enumerated separately, so an earlier refusal of another kind cannot hide an expected one.
+    enumerated separately, so an earlier refusal of another kind cannot hide an expected one;
+  - a case key is '<dir>/<scenario>/<case_id>', dir being the witness directory's basename.
 The equivalent positive (`admitted_positive`, '<scenario>/<case_id>') is the case of the scenario `<name>_distinct`
-(the same script with the repeated member replaced by a distinct species) with the same case id (else its first case),
-when that scenario exists and itself repeats no species; otherwise it is null and the scenario is listed in
+in the same directory (the same script with the repeated member replaced by a distinct species), with the same case id
+(else its first case), when that scenario exists and itself repeats no species; otherwise it is null and the scenario is listed in
 `missing_positive`. A positive's admission (compared at every step, no refusal) is checked by the run.
 
-usage: a2_expected_dup_species.py --scenario-dir DIR [--scenario-dir DIR ...] --out FILE
+usage: a2_expected_dup_species.py --scenario-dir gpu_engine/effect_probes --scenario-dir gpu_engine/pin_gate_scenarios
+         --scenario-dir gpu_engine/a2_witnesses --out gpu_engine/a2_registration/a2_expected_dup_species.json
 """
 import argparse
 import hashlib
@@ -61,8 +63,7 @@ def load(dirs):
             data = json.loads(path.read_text())
             if not isinstance(data, dict) or 'teams' not in data or 'script' not in data:
                 continue
-            name = data['move']
-            scenarios.setdefault(name, []).append((path, data, hashlib.sha256(path.read_bytes()).hexdigest()))
+            scenarios.setdefault(data['move'], []).append((path, data, hashlib.sha256(path.read_bytes()).hexdigest()))
     return scenarios
 
 
@@ -74,17 +75,18 @@ def enumerate_expected(scenarios):
             species = repeated(team)
             if not species:
                 continue
-            twins = scenarios.get(name + '_distinct') or []
+            twins = [t for t in scenarios.get(name + '_distinct') or [] if t[0].parent.name == path.parent.name]
             twin = twins[0] if len(twins) == 1 else None
             twin_ok = twin is not None and not any(repeated(t) for t in twin[1]['teams'])
             twin_cases = case_ids(twin[1]) if twin_ok else []
             if not twin_ok:
-                missing.append(dict(scenario=name, owner=owner, species=species))
+                missing.append(dict(scenario=f'{path.parent.name}/{name}', owner=owner, species=species))
             for case_id in case_ids(data):
                 positive = None
                 if twin_ok:
-                    positive = f'{name}_distinct/{case_id if case_id in twin_cases else twin_cases[0]}'
-                events.append(dict(case=f'{name}/{case_id}', owner=owner, first_step=0, reason=REASON,
+                    positive = (f'{twin[0].parent.name}/{name}_distinct/'
+                                f'{case_id if case_id in twin_cases else twin_cases[0]}')
+                events.append(dict(case=f'{path.parent.name}/{name}/{case_id}', owner=owner, first_step=0, reason=REASON,
                                    admitted_positive=positive, species=species,
                                    scenario=f'{path.parent.name}/{path.name}'))
     return events, missing
@@ -98,7 +100,8 @@ def main(argv=None):
     scenarios = load(args.scenario_dir)
     events, missing = enumerate_expected(scenarios)
     listing = sorted([f'{p.parent.name}/{p.name}', s] for versions in scenarios.values() for p, _, s in versions)
-    collisions = sorted(name for name, versions in scenarios.items() if len(versions) > 1)
+    collisions = sorted(name for name, versions in scenarios.items()
+                        if len({p.parent.name for p, _, _ in versions}) < len(versions))
     out = dict(schema=SCHEMA, reason=REASON,
                rule=__doc__.split('Rule, from the authored scenario files alone:')[1].split('usage:')[0].strip(),
                authored_from=listing,

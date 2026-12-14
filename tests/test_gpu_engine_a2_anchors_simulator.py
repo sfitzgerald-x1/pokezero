@@ -22,7 +22,7 @@ from gpu_engine import a2_applicability as app
 from gpu_engine.a2_records import Boundary
 
 ROOT = Path(__file__).resolve().parents[1]
-PROBE_DIRS = (ROOT / 'gpu_engine' / 'effect_probes', ROOT / 'gpu_engine' / 'pin_gate_scenarios')
+PROBE_DIRS = tuple(ROOT / 'gpu_engine' / d for d in ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses'))
 FAMILIES = {
     'pp': ('pin_pressure_sleeptalk_', 'pin_n3_pressure_sleeptalk_', 'transform_pressure', 'transform_sleeptalk',
            'a2_pp_'),
@@ -38,9 +38,12 @@ def scenarios():
     for path in sorted(p for d in PROBE_DIRS for p in d.glob('*.json')):
         if path.name.endswith('.a2_expect.json'):
             continue        # authored expectations: never read by the anchors
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict) or 'teams' not in data or 'script' not in data:
+            continue
         for family, prefixes in FAMILIES.items():
             if any(path.stem == p or (p.endswith('_') and path.stem.startswith(p)) for p in prefixes):
-                out[path.stem] = (family, path)
+                out[f'{path.parent.name}/{path.stem}'] = (family, path)
     return out
 
 
@@ -65,7 +68,7 @@ class SimulatorIdentityTests(unittest.TestCase):
         by_case = drive(root, node, [p for _, p in found.values()])
         summary, problems = {}, []
         for case, rows in sorted(by_case.items()):
-            name = case.split('/')[0]
+            name = case.rsplit('/', 1)[0]
             tracker = anchors.AnchorTracker(case, None, capabilities=NO_MARK)
             counts = Counter()
             cursor = 0
