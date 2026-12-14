@@ -74,6 +74,10 @@ ROWS = (
      '    if dict(observed) != counted:\n',
      '    if False:\n',
      T + 'DirectedObservationTests.test_directed_divergence_records_are_kept_per_case_and_seed'),
+    ('a directed case counts as a trigger without its cause detected', G,
+     "                elif cause is not None and cause != 'equal_speed_switch_in' and not detected_cases[-1][cause]:\n",
+     '                elif False:\n',
+     T + 'DirectedObservationTests.test_a_directed_case_without_its_detected_cause_is_refused'),
 )
 
 _MUTATION_TEXT = r'''

@@ -1287,8 +1287,59 @@ class GateReceiptFailClosedTests(unittest.TestCase):
         self.assertEqual((result.testsRun, len(result.skipped), len(result.errors), len(result.failures)), (1, 0, 0, 1))
 
 
+def _detector_step(step, pre, post, log, *, actions=None, requests=None):
+    return dict(step=step, diffs=[], coupled=[],
+                detector=dict(pre=pre, post=post, log=list(log), requests=requests or {'p1': None, 'p2': None},
+                              actions=actions or {'p1': 'move 1', 'p2': 'move 1'}))
+
+
+def _white_herb_case(case_id, *, fires=True, diffs=()):
+    pre = _battle([_mon('Snorlax', item='whiteherb')], [_mon('Blissey'), _mon('Gyarados', ability='intimidate')])
+    post = _battle([_mon('Snorlax', item='' if fires else 'whiteherb')],
+                   [_mon('Gyarados', ability='intimidate'), _mon('Blissey')])
+    log = ['|switch|p2a: Gyarados|Gyarados, L75, M|266/266', '|-ability|p2a: Gyarados|Intimidate|boost',
+           '|-unboost|p1a: Snorlax|atk|1']
+    if fires:
+        log += ['|-enditem|p1a: Snorlax|White Herb', '|-clearnegativeboost|p1a: Snorlax|[silent]']
+    step = _detector_step(1, pre, post, log, actions={'p1': 'move 1', 'p2': 'switch 2'})
+    step['diffs'] = [dict(field=f) for f in diffs]
+    return dict(case_id=case_id, status='MISMATCH' if diffs else 'EXACT', initial_diffs=[], initial_audit=[],
+                initial_detector=dict(battle=pre, log=[]), steps=[step])
+
+
 class DirectedObservationTests(unittest.TestCase):
-    """Directed cases keep one divergence record per case and seed, reconciled with the mismatch counts."""
+    """Directed cases count a trigger only when random play's detector sees it, and keep one record per case and seed."""
+
+    def test_directed_triggers_come_from_the_random_play_detector(self):
+        self.assertEqual(gate.detect_directed_case_triggers(_white_herb_case('dmg=0'))['white_herb_intimidate'], 1)
+        self.assertEqual(gate.detect_directed_case_triggers(_white_herb_case('dmg=1', fires=False))['white_herb_intimidate'], 0)
+        missing = _white_herb_case('dmg=2')
+        del missing['steps'][0]['detector']
+        with self.assertRaises(ValueError):
+            gate.detect_directed_case_triggers(missing)
+
+    def test_a_directed_case_without_its_detected_cause_is_refused(self):
+        scenario = dict(move='pin_whiteherb_intimidate_switch', pin_cause='white_herb_intimidate', seed=[1, 2, 3, 4])
+        cases = [_white_herb_case('dmg=0'), _white_herb_case('dmg=1', fires=False),
+                 _white_herb_case('dmg=2', diffs=('1:0:hp',))]
+        result = dict(results=cases, status_counts={})
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'enumerate_cases', return_value=[{}] * 3), \
+                patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
+                patch.object(probe, 'run_scenario', return_value=result):
+            out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+        self.assertEqual(out['triggers']['white_herb_intimidate'], 2)
+        self.assertEqual(out['harness_errors'], 1)
+        self.assertEqual(out['status_counts'].get(gate.DIRECTED_TRIGGER_NOT_OBSERVED), 1)
+        self.assertEqual(out['mismatches_by_cause']['white_herb_intimidate'], 1)
+        self.assertEqual(out['directed_first_divergences'], [dict(
+            scenario='pin_whiteherb_intimidate_switch', case='dmg=2', seed=[1, 2, 3, 4], check='white_herb_intimidate',
+            step=1, field='1:0:hp')])
+        detected = out['per_scenario']['pin_whiteherb_intimidate_switch']['detected_triggers']
+        self.assertEqual([d['triggers'] for d in detected],
+                         [{'white_herb_intimidate': 1}, {}, {'white_herb_intimidate': 1}])
 
     def test_directed_divergence_records_are_kept_per_case_and_seed(self):
         records = []

@@ -580,7 +580,8 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
         diffs = compare_lane(lane_view(arrays, i), started['snapshots'][i], vocab, mask=mask[i],
             destiny_bond=engine.destiny_bond, transform=transform)
         records.append(dict(case_id=case['case_id'], assignment=case['assignment'], status=None, initial_diffs=diffs,
-            initial_audit=started['audit'], steps=[], last_tape=None, last_aux=None, live=True))
+            initial_audit=started['audit'], initial_detector=(started.get('detectors') or [None] * len(cases))[i], steps=[], last_tape=None,
+            last_aux=None, live=True))
         if initial_random:records[-1].update(status='UNRESOLVED_INITIAL_CHANCE', live=False)
         elif diffs:records[-1].update(status='INITIAL_MISMATCH', live=False)
         if device is not None:
@@ -630,7 +631,8 @@ def run_scenario(scenario, engine, showdown, metadata, device=None):
             unresolved = [e for e in sd['audit'] if e['kind'] == 'UNRESOLVED']
             entry = dict(step=step, choices=choices[i], engine_actions=actions[i], tape=tapes[i],
                 coupled=[(e['role'], e['side'], e['raw']) for e in sd['audit'] if e['kind'] == 'COUPLED'],
-                inert=[e['kind'] for e in sd['audit'] if e['kind'].startswith('INERT')], diffs=[])
+                inert=[e['kind'] for e in sd['audit'] if e['kind'].startswith('INERT')], diffs=[],
+                detector=sd.get('detector'))
             record['steps'].append(entry)
             if unresolved:
                 entry['unresolved'] = unresolved;record.update(status='UNRESOLVED', live=False);continue

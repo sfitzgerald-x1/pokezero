@@ -81,7 +81,12 @@ DIRECTED_HARNESS_ERROR_STATUSES = frozenset({
     'MISSING_ENGINE_FIELDS',
     'UNRESOLVED_INITIAL_CHANCE',
     'UNRESOLVED',
+    'DIRECTED_TRIGGER_NOT_OBSERVED',
 })
+# A directed case of a pin cause whose cause the simulator-side detector never reported during the case.
+DIRECTED_TRIGGER_NOT_OBSERVED = 'DIRECTED_TRIGGER_NOT_OBSERVED'
+# Directed checks the detector has no cause for: their cases are counted as run, not as observed triggers.
+DETECTOR_BLIND_CHECKS = ('additional directed check groups (check_group)',)
 DIRECTED_MISMATCH_STATUSES = frozenset({'MISMATCH', 'INITIAL_MISMATCH'})
 
 
@@ -1365,6 +1370,31 @@ def discover_directed_scenarios(scenario_dir: Path) -> list[tuple[Path, dict]]:
     return found
 
 
+def detect_directed_case_triggers(record: dict) -> dict[str, int]:
+    """Run random play's simulator-side detector over one directed case: detect_initial_triggers on the initial
+    battle and log, then detect_step_triggers on every step's pre- and post-step battle, the step's own protocol
+    lines, the requests standing before it and the choices made. Equal-Speed ties are counted from Showdown's chance
+    audit by the caller, so the audit is not passed here. A step without detector evidence refuses."""
+    found = empty_trigger_counts()
+    initial = record.get('initial_detector')
+    if not isinstance(initial, dict) or not isinstance(initial.get('battle'), dict) or not isinstance(initial.get('log'), list):
+        raise ValueError(f"case {record.get('case_id')!r}: no initial detector evidence")
+    for cid, n in detect_initial_triggers(dict(initial['battle'], log=initial['log']), [])['triggers'].items():
+        if cid != 'equal_speed_switch_in':
+            found[cid] += n
+    game_state = new_game_tracker_state()
+    for step in record.get('steps') or ():
+        d = step.get('detector')
+        if not isinstance(d, dict) or set(d) != {'pre', 'post', 'log', 'requests', 'actions'}:
+            raise ValueError(f"case {record.get('case_id')!r} step {step.get('step')}: no detector evidence")
+        result = detect_step_triggers(d['pre'], d['post'], d['log'], d['actions'], [], game_state,
+                                      pre_requests=d['requests'])
+        for cid, n in result['triggers'].items():
+            if cid != 'equal_speed_switch_in':
+                found[cid] += n
+    return found
+
+
 def directed_case_divergences(*, scenario: str, check: str, seed, record: dict) -> list[dict]:
     """The first-divergence records of ONE diverging directed case: its scenario, case and seed, the cause or check
     group it is counted under, the first diverging step and each diverging field (once per field within this case).
@@ -1421,9 +1451,11 @@ def run_directed_scenarios(
 ) -> dict:
     """Run all directed scenarios through gpu_engine/effect_probe.py against target Showdown.
 
-    Each diverging case is recorded individually (scenario, case, seed) and every mismatch count is reconciled
-    with those records. A directed trigger here is an authored case that ran without a harness error;
-    observed-trigger counting is completed by a later change.
+    A case of a pin cause counts as a trigger only when random play's detector (detect_initial_triggers and
+    detect_step_triggers) reports that cause during the case, read from the probe's per-step detector evidence;
+    otherwise its status is DIRECTED_TRIGGER_NOT_OBSERVED, a harness error. Equal-Speed ties are counted from
+    Showdown's chance audit, as random play counts them. Each diverging case is recorded individually (scenario,
+    case, seed) and every mismatch count is reconciled with those records.
     """
     from gpu_engine import effect_probe as probe
 
@@ -1489,10 +1521,24 @@ def run_directed_scenarios(
                             triggers['equal_speed_switch_in'] += 1
                             eq_ties_in_scenario += 1
 
+            detected_cases: list[dict] = []
             for rec in cases:
                 st = rec.get('status')
+                rec['authored_status'] = st
                 status_counts[st] += 1
+                detected_cases.append(
+                    empty_trigger_counts() if st in DIRECTED_HARNESS_ERROR_STATUSES
+                    else detect_directed_case_triggers(rec)
+                )
+                rec['detected_triggers'] = {k: v for k, v in detected_cases[-1].items() if v}
                 if st in DIRECTED_HARNESS_ERROR_STATUSES:
+                    harness_errors += 1
+                    sc_errors += 1
+                elif cause is not None and cause != 'equal_speed_switch_in' and not detected_cases[-1][cause]:
+                    # The authored cause never fired in Showdown during this case: not a trigger, and refused.
+                    st = rec['status'] = DIRECTED_TRIGGER_NOT_OBSERVED
+                    status_counts[rec.get('authored_status')] -= 1
+                    status_counts[st] += 1
                     harness_errors += 1
                     sc_errors += 1
                 else:
@@ -1549,6 +1595,8 @@ def run_directed_scenarios(
                 harness_errors=sc_errors,
                 status_counts=result.get('status_counts', {}),
                 diff_fields=sorted({f for rec in cases for f in rec.get('diff_fields', [])}),
+                detected_triggers=[dict(case=rec.get('case_id'), status=rec.get('status'),
+                                        triggers=rec.get('detected_triggers', {})) for rec in cases],
             )
     finally:
         showdown.close()
