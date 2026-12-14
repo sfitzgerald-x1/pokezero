@@ -3668,5 +3668,78 @@ class LocalShowdownIntegrationTest(unittest.TestCase):
         return result.terminal.winner, tuple(step.action_index for step in result.trajectory.steps[:24])
 
 
+class LocalShowdownSimulatorRevisionTest(unittest.TestCase):
+    """The env's belief ledger is bound to the revision of the simulator checkout it drives."""
+
+    def _env(self, revision):
+        config = LocalShowdownConfig(showdown_root="/data/showdown-checkout", set_belief_source=False)
+        with mock.patch.object(
+            local_showdown_module, "checkout_simulator_revision", return_value=revision
+        ) as read_revision:
+            env = LocalShowdownEnv(config)
+        read_revision.assert_called_once_with(config.resolved_showdown_root())
+        return env
+
+    @staticmethod
+    def _feed(engine, lines):
+        from test_belief import _events
+
+        for event in _events(lines):
+            engine.ingest_event(event)
+
+    def test_constructed_ledger_replays_the_checkout_revision(self) -> None:
+        from test_belief import SLEEP_TALK_INTO_PRESSURE, SLEEP_TALK_USES, _sleep_talk_uses
+
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                env = self._env(revision)
+                self.assertEqual(env._belief_engine.simulator_revision, revision)
+                self._feed(env._belief_engine, SLEEP_TALK_INTO_PRESSURE)
+                self.assertEqual(_sleep_talk_uses(env._belief_engine), uses)
+
+    def test_reset_ledger_replays_the_checkout_revision(self) -> None:
+        from test_belief import SLEEP_TALK_INTO_PRESSURE, SLEEP_TALK_USES, _sleep_talk_uses
+
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                env = self._env(revision)
+                before = env._belief_engine
+                with mock.patch.object(env, "_validate_runtime"), mock.patch.object(
+                    env, "_start_bridge"
+                ), mock.patch.object(env, "_bridge_request_boundary"):
+                    env._reset(seed=1, start_override=None)
+                self.assertIsNot(env._belief_engine, before)
+                self.assertEqual(env._belief_engine.simulator_revision, revision)
+                self._feed(env._belief_engine, SLEEP_TALK_INTO_PRESSURE)
+                self.assertEqual(_sleep_talk_uses(env._belief_engine), uses)
+
+    def test_unregistered_checkout_revision_refuses(self) -> None:
+        from pokezero.belief import SimulatorRevisionError
+
+        with self.assertRaises(SimulatorRevisionError):
+            self._env("0" * 40)
+
+    def test_unreadable_checkout_revision_refuses_at_the_dependent_event(self) -> None:
+        from test_belief import SLEEP_TALK_INTO_PRESSURE
+
+        env = self._env(None)
+        self.assertIsNone(env._belief_engine.simulator_revision)
+        with self.assertRaisesRegex(ValueError, "simulator_revision"):
+            self._feed(env._belief_engine, SLEEP_TALK_INTO_PRESSURE)
+
+    def test_checkout_revision_reader_never_guesses(self) -> None:
+        from tempfile import TemporaryDirectory
+        import subprocess
+
+        with TemporaryDirectory() as empty:
+            self.assertIsNone(local_showdown_module.checkout_simulator_revision(empty))
+        with mock.patch.object(
+            local_showdown_module.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 30)
+        ):
+            self.assertIsNone(local_showdown_module.checkout_simulator_revision("/data/showdown-checkout"))
+        with mock.patch.object(local_showdown_module.subprocess, "run", side_effect=OSError("no git")):
+            self.assertIsNone(local_showdown_module.checkout_simulator_revision("/data/showdown-checkout"))
+
+
 if __name__ == "__main__":
     unittest.main()

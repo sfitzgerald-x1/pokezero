@@ -14,6 +14,45 @@ from _showdown_root import showdown_root_str
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "showdown"
 
+# The two registered simulator revisions, bound to the repository's constants in
+# SimulatorRevisionLedgerTest.
+APRIL_REVISION = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+DECEMBER_REVISION = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+# Blissey Ice Beams a Pressure Entei twice, Rests, then Sleep Talk calls Ice Beam into Pressure.
+SLEEP_TALK_INTO_PRESSURE = [
+    "|switch|p1a: Entei|Entei, L78|307/307",
+    "|-ability|p1a: Entei|Pressure",
+    "|switch|p2a: Blissey|Blissey, L80|600/600",
+    "|turn|1",
+    "|move|p2a: Blissey|Ice Beam|p1a: Entei",
+    "|turn|2",
+    "|move|p2a: Blissey|Ice Beam|p1a: Entei",
+    "|turn|3",
+    "|move|p2a: Blissey|Rest|p2a: Blissey",
+    "|-status|p2a: Blissey|slp|[from] move: Rest",
+    "|turn|4",
+    "|cant|p2a: Blissey|slp",
+    "|move|p2a: Blissey|Sleep Talk|p2a: Blissey",
+    "|move|p2a: Blissey|Ice Beam|p1a: Entei|[from]Sleep Talk",
+]
+# The Sleep Talk turn split off, so a ledger can be cloned or rebuilt before it.
+SLEEP_TALK_PREFIX = SLEEP_TALK_INTO_PRESSURE[:-3]
+SLEEP_TALK_SUFFIX = SLEEP_TALK_INTO_PRESSURE[-3:]
+SLEEP_TALK_USES = ((APRIL_REVISION, 1), (DECEMBER_REVISION, 2))
+
+
+def _events(lines, *, with_players=True):
+    header = ["|player|p1|PokeZeroBot|1", "|player|p2|Rival|2"] if with_players else []
+    return parse_showdown_replay([*header, *lines], battle_id="b").public_events
+
+
+def _sleep_talk_uses(engine: PublicBattleBeliefEngine) -> int:
+    for belief in engine.snapshot().sides["p2"]:
+        if belief.species == "Blissey":
+            return dict(belief.move_uses).get("sleeptalk", 0)
+    raise AssertionError("no belief for Blissey")
+
 
 def fixture_lines(name: str) -> list[str]:
     return (FIXTURE_ROOT / name).read_text(encoding="utf-8").splitlines()
@@ -420,9 +459,9 @@ class ExactStateLedgerTest(unittest.TestCase):
     Dust identification, Trick mutation freeze."""
 
     @staticmethod
-    def engine_from(lines: list[str]) -> PublicBattleBeliefEngine:
+    def engine_from(lines: list[str], *, simulator_revision: str | None = None) -> PublicBattleBeliefEngine:
         replay = parse_showdown_replay(["|player|p1|PokeZeroBot|1", "|player|p2|Rival|2", *lines], battle_id="b")
-        engine = PublicBattleBeliefEngine()
+        engine = PublicBattleBeliefEngine(simulator_revision=simulator_revision)
         for event in replay.public_events:
             engine.ingest_event(event)
         return engine
@@ -435,31 +474,18 @@ class ExactStateLedgerTest(unittest.TestCase):
         raise AssertionError(f"no belief for {species}")
 
     def test_pp_ledger_charges_uses_pressure_and_called_moves(self) -> None:
-        engine = self.engine_from([
-            "|switch|p1a: Entei|Entei, L78|307/307",
-            "|-ability|p1a: Entei|Pressure",
-            "|switch|p2a: Blissey|Blissey, L80|600/600",
-            "|turn|1",
-            "|move|p2a: Blissey|Ice Beam|p1a: Entei",
-            "|turn|2",
-            "|move|p2a: Blissey|Ice Beam|p1a: Entei",
-            "|turn|3",
-            "|move|p2a: Blissey|Rest|p2a: Blissey",
-            "|-status|p2a: Blissey|slp|[from] move: Rest",
-            "|turn|4",
-            "|cant|p2a: Blissey|slp",
-            "|move|p2a: Blissey|Sleep Talk|p2a: Blissey",
-            "|move|p2a: Blissey|Ice Beam|p1a: Entei|[from]Sleep Talk",
-        ])
-        blissey = self.opponent(engine, "Blissey")
-        uses = dict(blissey.move_uses)
-        # Pressure doubles every foe-targeted charge; the called Ice Beam spends none of its
-        # own PP, while at 24c80eef (upstream #12220 / 9b5c760fc) its foe-targeting deducts
-        # +1 extra PP from the caller (Sleep Talk -> 2 total).
-        self.assertEqual(uses.get("icebeam"), 4)
-        # self-targeted moves are never pressured in gen3
-        self.assertEqual(uses.get("rest"), 1)
-        self.assertEqual(uses.get("sleeptalk"), 2)
+        # Pressure doubles every foe-targeted charge; the called Ice Beam spends none of its own
+        # PP. Whether its foe-targeting also deducts +1 extra PP from the caller depends on the
+        # simulator revision: not at f76228a1 (Sleep Talk 1 total), yes at 24c80eef (upstream
+        # #12220 / 9b5c760fc; Sleep Talk 2 total).
+        for revision, sleep_talk_uses in ((APRIL_REVISION, 1), (DECEMBER_REVISION, 2)):
+            with self.subTest(revision=revision):
+                engine = self.engine_from(SLEEP_TALK_INTO_PRESSURE, simulator_revision=revision)
+                uses = dict(self.opponent(engine, "Blissey").move_uses)
+                self.assertEqual(uses.get("icebeam"), 4)
+                # self-targeted moves are never pressured in gen3
+                self.assertEqual(uses.get("rest"), 1)
+                self.assertEqual(uses.get("sleeptalk"), sleep_talk_uses)
 
     def test_sleep_talk_move_line_charges_caller_only(self) -> None:
         engine = self.engine_from([
@@ -1698,6 +1724,100 @@ class AbsorbAbilityAttributionTest(unittest.TestCase):
             ruled_out_abilities=zapdos.ruled_out_abilities,
         )
         self.assertFalse(summary.inconsistent)
+
+
+class SimulatorRevisionLedgerTest(unittest.TestCase):
+    """The PP ledger replays the rules of the simulator revision whose wire it reads: Pressure's
+    extra PP on a Sleep-Talk-called move is charged at 24c80eef and not at f76228a1."""
+
+    def test_registered_revisions_are_the_champion_and_engine_constants(self) -> None:
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
+        from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION
+
+        self.assertIs(type(REGISTERED_SIMULATOR_REVISIONS), tuple)
+        self.assertEqual(REGISTERED_SIMULATOR_REVISIONS, (CHAMPION_SHOWDOWN_REVISION, ENGINE_MECHANICS_REVISION))
+        self.assertEqual((APRIL_REVISION, DECEMBER_REVISION), REGISTERED_SIMULATOR_REVISIONS)
+
+    def test_registered_rules_are_immutable_values(self) -> None:
+        from pokezero import belief as belief_module
+
+        rules = belief_module._SIMULATOR_RULES
+        self.assertIs(type(rules), tuple)
+        for row in rules:
+            self.assertIsInstance(row, tuple)
+            self.assertFalse(hasattr(row, "__dict__"))
+            with self.assertRaises(AttributeError):
+                row.sleep_talk_pressure_charges_caller = not row.sleep_talk_pressure_charges_caller
+            with self.assertRaises((AttributeError, TypeError)):
+                object.__setattr__(row, "revision", "x")
+        self.assertEqual(
+            tuple((row.revision, row.sleep_talk_pressure_charges_caller) for row in rules),
+            ((APRIL_REVISION, False), (DECEMBER_REVISION, True)),
+        )
+
+    def test_same_sequence_charges_by_revision(self) -> None:
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                engine = PublicBattleBeliefEngine(simulator_revision=revision)
+                for event in _events(SLEEP_TALK_INTO_PRESSURE):
+                    engine.ingest_event(event)
+                self.assertEqual(engine.simulator_revision, revision)
+                self.assertEqual(_sleep_talk_uses(engine), uses)
+
+    def test_from_events_charges_by_revision(self) -> None:
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                engine = PublicBattleBeliefEngine.from_events(
+                    _events(SLEEP_TALK_INTO_PRESSURE), simulator_revision=revision
+                )
+                self.assertEqual(_sleep_talk_uses(engine), uses)
+
+    def test_clone_keeps_the_revision_and_its_rule(self) -> None:
+        for revision, uses in SLEEP_TALK_USES:
+            with self.subTest(revision=revision):
+                engine = PublicBattleBeliefEngine.from_events(
+                    _events(SLEEP_TALK_PREFIX), simulator_revision=revision
+                )
+                twin = engine.clone()
+                self.assertEqual(twin.simulator_revision, revision)
+                for event in _events(SLEEP_TALK_SUFFIX, with_players=False):
+                    twin.ingest_event(event)
+                self.assertEqual(_sleep_talk_uses(twin), uses)
+
+    def test_missing_revision_refuses_at_the_revision_dependent_event(self) -> None:
+        engine = PublicBattleBeliefEngine()
+        events = list(_events(SLEEP_TALK_INTO_PRESSURE))
+        for event in events[:-1]:
+            engine.ingest_event(event)  # nothing before the called move depends on the revision
+        with self.assertRaisesRegex(ValueError, "simulator_revision"):
+            engine.ingest_event(events[-1])
+
+    def test_missing_revision_does_not_refuse_without_pressure(self) -> None:
+        lines = [line for line in SLEEP_TALK_INTO_PRESSURE if "-ability" not in line]
+        engine = PublicBattleBeliefEngine.from_events(_events(lines))
+        self.assertEqual(_sleep_talk_uses(engine), 1)
+
+    def test_unregistered_revision_refuses_at_construction(self) -> None:
+        from pokezero.belief import SimulatorRevisionError
+
+        class Revision(str):
+            pass
+
+        for revision in (
+            "0" * 40,
+            DECEMBER_REVISION[:8],
+            DECEMBER_REVISION.upper(),
+            Revision(DECEMBER_REVISION),
+            DECEMBER_REVISION.encode(),
+            "",
+            1,
+        ):
+            with self.subTest(revision=revision):
+                with self.assertRaises(SimulatorRevisionError):
+                    PublicBattleBeliefEngine(simulator_revision=revision)
+                with self.assertRaises(SimulatorRevisionError):
+                    PublicBattleBeliefEngine.from_events((), simulator_revision=revision)
 
 
 if __name__ == "__main__":  # pragma: no cover
