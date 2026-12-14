@@ -385,7 +385,8 @@ class RoutingTests(unittest.TestCase):
         tree = ast.parse(inspect.getsource(runner))
         declared = {'evaluate_declared', '_declared_prepare', '_declared_actor', '_declared_batch', '_max_damage_side',
                     '_compile_declared_tables', '_v5_opponent', '_verify_world', '_world_identity', '_admit',
-                    '_play_declared', '_bank_slice', '_plan_match', '_recheck_sides', '_committed_snapshot'}
+                    '_play_declared', '_bank_slice', '_plan_match', '_recheck_sides', '_committed_snapshot',
+                    'evaluate_smoke', '_smoke_registration', '_smoke_anchor_cases'}
         found = {}
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name in declared:
@@ -1060,6 +1061,141 @@ class AttemptTests(unittest.TestCase):
         (self.match / 'attempt-x').mkdir()
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'numbered consecutively'):
             self.open()
+
+
+SMOKE_SCHEMA = 'unit.smoke.v1'   # the caller supplies the registered schema string; this one is test-only
+
+
+def _smoke(part='A', **overrides):
+    """A test-only smoke registration of the documented shape (bytes, digest)."""
+    archive = dict(archive_path='/unit/c.npz', archive_sha256='1' * 64, checkpoint_sha256='2' * 64,
+                   model_sha256='3' * 64)
+    if part == 'A':
+        candidate = dict(archive, kind='initializer_fixture', declared_games=None, declaration_sha256='4' * 64)
+        opponent = dict(kind='max_damage', archive_path=None, archive_sha256=None, checkpoint_sha256=None,
+                        model_sha256=None, declared_games=None)
+        cases = []
+    else:
+        candidate = dict(archive, kind='milestone', declared_games=5000, declaration_sha256='4' * 64)
+        opponent = dict(kind='checkpoint', archive_path='/unit/o.npz', archive_sha256='5' * 64,
+                        checkpoint_sha256='6' * 64, model_sha256='3' * 64, declared_games=4000)
+        cases = ['wrong', 'same_age', 'later', 'incompatible_world']
+    document = dict(schema=SMOKE_SCHEMA, part=part, plan_sha256='9' * 64, ruleset=RULESET,
+                    ruleset_sha256=PIN, candidate=candidate, opponent=opponent, anchor_refusal_cases=cases,
+                    bank=dict(bank_sha256='b' * 64, attestation_sha256='a' * 64, cluster_start=200, cluster_stop=300,
+                              constructor_address_start=7000, constructor_address_stop=7200),
+                    batches=[128, 72], max_requests=CAP, output_root='/unit/smoke', gpu=dict(count=1), unscored=True)
+    for key, value in overrides.items():
+        document[key] = value
+    blob = json.dumps(document).encode()
+    return blob, hashlib.sha256(blob).hexdigest()
+
+
+class SmokeRegistrationTests(unittest.TestCase):
+    def check(self, blob, sha, schema=SMOKE_SCHEMA, plan='9' * 64):
+        return runner._smoke_registration(blob, registration_sha256=sha, schema=schema, plan_sha256=plan)
+
+    def test_both_parts_are_read(self):
+        for part in ('A', 'B'):
+            with self.subTest(part=part):
+                reg = self.check(*_smoke(part))
+                self.assertEqual((reg['part'], reg['batches'], reg['declaration_sha256']), (part, [128, 72], '4' * 64))
+
+    def test_a_registration_that_is_not_the_registered_one_or_not_well_formed_is_refused(self):
+        blob, sha = _smoke('A')
+        base_b = json.loads(_smoke('B')[0])
+        cases = {
+            'other bytes': (blob + b' ', sha), 'another schema': (blob, sha, 'unit.other.v1'),
+            'another plan': (blob, sha, SMOKE_SCHEMA, '8' * 64),
+            'scored': _smoke('A', unscored=False), 'two full batches': _smoke('A', batches=[128, 128]),
+            'partial first': _smoke('A', batches=[72, 128]), 'one batch': _smoke('A', batches=[200]),
+            'a bool batch': _smoke('A', batches=[True, 199]), 'part A with anchor cases':
+                _smoke('A', anchor_refusal_cases=['wrong']),
+            'part B without its cases': _smoke('B', anchor_refusal_cases=[]),
+            'part B same-age opponent': _smoke('B', opponent=dict(base_b['opponent'], declared_games=5000)),
+            'part B same archive': _smoke('B', opponent=dict(base_b['opponent'], archive_sha256='1' * 64)),
+            'part C': _smoke('C'), 'a relative output root': _smoke('A', output_root='smoke'),
+            'a missing field': _smoke('A', gpu=None)[0].replace(b', "gpu": null', b''),
+        }
+        for label, args in cases.items():
+            if label == 'a missing field':
+                args = (args, hashlib.sha256(args).hexdigest())
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                self.check(*args)
+
+
+class AnchorRuleTests(unittest.TestCase):
+    def test_each_registered_anchor_case_is_refused_before_batching(self):
+        expected = dict(set_source=DEC, mechanics_revision=REV)
+        reg = json.loads(_smoke('B')[0])
+        candidate, opponent = reg['candidate'], reg['opponent']
+        refused = runner._smoke_anchor_cases(candidate, opponent, '4' * 64, (DEC, REV), expected)
+        self.assertEqual(sorted(refused), ['incompatible_world', 'later', 'same_age', 'wrong'])
+        self.assertIn('match world', refused['incompatible_world'])
+        with self.assertRaises(runner.DeclaredEvaluationError):   # a real pair off the match world refuses too
+            runner._smoke_anchor_cases(candidate, opponent, '4' * 64, (DEC, OTHER_REV), expected)
+
+
+class SmokeReceiptTests(unittest.TestCase):
+    """A smoke receipt is never read as a counted one, nor a counted one as a smoke."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.match = Path(temp.name).resolve() / 'smoke-A'
+        self.identity = dict(kind='smoke', registration_sha256='1' * 64)
+        self.cells = runner.schedule(_rows())
+
+    def smoke_receipt(self, attempt, **overrides):
+        games = _games(self.cells)
+        receipt = dict(schema=runner._SMOKE_RECEIPT_SCHEMA, identity=self.identity,
+                       attempt=dict(number=attempt.number, owner=attempt.owner), games=games, caps=0,
+                       clusters=[10, 12], max_requests=CAP, batches=[3, 1], anchor_refusals={}, world={},
+                       candidate={}, opponent=None, unscored=True, wall_seconds=1.0)
+        receipt.update(overrides)
+        return receipt
+
+    def test_a_smoke_receipt_is_read_only_as_a_smoke(self):
+        attempt = runner.open_attempt(self.match, self.identity, owner='job-1', pod_uid=UID)
+        runner.finish_attempt(attempt, self.smoke_receipt(attempt))
+        got = runner._smoke_receipt(self.match, self.identity, cells=self.cells, first_cluster=10, cap=CAP)
+        self.assertIs(got['unscored'], True)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not a receipt of this expected match'):
+            runner.scored_attempt(self.match, self.identity, cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK)
+
+    def test_a_smoke_receipt_with_a_wrong_cap_count_or_terminal_is_refused(self):
+        for label, change in (('cap count', dict(caps=1)), ('scored', dict(unscored=False)),
+                              ('a counted schema', dict(schema=runner._DECLARED_RECEIPT_SCHEMA)),
+                              ('a padded terminal', dict(games=_games(self.cells) + _games(self.cells)[:1]))):
+            with self.subTest(label=label):
+                match = self.match.parent / ('s-' + label.replace(' ', '-'))
+                attempt = runner.open_attempt(match, self.identity, owner='job-1', pod_uid=UID)
+                runner.finish_attempt(attempt, self.smoke_receipt(attempt, **change))
+                with self.assertRaises(runner.DeclaredEvaluationError):
+                    runner._smoke_receipt(match, self.identity, cells=self.cells, first_cluster=10, cap=CAP)
+
+
+class PartialBatchTests(unittest.TestCase):
+    def test_padding_of_a_partial_batch_never_reaches_a_terminal(self):
+        cells = runner.schedule(_rows(100))   # 200 games: one full batch of 128 and one partial of 72
+        seen = []
+
+        def execute(state, seats, seeds, enabled, candidate, opponent):
+            enabled = np.asarray(enabled)
+            seen.append(int(enabled.sum()))
+            status = np.where(enabled, 1, 99)          # padded rows carry a status the runner refuses
+            return status, np.zeros(len(enabled), np.int32), np.full(len(enabled), 3, np.int32)
+
+        from gpu_engine import v5_device_rollout
+        with mock.patch.object(runner, '_raw', side_effect=lambda arrays, policy, batch: (None, None)), \
+                mock.patch.object(v5_device_rollout, 'COMPLETE', 1), mock.patch.object(v5_device_rollout, 'CAPPED', 2):
+            outcomes = runner._play(cells, None, None, execute, 'c', 'o', 128)
+        self.assertEqual(seen, [128, 72])
+        self.assertEqual(len(outcomes), 200)
+        self.assertEqual([(t.seed, t.seat) for t in outcomes], [(c.seed, c.seat) for c in cells])
+        games = [dict(cluster=10 + c.offset, seat=c.seat, status='COMPLETE', winner=t.winner, seed=t.seed,
+                      requests=t.requests) for c, t in zip(cells, outcomes)]
+        self.assertEqual(len(runner._checked_games(games, cells, 10, CAP)), 200)
 
 
 if __name__ == '__main__':

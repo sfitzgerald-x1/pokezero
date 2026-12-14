@@ -1025,10 +1025,10 @@ def classify_interruption(match_dir, number, evidence):
     _commit(path, dict(schema=_ATTEMPT_SCHEMA, attempt=number, decision='interrupted', evidence=dict(evidence)))
 
 
-def _score(games, cells, first_cluster, cap, block):
-    """The match result, after every terminal is checked against its scheduled cell: the k-th terminal is the k-th
-    cell's cluster, seat and seed, with exact int fields, 1 <= requests <= cap, a capped game exactly at the cap with
-    no winner, a complete game with winner 0, 1 or 2. Any other terminal invalidates the match."""
+def _checked_games(games, cells, first_cluster, cap):
+    """Every terminal checked against its scheduled cell: the k-th terminal is the k-th cell's cluster, seat and seed,
+    with exact int fields, 1 <= requests <= cap, a capped game exactly at the cap with no winner. Returns the scorer's
+    games; any other terminal invalidates the match."""
     from . import eval_scorer as scorer
     if (type(games) is not list or len(games) != len(cells) or type(first_cluster) is not int
             or type(cap) is not int or cap <= 0):
@@ -1045,6 +1045,15 @@ def _score(games, cells, first_cluster, cap, block):
             raise DeclaredEvaluationError(f'declared match: the terminal of cluster {expected[0]} seat {expected[1]} '
                                           f'is not valid evidence for its scheduled cell')
         played.append(scorer.Game(game['cluster'], game['seat'], game['status'], game['winner']))
+    for game in played:
+        scorer.game_halves(game)   # a refused or malformed outcome invalidates the match here, scored or not
+    return played
+
+
+def _score(games, cells, first_cluster, cap, block):
+    """The match result, after every terminal is checked against its scheduled cell (_checked_games)."""
+    from . import eval_scorer as scorer
+    played = _checked_games(games, cells, first_cluster, cap)
     clusters = sorted({first_cluster + cell.offset for cell in cells})
     result = scorer.summary(scorer.cluster_totals(played, clusters), scorer.ScorerSpec.from_plan(block))
     return dict(result, caps=scorer.caps(played), games=len(played))
@@ -1288,6 +1297,226 @@ def _play_declared(match, request, expected, identity, attempt, batch_size, prog
                 candidate=match.sides[0], opponent=match.sides[1], world=world.identity, max_requests=match.cap,
                 clusters=[first, first + len(match.bank)], scorer=match.block, games=games, result=result,
                 wall_seconds=elapsed, gpu_seconds=elapsed)
+
+
+# ---- smoke mode: an unscored functional qualification, structurally separate from counted matches
+#
+# A smoke registration (one file per part, its bytes and registered digest from the caller, its schema string a
+# caller-supplied expectation) names its candidate (a declared initializer fixture, or a milestone archive), its opponent
+# (max damage, or a distinct earlier checkpoint archive), its own bank and cluster range, its batches (one full, one
+# partial) and its own output root. Its receipts carry their own schema and are never read as counted receipts.
+
+@dataclass(frozen=True)
+class _SmokeSnapshot:
+    archive_sha256: str
+    checkpoint_sha256: str
+    model_sha256: str
+
+
+def _smoke_side(side, *, context):
+    names = ('kind', 'archive_path', 'archive_sha256', 'checkpoint_sha256', 'model_sha256', 'declared_games')
+    if type(side) is not dict or set(side) - {'declaration_sha256'} != set(names):
+        raise DeclaredEvaluationError(f'{context}: the side carries exactly its fields')
+    values = {name: side[name] for name in names}
+    games = values['declared_games']
+    if values['kind'] == 'max_damage':
+        if any(values[name] is not None for name in names[1:]):
+            raise DeclaredEvaluationError(f'{context}: max damage names no archive')
+        return values
+    if (type(values['archive_path']) is not str or not values['archive_path'].startswith('/')
+            or not all(_hex(values[name]) for name in ('archive_sha256', 'checkpoint_sha256', 'model_sha256'))
+            or not (games is None or type(games) is int and games > 0)):
+        raise DeclaredEvaluationError(f'{context}: an archive side names an absolute path, its three digests and its '
+                                      f'milestone')
+    return values
+
+
+def _smoke_registration(blob, *, registration_sha256, schema, plan_sha256):
+    """The checked smoke registration: its bytes are the registered ones, its schema is the caller's, it names the
+    registered plan, and it is internally exactly one of the two parts."""
+    context = 'smoke registration'
+    if (type(blob) is not bytes or not _hex(registration_sha256)
+            or hashlib.sha256(blob).hexdigest() != registration_sha256):
+        raise DeclaredEvaluationError(f'{context}: the bytes are not the registered registration')
+    document = _strict_json(blob, context=context)
+    names = ('schema', 'part', 'plan_sha256', 'ruleset', 'ruleset_sha256', 'candidate', 'opponent',
+             'anchor_refusal_cases', 'bank', 'batches', 'max_requests', 'output_root', 'gpu', 'unscored')
+    if type(document) is not dict or set(document) != set(names):
+        raise DeclaredEvaluationError(f'{context}: the registration carries exactly its fields')
+    r = {name: document[name] for name in names}
+    if type(schema) is not str or type(r['schema']) is not str or r['schema'] != schema:
+        raise DeclaredEvaluationError(f'{context}: not the expected smoke schema')
+    if type(r['plan_sha256']) is not str or r['plan_sha256'] != plan_sha256 or r['unscored'] is not True:
+        raise DeclaredEvaluationError(f'{context}: it names another plan or is not unscored')
+    candidate = _smoke_side(r['candidate'], context=f'{context} candidate')
+    opponent = _smoke_side(r['opponent'], context=f'{context} opponent')
+    declaration = r['candidate'].get('declaration_sha256')
+    bank = r['bank']
+    bank_names = ('bank_sha256', 'attestation_sha256', 'cluster_start', 'cluster_stop', 'constructor_address_start',
+                  'constructor_address_stop')
+    if type(bank) is not dict or set(bank) != set(bank_names) or not all(
+            _hex(bank[name]) for name in bank_names[:2]) or not all(
+            type(bank[name]) is int and bank[name] >= 0 for name in bank_names[2:]):
+        raise DeclaredEvaluationError(f'{context}: the bank block carries exactly its typed fields')
+    clusters = bank['cluster_stop'] - bank['cluster_start']
+    batches, cap = r['batches'], r['max_requests']
+    if (type(batches) is not list or len(batches) != 2 or not all(type(b) is int and b > 0 for b in batches)
+            or not batches[1] < batches[0] or sum(batches) != 2 * clusters or type(cap) is not int or cap <= 0):
+        raise DeclaredEvaluationError(f'{context}: the batches are one full and one partial batch of the slice, and the '
+                                      f'cap a positive int')
+    part, cases = r['part'], r['anchor_refusal_cases']
+    if part == 'A':
+        shape = (candidate['kind'] == 'initializer_fixture' and candidate['declared_games'] is None
+                 and opponent['kind'] == 'max_damage' and cases == [])
+    elif part == 'B':
+        shape = (candidate['kind'] == 'milestone' and opponent['kind'] == 'checkpoint'
+                 and type(candidate['declared_games']) is int and type(opponent['declared_games']) is int
+                 and opponent['declared_games'] < candidate['declared_games']
+                 and opponent['archive_sha256'] != candidate['archive_sha256']
+                 and cases == ['wrong', 'same_age', 'later', 'incompatible_world'])
+    else:
+        shape = False
+    if not shape or not _hex(declaration) or type(r['output_root']) is not str or not r['output_root'].startswith('/'):
+        raise DeclaredEvaluationError(f'{context}: not a well-formed part A or part B')
+    return dict(r, candidate=candidate, opponent=opponent, declaration_sha256=declaration, bank=dict(bank))
+
+
+def _anchor_rule(candidate_games, candidate_declaration, opponent_games, opponent_declaration, opponent_pair,
+                 expected):
+    """The rule every checkpoint opponent meets before anything is batched: the same run declaration, an earlier
+    milestone, and the candidate's world (set source and mechanics revision)."""
+    if (type(opponent_declaration) is not str or opponent_declaration != candidate_declaration
+            or type(opponent_games) is not int or type(candidate_games) is not int
+            or not opponent_games < candidate_games):
+        raise DeclaredEvaluationError('declared evaluation: an anchor is an earlier milestone of the same run')
+    if opponent_pair != (expected['set_source'], expected['mechanics_revision']):
+        raise DeclaredEvaluationError('declared evaluation: the anchor is not built on the match world')
+
+
+def _smoke_anchor_cases(candidate, opponent, declaration, pair, expected):
+    """Part B's refusal cases, run before batching on the real sides: each must refuse."""
+    other = 'f' * 64 if declaration != 'f' * 64 else 'e' * 64
+    cases = dict(wrong=(opponent['declared_games'], other, pair),
+                 same_age=(candidate['declared_games'], declaration, pair),
+                 later=(candidate['declared_games'] + 1, declaration, pair),
+                 incompatible_world=(opponent['declared_games'], declaration, (pair[0], 'f' * 40)))
+    refused = {}
+    for name, (games, decl, world) in cases.items():
+        try:
+            _anchor_rule(candidate['declared_games'], declaration, games, decl, world, expected)
+        except DeclaredEvaluationError as error:
+            refused[name] = str(error)
+            continue
+        raise DeclaredEvaluationError(f'smoke: the {name} anchor case was not refused')
+    _anchor_rule(candidate['declared_games'], declaration, opponent['declared_games'], declaration, pair, expected)
+    return refused
+
+
+def _smoke_receipt(match_dir, identity, *, cells, first_cluster, cap):
+    """A smoke match's receipt re-admitted against the expected smoke (chain, decision, every terminal against its
+    cell). None while no attempt is complete. Never a counted receipt."""
+    match_dir = Path(match_dir)
+    if not match_dir.is_dir():
+        return None
+    chain = _chain(match_dir, identity)
+    if not chain or chain[-1][3] in (None, 'interrupted'):
+        return None
+    number, path, start, decision = chain[-1]
+    if decision == 'failed':
+        raise DeclaredEvaluationError(f'smoke {match_dir.name}: attempt {number} failed')
+    receipt = _read(path / 'receipt.json')
+    names = ('schema', 'identity', 'attempt', 'games', 'caps', 'clusters', 'max_requests', 'batches', 'anchor_refusals',
+             'world', 'candidate', 'opponent', 'unscored', 'wall_seconds')
+    if (type(receipt) is not dict or set(receipt) != set(names) or receipt['schema'] != _SMOKE_RECEIPT_SCHEMA
+            or receipt['identity'] != identity or receipt['attempt'] != dict(number=number, owner=start['owner'])
+            or receipt['unscored'] is not True or receipt['max_requests'] != cap
+            or receipt['clusters'] != [first_cluster, first_cluster + len(cells) // 2]):
+        raise DeclaredEvaluationError(f'{path.name}: is not a receipt of this smoke')
+    played = _checked_games(receipt['games'], cells, first_cluster, cap)
+    if receipt['caps'] != sum(game.status == 'CAPPED' for game in played):
+        raise DeclaredEvaluationError(f'{path.name}: its cap count is not its terminals\'')
+    return receipt
+
+
+_SMOKE_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.smoke_receipt.v1'
+
+
+def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schema, expectations, plan_bytes,
+                   plan_sha256, declaration_bytes, source_sha, owner, pod_uid, progress=None):
+    """One smoke part, unscored: the registration's candidate against its opponent on its own bank slice, in its
+    registered batches (one full, one partial through the production padding and masking path; padding never reaches
+    a terminal), under its own output root and receipt schema. Part B runs its anchor refusal cases before batching.
+    The match world, sides and tables are built exactly as for a counted match."""
+    from pokezero import set_source as declared_source
+    start = time.perf_counter()
+    expected = _expected(expectations)
+    _refuse_law_prior_override(declared_source.lineage(expected['set_source']).source_hash)
+    if type(source_sha) is not str or not re.fullmatch(r'[0-9a-f]{40}', source_sha):
+        raise DeclaredEvaluationError('smoke: the engine source is a 40-hex commit str')
+    if type(plan_bytes) is not bytes or not _hex(plan_sha256) or hashlib.sha256(plan_bytes).hexdigest() != plan_sha256:
+        raise DeclaredEvaluationError('smoke: the plan bytes are not the registered plan')
+    reg = _smoke_registration(registration_bytes, registration_sha256=registration_sha256, schema=schema,
+                              plan_sha256=plan_sha256)
+    _require_equal([('smoke registration', 'rule set', reg['ruleset'], expected['ruleset']),
+                    ('smoke registration', 'rule set digest', reg['ruleset_sha256'], expected['ruleset_sha256'])])
+    if (type(declaration_bytes) is not bytes
+            or hashlib.sha256(declaration_bytes).hexdigest() != reg['declaration_sha256']):
+        raise DeclaredEvaluationError('smoke: the declaration bytes are not the registered declaration')
+    declaration = _strict_json(declaration_bytes, context='smoke declaration')
+    if _declarations(declaration, context='smoke declaration') == (None, None):
+        raise DeclaredEvaluationError('smoke: an undeclared run is never a smoke of the declared evaluator')
+    match_dir = Path(reg['output_root']).resolve() / f'smoke-{reg["part"]}'
+    identity = dict(kind='smoke', registration_sha256=registration_sha256, plan_sha256=plan_sha256,
+                    config_sha256=config_ref.sha256, engine_source_sha=source_sha, precision='float32',
+                    expectations=dict(expected))
+    plan = _strict_json(plan_bytes, context='smoke plan')
+    bank_block = dict(plan['bank_e'], **reg['bank']) if type(plan) is dict and type(plan.get('bank_e')) is dict else None
+    config = config_ref.document()
+    if type(config) is not dict or set(config) != set(_DECLARED_CONFIG_KEYS) or config['schema'] != _DECLARED_CONFIG_SCHEMA:
+        raise DeclaredEvaluationError(f'smoke: the config carries exactly {list(_DECLARED_CONFIG_KEYS)}')
+    rows, first, _ = _bank_slice(Path(_artifact(config['bank']).path).read_bytes(),
+                                 bank_sha256=reg['bank']['bank_sha256'], plan_bank=bank_block,
+                                 set_source=expected['set_source'], ruleset_tree=expected['compiled_tree_sha256'],
+                                 panel_start=reg['bank']['cluster_start'], panel_stop=reg['bank']['cluster_stop'])
+    cells, cap, batch = _declared_schedule(rows), reg['max_requests'], reg['batches'][0]
+    if (got := _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap)) is not None:
+        return got
+    attempt = open_attempt(match_dir, identity, owner=owner, pod_uid=pod_uid)
+    try:
+        import jax
+        if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
+            raise ValueError('the smoke requires one GPU')
+        world = _declared_prepare(config, expected, declaration)
+        pair = (expected['set_source'], expected['mechanics_revision'])
+        refusals = {} if reg['part'] == 'A' else _smoke_anchor_cases(
+            reg['candidate'], reg['opponent'], reg['declaration_sha256'], pair, expected)
+        cache = _TableCache(_compile_declared_tables)
+
+        def side(values):
+            return SimpleNamespace(archive_path=values['archive_path'], snapshot=_SmokeSnapshot(
+                values['archive_sha256'], values['checkpoint_sha256'], values['model_sha256']))
+
+        candidate = _declared_actor(side(reg['candidate']), world, cache, role='candidate')
+        rival = (_max_damage_side(world) if reg['opponent']['kind'] == 'max_damage'
+                 else _declared_actor(side(reg['opponent']), world, cache, role='anchor'))
+        execute = _declared_batch(world, candidate, rival, max_requests=cap)
+        arrays, gender_policy = _decode(rows, metadata=world.metadata, show=world.show)
+        outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch,
+                         progress=progress)
+        games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
+                      winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
+        played = _checked_games(games, cells, first, cap)
+        receipt = dict(schema=_SMOKE_RECEIPT_SCHEMA, identity=identity,
+                       attempt=dict(number=attempt.number, owner=attempt.owner), games=games,
+                       caps=sum(game.status == 'CAPPED' for game in played), clusters=[first, first + len(rows)],
+                       max_requests=cap, batches=list(reg['batches']), anchor_refusals=refusals,
+                       world=world.identity, candidate=candidate.snapshot, opponent=rival.snapshot, unscored=True,
+                       wall_seconds=time.perf_counter() - start)
+    except Exception as error:
+        fail_attempt(attempt, error)
+        raise
+    finish_attempt(attempt, receipt)
+    return _smoke_receipt(match_dir, identity, cells=cells, first_cluster=first, cap=cap)
 
 
 def main(argv=None):
