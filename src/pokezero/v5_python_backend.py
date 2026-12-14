@@ -87,6 +87,8 @@ def prepare(inputs):
     # The set-posterior law (absent = off): the plan's law joins the contract, so every actor's B2 catalog encodes with it
     # (the live seam's incremental host fold) and load_factory refuses an archive declaring another law.
     contract=replace(ActorContract.champion(),set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(contract,showdown_root=show['root'],context='v5_python_backend.prepare')
     source=load_gen3_randbat_source_cached(show['root'])
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs')
@@ -291,6 +293,8 @@ class RuntimeBackend:
             if cancel.is_set():raise RuntimeError('owned Python collection cancelled')
             check_progress()
         env=collection.OwningEnv(self.prepared.public_config)
+        from .live_protocol_actor import require_contract_simulator_revision
+        require_contract_simulator_revision(self.prepared.contract,env=env,context='v5_python_backend.OwningEnv')
         try:
             result=collection.collect_game(env,collection.Game(game.stream_id,game.battle_id,game.seed,
                 prepared['batch'].sampling_seed),factories=factories,max_requests=prepared['plan'].max_requests,

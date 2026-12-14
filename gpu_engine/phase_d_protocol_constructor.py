@@ -373,6 +373,9 @@ def load_inputs(args):
     except MechanicsRevisionError as exc:
         raise EngineMechanicsMismatch(f'phase_d_protocol_constructor.load_inputs: {exc}') from exc
     require_contract_engine_mechanics(contract, context='phase_d_protocol_constructor.load_inputs')
+    from pokezero.live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(contract, showdown_root=args.showdown_root,
+                                        context='phase_d_protocol_constructor.load_inputs')
     revision=subprocess.check_output(['git','-C',args.showdown_root,'rev-parse','HEAD'],text=True).strip()
     dirty=subprocess.check_output(['git','-C',args.showdown_root,'status','--porcelain','--untracked-files=no'],text=True)
     if revision!=contract.showdown_revision or dirty:raise ValueError('original clean pinned Showdown required')

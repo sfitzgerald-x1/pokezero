@@ -1087,6 +1087,256 @@ class All33EntryPointGroupsTests(unittest.TestCase):
             self.assertNotIsInstance(caught.exception, EngineMechanicsMismatch)
 
 
+class ContractSimulatorRevisionReplayTests(unittest.TestCase):
+    """Contract-bearing Python actor and real-simulator entry points bind contract.showdown_revision
+    to the env/checkout's derived simulator revision (April-on-April and December-on-December
+    admitted; April-on-December, December-on-April, and missing/unregistered revisions refused
+    with SimulatorRevisionError; dual-revision Sleep Talk/Pressure parity through PythonBackend)."""
+
+    @staticmethod
+    def _build_python_backend_config(contract: ActorContract, *, root: str, vocab):
+        from pokezero.local_showdown import LocalShowdownConfig
+        from pokezero.observation import ObservationFeatureMasks
+        from pokezero.showdown import V4_REPLAY_OBSERVATION_SPEC
+        masks = contract.encoder_masks()
+        masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+        return LocalShowdownConfig(
+            showdown_root=root,
+            observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+            category_vocab=vocab,
+            feature_masks=ObservationFeatureMasks(**masks),
+            set_belief_source=True,
+        )
+
+    def test_require_contract_simulator_revision_helper_and_rule9b(self):
+        from pokezero.belief import SimulatorRevisionError
+        from pokezero.live_protocol_actor import require_contract_simulator_revision
+        april = ActorContract.champion()
+        dec = _dec_contract()
+
+        # Matching pairs admitted
+        with mock.patch('pokezero.local_showdown.checkout_simulator_revision', return_value=APRIL_REV):
+            self.assertEqual(require_contract_simulator_revision(april, showdown_root='/april', context='u'), APRIL_REV)
+        with mock.patch('pokezero.local_showdown.checkout_simulator_revision', return_value=DEC_REV):
+            self.assertEqual(require_contract_simulator_revision(dec, showdown_root='/dec', context='u'), DEC_REV)
+
+        # Cross-revision & missing checkout revision refused
+        with mock.patch('pokezero.local_showdown.checkout_simulator_revision', return_value=DEC_REV):
+            with self.assertRaises(SimulatorRevisionError):
+                require_contract_simulator_revision(april, showdown_root='/dec', context='u')
+        with mock.patch('pokezero.local_showdown.checkout_simulator_revision', return_value=APRIL_REV):
+            with self.assertRaises(SimulatorRevisionError):
+                require_contract_simulator_revision(dec, showdown_root='/april', context='u')
+        for bad_rev in (None, OTHER_REV, UserString(DEC_REV)):
+            with mock.patch('pokezero.local_showdown.checkout_simulator_revision', return_value=bad_rev):
+                with self.assertRaises(SimulatorRevisionError):
+                    require_contract_simulator_revision(dec, showdown_root='/x', context='u')
+
+        # Env with drifted belief-engine revision refused
+        drifted_env = NS(_simulator_revision=DEC_REV, _belief_engine=NS(simulator_revision=APRIL_REV))
+        with self.assertRaises(SimulatorRevisionError):
+            require_contract_simulator_revision(dec, env=drifted_env, context='u')
+
+        # Rule 9b: ActorContract subclass refused
+        class SubContract(ActorContract):
+            pass
+        sub = object.__new__(SubContract)
+        for k, v in dec.__dict__.items():
+            object.__setattr__(sub, k, v)
+        with mock.patch('pokezero.local_showdown.checkout_simulator_revision', return_value=DEC_REV):
+            with self.assertRaises(SimulatorRevisionError):
+                require_contract_simulator_revision(sub, showdown_root='/dec', context='u')
+
+    def test_python_backend_cross_revision_refusal_and_matching_admission(self):
+        from pokezero import local_showdown
+        from pokezero.belief import SimulatorRevisionError
+        from pokezero.live_protocol_actor import PythonBackend
+        april = ActorContract.champion()
+        dec = _dec_contract()
+        april_vocab = NS(tokens=('pad',), oov_buckets=0, aliases={}, size=april.categorical_vocab_size)
+        dec_vocab = NS(tokens=('pad',), oov_buckets=0, aliases={}, size=dec.categorical_vocab_size)
+        april_src = NS(metadata=NS(source_hash=april.belief_set_source_hash))
+        dec_src = NS(metadata=NS(source_hash=dec.belief_set_source_hash))
+
+        def _make(contract, vocab, src, checkout_rev):
+            cfg = self._build_python_backend_config(contract, root='/sim', vocab=vocab)
+            with (mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256),
+                  mock.patch.object(local_showdown, 'load_gen3_randbat_source_cached', return_value=src),
+                  mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=checkout_rev)):
+                return PythonBackend(contract, config=cfg, battle_id='b1', owner='p1', stream_id=0)
+
+        # Matching pairs admitted and ledger bound to exact revision
+        pb_april = _make(april, april_vocab, april_src, APRIL_REV)
+        self.assertEqual(pb_april.env._simulator_revision, APRIL_REV)
+        self.assertEqual(pb_april.env._belief_engine.simulator_revision, APRIL_REV)
+        pb_dec = _make(dec, dec_vocab, dec_src, DEC_REV)
+        self.assertEqual(pb_dec.env._simulator_revision, DEC_REV)
+        self.assertEqual(pb_dec.env._belief_engine.simulator_revision, DEC_REV)
+
+        # Cross-revision pairs refused with SimulatorRevisionError
+        with self.assertRaises(SimulatorRevisionError):
+            _make(april, april_vocab, april_src, DEC_REV)
+        with self.assertRaises(SimulatorRevisionError):
+            _make(dec, dec_vocab, dec_src, APRIL_REV)
+        with self.assertRaises(SimulatorRevisionError):
+            _make(april, april_vocab, april_src, None)
+
+    def test_python_backend_dual_revision_sleep_talk_pressure_parity(self):
+        """Replay N35's Sleep Talk/Pressure fixture through PythonBackend under both April and
+        December contracts and compare against the committed April/December goldens."""
+        from pokezero import local_showdown
+        from pokezero.live_protocol_actor import PythonBackend
+
+        fixture_dir = REPO / 'tests' / 'fixtures' / 'belief_revision'
+        transcript = [
+            line for line in (fixture_dir / 'transcript.txt').read_text(encoding='utf-8').splitlines()
+            if line.strip()
+        ]
+        golden_april = json.loads((fixture_dir / 'golden_april.json').read_text(encoding='utf-8'))['ledger']
+        golden_dec = json.loads((fixture_dir / 'golden_december.json').read_text(encoding='utf-8'))['ledger']
+
+        def _replay_through_python_backend(contract: ActorContract, revision: str):
+            vocab = NS(tokens=('pad',), oov_buckets=0, aliases={}, size=contract.categorical_vocab_size)
+            src = NS(metadata=NS(source_hash=contract.belief_set_source_hash), summarize=lambda **kw: None)
+            cfg = self._build_python_backend_config(contract, root=f'/sim-{revision[:8]}', vocab=vocab)
+            with (mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256),
+                  mock.patch.object(local_showdown, 'load_gen3_randbat_source_cached', return_value=src),
+                  mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=revision)):
+                pb = PythonBackend(contract, config=cfg, battle_id='st-pressure', owner='p1', stream_id=0)
+                # Assert ledger revision BEFORE feeding the revision-dependent transcript.
+                self.assertEqual(pb.env._simulator_revision, revision)
+                self.assertEqual(pb.env._belief_engine.simulator_revision, revision)
+                pb.ingest(transcript)
+                return pb.env._belief_engine.snapshot()
+
+        snap_april = _replay_through_python_backend(ActorContract.champion(), APRIL_REV)
+        snap_dec = _replay_through_python_backend(_dec_contract(), DEC_REV)
+
+        def _snorlax_uses(snap):
+            for mon in snap.revealed_by_side['p2']:
+                if mon.species == 'Snorlax':
+                    return dict(mon.move_uses)
+            self.fail('Snorlax missing from p2 belief snapshot')
+
+        april_uses = _snorlax_uses(snap_april)
+        dec_uses = _snorlax_uses(snap_dec)
+        golden_april_uses = dict(next(m for m in golden_april['sides']['p2'] if m['species'] == 'Snorlax')['move_uses'])
+        golden_dec_uses = dict(next(m for m in golden_dec['sides']['p2'] if m['species'] == 'Snorlax')['move_uses'])
+
+        self.assertEqual(april_uses['sleeptalk'], 2)
+        self.assertEqual(dec_uses['sleeptalk'], 3)
+        self.assertEqual(april_uses, golden_april_uses)
+        self.assertEqual(dec_uses, golden_dec_uses)
+
+    def test_contract_bearing_entry_points_cross_revision_refusal(self):
+        """Verify every remaining contract-bearing real-simulator entry point refuses
+        April-on-December and December-on-April with SimulatorRevisionError."""
+        from pokezero import (
+            canary_attribution as ca,
+            depthn_live_actor as dla,
+            live_protocol_runtime as lpr,
+            local_showdown,
+            s0_transfer_harness as s0h,
+            v5_foulplay as v5fp,
+            v5_python_collection as v5pc,
+            v5_teacher_public_root as tpr,
+        )
+        from pokezero.belief import SimulatorRevisionError
+        from pokezero.live_protocol_bridge import OwningActorFactory
+
+        april = ActorContract.champion()
+        dec = _dec_contract()
+
+        # 1. depthn_live_actor.factory (arm='RAW'): April-on-December & December-on-April refused; matching admitted
+        with tempfile.TemporaryDirectory() as tmp:
+            april_raw = OwningActorFactory(contract=april, encoder_kind='jax-owning',
+                                           backend_factory=lambda *a, **k: None, policy_factory=lambda *a, **k: None)
+            dec_raw = OwningActorFactory(contract=dec, encoder_kind='jax-owning',
+                                         backend_factory=lambda *a, **k: None, policy_factory=lambda *a, **k: None)
+            with mock.patch.object(dla, 'require_actor_factory', side_effect=lambda c, f: f):
+                with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=DEC_REV):
+                    with self.assertRaises(SimulatorRevisionError):
+                        dla.factory(NS(showdown_root='/dec'), raw_factory=april_raw, client=None,
+                                    telemetry_path=str(Path(tmp) / 'a-on-d.jsonl'), arm='RAW')
+                    ok_dec = dla.factory(NS(showdown_root='/dec'), raw_factory=dec_raw, client=None,
+                                         telemetry_path=str(Path(tmp) / 'd-on-d.jsonl'), arm='RAW')
+                    self.assertEqual(ok_dec.contract, dec)
+                with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=APRIL_REV):
+                    with self.assertRaises(SimulatorRevisionError):
+                        dla.factory(NS(showdown_root='/april'), raw_factory=dec_raw, client=None,
+                                    telemetry_path=str(Path(tmp) / 'd-on-a.jsonl'), arm='RAW')
+                    ok_april = dla.factory(NS(showdown_root='/april'), raw_factory=april_raw, client=None,
+                                           telemetry_path=str(Path(tmp) / 'a-on-a.jsonl'), arm='RAW')
+                    self.assertEqual(ok_april.contract, april)
+
+        # 2. live_protocol_runtime._require_source
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=DEC_REV):
+                with self.assertRaises(SimulatorRevisionError):
+                    lpr._require_source(NS(showdown_root=tmp, node_binary='node'), april)
+            with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=APRIL_REV):
+                with self.assertRaises(SimulatorRevisionError):
+                    lpr._require_source(NS(showdown_root=tmp, node_binary='node'), dec)
+
+        # 3. s0_transfer_harness.factories (real-Showdown half)
+        with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=DEC_REV):
+            prep_april = NS(contract=april, public_config=NS(resolved_showdown_root=lambda: Path('/dec')))
+            with self.assertRaises(SimulatorRevisionError):
+                s0h.factories(prep_april, None, {}, sampled=False)
+        with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=APRIL_REV):
+            prep_dec = NS(contract=dec, public_config=NS(resolved_showdown_root=lambda: Path('/april')))
+            with self.assertRaises(SimulatorRevisionError):
+                s0h.factories(prep_dec, None, {}, sampled=False)
+        # Positive control: matching empty actors map returns cleanly
+        with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=APRIL_REV):
+            prep_ok = NS(contract=april, public_config=NS(resolved_showdown_root=lambda: Path('/april')))
+            self.assertEqual(s0h.factories(prep_ok, None, {}, sampled=False), {})
+
+        # 4. canary_attribution OwningEnv duel (stub downstream so removing guard returns cleanly -> pure DETECTED)
+        fake_env = object.__new__(v5pc.OwningEnv)
+        fake_env._simulator_revision = DEC_REV
+        fake_env._belief_engine = NS(simulator_revision=DEC_REV)
+        fake_env.reset = lambda **kw: None
+        fake_env.terminal = lambda: NS(winner='p1', reason='normal')
+        fake_env.close = lambda: None
+        fake_env.owner_lines = {'p1': [], 'p2': []}
+        fake_env.protocol_lines = []
+        fake_actor = NS(battle_id='b', generation=0, prefix_sha256='0' * 64,
+                        begin_game=lambda **kw: None, close=lambda: None)
+        f_april = NS(contract=april, actor=lambda rt: fake_actor)
+        f_dec = NS(contract=dec, actor=lambda rt: fake_actor)
+        duel_fn = next(
+            fn for name, fn in inspect.getmembers(ca, inspect.isfunction)
+            if 'candidate_seat' in inspect.signature(fn).parameters
+        )
+        with mock.patch.object(v5pc, '_terminal_winner', return_value=0):
+            with self.assertRaises(SimulatorRevisionError):
+                duel_fn(fake_env, {0: f_april, 1: f_dec}, {0: None, 1: None},
+                        stream=0, seed=1, candidate_seat=0, max_requests=10,
+                        on_decision=lambda **kw: None)
+
+        # 5. v5_foulplay.load_and_run (async coroutine)
+        import asyncio
+        with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=DEC_REV):
+            with self.assertRaises(SimulatorRevisionError):
+                asyncio.run(v5fp.load_and_run(
+                    NS(showdown_root='/dec'), '/a.npz', catalog=None, contract=april,
+                    expected_archive_sha256='a' * 64, expected_checkpoint_sha256='b' * 64,
+                    expected_category_vocabulary_sha256='c' * 64, expected_label_vocabulary_sha256='d' * 64,
+                    enable_v5=True,
+                ))
+
+        # 6. v5_teacher_public_root.capture_root
+        from pokezero.v5_contract import DecisionAddress
+        addr = DecisionAddress(0, 0, 0, 0)
+        with mock.patch.object(local_showdown, 'checkout_simulator_revision', return_value=DEC_REV):
+            with self.assertRaises(SimulatorRevisionError):
+                tpr.capture_root(
+                    config=NS(resolved_showdown_root=lambda: Path('/dec')),
+                    contract=april, lines=('|start',), address=addr, battle_id='b1', seed=1,
+                )
+
+
 class ProtocolPlayNotRefusedTests(unittest.TestCase):
     """Protocol play against a real simulator at the contract's own root is NOT refused."""
 

@@ -67,6 +67,9 @@ def capture_root(*, config, contract, lines, address, battle_id, seed):
     uses a new hypothetical party order, not replay of historical slot actions.
     """
     _check_identity(contract, address, battle_id, seed)
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(contract, showdown_root=config.resolved_showdown_root(),
+                                        context='v5_teacher_public_root.capture_root')
     owner = ('p1', 'p2')[address.owner]
     lines = _owning_lines(lines, owner)
     backend = PythonBackend(contract, config=config, battle_id=battle_id, owner=owner, stream_id=address.stream)
