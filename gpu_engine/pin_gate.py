@@ -12,7 +12,7 @@ serialized battle state, and chance audit — never from engine code:
   8. equal_speed_switch_in             Equal-Speed switch-ins (counting each order taken)
   9. grudge_recoil_ko                  Grudge on a recoil KO (census-exempt: 0 December sets)
 
-Receipt schema: pokezero.pin_gate_receipt.v1. Any cause with fewer than 20 total triggers is
+Closed receipt schema: pokezero.pin_gate_receipt.v2. Any cause with fewer than 20 total triggers is
 marked NOT CHECKED.
 """
 from __future__ import annotations
@@ -907,6 +907,8 @@ def _worker_run_slice(args: dict) -> dict:
                     harness_errors += 1
                 elif not is_matched_status(status):
                     step_num = int(row.get('mismatch_step', 0) or 0)
+                    cause = observer.attribute(row) if status != 'REQUEST_CAP' else None
+                    row['attributed_cause'] = cause
                     raw_diffs = row.get('first_divergence')
                     seen_fields: set[str] = set()
                     if isinstance(raw_diffs, list):
@@ -915,11 +917,9 @@ def _worker_run_slice(args: dict) -> dict:
                                 fld = str(d['field']).strip().replace('*', '').replace('?', '')
                                 if fld and fld not in seen_fields:
                                     seen_fields.add(fld)
-                                    first_divergences.append(dict(pair=int(game), step=step_num, field=fld))
+                                    first_divergences.append(dict(pair=int(game), step=step_num, field=fld, cause=cause))
                     if not seen_fields:
-                        first_divergences.append(dict(pair=int(game), step=step_num, field=str(status)))
-                    cause = observer.attribute(row) if status != 'REQUEST_CAP' else None
-                    row['attributed_cause'] = cause
+                        first_divergences.append(dict(pair=int(game), step=step_num, field=str(status), cause=cause))
                     if cause is not None:
                         mismatches_by_cause[cause] += 1
                     else:
@@ -1170,6 +1170,50 @@ def discover_directed_scenarios(scenario_dir: Path) -> list[tuple[Path, dict]]:
     return found
 
 
+def directed_case_divergences(*, scenario: str, check: str, seed, record: dict) -> list[dict]:
+    """The first-divergence records of ONE diverging directed case: its scenario, case and seed, the cause or check
+    group it is counted under, the first diverging step and each diverging field (once per field within this case).
+    Records of different cases or seeds are never merged, even when they share a step and field."""
+    if not isinstance(seed, (list, tuple)) or len(seed) != pgr.SEED_LENGTH or not all(type(x) is int for x in seed):
+        raise ValueError(f'{scenario}: seed must be {pgr.SEED_LENGTH} integers, got {seed!r}')
+    status = record.get('status')
+    if status == 'INITIAL_MISMATCH':
+        step_num = 0
+        diffs_src = record.get('initial_diffs') or []
+    else:
+        first_step = next((s for s in (record.get('steps') or ()) if s.get('diffs')), None)
+        step_num = int(first_step['step']) if first_step is not None else 0
+        diffs_src = (first_step.get('diffs') or []) if first_step is not None else []
+    identity = dict(scenario=scenario, case=str(record['case_id']), seed=list(seed), check=check, step=step_num)
+    out: list[dict] = []
+    seen_fields: set[str] = set()
+    for d in diffs_src:
+        if isinstance(d, dict) and d.get('field'):
+            fld = str(d['field']).strip().replace('*', '').replace('?', '')
+            if fld and fld not in seen_fields:
+                seen_fields.add(fld)
+                out.append(dict(identity, field=fld))
+    if not out:
+        out.append(dict(identity, field=str(status)))
+    return out
+
+
+def reconcile_directed_counts(records: list[dict], mismatches_by_cause: dict, additional_checks: dict) -> None:
+    """Every directed mismatch count equals the number of individual diverging cases (scenario, case, seed) recorded
+    under that cause or check group, and every recorded case is counted; refuse otherwise."""
+    observed: Counter = Counter()
+    seen_units: set = set()
+    for rec in records:
+        unit = (rec['scenario'], rec['case'], tuple(rec['seed']))
+        if unit not in seen_units:
+            seen_units.add(unit)
+            observed[rec['check']] += 1
+    counted = {cid: int(n) for cid, n in mismatches_by_cause.items() if int(n)}
+    counted.update({g: int(v['mismatches']) for g, v in additional_checks.items() if int(v['mismatches'])})
+    if dict(observed) != counted:
+        raise ValueError(f'directed mismatch counts {counted} disagree with recorded diverging cases {dict(observed)}')
+
+
 def run_directed_scenarios(
     scenario_dir: Path,
     pool_path: Path,
@@ -1180,7 +1224,12 @@ def run_directed_scenarios(
     expected_pool_sha: str | None = None,
     lanes: int = 16,
 ) -> dict:
-    """Run all directed scenarios through gpu_engine/effect_probe.py against target Showdown."""
+    """Run all directed scenarios through gpu_engine/effect_probe.py against target Showdown.
+
+    Each diverging case is recorded individually (scenario, case, seed) and every mismatch count is reconciled
+    with those records. A directed trigger here is an authored case that ran without a harness error;
+    observed-trigger counting is completed by a later change.
+    """
     from gpu_engine import effect_probe as probe
 
     t0 = time.monotonic()
@@ -1206,7 +1255,6 @@ def run_directed_scenarios(
     role_counts: Counter = Counter()
     status_counts: Counter = Counter()
     directed_first_divergences: list[dict] = []
-    seen_directed_divs: set[tuple[str, int, str]] = set()
     harness_errors = 0
     skips = 0
     total_cases = 0
@@ -1262,28 +1310,12 @@ def run_directed_scenarios(
                         if cause is not None:
                             mismatches_by_cause[cause] += 1
                         sc_mismatches += 1
-                        sc_name = str(scenario['move']).strip()
-                        if st == 'INITIAL_MISMATCH':
-                            step_num = 0
-                            diffs_src = rec.get('initial_diffs') or []
-                        else:
-                            first_step = next((s for s in (rec.get('steps') or ()) if s.get('diffs')), None)
-                            step_num = int(first_step['step']) if first_step is not None else 0
-                            diffs_src = (first_step.get('diffs') or []) if first_step is not None else []
-                        added = False
-                        for d in diffs_src:
-                            if isinstance(d, dict) and d.get('field'):
-                                fld = str(d['field']).strip().replace('*', '').replace('?', '')
-                                key = (sc_name, step_num, fld)
-                                if fld and key not in seen_directed_divs:
-                                    seen_directed_divs.add(key)
-                                    directed_first_divergences.append(dict(scenario=sc_name, step=step_num, field=fld))
-                                added = True
-                        if not added:
-                            key = (sc_name, step_num, str(st))
-                            if key not in seen_directed_divs:
-                                seen_directed_divs.add(key)
-                                directed_first_divergences.append(dict(scenario=sc_name, step=step_num, field=str(st)))
+                        directed_first_divergences.extend(directed_case_divergences(
+                            scenario=str(scenario['move']).strip(),
+                            check=cause if cause is not None else group,
+                            seed=scenario['seed'],
+                            record=rec,
+                        ))
 
                 # Count Turn > 0 equal-Speed switch-in orders directly from Showdown's audit.
                 for step in rec.get('steps') or ():
@@ -1324,6 +1356,7 @@ def run_directed_scenarios(
     finally:
         showdown.close()
 
+    reconcile_directed_counts(directed_first_divergences, mismatches_by_cause, additional_checks)
     return dict(
         scenario_dir=str(scenario_dir),
         pool_sha256=pool_sha,
@@ -1359,9 +1392,8 @@ def build_closed_receipt(
     unreachable_causes: list[dict] = (),
     declared_mismatches: dict | None = None,
     registered_range: list[int] | tuple[int, int] | None = None,
-    repo_root: Path | None = None,
 ) -> dict:
-    """Build and evaluate the closed pokezero.pin_gate_receipt.v1 receipt via pin_gate_receipt."""
+    """Build the closed receipt via pin_gate_receipt.make_receipt, which derives its verdict."""
     rand_tr = random_play.get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = random_play.get('mismatches_by_cause') or empty_trigger_counts()
@@ -1411,7 +1443,6 @@ def build_closed_receipt(
         additional_directed_checks=(directed_scenarios or {}).get('additional_directed_checks') or {},
         declared_mismatches=declared_mismatches,
         registered_range=registered_range,
-        repo_root=repo_root,
     )
 
 
@@ -1430,7 +1461,7 @@ def build_receipt(
     grudge_census_sha256: str | None = None,
     min_triggers: int = MIN_TRIGGERS,
 ) -> dict:
-    """Assemble the pokezero.pin_gate_receipt.v1 JSON document."""
+    """Assemble the detailed gate report (not the closed receipt)."""
     rand_tr = (random_play or {}).get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = (random_play or {}).get('mismatches_by_cause') or empty_trigger_counts()
@@ -1486,7 +1517,7 @@ def build_receipt(
             entry['role_counts_directed'] = dict((directed_scenarios or {}).get('role_counts') or {})
         if cid in EXEMPT_BY_CENSUS:
             entry['exemption'] = (
-                'Ruled not implemented (Captain 22:14Z); 0 sets carry Grudge in December generator census'
+                'Not implemented; 0 sets carry Grudge in the December generator census'
             )
         causes_table[cid] = entry
 
@@ -1681,7 +1712,7 @@ def main(argv=None):
             full_state=not args.no_full_state,
         )
 
-    unreachable_decls = pgr.load_unreachable_declarations(args.unreachable_file, repo_root=ROOT)
+    unreachable_decls = pgr.load_unreachable_declarations(args.unreachable_file)
     declared_mismatches = pgr.load_declared_mismatches(args.declared_mismatches)
 
     detail = build_receipt(
@@ -1712,7 +1743,6 @@ def main(argv=None):
             unreachable_causes=unreachable_decls,
             declared_mismatches=declared_mismatches,
             registered_range=args.registered_range,
-            repo_root=ROOT,
         )
         (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2, sort_keys=True) + '\n', encoding='utf-8')
         passed = bool(closed['verdict']['passed'])
