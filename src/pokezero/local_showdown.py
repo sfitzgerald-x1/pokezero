@@ -346,6 +346,77 @@ class LocalShowdownConfig:
 
 
 @dataclass(frozen=True)
+class DeclaredSourceConfig(LocalShowdownConfig):
+    """A LocalShowdownConfig whose belief set source is a DECLARED set source (``pokezero.set_source``), for the Python
+    reader of a declared run. ``set_source`` names the pin; ``set_source_tables`` is exactly what
+    ``set_source.load(set_source, set_source_root=..., mechanics_root=...)`` returned. ``showdown_root`` stays the
+    mechanics checkout (dex and simulator); the belief set source is never loaded from it or from any cache.
+
+    A CARRIER, not a record: a frozen dataclass can still be changed in place, and the source it carries holds plain
+    mutable mappings. Nothing it carries is trusted after construction: every consumer re-validates it
+    (``_belief_source_of``, which the env calls when it is built) against the lineage record retrieved by name: the
+    exact types of the carrier, its world and its source, the source hash, the payload digest recomputed from the
+    source's content (never memoised, never read from the source), and the category vocabulary's identity.
+    Construction runs the same check. Configs of any other type load the cached default source of their checkout,
+    exactly as before.
+
+    ``set_source_tables`` is left out of equality and hashing: equal configs name the same lineage, and each consumer
+    verifies the content it is about to read."""
+    set_source: Any = None
+    set_source_tables: Any = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        _declared_belief_source(self)
+
+
+def _declared_belief_source(config: Any):
+    """The belief set source a DeclaredSourceConfig carries, after checking it against the lineage record retrieved by
+    name; refuses (``set_source.SetSourceError``) on any difference. Fields are read only after the receiver's exact
+    type is checked, and every part's exact type before any of its fields."""
+    from .category_vocab import CategoryVocabulary
+    from .live_protocol_actor import _vocab_sha
+    from .randbat import Gen3RandbatSource, RandbatSourceMetadata
+    from .search_tables import WorldTables
+    from .set_source import SetSourceError, SetSourceTables, lineage, source_payload_sha256
+    if type(config) is not DeclaredSourceConfig:
+        raise SetSourceError('declared set source: the config must be exactly a DeclaredSourceConfig')
+    record = lineage(config.set_source)   # by name: None, 'pinned', a str-like or an unregistered pin is refused
+    refusal = f"declared set source '{record.pin}'"
+    if config.set_belief_source is not True:
+        raise SetSourceError(f'{refusal}: the config must enable the belief set source (set_belief_source=True)')
+    tables = config.set_source_tables
+    if type(tables) is not SetSourceTables:
+        raise SetSourceError(f'{refusal}: the config must carry exactly the tables set_source.load returned')
+    world = tables.world
+    if type(world) is not WorldTables:
+        raise SetSourceError(f'{refusal}: the carried tables hold no search-table world')
+    source = world.source
+    if type(source) is not Gen3RandbatSource:
+        raise SetSourceError(f'{refusal}: the carried world holds no randbat source')
+    metadata = source.metadata
+    if type(metadata) is not RandbatSourceMetadata:
+        raise SetSourceError(f'{refusal}: the carried source has no randbat source metadata')
+    if type(metadata.source_hash) is not str or metadata.source_hash != record.source_hash:
+        raise SetSourceError(f"{refusal}: the carried source's hash is not the lineage's")
+    if source_payload_sha256(source) != record.source_payload_sha256:
+        raise SetSourceError(f"{refusal}: the carried source's content (its payload digest, recomputed) is not the lineage's")
+    vocabulary = config.category_vocab
+    if (type(vocabulary) is not CategoryVocabulary or _vocab_sha(vocabulary) != record.category_vocabulary_sha256
+            or vocabulary.size != record.category_vocab_size):
+        raise SetSourceError(f"{refusal}: the config's category vocabulary is not the lineage's")
+    return source
+
+
+def _belief_source_of(config: Any):
+    """The belief set source an env of ``config`` reads, or None when the config disables it. For a DeclaredSourceConfig,
+    its carried source, re-validated here at its use (a subclass is refused, never read as an ordinary config). For
+    every other config, exactly as before: the cached default source of its Showdown checkout, when enabled."""
+    if any(base is DeclaredSourceConfig for base in type(config).__mro__):
+        return _declared_belief_source(config)
+    return load_gen3_randbat_source_cached(config.resolved_showdown_root()) if config.belief_set_source_enabled() else None
+
+
+@dataclass(frozen=True)
 class SnapshotAnnotationCache:
     """Incremental annotation state paired with a restorable local snapshot.
 
@@ -488,11 +559,8 @@ class LocalShowdownEnv:
         )
         # Shared, immutable candidate-set source (built once per process, cached). None when the
         # belief set source is disabled, in which case only protocol-revealed facts populate.
-        self._belief_set_source = (
-            load_gen3_randbat_source_cached(self.config.resolved_showdown_root())
-            if self.config.belief_set_source_enabled()
-            else None
-        )
+        # A DeclaredSourceConfig's source instead, re-validated against its lineage here (_belief_source_of).
+        self._belief_set_source = _belief_source_of(self.config)
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
             set_source=self._belief_set_source,
