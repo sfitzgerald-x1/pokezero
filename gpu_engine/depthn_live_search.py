@@ -274,7 +274,7 @@ def classify(constructor,request):
         if callable(getattr(constructor,'public_root',None)):public=constructor.public_root(request)   # prepare's root when held, else recomputed
         else:public=pc.capture_root(config=constructor.owning_config,contract=pc.ActorContract.champion(),lines=lines,battle_id=request['battle_id'],
             address=pc.DecisionAddress(request['stream_id'],request['decision_index'],int(request['owner'][1])-1),seed=constructor.seed&0xffffffff)
-        payload=public.materialization_payload;checks,facts=tail.inspect_facts(packet,payload,lines)
+        payload=public.materialization_payload;checks,facts=tail.inspect_facts(packet,payload,lines,simulator_revision=tail.simulator_revision(public))
     except cw.ROOT_ERRORS:return sorted(classes),'request_and_lines'
     triggered={c['kind']for c in checks if c.get('status')=='TRIGGERED'}
     if facts.get('replacement')is not None or any(k.startswith('PUBLIC_REPLACEMENT')for k in triggered):classes.add('forced_switch')
