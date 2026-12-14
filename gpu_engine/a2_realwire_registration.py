@@ -26,6 +26,7 @@ THE INTEGER-TO-PRNG-SEED MAPPING (`server_seed`, `player_team_seed`, `choice_rng
   `rng.choice(sorted(legal environment actions))`.
 
 THE PASS PREDICATE (`verdict`), every term over the rows the run writes:
+  B   both readers (W's catalog and P's belief ledger) are bound to the recipe's set source, SET_SOURCE_HASH;
   G   all 20 registered games, each exactly once, reach win or tie (the server's own terminal line);
   R   ZERO refusals of any kind, W or P, on either owner, at any boundary; no harness error in any game;
   PW  every decision (each requested seat at each boundary of both owners) is COMPARED, and P equals W on tokens 0-22
@@ -64,6 +65,10 @@ TAIL_TOKEN_TYPE = 7
 PW_TOLERANCE = dict(exact=True, ulp1_columns=('LAST_DAMAGE_DEALT', 'LAST_DAMAGE_TAKEN', 'SELF_HAZARD_CREDIT',
                                               'OPP_HAZARD_CREDIT'))
 REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED')
+# The recipe's set source: the search-table pin sets-24c80eef (lineage randbat-24c80eef-1). Both readers must be bound
+# to it; any other source (the April champion source, or the default-rules source read from the December root) fails B.
+SET_SOURCE_PIN = 'sets-24c80eef'
+SET_SOURCE_HASH = 'c77b19b6990ed2e5'
 
 
 # ---------------------------------------------------------------------------------------------------------- the games
@@ -230,8 +235,8 @@ def lifecycle_check(owner_lines, server_log, *, w_prefix_sha256, w_terminal_line
     - W consumed exactly that line as its lifecycle control (w_terminal_line), never as a fold input, and its fold
       prefix equals sha256 over every other owner line before it (no lost final carry, nothing after it);
     - no held public line was pending at the control (w_held_line False: no pending transaction), no W refusal;
-    - P read the whole stream up to and including the terminal line with no refusal (requests enter P only through
-      its request port, so P's history is the non-request owner lines plus the requests it viewed)."""
+    - P read the whole owner stream, the terminal line included, with no refusal (requests enter P only through its
+      request port, so P's history is every non-request owner line plus the requests it viewed)."""
     terminal = [k for k, line in enumerate(owner_lines) if _is_terminal(line)]
     server_terminal = [line for line in server_log if _is_terminal(line)]
     record = dict(terminal_lines=[owner_lines[k] for k in terminal], server_terminal=server_terminal)
@@ -257,10 +262,10 @@ def lifecycle_check(owner_lines, server_log, *, w_prefix_sha256, w_terminal_line
         record['w_prefix_sha256'] = w_prefix_sha256
         if w_prefix_sha256 != prefix.hexdigest():
             problems.append('W fold prefix differs from every owner line before the terminal control (lost carry)')
-        nonrequest = [x for x in owner_lines[:k + 1] if not x.startswith('|request|')]
+        nonrequest = [x for x in owner_lines if not x.startswith('|request|')]
         p_public = [x for x in p_history if not x.startswith('|request|')]
         if p_public != nonrequest:
-            problems.append('P did not read exactly the owner lines through the terminal line')
+            problems.append('P did not read exactly the owner lines (the terminal line included)')
     if w_held_line:
         problems.append('a held public line was pending at the terminal control (pending transaction)')
     if w_refusal is not None:
@@ -291,6 +296,8 @@ def verdict(run, games, rows, anchors):
     if run.get('schema') != SCHEMA_RUN or run.get('kind') != SOURCE:
         raise ValueError('a realwire run header is required')
     terms = {}
+    binding = run.get('source_binding') or {}
+    terms['B'] = dict(ok=binding.get('ok') is True and binding.get('expected') == SET_SOURCE_HASH, binding=binding)
     expected = {case_id(i): (team_seed(i), choice_seed(i)) for i in range(GAMES)}
     by_case = {}
     for g in games:

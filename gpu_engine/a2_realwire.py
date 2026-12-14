@@ -1,0 +1,458 @@
+"""The unadapted December real-wire leg: real gen3randombattle games, both owning streams, W against P.
+
+Design (the games, the seed mapping and the predicate are registered in a2_realwire_registration):
+
+- ONE local Showdown server (the run's simulator root, which must be at SHOWDOWN_REVISION) through the existing bridge
+  (pokezero.local_showdown.LocalShowdownEnv and scripts/battle_bridge.mjs, unmodified). The environment class is
+  finite_stream_comparison.OwningShowdownEnv, which only RETAINS each seat's actual getPlayerStreams output before the
+  base class discards it. Game i starts with `reset(seed=team seed)`, format gen3randombattle, no start override, so
+  both teams come from the server's own random-team generator. No chance hook, display prelude or other launcher is
+  installed. Simulator truth at each boundary is the bridge's own `snapshot` (State.serializeBattle and the
+  boundary requests), the same snapshot path the gate reads.
+- The choice policy is the gate's legal random choice (registration.choose) over the environment's legal actions.
+- Every chunk each owner's stream delivers goes, byte for byte and in order, into:
+  W: device_protocol_reference (Factory/Reference) built by observation_parity_gate.prepare_readers with the real
+     public source (real-source K1 law prior, no literal prior), the recipe's vocabulary and masks, fed through
+     observation_parity_gate.feed_owner, which consumes win/tie as the live owning actor does;
+  P: a2_python_view.PythonOwner (pokezero.showdown with pokezero.belief): every non-request line through `feed`, the
+     seat's own request (the last |request| line of its own stream) through its request port `view`.
+  Nothing is projected, rewritten, filtered or removed. The raw journals are kept (journals/).
+- At every boundary where the server requests a seat, P and W views are built and compared on tokens 0-22
+  (a2_python_view.compare_PW), and W's tail 23-28 is checked (registration.tail_check).
+- Anchors: a2_anchors.AnchorTracker over a2_records.Boundary(source='realwire') at every boundary, with W and P facts
+  (a2_facts.facts_W, a2_python_view.facts_P). D facts are absent: there is no engine replay of server-generated teams.
+- The terminal lifecycle is validated per owner from the raw journal and the server log (registration.lifecycle_check).
+
+Outputs (--out, created fresh): run.json, games.jsonl, rows.jsonl, anchors.jsonl, boundaries.jsonl.gz (no battle
+body: its sha256), facts.jsonl.gz, pw_columns.json, journals/<case>.json.gz (both owners' raw chunks, the omniscient
+log and the final serialized battle), verdict.json (this shard's games only; the leg verdict re-derives over all
+shards with `python -m gpu_engine.a2_realwire_registration DIR...`).
+"""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import resource
+import sys
+import time
+import traceback
+
+import numpy as np
+
+from . import a2_realwire_registration as reg
+from . import a2_records as R
+
+FIRST_DIFF_CAP = 64
+
+
+def _sha(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def _toid(name):
+    return ''.join(ch for ch in str(name or '').lower() if ch.isalnum())
+
+
+def _last_request(lines):
+    for line in reversed(lines):
+        if line.startswith('|request|'):
+            return json.loads(line[len('|request|'):])
+    return None
+
+
+def _peak_rss_gib():
+    own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    scale = 1 if sys.platform == 'darwin' else 1024
+    return dict(self=own * scale / 2**30, children=kids * scale / 2**30)
+
+
+class Game:
+    """One registered game: the server, both owners' W and P readers, the anchor tracker, and its records."""
+
+    def __init__(self, i, readers, showdown, node, capabilities, source_tree, *, request_cap):
+        from pokezero.local_showdown import LocalShowdownConfig
+        from .finite_stream_comparison import OwningShowdownEnv
+        from .a2_python_view import PythonOwner
+        from . import a2_anchors
+        self.i, self.readers, self.request_cap = i, readers, request_cap
+        self.mapping = reg.seed_mapping(i)
+        self.case = reg.case_id(i)
+        self.law_on = readers.recipe['set_posterior_law'] is not None
+        self.env = OwningShowdownEnv(LocalShowdownConfig(showdown_root=showdown, node_binary=node))
+        self.w = [readers.factory.game(owner_side=s, stream_id=1 + 2 * i + s, battle_id=f'{self.case}:p{s + 1}')
+                  for s in (0, 1)]
+        self.p = [PythonOwner(readers, s, self.case) for s in (0, 1)]
+        self.tracker = a2_anchors.AnchorTracker(self.case, None, capabilities=capabilities, source=reg.SOURCE,
+                                                source_tree=source_tree)
+        self.consumed = [0, 0]
+        self.chunks = [[], []]
+        self.rows, self.anchor_rows, self.boundaries, self.facts = [], [], [], []
+        self.w_refusal_rows = []
+        self.problems = []
+        from .a2_python_view import ColumnLedger
+        self.ledger = ColumnLedger()
+
+    # ------------------------------------------------------------------------------------------------- one boundary
+    def _delta(self):
+        out = []
+        for s in (0, 1):
+            lines = self.env.owner_transcripts[s]
+            out.append(list(lines[self.consumed[s]:]))
+            self.consumed[s] = len(lines)
+        return out
+
+    def _feed(self, s, lines, step):
+        from .observation_parity_gate import feed_owner
+        w_ref = feed_owner(self.w[s], list(lines))
+        from .a2_python_view import PRefused
+        p_ref = None
+        try:
+            self.p[s].feed([x for x in lines if not x.startswith('|request|')], step=step)
+        except PRefused as error:
+            p_ref = error.reason
+        return w_ref, p_ref
+
+    def _views(self, s, request, step):
+        from .a2_python_view import PRefused, compare_PW
+        w_arrays, w_ref = self.w[s].view()
+        p_view, p_ref = None, None
+        try:
+            p_view = self.p[s].view(request, step=step)
+        except PRefused as error:
+            p_ref = error.reason
+        return w_arrays, w_ref, p_view, p_ref
+
+    def boundary(self, step, snapshot, physical, *, terminal):
+        import jax
+        from . import a2_facts
+        from .a2_python_view import compare_PW, facts_P
+        from .a2_wire import request_species
+        from .observation_parity_gate import lane_identities
+        rd = self.readers
+        battle = snapshot.bridge_snapshot['battle']
+        sim_requests = snapshot.bridge_snapshot.get('boundaryRequests') or {}
+        delta = self._delta()
+        for s in (0, 1):
+            self.chunks[s].append(dict(step=step, lines=delta[s]))
+        requests = []
+        facts_w, facts_p = [], []
+        for s in (0, 1):
+            player = 'p%d' % (s + 1)
+            w_feed_ref, p_feed_ref = self._feed(s, delta[s], step)
+            stream_request = _last_request(self.env.owner_transcripts[s])
+            server_request = sim_requests.get(player)
+            if not terminal and stream_request != server_request:
+                self.problems.append(dict(step=step, seat=s, problem='the stream request differs from the server '
+                                          'boundary request', stream=_sha(stream_request), server=_sha(server_request)))
+            requests.append(None if terminal else stream_request)
+            requested, wait, forced, kind = R.sim_seat(None if terminal else stream_request)
+            row = dict(schema=R.SCHEMA_ROW, source=reg.SOURCE, case=self.case, step=step, seat=s,
+                       turn=int(battle.get('turn') or 0), sim_requested=requested, sim_wait=wait,
+                       sim_force_switch=forced, sim_kind=kind,
+                       request_sha256=None if stream_request is None or terminal else _sha(stream_request),
+                       owner_lines_sha256=_sha(delta[s]), owner_lines=len(delta[s]),
+                       w_refusal=w_feed_ref, p_refusal=p_feed_ref, pw=None, tail=None)
+            w_arrays = p_view = None
+            if terminal:
+                row['class'] = 'TERMINAL_BOUNDARY'
+            elif not requested:
+                row['class'] = 'NOT_REQUESTED_BOTH'
+            else:
+                w_arrays, w_ref, p_view, p_ref = self._views(s, stream_request, step)
+                row['w_refusal'] = row['w_refusal'] or w_ref
+                row['p_refusal'] = row['p_refusal'] or p_ref
+                if w_arrays is None or row['w_refusal'] is not None:
+                    row['class'] = 'W_REFUSED'
+                elif p_view is None or row['p_refusal'] is not None:
+                    row['class'] = 'P_REFUSED'
+                else:
+                    row['class'] = 'COMPARED'
+                    diffs = compare_PW(p_view, w_arrays)
+                    self.ledger.add(self.case, step, s, diffs)
+                    row['pw'] = dict(n_diffs=len(diffs), first_diffs=diffs[:FIRST_DIFF_CAP],
+                                     columns=sorted({(d['field'], -1 if d['column'] is None else d['column'])
+                                                     for d in diffs}))
+                    fails = reg.tail_check(w_arrays)
+                    row['tail'] = dict(ok=not fails, failures=fails)
+            if row['w_refusal'] is not None or row['p_refusal'] is not None:
+                self.w_refusal_rows.append(dict(step=step, seat=s, w=row['w_refusal'], p=row['p_refusal'],
+                                                lines=delta[s][-20:]))
+            self.rows.append(row)
+            # facts (anchors): W from its own fold state, P from its ledger; absent where there is no view
+            if w_arrays is not None:
+                state = jax.device_get(self.w[s].capture.captured[0])
+                legal = lane_identities(w_arrays, stream_request,
+                                        lambda t, r=stream_request: request_species(r, t)
+                                        if 0 <= t < len(r['side']['pokemon']) else f'?{t}')
+                facts_w.append(a2_facts.facts_W(state, w_arrays, s, physical, rd.catalog,
+                                                item_held_written=self.law_on, legal=legal))
+            elif terminal and row['w_refusal'] is None:
+                state = jax.device_get(self.w[s].adapter.state)
+                facts_w.append(a2_facts.facts_W(state, None, s, physical, rd.catalog, item_held_written=self.law_on))
+            else:
+                facts_w.append(a2_facts.facts_W(None, None, s, physical, rd.catalog, item_held_written=self.law_on,
+                                                refusal=row['w_refusal'] or dict(reason='NO_VIEW', first_step=step)))
+            if p_view is not None:
+                legal = lane_identities(p_view, stream_request,
+                                        lambda t, r=stream_request: request_species(r, t)
+                                        if 0 <= t < len(r['side']['pokemon']) else f'?{t}')
+                facts_p.append(facts_P(self.p[s], p_view, physical, rd.catalog, item_held_written=self.law_on,
+                                       legal=legal))
+            else:
+                facts_p.append(facts_P(self.p[s], None, physical, rd.catalog, item_held_written=self.law_on,
+                                       refusal=row['p_refusal'] or dict(reason='NO_VIEW', first_step=step)))
+        facts = {'W': tuple(facts_w), 'P': tuple(facts_p)}
+        b = R.Boundary(reg.SOURCE, self.case, int(step), battle, tuple(requests), tuple(tuple(x) for x in delta),
+                       physical, (False, False), (-1, -1), ((), ()), facts, None)
+        self.anchor_rows.extend(self.tracker.observe(b))
+        self.boundaries.append(dict(R.to_jsonable(b._replace(battle=None, facts=None)), schema=R.SCHEMA_BOUNDARY,
+                                    battle_sha256=_sha(battle)))
+        self.facts.append(dict(schema='pokezero.a2.boundary_facts.v1', source=reg.SOURCE, case=self.case, step=step,
+                               facts=R.to_jsonable(facts)))
+        return battle
+
+    # ------------------------------------------------------------------------------------------------- the game
+    def play(self):
+        from .a2_realwire_registration import choose
+        started = time.monotonic()
+        record = dict(schema=reg.SCHEMA_GAME, case=self.case, game=self.i, team_seed=self.mapping['team_seed'],
+                      choice_seed=self.mapping['choice_seed'], mapping=self.mapping, status=None, error=None)
+        rng = reg.choice_rng(self.i)
+        step = 0
+        battle = None
+        try:
+            self.env.owner_transcripts = [[], []]
+            self.env.reset(seed=self.mapping['team_seed'], format_id=reg.FORMAT_ID)
+            snapshot = self.env.snapshot()
+            battle = snapshot.bridge_snapshot['battle']
+            record['seed_problems'] = reg.verify_server_seeds(self.i, battle)
+            physical = tuple(tuple(_toid(p['set']['species']) for p in side['pokemon']) for side in battle['sides'])
+            record['physical_species'] = physical
+            record['report_percentages'] = battle.get('reportPercentages')
+            record['report_exact_hp'] = battle.get('reportExactHP')
+            while True:
+                ended = bool(battle.get('ended')) or self.env.terminal() is not None
+                battle = self.boundary(step, snapshot, physical, terminal=ended)
+                if ended:
+                    break
+                if step >= self.request_cap:
+                    record['status'] = 'request_cap'
+                    break
+                requested = set(self.env.requested_players())
+                server = {('p1', 'p2')[r['seat']] for r in self.rows[-2:] if r['sim_requested']}
+                if requested != server:
+                    self.problems.append(dict(step=step, problem='environment and server requested seats differ',
+                                              env=sorted(requested), server=sorted(server)))
+                legal = {p: [a for a, ok in enumerate(self.env.legal_actions(p)) if ok] for p in requested}
+                self.env.step(choose(rng, requested, legal))
+                step += 1
+                snapshot = self.env.snapshot()
+                battle = snapshot.bridge_snapshot['battle']
+            self.anchor_rows.extend(self.tracker.finish() or ())
+            if record['status'] is None:
+                terminal = [x for x in battle.get('log', ()) if x.startswith('|win|') or x == '|tie']
+                record['status'] = 'win' if terminal and terminal[-1].startswith('|win|') else \
+                    'tie' if terminal else 'no_terminal_line'
+                record['terminal_line'] = terminal[-1] if terminal else None
+                record['winner'] = battle.get('winner')
+            record['request_steps'] = step
+            lifecycle = {}
+            for s in (0, 1):
+                ok, rec = reg.lifecycle_check(
+                    list(self.env.owner_transcripts[s]), list(battle.get('log', ())),
+                    w_prefix_sha256=self.w[s].prefix.hexdigest(),
+                    w_terminal_line=getattr(self.w[s], 'terminal_line', None),
+                    w_held_line=getattr(self.w[s].adapter.host, 'deferred_activation', None) is not None,
+                    w_refusal=self.w[s].refusal, p_history=list(self.p[s].history), p_refusal=self.p[s].refusal)
+                lifecycle['p%d' % (s + 1)] = dict(rec, ok=ok)
+            record['lifecycle'] = lifecycle
+        except Exception as error:
+            record['status'] = 'harness_error'
+            record['error'] = dict(type=type(error).__name__, message=str(error)[:4000],
+                                   traceback=traceback.format_exc()[-6000:], step=step)
+            record['request_steps'] = step
+        record['turns'] = None if battle is None else battle.get('turn')
+        record['decisions'] = sum(1 for r in self.rows if r['sim_requested'] and r['class'] != 'TERMINAL_BOUNDARY')
+        record['compared'] = sum(1 for r in self.rows if r['class'] == 'COMPARED')
+        record['anchor_identity_failures'] = self.tracker.identity_failures
+        record['anchor_stats'] = getattr(self.tracker, 'stats', None)
+        record['problems'] = self.problems
+        record['refusals'] = self.w_refusal_rows
+        record['w_metadata'] = [w.metadata() for w in self.w]
+        record['p_metadata'] = [p.metadata() for p in self.p]
+        record['seconds'] = time.monotonic() - started
+        if self.problems and record['error'] is None:
+            record['error'] = dict(type='HarnessConsistency', message=json.dumps(self.problems[:5]))
+        self.record = record
+        self.final_battle = battle
+        return record
+
+    def journal(self):
+        return dict(case=self.case, mapping=self.mapping,
+                    owner_chunks={'p1': self.chunks[0], 'p2': self.chunks[1]},
+                    owner_streams={'p1': list(self.env.owner_transcripts[0]), 'p2': list(self.env.owner_transcripts[1])},
+                    server_log=None if self.final_battle is None else list(self.final_battle.get('log', ())),
+                    final_battle=self.final_battle)
+
+    def close(self):
+        for p in self.p:
+            try:
+                p.close()
+            except Exception:
+                pass
+        try:
+            self.env.close()
+        except Exception:
+            pass
+
+
+def _games(text):
+    first, last = (int(x) for x in text.split(':'))
+    if not 0 <= first <= last < reg.GAMES:
+        raise argparse.ArgumentTypeError(f'FIRST:LAST within 0..{reg.GAMES - 1}')
+    return list(range(first, last + 1))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--games', type=_games, required=True, help='FIRST:LAST registered game indices (0..19)')
+    p.add_argument('--pool', required=True, help='a pool .npz built at the December simulator (metadata only)')
+    p.add_argument('--showdown-root', required=True)
+    p.add_argument('--node', default='node')
+    p.add_argument('--recipe', required=True)
+    p.add_argument('--capabilities', required=True, help='reader capability manifest (JSON) the anchors require')
+    p.add_argument('--out', required=True)
+    p.add_argument('--request-cap', type=int, default=2000, help='harness safety stop; a capped game fails G')
+    p.add_argument('--execution', default='compiled', choices=('compiled', 'eager'))
+    p.add_argument('--budget-seconds', type=float, default=None, help='start no new game after this many seconds')
+    p.add_argument('--provisional', action='store_true', help='mark the run non-qualifying (development)')
+    p.add_argument('--allow-source-mismatch', action='store_true',
+                   help='development only: run although the readers are not bound to the recipe set source (B fails)')
+    a = p.parse_args(argv)
+    import jax
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
+    if a.execution == 'eager':
+        jax.config.update('jax_disable_jit', True)
+    from pokezero.local_showdown import checkout_simulator_revision
+    from .observation_parity_gate import load_recipe, prepare_readers, _source_tree
+    revision = checkout_simulator_revision(a.showdown_root)
+    if revision != reg.SHOWDOWN_REVISION:
+        raise SystemExit(f'refused: the simulator root is at {revision}, not {reg.SHOWDOWN_REVISION}')
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=False)
+    (out / 'journals').mkdir()
+    started = time.monotonic()
+    recipe = load_recipe(a.recipe)
+    with np.load(a.pool, allow_pickle=False) as archive:
+        metadata = json.loads(archive['metadata_utf8'].tobytes())
+    if metadata.get('source_commit_label') != reg.SHOWDOWN_REVISION:
+        raise SystemExit('refused: the pool metadata is not bound to the December simulator')
+    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+    if readers.law_prior is not None or readers.law_prior_sha256 is not None:
+        raise SystemExit('refused: the real-wire leg uses the real public source and its K1 prior')
+    capabilities = json.loads(Path(a.capabilities).read_text())
+    source_tree = _source_tree()
+    # The set-source binding of both readers (term B). P's ledger source is read from a constructed owner.
+    from .a2_python_view import PythonOwner
+    probe = PythonOwner(readers, 0, 'realwire:binding-probe')
+    p_hash = None if probe.backend is None else probe.backend.env._belief_set_source.metadata.source_hash
+    probe.close()
+    binding = dict(pin=reg.SET_SOURCE_PIN, expected=reg.SET_SOURCE_HASH, w_catalog=readers.catalog.source.source_hash,
+                   w_contract=readers.contract.belief_set_source_hash, p_ledger=p_hash,
+                   p_refusal=probe.refusal)
+    from pokezero.randbat import DEFAULT_GEN3_RULES
+    binding['rules'] = dict(w_source=getattr(readers.source.metadata, 'rules', None),
+                            p_ledger=None if probe.backend is None else
+                            getattr(probe.backend.env._belief_set_source.metadata, 'rules', None),
+                            randbat_default=DEFAULT_GEN3_RULES)
+    binding['ok'] = all(binding[k] == reg.SET_SOURCE_HASH for k in ('w_catalog', 'w_contract', 'p_ledger'))
+    binding['status'] = 'BOUND' if binding['ok'] else f'MISMATCH (default {DEFAULT_GEN3_RULES} rules)'
+    if not binding['ok'] and not a.allow_source_mismatch:
+        raise SystemExit('refused: the readers are not bound to the recipe set source: ' + json.dumps(binding))
+    prepared = time.monotonic() - started
+    header = dict(schema=reg.SCHEMA_RUN, kind=reg.SOURCE, provisional=bool(a.provisional), source_tree=source_tree,
+                  source_binding=binding,
+                  showdown_revision=revision, format_id=reg.FORMAT_ID, recipe=recipe,
+                  belief_set_source_hash=readers.contract.belief_set_source_hash,
+                  contract_showdown_revision=getattr(readers.contract, 'showdown_revision', None),
+                  catalog_simulator_revision=readers.catalog.moves.device.pressure_rule.simulator_revision,
+                  law_prior='real-source K1 (no literal prior)', execution=a.execution, request_cap=a.request_cap,
+                  capabilities_sha256=hashlib.sha256(Path(a.capabilities).read_bytes()).hexdigest(),
+                  pw_tolerance={k: (list(v) if isinstance(v, tuple) else v) for k, v in reg.PW_TOLERANCE.items()},
+                  registration=dict(base_seed=reg.BASE_SEED, games=reg.GAMES, choice_offset=reg.CHOICE_OFFSET,
+                                    choice_rule=reg.CHOICE_RULE),
+                  disclosures=[
+                      'no adaptation: every owner line enters W (feed_owner) and P (feed) unchanged and in order; '
+                      'a seat\'s own |request| lines enter P through its request port (PythonOwner.view), the last '
+                      'request of its own stream; win/tie are consumed as terminal lifecycle controls',
+                      'the bridge drops empty lines when it splits a stream chunk into lines (scripts/battle_bridge.mjs '
+                      'emitStreamChunk); every non-empty line is kept',
+                      'D is not in this leg: the server generates the teams, so there is no engine replay of them'],
+                  games=[], started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), prepare_seconds=prepared)
+    rows_f = (out / 'rows.jsonl').open('x')
+    games_f = (out / 'games.jsonl').open('x')
+    anchors_f = (out / 'anchors.jsonl').open('x')
+    bounds_f = gzip.open(out / 'boundaries.jsonl.gz', 'xt')
+    facts_f = gzip.open(out / 'facts.jsonl.gz', 'xt')
+    from .a2_python_view import ColumnLedger
+    ledger = ColumnLedger()
+    stopped = None
+    for i in a.games:
+        if a.budget_seconds is not None and time.monotonic() - started > a.budget_seconds:
+            stopped = dict(before_game=i, seconds=time.monotonic() - started)
+            break
+        game = Game(i, readers, a.showdown_root, a.node, capabilities, source_tree, request_cap=a.request_cap)
+        try:
+            record = game.play()
+        finally:
+            game.close()
+        for row in game.rows:
+            rows_f.write(R.canonical_line(row))
+        for row in game.anchor_rows:
+            anchors_f.write(R.canonical_line(R.to_jsonable(row)))
+        for row in game.boundaries:
+            bounds_f.write(R.canonical_line(row))
+        for row in game.facts:
+            facts_f.write(R.canonical_line(row))
+        games_f.write(R.canonical_line(record))
+        for f in (rows_f, anchors_f, games_f):
+            f.flush()
+        for key, value in game.ledger.rows.items():
+            if key in ledger.rows:
+                ledger.rows[key]['mismatched_cells'] += value['mismatched_cells']
+            else:
+                ledger.rows[key] = dict(value)
+        with gzip.open(out / 'journals' / f'{game.case.replace(":", "_")}.json.gz', 'xt') as f:
+            f.write(json.dumps(game.journal(), sort_keys=True))
+        header['games'].append(i)
+        refusals = record.get('refusals') or []
+        print(json.dumps(dict(game=i, case=game.case, status=record['status'], steps=record.get('request_steps'),
+                              decisions=record['decisions'], compared=record['compared'],
+                              pw_diff_rows=sum(1 for r in game.rows if (r.get('pw') or {}).get('n_diffs')),
+                              refusals=len(refusals), seconds=round(record['seconds'], 1),
+                              error=(record.get('error') or {}).get('message', '')[:300])), flush=True)
+        for r in refusals:
+            print('REFUSAL ' + json.dumps(dict(case=game.case, **r))[:4000], flush=True)
+    for f in (rows_f, games_f, anchors_f, bounds_f, facts_f):
+        f.close()
+    (out / 'pw_columns.json').write_text(json.dumps(ledger.document(), indent=1, sort_keys=True))
+    header.update(stopped=stopped, finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                  wall_seconds=time.monotonic() - started, peak_rss_gib=_peak_rss_gib())
+    (out / 'run.json').write_text(json.dumps(header, indent=1, sort_keys=True))
+    # This shard's verdict over its own games (the leg's verdict needs all 20; see the registration module).
+    games = reg.read_jsonl(out / 'games.jsonl')
+    rows = reg.read_jsonl(out / 'rows.jsonl')
+    anchors = reg.read_jsonl(out / 'anchors.jsonl')
+    shard = reg.verdict(header, games, rows, anchors)
+    (out / 'verdict.json').write_text(json.dumps(shard, indent=1, sort_keys=True))
+    print(json.dumps(dict(shard_terms={k: v['ok'] for k, v in shard['terms'].items()}, counts=shard['counts'],
+                          wall_seconds=round(header['wall_seconds'], 1), peak_rss_gib=header['peak_rss_gib'])))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
