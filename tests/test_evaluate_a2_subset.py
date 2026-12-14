@@ -944,20 +944,24 @@ class EvaluatorTests(unittest.TestCase):
                                                   templates=['PRESSURE_FOE_HOLDER_PRESSURE', 'PRESSURE_FOE_HOLDER_PLAIN'],
                                                   consequence={'role': 'OURS', 'move': None})]}
         scen = {'PRESSURE_FOE_HOLDER_PRESSURE': {'a2_guard': dict(branch='PRESSURE_FOE_HOLDER', context='pressure',
-                                                                   firing_step=1, side=0, physical=0, move='rest')}}
+                                                                   firing_step=1, side=0, physical=0, move='rest')},
+                # The legal owner-stream scenario (the witness a2_slp_x) tagged with the same key.
+                '__legal__': [dict(branch='PRESSURE_FOE_HOLDER', context='pressure', firing_step=1, side=0, physical=0, move='rest')]}
         with tempfile.TemporaryDirectory() as d:
             fx = Fixture(d)
-            fx.runs['clean']['anchors'].append(anchor(self.GUARD_CASE, 1, name='S-PP.effective', key='move:rest',
-                                                      expected={'pp.remaining': 4}, d=4, w=4, p=4, observer=0))
+            fx.runs['clean']['anchors'].append(anchor(WIT, 1, name='S-PP.effective', key='move:rest', expected=4,
+                                                      d=4, w=4, p=4, observer=0))
             mutate(fx, guard, table, scen)
             args = fx.write()
             g = Path(d) / 'guard_scenarios';g.mkdir()
+            legal = Path(d) / 'legal' / 'a2_witnesses';legal.mkdir(parents=True)
+            (legal / 'a2_slp_x.json').write_text(json.dumps({'a2_guard_keys': scen.pop('__legal__')}))
             for n, doc in scen.items():(g / f'{n}.json').write_text(json.dumps(doc))
             (Path(d) / 'guard.json').write_text(json.dumps(guard));(Path(d) / 'branches.json').write_text(json.dumps(table))
             out = Path(d) / 'v.json';err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 rc = ev.main(args + ['--guard', str(Path(d) / 'guard.json'), '--guard-branches', str(Path(d) / 'branches.json'),
-                                     '--guard-scenarios', str(g), '--out', str(out)])
+                                     '--guard-scenarios', str(g), '--legal-scenarios', str(Path(d) / 'legal'), '--out', str(out)])
             return rc, err.getvalue(), json.loads(out.read_text()) if out.exists() else None
 
     def test_guard_coverage(self):
@@ -967,14 +971,23 @@ class EvaluatorTests(unittest.TestCase):
             def m(fx, g, t, sc):fx.runs['clean']['anchors'][-1].update(kw)
             return m
         for name, m in (('before the firing step', at(step=0)), ('another member', at(physical=1)),
-                        ('another move', at(key='move:tackle')), ('no D value', at(D=None)),
+                        ('another move', at(key='move:tackle')), ('no D value', at(D=None)), ('no W value', at(W=None)),
+                        ('P differs from the simulator', at(P=5, status='fail')),
                         ('excluded', at(status='excluded')), ('not S-PP', at(anchor='S-SLEEP.raw')),
                         ("the foe's view, not ours", at(observer=1))):
             with self.subTest(name):
                 rc, err, _ = self.run_guard(m)
                 self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP PRESSURE_FOE_HOLDER/pressure', err)
+        def custom_run(fx, g, t, sc):fx.runs['clean']['meta']['pw_skipped_cells'] = []   # never production evidence
+        rc, err, _ = self.run_guard(custom_run);self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP', err)
+        def incomplete(fx, g, t, sc):fx.runs['clean']['meta']['consumed_check'] = consumed(complete=False)
+        rc, err, _ = self.run_guard(incomplete);self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP', err)
+        def extra_tag(fx, g, t, sc):sc['__legal__'].append(dict(sc['__legal__'][0], firing_step=2))   # a tag nothing verifies
+        rc, err, v = self.run_guard(extra_tag);self.assertEqual(rc, 1);self.assertIn('guard_tags', {f['check'] for f in v['failures']})
+        def stray_tag(fx, g, t, sc):sc['__legal__'].append(dict(sc['__legal__'][0], branch='NOPE'))
+        rc, err, _ = self.run_guard(stray_tag);self.assertEqual(rc, 2);self.assertIn('not in the table', err)
         def any_member(fx, g, t, sc):
-            sc['PRESSURE_FOE_HOLDER_PRESSURE']['a2_guard'].update(side=None, physical=None, move=None)
+            sc['__legal__'][0].update(side=None, physical=None, move=None)
             fx.runs['clean']['anchors'][-1].update(physical=3, key='move:tackle')
         rc, err, v = self.run_guard(any_member)
         self.assertEqual(rc, 0, err)                                         # nothing named: any member and slot
@@ -1014,12 +1027,11 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_fails('anchors', lambda fx: self.guard_run(fx, d=5))   # D is judged
         self.assert_refuses(lambda fx: self.guard_run(fx, edits=(3, 1)), 'state_edit')
         self.assert_refuses(lambda fx: self.guard_run(fx, edits=(0, 0)), 'state_edit')
-        # the guard run's D activation counts for the anchor gap
+        # R1-reduced: a D-only guard run alone never closes a gap (W and P are not compared there)
         def anchored(fx, g, t, sc):
             self.guard_run(fx);fx.runs['clean']['anchors'].pop()
-            fx.runs['guard']['anchors'][0]['step'] = 1
         rc, err, v = self.run_guard(anchored)
-        self.assertEqual(rc, 0, (err, v and v['failures']))
+        self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP', err)
 
     def test_node_identity(self):
         def q(fx, **kw):fx.runs['clean']['meta'].update(qualifying=True, **kw)

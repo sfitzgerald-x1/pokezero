@@ -861,13 +861,48 @@ GUARD_STATUS = ('absent', 'supported')
 GUARD_CONTEXT_SUFFIX = {'pressure': '_PRESSURE', 'plain': '_PLAIN', '-': ''}
 
 
-def check_guard_coverage(runs, guard, table, scenario_dir, v):
+def legal_guard_tags(root):
+    """{(branch, context): [tag + {scenario prefix}]} from the legal owner-stream scenarios' a2_guard_keys."""
+    tags = {}
+    for d in ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses'):
+        for f in sorted((Path(root) / d).glob('*.json')):
+            keys = read_json(f).get('a2_guard_keys')
+            if keys is None:continue
+            for t in keys if isinstance(keys, list) else [None]:
+                if not isinstance(t, dict) or any(k not in t for k in ('branch', 'context', 'firing_step', 'side', 'physical', 'move')) \
+                        or type(t['firing_step']) is not int or t['side'] not in (0, 1, None) \
+                        or not (t['physical'] is None or t['physical'] in range(6)):
+                    raise Refuse(f'{f}: a2_guard_keys entries need branch, context, firing_step, side, physical, move')
+                tags.setdefault((t['branch'], t['context']), []).append(dict(t, prefix=f'{d}/{f.stem}/', file=str(f)))
+    return tags
+
+
+def production_anchor(runs, tag, own):
+    """An S-PP anchor at the tag's coordinate in a clean non-custom run with a complete consumed check, compared in D,
+    W and P and equal to the simulator in all three."""
+    for r in runs:
+        cc = r.meta.get('consumed_check')
+        if r.meta['kind'] not in CLEAN_KINDS or is_custom(r) or not isinstance(cc, dict) or cc.get('complete') is not True:continue
+        for a in r.anchors:
+            if (a['case'].startswith(tag['prefix']) and a['anchor'].startswith('S-PP.') and a['status'] == 'ok'
+                    and a['step'] >= tag['firing_step'] and (a['observer'] == a['side']) == own
+                    and tag['side'] in (None, a['side']) and tag['physical'] in (None, a['physical'])
+                    and (tag['move'] is None or a['key'] == f'move:{tag["move"]}')
+                    and all(a.get(x) is not None and a[x] == a['expected'] for x in READERS)):
+                return r.name, a
+    return None
+
+
+def check_guard_coverage(runs, guard, table, scenario_dir, v, legal_root=None):
     """REFUSE_ANCHOR_GAP: every SUPPORTED branch x context of the source guard's verdict must have at least one
     D-compared S-PP anchor cell (status ok or fail, a D value present) in its directed witness case at or after the
     scenario's recorded firing step, on the scenario's member and, where the scenario names one, its move. Absent
     combinations need none; any other status refuses the guard itself."""
     branches = {b['name']: b for b in table.get('branches') or ()}
     if not branches:raise Refuse('--guard-branches: no branches')
+    legal_tags = legal_guard_tags(legal_root) if legal_root is not None else {}
+    stray = sorted(k for k in legal_tags if k[0] not in branches or k[1] not in branches[k[0]].get('contexts', ()))
+    if stray:raise Refuse(f'a2_guard_keys name (branch, context) pairs not in the table: {stray[:5]}')
     gaps = []
     listed = sorted((c.get('branch'), c.get('context')) for c in guard.get('combinations') or ())
     table_pairs = sorted((n, c) for n, b in branches.items() for c in b.get('contexts', ()))
@@ -902,6 +937,18 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v):
         if cons.get('move') is not None and g['move'] != cons['move']:
             raise Refuse(f'{path}: a2_guard move {g["move"]!r} is not the branch consequence move {cons["move"]!r}')
         own = cons['role'] == 'OURS'
+        if legal_root is not None:
+            # R1-reduced (plan 3f1a12be): the recorded fixture above, plus a legal owner-stream coordinate tagged with
+            # this (branch, context) where D, W and P own PP are all compared and equal the simulator in a clean
+            # non-custom production run. Every tag is verified; an unverified tag fails.
+            found = []
+            for tag in legal_tags.get((name, ctx), ()):
+                hit = production_anchor(runs, tag, own)
+                if hit is None:v.fail('-', 'guard_tags', f'{tag["file"]}: tag {name}/{ctx} at step >= {tag["firing_step"]} has no D/W/P PP comparison equal to the simulator')
+                else:found.append(hit)
+            if found:v.count('guard.covered')
+            else:gaps.append(f'{name}/{ctx}')
+            continue
         prefix = f'{GUARD_DIR}/{template}/'
         hit = any(a['case'].startswith(prefix) and a['anchor'].startswith('S-PP.') and a['status'] in ('ok', 'fail')
                   and a.get('D') is not None and a['step'] >= g['fires_at_step']
@@ -1700,7 +1747,9 @@ def evaluate(args):
         for label, path in (('guard', args.guard), ('guard_branches', args.guard_branches)):
             inputs[f'{label}_sha256'] = got = hashlib.sha256(Path(path).read_bytes()).hexdigest()
             check_frozen(label, got, v)
-        check_guard_coverage(runs, read_json(args.guard), read_json(args.guard_branches), args.guard_scenarios, v)
+        if not args.legal_scenarios:raise Refuse('--guard needs --legal-scenarios (the R1-reduced coverage, plan 3f1a12be)')
+        check_guard_coverage(runs, read_json(args.guard), read_json(args.guard_branches), args.guard_scenarios, v,
+                             legal_root=args.legal_scenarios)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
         if not isinstance(roster.get('runs'), list):raise Refuse('--roster: a runs list required')
@@ -1740,6 +1789,7 @@ def main(argv=None):
     ap.add_argument('--coverage-out', help='write the merged first-activation ledger (coverage.json) here')
     ap.add_argument('--guard', help="the source guard's verdict (guard.json)")
     ap.add_argument('--guard-branches', help="the guard's branch table (a2_source_guard_branches.table_document() as JSON)")
+    ap.add_argument('--legal-scenarios', help='gpu_engine: the legal owner-stream scenarios carrying a2_guard_keys')
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
     ap.add_argument('--branch-legal-coverage', help='the registered per-branch legal coverage (absent | legal cases)')
     ap.add_argument('--w-equivalence-receipt', help='the registered two-construction W equivalence receipt')
