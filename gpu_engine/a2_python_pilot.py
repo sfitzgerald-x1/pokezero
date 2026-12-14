@@ -21,6 +21,7 @@ import time
 import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
+WIRE_LINES = False   # --wire-lines: both owners read the channel through effect_probe_device.wire_lines
 
 
 class Simulator:
@@ -86,11 +87,49 @@ class WireOwner:
         from pokezero.live_protocol_actor import JaxBackend
         self.owner = 'p%d' % (owner_side + 1); self.refusal = None; self.history = []; self.requests = 0
         self.battle_id = 'a2-%s-%s' % (case, self.owner); self.contract = r.contract
+        self.diagnosis = None
         try:
             self.backend = JaxBackend(r.contract, catalog=r.catalog, battle_id=self.battle_id, owner=self.owner,
                                       stream_id=1, compiled_functions=r.functions)
         except Exception as error:
             self.refusal = 'construct: %s: %s' % (type(error).__name__, error)
+
+    def _diagnose(self, request_line):
+        # Diagnostic only, on an already-refused stream: run the SAME compiled encode once more on the adapter's
+        # state and the inputs its refused encode used, and name what the admission check rejected (admission, pending
+        # columns, unwritten nonzero cells, the law weights on the opponent tokens).
+        import numpy as np
+        import jax.numpy as jnp
+        from pokezero.live_protocol_actor import _packet
+        from gpu_engine.a2_python_view import column_name
+        adapter = self.backend.adapter
+        side = int(self.owner[1]) - 1
+        request = _packet(request_line, self.owner)
+        own_lines = None if getattr(adapter.catalog, 'self_moves', None) is None else [adapter.own_history(request)]
+        history = {} if own_lines is None else dict(move_histories=[adapter._move_history])
+        own = adapter.encoder.parse_own_requests(adapter.catalog, [request], owner_sides=[side], own_lines=own_lines, **history)
+        sides = jnp.array([side], jnp.int32)
+        if getattr(adapter.catalog.masks, 'set_posterior_law', None) is not None:
+            out = adapter.law_encode_step(adapter.state, own, sides, adapter.last_law_inputs)
+        else:
+            out = adapter.encode_step(adapter.state, own, sides)
+        o = out.observation
+        d = dict(admitted=bool(np.asarray(o.admitted).all()),
+                 pending_numeric_columns=np.asarray(out.pending_numeric_columns).tolist(),
+                 full_encoder_admitted=np.asarray(out.full_encoder_admitted).tolist())
+        for name, cover in (('numeric_features', 'numeric_written'), ('categorical_ids', 'categorical_written')):
+            v = np.asarray(getattr(o, name))[0]; w = np.asarray(getattr(o, cover))[0]
+            never = [int(c) for c in np.nonzero(~w.any(axis=0))[0]]
+            stray = [dict(token=int(t), column=int(c), name=column_name(name, int(c)), value=float(v[t, c]))
+                     for t, c in np.argwhere((~w) & (v != 0))[:20]]
+            d[name] = dict(never_written=[(c, column_name(name, c)) for c in never], unwritten_nonzero=stray)
+        weights = np.asarray(out.posterior_weights)[0]
+        attention = np.asarray(o.attention_mask)[0]
+        d['law'] = [dict(token=7 + k, attended=bool(attention[7 + k]), weight_sum=float(weights[k].sum()),
+                         support=int((weights[k] > 0).sum()), finite=bool(np.isfinite(weights[k]).all()))
+                    for k in range(weights.shape[0])]
+        d['posterior_reason'] = np.asarray(out.posterior_reason)[0].tolist()
+        return d
 
     def feed(self, lines):
         if self.refusal: return
@@ -114,6 +153,10 @@ class WireOwner:
             return out
         except Exception as error:
             self.refusal = 'view: %s: %s' % (type(error).__name__, str(error)[:500])
+            try:
+                self.diagnosis = self._diagnose(request_line)
+            except Exception as failure:
+                self.diagnosis = dict(error='%s: %s' % (type(failure).__name__, failure))
             return None
 
 
@@ -144,6 +187,9 @@ def run_scenario(path, sim, r, ledger):
             latest[side] = text
         for side in (0, 1):
             lines = list(channels[side]) if channels else []
+            if WIRE_LINES:
+                from gpu_engine.effect_probe_device import wire_lines
+                lines = wire_lines(lines)
             request = json.loads(latest[side]) if latest[side] else None
             line = '|request|' + json.dumps(request) if request is not None else None
             o['W'][side].feed(lines + ([line] if line else []))
@@ -156,7 +202,8 @@ def run_scenario(path, sim, r, ledger):
             rec['views'] += 1
             w = o['W'][side].view(line)
             if w is None and rec['w_refused'] is None:
-                rec['w_refused'] = dict(step=step, seat=side, reason=o['W'][side].refusal)
+                rec['w_refused'] = dict(step=step, seat=side, reason=o['W'][side].refusal,
+                                        diagnosis=o['W'][side].diagnosis, lines=lines[-40:])
             try:
                 p = o['P'][side].view(request, step=step)
             except pv.PRefused as error:
@@ -219,7 +266,10 @@ def main(argv=None):
     parser.add_argument('--pattern', action='append', default=None)
     parser.add_argument('--law', type=int, default=3)
     parser.add_argument('--self-moves', type=int, default=1)
+    parser.add_argument('--wire-lines', action='store_true')
     args = parser.parse_args(argv)
+    global WIRE_LINES
+    WIRE_LINES = args.wire_lines
     start = time.monotonic()
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     index, count = (int(x) for x in args.shard.split('/'))
