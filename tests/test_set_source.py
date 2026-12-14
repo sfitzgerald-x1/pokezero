@@ -580,6 +580,29 @@ class AdversaryTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertIsNone(set_source.declared_prior_inputs(source))
 
+    def test_a_source_changed_in_place_after_admission_is_refused(self):
+        from types import MappingProxyType
+        @dataclasses.dataclass(frozen=True)
+        class Meta:
+            source_hash: str
+            format_id: str = 'gen3randombattle'
+        @dataclasses.dataclass(frozen=True)
+        class Source:
+            metadata: Meta
+            universes: dict
+            move_metadata: dict
+            species_metadata: dict
+        record = set_source.LINEAGES[DEC]
+        source = Source(Meta(record.source_hash), {'pikachu': {'level': 86}}, {'tackle': {'basePower': 35}}, {})
+        admitted = record._replace(source_payload_sha256=set_source.source_payload_sha256(source))
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: admitted})), \
+                mock.patch('pokezero.generator_weights.generator_weights_from_payload', return_value='weights'):
+            self.assertEqual(set_source.declared_prior_inputs(source)[0], 'weights')   # its content is the lineage's
+            source.move_metadata['tackle']['basePower'] = 999                          # the same object, changed in place
+            with self.assertRaises(SetSourceError) as caught:
+                set_source.declared_prior_inputs(source)
+        self.assertIn(f"set source '{DEC}': the source carries the lineage's hash but not its content", str(caught.exception))
+
     def test_the_runtime_taker_refuses_every_malformed_declaration(self):
         from collections import UserString
         runtimes = {'a list': [DEC], 'a str-like name': {'set_source': {'name': UserString(DEC), 'root': '/dec'}},

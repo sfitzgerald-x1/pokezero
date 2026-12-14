@@ -290,17 +290,6 @@ def name_of_label_vocabulary(label_vocabulary_sha256: Any) -> str | None:
     return None
 
 
-_PAYLOAD_CHECKED: dict[int, tuple[Any, str]] = {}   # id(source) -> (source, its recomputed payload digest)
-
-
-def _payload_digest(source: Any) -> str:
-    """The recomputed payload digest of a source object, computed once per object (the object is held)."""
-    held = _PAYLOAD_CHECKED.get(id(source))
-    if held is None or held[0] is not source:
-        held = _PAYLOAD_CHECKED[id(source)] = (source, source_payload_sha256(source))
-    return held[1]
-
-
 def declared_prior_inputs(source: Any):
     """(weight table, context counts, recorded K1 prior digest) of the declared pin whose lineage has this source's
     hash, for ``set_posterior_tables.k1_prior``; None for any other source (the default pin's tables apply). The
@@ -316,7 +305,9 @@ def declared_prior_inputs(source: Any):
     from .generator_weights import generator_weights_from_payload
     record = lineage(name)
     try:
-        recomputed = _payload_digest(source)
+        # Recomputed on EVERY use, never cached by object identity: a source's nested metadata mappings can be changed
+        # in place, and the same object must not stand for unchanged content (WORKER-RULES rule 9b).
+        recomputed = source_payload_sha256(source)
     except Exception as error:   # noqa: BLE001 - any failure to read the content is a refusal of this source
         raise _refuse(f"set source '{name}': the source's content cannot be read ({type(error).__name__})") from None
     if recomputed != record.source_payload_sha256:
