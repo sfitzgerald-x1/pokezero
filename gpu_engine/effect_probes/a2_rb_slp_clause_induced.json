@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_slp_clause_induced",
- "note": "Random-battle-legal Sleep Clause and induced sleep. Our faster Breloom Spores the slower Snorlax, which attempts in the same turn; a second Spore into the incoming Lapras is blocked by Sleep Clause while Snorlax sleeps on the bench. Lapras's Heal Bell cures Snorlax; Lapras takes two Mach Punches and Rests (self-inflicted sleep: not a clause victim). Venomoth comes in and its Sleep Powder puts our Breloom to sleep (Breloom attempts the same turn); our Miltank comes in and its Heal Bell cures the benched Breloom. Every member is one concrete variant of the December gen-3 random battle source.",
+ "note": "Random-battle-legal Sleep Clause and induced sleep. Our faster Breloom Spores the slower Snorlax, which attempts in the same turn; a second Spore into the incoming Lapras is blocked by Sleep Clause while Snorlax sleeps on the bench. Lapras's Heal Bell cures Snorlax; Lapras takes two Mach Punches and Rests (self-inflicted sleep: not a clause victim). Venomoth comes in and its Sleep Powder puts our Breloom to sleep before Breloom's Sky Uppercut (Breloom attempts the same turn); our Miltank comes in and its Heal Bell cures the benched Breloom. Every member is one concrete variant of the December gen-3 random battle source.",
  "teams": [
   [
    {
@@ -366,7 +366,7 @@
    "switch 3"
   ],
   [
-   "move 1",
+   "move 2",
    "move 3"
   ],
   [
