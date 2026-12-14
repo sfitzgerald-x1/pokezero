@@ -257,6 +257,7 @@ def main() -> int:
                     dex=dex,
                     set_source=source,
                     config=config,
+                    simulator_revision=env._simulator_revision,
                 )
                 strike_count += len(inference.strikes)
                 for strike in inference.strikes:
@@ -368,6 +369,7 @@ def main() -> int:
                     dex=dex,
                     set_source=truth_source,
                     config=config,
+                    simulator_revision=env._simulator_revision,
                 )
                 for strike in control.strikes:
                     if strike.disqualifiers and not strike.off_model:

@@ -37,8 +37,10 @@ class HostFold:
     set_posterior (a window still open at a prefix end that is not a request refuses), at every decision."""
 
     def __init__(self, *, source, dex, prior: Mapping[str, Sequence[Fraction]], owner: str, law: int = 3,
-                 format_id: str = 'gen3randombattle', source_binding: Optional[str] = None):
-        self.reference = R.Reference(source=source, dex=dex, prior=prior, owner=owner, law=law, format_id=format_id)
+                 format_id: str = 'gen3randombattle', source_binding: Optional[str] = None,
+                 simulator_revision: Optional[str] = None):
+        self.reference = R.Reference(source=source, dex=dex, prior=prior, owner=owner, law=law, format_id=format_id,
+                                     simulator_revision=simulator_revision)
         self._live = self.reference.incremental()
         self._last = None   # (lines, views) of the last fold: state() and a search root's seed share one fold
         self.law, self.owner, self.source = law, owner, source

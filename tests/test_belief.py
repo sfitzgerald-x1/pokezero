@@ -1822,6 +1822,155 @@ class SimulatorRevisionLedgerTest(unittest.TestCase):
                     PublicBattleBeliefEngine.from_events((), simulator_revision=revision)
 
 
+# Production calls that build a belief ledger (directly or through a wrapper that forwards the
+# revision) but cannot name the simulator revision of the world they replay. Each entry is
+# (file, enclosing function, callee) -> reason, and must match exactly one call.
+_REVISIONLESS_LEDGER_CALLS = {
+    ("src/pokezero/deep_line_audit.py", "audit_protocol_cut_fixture", "from_events"):
+        "a hand-written protocol fixture, written by no simulator",
+    ("gpu_engine/g3rb_views.py", "replay_rows", "build_policy_opponent_view"):
+        "public server replays, whose simulator revision is not recorded",
+    ("src/pokezero/policy_opponent_view.py", "build_policy_opponent_view_from_native_bundle", "build_policy_opponent_view"):
+        "forwards its caller's keyword arguments, simulator_revision included",
+}
+# Callees that build a ledger, and the keyword that hands one in already built (normalize_for_player
+# builds one only when it is not given a belief_engine).
+_LEDGER_CALLEES = {
+    "PublicBattleBeliefEngine": None, "from_events": None, "build_policy_opponent_view": None,
+    "build_policy_opponent_view_from_native_bundle": None, "HostFold": None, "Reference": None,
+    "normalize_for_player": "belief_engine",
+}
+
+
+def _ledger_calls(repo_root: Path):
+    import ast
+
+    for folder in ("src/pokezero", "gpu_engine"):
+        for path in sorted((repo_root / folder).rglob("*.py")):
+            relative = path.relative_to(repo_root).as_posix()
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+            parents = {}
+            for node in ast.walk(tree):
+                for child in ast.iter_child_nodes(node):
+                    parents[child] = node
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+                if name not in _LEDGER_CALLEES:
+                    continue
+                if name == "from_events" and not (
+                    isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+                    and func.value.id in {"PublicBattleBeliefEngine", "cls"}
+                ):
+                    continue
+                if name == "Reference" and not (
+                    # pokezero.set_posterior_reference.Reference (imported as R); other classes of
+                    # that name build no belief ledger.
+                    (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "R")
+                    or relative == "src/pokezero/set_posterior_reference.py"
+                ):
+                    continue
+                enclosing, cursor = "<module>", node
+                while cursor in parents:
+                    cursor = parents[cursor]
+                    if isinstance(cursor, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        enclosing = cursor.name
+                        break
+                yield relative, enclosing, name, node
+
+
+class SimulatorRevisionGoldenTest(unittest.TestCase):
+    """A fixed April-wire transcript (Sleep Talk calling a foe-targeted move into Pressure, a second
+    Sleep Talk calling a self-targeted move, Knock Off, a sleeping switch-out and return, Encore)
+    replayed under each registered revision matches the ledger output recorded before the pin
+    moved: April against main at 0c8cc9fa, December against 15c095d7 (see the generator)."""
+
+    def _assert_matches(self, golden_name: str, revision: str, produced_at: str) -> None:
+        import json
+        import sys
+
+        folder = Path(__file__).parent / "fixtures" / "belief_revision"
+        sys.path.insert(0, str(folder))
+        try:
+            import generate_golden
+        finally:
+            sys.path.remove(str(folder))
+        golden = json.loads((folder / golden_name).read_text(encoding="utf-8"))
+        self.assertEqual(golden["produced_at"], produced_at)
+        self.assertEqual(json.loads(json.dumps(generate_golden.replay(revision), sort_keys=True)), golden["ledger"])
+
+    def test_april_revision_matches_main_before_the_pin_moved(self) -> None:
+        self._assert_matches("golden_april.json", APRIL_REVISION, "0c8cc9fa3ed20a89fe7d5f9c2fd101b880b5bbf6")
+
+    def test_december_revision_matches_the_unconditional_december_ledger(self) -> None:
+        self._assert_matches("golden_december.json", DECEMBER_REVISION, "15c095d7a42aac78994069ee01381df6d3cf7f9e")
+
+    def test_the_goldens_differ_only_by_the_sleep_talk_pressure_charge(self) -> None:
+        import json
+
+        folder = Path(__file__).parent / "fixtures" / "belief_revision"
+        april = json.loads((folder / "golden_april.json").read_text(encoding="utf-8"))["ledger"]
+        december = json.loads((folder / "golden_december.json").read_text(encoding="utf-8"))["ledger"]
+        snorlax = [
+            (a, d) for a, d in zip(april["sides"]["p2"], december["sides"]["p2"]) if a["species"] == "Snorlax"
+        ]
+        self.assertEqual(len(snorlax), 1)
+        a, d = snorlax[0]
+        self.assertEqual(dict(a["move_uses"])["sleeptalk"], 2)
+        self.assertEqual(dict(d["move_uses"])["sleeptalk"], 3)
+        self.assertEqual({k: v for k, v in a.items() if k not in {"move_uses", "encoded_pp"}},
+                         {k: v for k, v in d.items() if k not in {"move_uses", "encoded_pp"}})
+        self.assertEqual(april["sides"]["p1"], december["sides"]["p1"])
+
+
+class SimulatorRevisionCallSiteTest(unittest.TestCase):
+    """Every production call that builds a belief ledger hands it the simulator revision of the
+    world it replays, or is named above with the reason it cannot."""
+
+    def test_every_production_ledger_call_names_a_simulator_revision(self) -> None:
+        import ast
+
+        repo_root = Path(__file__).resolve().parents[1]
+        missing, revisionless, seen = [], [], []
+        for relative, enclosing, name, node in _ledger_calls(repo_root):
+            key = (relative, enclosing, name)
+            keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+            if _LEDGER_CALLEES[name] is not None and _LEDGER_CALLEES[name] in keywords:
+                continue
+            value = keywords.get("simulator_revision")
+            named = value is not None and not (isinstance(value, ast.Constant) and value.value is None)
+            if named:
+                continue
+            seen.append(key)
+            if key not in _REVISIONLESS_LEDGER_CALLS:
+                (revisionless if value is not None else missing).append(f"{relative}:{node.lineno} {enclosing} -> {name}")
+        self.assertEqual(missing, [], "ledger built without simulator_revision")
+        self.assertEqual(revisionless, [], "ledger built with simulator_revision=None and no named reason")
+        for key in _REVISIONLESS_LEDGER_CALLS:
+            self.assertEqual(seen.count(key), 1, f"allow-list entry must match exactly one call: {key}")
+
+    def test_the_scan_sees_a_call_that_omits_the_revision(self) -> None:
+        import ast
+
+        tree = ast.parse("PublicBattleBeliefEngine.from_events(events, format_id=f)\nPublicBattleBeliefEngine()\n")
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertNotIn("simulator_revision", {keyword.arg for keyword in call.keywords})
+        # And the real scan finds the known production ledger calls at all.
+        repo_root = Path(__file__).resolve().parents[1]
+        found = {(relative, name) for relative, _, name, _ in _ledger_calls(repo_root)}
+        for expected in (
+            ("src/pokezero/local_showdown.py", "PublicBattleBeliefEngine"),
+            ("src/pokezero/policy_opponent_view.py", "from_events"),
+            ("src/pokezero/foulplay_bridge.py", "from_events"),
+            ("gpu_engine/fp_reply_data.py", "build_policy_opponent_view"),
+        ):
+            self.assertIn(expected, found)
+
+
 if __name__ == "__main__":  # pragma: no cover
     # At the END of the file. Previously it sat at line 416 of 1655, stranding ExactStateLedgerTest and two more classes --
     # so `python <this file>` and pytest disagreed on what ran.
