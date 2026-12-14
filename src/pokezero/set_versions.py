@@ -90,6 +90,18 @@ def _is(value: Any, kinds: tuple) -> bool:
     return any(type(value) is kind for kind in kinds)
 
 
+def _tuple_derived(value: Any) -> bool:
+    """Whether ``value``'s class derives from tuple (by identity along its method resolution order)."""
+    return any(base is tuple for base in type(value).__mro__)
+
+
+def _weights_commitment(weights: Mapping[str, Any]) -> str:
+    """The commitment to a stored weight table: for every species in sorted order, its key, denominator, ordered variant
+    ids and every context row (16, in context order), as canonical JSON, hashed."""
+    return _sha([[key, weights[key].denominator, list(weights[key].variant_ids), [list(row) for row in weights[key].contexts]]
+                 for key in sorted(weights)])
+
+
 def _frozen(value: Any) -> Any:
     """A deep, read-only copy of a JSON-like value (dicts and read-only mappings become read-only proxies of new dicts,
     lists and tuples become tuples), so a caller that keeps and later changes the object it passed in cannot change a
@@ -121,7 +133,7 @@ def contexts_sha256(contexts: Mapping[str, Any]) -> str:
 # --------------------------------------------------------------------------------------------------------- the registry
 
 FIELDS = ('index', 'name', 'origin', 'showdown_commit', 'executed_sha256', 'sets_sha256', 'source_hash', 'rows_sha256',
-          'weights_sha256', 'contexts_sha256', 'prior_sha256', 'payload_sha256')
+          'weights_sha256', 'contexts_sha256', 'prior_sha256', 'payload_sha256', 'table_sha256')
 # The exact type of every entry field (bool is not an int here).
 FIELD_TYPES = MappingProxyType({name: (int if name == 'index' else str) for name in FIELDS})
 
@@ -135,7 +147,9 @@ class SetVersion(NamedTuple):
     ``enumeration`` (whose weights are in that same file, so ``weights_sha256`` equals it). ``payload_sha256`` binds
     everything the set list is read from: for ``port``, ``source_payload_sha256`` of the source (every species universe,
     with its level and variants, and the resolved dex metadata); for ``enumeration``, the enumeration file, so it equals
-    ``source_hash``."""
+    ``source_hash``. ``table_sha256`` commits to the exact weight table a built set list stores (``_weights_commitment``:
+    every species, its ordered variant ids, its denominator and every context row); it is a literal of the entry, and
+    every read of a set list recomputes it from the stored table."""
     index: int
     name: str
     origin: str
@@ -148,6 +162,7 @@ class SetVersion(NamedTuple):
     contexts_sha256: str
     prior_sha256: str
     payload_sha256: str
+    table_sha256: str
 
     def identity(self) -> dict[str, Any]:
         """Every field by name; the entry is validated first (``_validate_version``), so an over-long, shortened or
@@ -163,6 +178,7 @@ class SetVersion(NamedTuple):
     def __eq__(self, other: Any) -> bool:
         _validate_version(self)
         if type(other) is not SetVersion:
+            _require(not _tuple_derived(other), 'a set version is compared only with a set version')
             return False
         _validate_version(other)
         return tuple.__eq__(self, other)
@@ -188,7 +204,7 @@ def _validate_version(v: Any) -> None:
     _require(v.origin in ORIGINS, f'unknown set-list origin {v.origin!r}')
     _require(_HEX40.fullmatch(v.showdown_commit) is not None, 'a version names a full upstream commit')
     for field in ('executed_sha256', 'sets_sha256', 'rows_sha256', 'weights_sha256', 'contexts_sha256', 'prior_sha256',
-                  'payload_sha256'):
+                  'payload_sha256', 'table_sha256'):
         _require(_HEX64.fullmatch(getattr(v, field)) is not None, f'{field}: a sha256 is required')
     pattern = _HEX16 if v.origin == 'port' else _HEX64
     _require(pattern.fullmatch(v.source_hash) is not None,
@@ -200,7 +216,7 @@ def _validate_version(v: Any) -> None:
 
 
 def set_version(**fields: Any) -> SetVersion:
-    """A validated registry entry from its twelve fields (by name)."""
+    """A validated registry entry from its fields (by name)."""
     _require(set(fields) == set(FIELDS), f'a version has exactly the fields {list(FIELDS)}')
     version = SetVersion(**fields)
     _validate_version(version)
@@ -258,7 +274,8 @@ def _default_entry() -> SetVersion:
         weights_sha256='22c41e107150650a76d274946acad097a14d017806f9c07d472e3565b1df2528',
         contexts_sha256='13b19140a384da3edf5f818d763559fce0f3fe54acdabc26fe15e6904e60d684',
         prior_sha256='5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc',
-        payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28')
+        payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28',
+        table_sha256='0000000000000000000000000000000000000000000000000000000000000000')
 
 
 APRIL = _default_entry()
@@ -320,6 +337,7 @@ class ListedSet(NamedTuple):
     def __eq__(self, other: Any) -> bool:
         check_listed_set(self)
         if type(other) is not ListedSet:
+            _require(not _tuple_derived(other), 'a listed set is compared only with a listed set')
             return False
         check_listed_set(other)
         return tuple.__eq__(self, other)
@@ -333,18 +351,26 @@ class ListedSet(NamedTuple):
 
 
 LISTED_SET_FIELDS = ('species', 'level', 'moves', 'ability', 'item')
-SET_LIST_FIELDS = ('version', 'sets', 'weights', 'prior', 'contexts', 'source')
+SET_LIST_FIELDS = ('version', 'sets', 'weights', 'prior', 'contexts', 'source', 'enumeration')
 
 
 def check_listed_set(s: Any) -> Any:
     """A listed set, in the entry's order: exact type, exact length, the exact type of every field (str; level an int;
-    moves a tuple of str), then the values. Returns it."""
+    moves a tuple of str), then the stored values, before any key is derived from them: a canonical species id, a level
+    of 1 to 100, one to four canonical move ids, sorted and distinct, a canonical ability id, and an item that is empty or
+    a canonical id (the enumeration file's own rules). Returns it."""
     _require(type(s) is ListedSet, 'a listed set is a ListedSet')
     _require(tuple.__len__(s) == len(LISTED_SET_FIELDS), f'a listed set has exactly {len(LISTED_SET_FIELDS)} fields')
     for field, kind in (('species', str), ('level', int), ('moves', tuple), ('ability', str), ('item', str)):
         _require(type(getattr(s, field)) is kind, f'listed set {field}: an exact {kind.__name__} is required')
     _require(all(type(m) is str for m in s.moves), 'listed set moves: each an exact str')
     _require(1 <= s.level <= 100, 'listed set level: 1 to 100')
+    _require(_ID.fullmatch(s.species) is not None, 'listed set species: a canonical id')
+    _require(1 <= len(s.moves) <= 4, 'listed set moves: one to four')
+    _require(all(_ID.fullmatch(m) is not None for m in s.moves), 'listed set moves: canonical ids')
+    _require(list(s.moves) == sorted(set(s.moves)), 'listed set moves: sorted and distinct')
+    _require(_ID.fullmatch(s.ability) is not None, 'listed set ability: a canonical id')
+    _require(s.item == '' or _ID.fullmatch(s.item) is not None, 'listed set item: empty or a canonical id')
     return s
 
 
@@ -355,6 +381,10 @@ def check_set_list(result: Any) -> Any:
     species key; the weights and the prior keyed by exactly the sets' species (each table in its own order), with one column and one probability per listed set;
     for a port list, the sets exactly the source's species and row counts; and finally the computed row census, the
     team-context counts and the prior against the entry's ``rows_sha256``, ``contexts_sha256`` and ``prior_sha256``.
+    The weight table is held to the entry's ``table_sha256`` literal (every species, ordered variant ids, denominator and
+    context row), its variant ids to the listed sets (enumeration) or the source (port), in order, and no weight may be
+    negative. A port list's entry must equal the default entry, constructed anew; an enumeration list carries its
+    enumeration file, which is validated again (its own hash recomputed) and must be the entry's file and build.
     Returns it."""
     from .generator_weights import SpeciesWeights
     from .randbat import Gen3RandbatSource
@@ -365,6 +395,11 @@ def check_set_list(result: Any) -> Any:
         _require(type(getattr(result, field)) is MappingProxyType, f'set list {field}: a read-only mapping is required')
     _require(result.source is None or type(result.source) is Gen3RandbatSource,
              'set list source: None or a randbat source is required')
+    _require(result.enumeration is None or type(result.enumeration) is MappingProxyType,
+             'set list enumeration: None or a read-only enumeration file is required')
+    _require((result.version.origin == 'port' and result.source is not None and result.enumeration is None)
+             or (result.version.origin == 'enumeration' and result.source is None and result.enumeration is not None),
+             'set list: a port list carries its source, an enumeration list its enumeration file')
     for field in ('sets', 'weights', 'prior', 'contexts'):
         table = getattr(result, field)
         _require(len(table) > 0, f'set list {field}: a non-empty mapping is required')
@@ -388,11 +423,25 @@ def check_set_list(result: Any) -> Any:
                  'set list weights: an exact int denominator, str variant ids and 16 exact-int rows summing to it')
         _require(type(prior) is tuple and len(prior) == count and all(type(p) is Fraction for p in prior),
                  'set list prior: each species one Fraction per listed set')
+        _require(all(w >= 0 for row in weights.contexts for w in row), 'set list weights: a negative weight')
+        expected = (tuple(v.variant_id for v in result.source.universes[key].variants) if result.source is not None
+                    else tuple(row.key for row in result.sets[key]))
+        _require(weights.variant_ids == expected, 'set list weights: variant ids are not the listed sets\' identities, in order')
+    _require(_weights_commitment(result.weights) == result.version.table_sha256,
+             'set list weights: the stored table is not the version\'s (table_sha256)')
     if result.source is not None:
+        _require(result.version == _default_entry(), 'set list version: a port list holds only the default entry')
         _require(source_payload_sha256(result.source) == result.version.payload_sha256,
                  'set list source: its contents are not the version\'s (payload_sha256)')
         _require(list(result.sets.items()) == list(_port_sets(result.source).items()),
                  'set list sets: not exactly the source\'s species and rows, in order')
+    else:
+        payload = _thawed(result.enumeration, 'set list enumeration')
+        validate_enumeration(payload)
+        _require(payload['sha256'] == result.version.source_hash
+                 and (payload['showdown_commit'], payload['executed_sha256'], payload['sets_sha256'])
+                 == (result.version.showdown_commit, result.version.executed_sha256, result.version.sets_sha256),
+                 'set list enumeration: not the version\'s file or build')
     _require(_raw_census(result)['source_rows_sha256'] == result.version.rows_sha256, 'the row census is not the version\'s')
     _require(contexts_sha256(_thawed(result.contexts)) == result.version.contexts_sha256,
              'set list contexts: not the version\'s team-context counts')
@@ -401,16 +450,16 @@ def check_set_list(result: Any) -> Any:
     return result
 
 
-def _thawed(value: Any) -> Any:
+def _thawed(value: Any, what: str = 'set list contexts') -> Any:
     """A plain copy of a read-only value (read-only mappings to dicts, tuples to lists), for hashing as the original JSON.
     Only those two containers and JSON scalars, matched exactly, are accepted: a mutable list or dict, a subclass or any
     other type nested inside is refused."""
     if type(value) is MappingProxyType:
-        _require(all(type(key) is str for key in value), 'set list contexts: a nested key that is not an exact str')
-        return {key: _thawed(item) for key, item in value.items()}
+        _require(all(type(key) is str for key in value), f'{what}: a nested key that is not an exact str')
+        return {key: _thawed(item, what) for key, item in value.items()}
     if type(value) is tuple:
-        return [_thawed(item) for item in value]
-    _require(_is(value, _SCALARS), f'set list contexts: a nested value of type {type(value).__name__}')
+        return [_thawed(item, what) for item in value]
+    _require(_is(value, _SCALARS), f'{what}: a nested value of type {type(value).__name__}')
     return value
 
 
@@ -440,6 +489,7 @@ class SetList(NamedTuple):
     prior: Mapping[str, tuple[Fraction, ...]]
     contexts: Mapping[str, Any]
     source: Any = None
+    enumeration: Any = None
 
     def census(self) -> dict[str, Any]:
         """The row census. For ``port`` it is ``v5_contract.source_variant_census`` of the source, unchanged; for an
@@ -451,6 +501,7 @@ class SetList(NamedTuple):
     def __eq__(self, other: Any) -> bool:
         check_set_list(self)
         if type(other) is not SetList:
+            _require(not _tuple_derived(other), 'a set list is compared only with a set list')
             return False
         check_set_list(other)
         return tuple.__eq__(self, other)
@@ -542,7 +593,7 @@ def _port_set_list(version: SetVersion, showdown_root: Any) -> SetList:
     except ValueError as error:
         raise SetVersionError(f'the prior is not the version\'s ({error})') from None
     sets = _port_sets(source)
-    result = SetList(version, sets, table.species, MappingProxyType(prior), _frozen(counts), source)
+    result = SetList(version, sets, table.species, MappingProxyType(prior), _frozen(counts), source, None)
     check_set_list(result)   # every table and its contents, and the row census against the entry
     return result
 
@@ -681,7 +732,7 @@ def _enumeration_set_list(version: SetVersion, payload: Mapping[str, Any], conte
     sets, weights = _enumeration_tables(payload)
     prior = _k1(weights, contexts, version.prior_sha256)
     _require(all(p > 0 for row in prior.values() for p in row), 'a generated set has no prior weight')
-    result = SetList(version, sets, weights, MappingProxyType(prior), _frozen(contexts))
+    result = SetList(version, sets, weights, MappingProxyType(prior), _frozen(contexts), None, _frozen(payload))
     check_set_list(result)   # every table and its contents, and the row census against the entry
     return result
 
@@ -693,7 +744,9 @@ def enumeration_version(index: int, name: str, enumeration: Any, contexts: Mappi
     It refuses a file that fails ``validate_enumeration`` and counts of another build or that do not cover exactly the
     context-dependent species. It cannot see what is missing from a well-formed file: a removed species, species in
     another order, or a removed set with the denominator repaired all author an entry (the pinned entry of the original
-    file refuses each of them). Completeness of a new file needs an independent census or a re-execution of the recorder."""
+    file refuses each of them). Completeness of a new file needs an independent census or a re-execution of the recorder.
+    The entry's ``table_sha256`` is computed here once, from the file's weight table; a registered entry carries it as a
+    literal, which ``build_set_list`` and every check of a built list hold the stored table to."""
     payload = _enumeration_payload(enumeration)
     validate_enumeration(payload)
     _require(type(contexts) is dict and 'sha256' not in contexts, 'team-context counts: a payload without its sha256')
@@ -701,10 +754,10 @@ def enumeration_version(index: int, name: str, enumeration: Any, contexts: Mappi
                  executed_sha256=payload['executed_sha256'], sets_sha256=payload['sets_sha256'],
                  source_hash=payload['sha256'], weights_sha256=payload['sha256'], contexts_sha256=contexts_sha256(contexts),
                  payload_sha256=payload['sha256'])
-    probe = set_version(**draft, rows_sha256='0' * 64, prior_sha256='0' * 64)
+    probe = set_version(**draft, rows_sha256='0' * 64, prior_sha256='0' * 64, table_sha256='0' * 64)
     _validate_contexts(probe, contexts)
     sets, weights = _enumeration_tables(payload)
     prior_hash = _k1_hash(weights, contexts)
     _k1(weights, contexts, prior_hash)   # the written-out recipe must be k1_prior's
     rows = _enumeration_census(probe, sets)['source_rows_sha256']
-    return set_version(**draft, rows_sha256=rows, prior_sha256=prior_hash)
+    return set_version(**draft, rows_sha256=rows, prior_sha256=prior_hash, table_sha256=_weights_commitment(weights))

@@ -60,12 +60,16 @@ COMPILER_SHA256 = 'd85596c06c7a5d95c39b16b3be706ab825febcdbc3936a2136716d36986ef
 DECEMBER_ENUMERATION_SHA256 = '62b3ec0ee9bbcf11de9539fa9d186b5dee2ccd4409db35e7f90cb57a09acb89a'
 DECEMBER_ROWS_SHA256 = 'b350493034c6d83ecf0d7d7678b2bc542dd430fda38d18eaa70142c6a0af2378'
 DECEMBER_PRIOR_SHA256 = 'e0dbfd278317ca73cffddacbbf4a73de239f7f1326fc1d682ffb22eb6e418041'
+# The weight-table commitments (``table_sha256``), recorded once from the pinned files: the December fixture's weight
+# table and the April generator table. oracle_table_sha256 below recomputes both from the plain files.
+APRIL_TABLE_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000'
+DECEMBER_TABLE_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000'
 DECEMBER_ENTRY = V.set_version(
     index=2, name='24c80eef', origin='enumeration', showdown_commit=DECEMBER_COMMIT, executed_sha256=DECEMBER_EXECUTED,
     sets_sha256=DECEMBER_SETS_SHA256, source_hash=DECEMBER_ENUMERATION_SHA256, rows_sha256=DECEMBER_ROWS_SHA256,
     weights_sha256=DECEMBER_ENUMERATION_SHA256,
     contexts_sha256='1195f5adc2ef55ff4604f6785c5e2035cf44c7f6d8e3c2839c7b4960bfa1967b', prior_sha256=DECEMBER_PRIOR_SHA256,
-    payload_sha256=DECEMBER_ENUMERATION_SHA256)
+    payload_sha256=DECEMBER_ENUMERATION_SHA256, table_sha256=DECEMBER_TABLE_SHA256)
 OTHER_COMMIT = '1' * 40
 
 
@@ -111,6 +115,26 @@ def oracle_prior(payload: dict, contexts: dict) -> dict:
         prior[name] = [sum(Fraction(counts[c], total) * Fraction(rows[c][i], denominator) for c in range(16))
                        for i in range(len(row['sets']))]
     return prior
+
+
+def oracle_table_sha256(rows) -> str:
+    """The weight-table commitment, written out here: for every species in sorted order, [key, denominator, ordered variant
+    ids, the 16 context rows in context order], as canonical JSON (sorted keys, compact), sha256."""
+    body = [[key, denominator, list(ids), [list(r) for r in contexts]] for key, denominator, ids, contexts in sorted(rows)]
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def december_table_rows(payload) -> list:
+    """The December fixture's weight table, read as plain JSON: variant ids are the set keys (oracle_set_key)."""
+    return [(name, int(row['denominator']), [oracle_set_key(name, *item) for item in row['sets']],
+             [[int(w) for w in row['rows'][c]] for c in row['contexts']]) for name, row in payload['species'].items()]
+
+
+def april_table_rows() -> list:
+    """The April generator table (src/pokezero/data/gen3_generator_weights.json), read as plain JSON."""
+    payload = json.loads((REPO / 'src' / 'pokezero' / 'data' / 'gen3_generator_weights.json').read_text())
+    return [(name, int(row['denominator']), list(row['variant_ids']), [[int(w) for w in row['contexts'][str(i)]] for i in range(16)])
+            for name, row in payload['species'].items()]
 
 
 def oracle_prior_sha256(prior) -> str:
@@ -192,6 +216,7 @@ class RegistryTests(unittest.TestCase):
             (lambda: replaced(V.APRIL, origin='enumeration', source_hash='a' * 64), 'reads its weights'),
             (lambda: replaced(DECEMBER_ENTRY, payload_sha256='a' * 64), 'read from its enumeration file only'),
             (lambda: replaced(V.APRIL, payload_sha256='x'), 'payload_sha256'),
+            (lambda: replaced(V.APRIL, table_sha256='x'), 'table_sha256: a sha256 is required'),
             (lambda: replaced(V.APRIL, name='F76228A1'), 'a version name is a canonical id'),
             (lambda: replaced(V.APRIL, name='april-1'), 'a version name is a canonical id'),
             (lambda: replaced(V.APRIL, name=''), 'a version name is a canonical id'),
@@ -284,7 +309,7 @@ APRIL_VALUES = dict(   # written out here: the expected default entry, construct
     sets_sha256='367bf8b3a45700aa6c0bc44089b8a4db623dd909f88d7fc2935a066418d3d4cb', source_hash=APRIL_SOURCE_HASH,
     rows_sha256=APRIL_ROWS_SHA256, weights_sha256='22c41e107150650a76d274946acad097a14d017806f9c07d472e3565b1df2528',
     contexts_sha256='13b19140a384da3edf5f818d763559fce0f3fe54acdabc26fe15e6904e60d684', prior_sha256=APRIL_K1_PRIOR_SHA256,
-    payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28')
+    payload_sha256='9b1f7e5d0b477eb0d57d8384e42c4cf10139186e0e7abc6525affaac23de0b28', table_sha256=APRIL_TABLE_SHA256)
 
 
 class ImmutableRegistryTests(unittest.TestCase):
@@ -363,7 +388,7 @@ class ImmutableRegistryTests(unittest.TestCase):
         self.assertIn('a version has exactly the fields', str(caught.exception))
 
 
-LISTED_SET_VALUES = ('venusaur', 81, ('leechseed', 'sludgebomb', 'sleeppowder', 'synthesis'), 'overgrow', 'leftovers')
+LISTED_SET_VALUES = ('venusaur', 81, ('leechseed', 'sleeppowder', 'sludgebomb', 'synthesis'), 'overgrow', 'leftovers')
 
 
 class ValidatorChecklistTests(unittest.TestCase):
@@ -399,21 +424,21 @@ class ValidatorChecklistTests(unittest.TestCase):
         extra = []
         entry = tuple.__new__(V.SetVersion, (*APRIL_VALUES.values(), extra))
         self.assertIs(type(entry), V.SetVersion)
-        self.assertEqual(len(entry), 13)
-        self.refused(self.read(entry), 'a registry entry has exactly 12 fields')
+        self.assertEqual(len(entry), 14)
+        self.refused(self.read(entry), 'a registry entry has exactly 13 fields')
         extra.append('changed')
-        self.refused(self.read(entry), 'a registry entry has exactly 12 fields')
-        self.refused(lambda: V.set_version_registry((entry,)), 'a registry entry has exactly 12 fields')
-        self.refused(lambda: V.registry_sha256((entry,)), 'a registry entry has exactly 12 fields')
+        self.refused(self.read(entry), 'a registry entry has exactly 13 fields')
+        self.refused(lambda: V.set_version_registry((entry,)), 'a registry entry has exactly 13 fields')
+        self.refused(lambda: V.registry_sha256((entry,)), 'a registry entry has exactly 13 fields')
 
     def test_a_shortened_entry_is_refused_not_an_index_error(self):
-        for length in (11, 1, 0):
+        for length in (12, 1, 0):
             entry = tuple.__new__(V.SetVersion, tuple(APRIL_VALUES.values())[:length])
             with self.subTest(length=length):
                 with self.assertRaises(Exception) as caught:
                     V.registry_version((entry,), 1)
                 self.assertIs(type(caught.exception), V.SetVersionError, repr(caught.exception))
-                self.assertIn('a registry entry has exactly 12 fields', str(caught.exception))
+                self.assertIn('a registry entry has exactly 13 fields', str(caught.exception))
 
     def test_a_subclass_entry_or_registry_is_refused(self):
         class Entry(V.SetVersion):
@@ -455,13 +480,36 @@ class ValidatorChecklistTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.refused(lambda: V.check_listed_set(value), message)
 
+    def test_a_listed_set_s_stored_form_is_validated_before_its_key(self):
+        """A listed set's stored values follow the enumeration file's rules before any key is derived: an empty species,
+        an empty or over-long move tuple, a non-canonical, unsorted or repeated move, a non-canonical ability (which the key
+        would otherwise canonicalise into a valid one) and a non-canonical item each refuse, through check_listed_set and
+        through .key."""
+        species, level, moves, ability, item = LISTED_SET_VALUES
+        cases = ((V.ListedSet('', level, moves, ability, item), 'listed set species: a canonical id'),
+                 (V.ListedSet('Venusaur', level, moves, ability, item), 'listed set species: a canonical id'),
+                 (V.ListedSet(species, level, (), ability, item), 'listed set moves: one to four'),
+                 (V.ListedSet(species, level, moves + ('toxic',), ability, item), 'listed set moves: one to four'),
+                 (V.ListedSet(species, level, ('Leech Seed',) + moves[1:], ability, item), 'listed set moves: canonical ids'),
+                 (V.ListedSet(species, level, tuple(reversed(moves)), ability, item), 'listed set moves: sorted and distinct'),
+                 (V.ListedSet(species, level, (moves[0], moves[0]), ability, item), 'listed set moves: sorted and distinct'),
+                 (V.ListedSet(species, level, moves, '!PRESSURE', item), 'listed set ability: a canonical id'),
+                 (V.ListedSet(species, level, moves, '', item), 'listed set ability: a canonical id'),
+                 (V.ListedSet(species, level, moves, ability, 'Leftovers'), 'listed set item: empty or a canonical id'))
+        for value, message in cases:
+            with self.subTest(message=message, value=value[:1] + value[2:]):
+                self.refused(lambda: V.check_listed_set(value), message)
+                self.refused(lambda: V.ListedSet.key.fget(value), message)
+        good = V.ListedSet(species, level, moves, ability, '')
+        self.assertIs(V.check_listed_set(good), good)
+
     def test_a_set_list_of_another_shape_is_refused(self):
         self.assertIs(V.check_set_list(self.built), self.built)
         class Sub(V.SetList):
             pass
         cases = ((tuple(self.built), 'a set list is a SetList'), (Sub(*self.built), 'a set list is a SetList'),
-                 (tuple.__new__(V.SetList, (*self.built, [])), 'a set list has exactly 6 fields'),
-                 (tuple.__new__(V.SetList, tuple(self.built)[:5]), 'a set list has exactly 6 fields'))
+                 (tuple.__new__(V.SetList, (*self.built, [])), 'a set list has exactly 7 fields'),
+                 (tuple.__new__(V.SetList, tuple(self.built)[:6]), 'a set list has exactly 7 fields'))
         for value, message in cases:
             with self.subTest(message=message, length=len(value)):
                 self.refused(lambda: V.check_set_list(value), message)
@@ -506,7 +554,7 @@ class ValidatorChecklistTests(unittest.TestCase):
              'set list weights: each species a SpeciesWeights with one column per listed set'),
             (built._replace(prior=keyed(built.prior, first, built.prior[first][:-1])), 'set list prior: each species one Fraction per listed set'),
             (built._replace(**{f: keyed(getattr(built, f), first, drop=True) for f in ('sets', 'weights', 'prior')}),
-             "the row census is not the version's"),
+             "set list weights: the stored table is not the version's (table_sha256)"),
             (built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': ()})), "set list contexts: not the version's team-context counts"),
             (built._replace(prior=MappingProxyType({k: tuple(reversed(r)) for k, r in built.prior.items()})), "set list prior: not the version's prior"),
             (built._replace(contexts=MappingProxyType({**built.contexts, 'counts': MappingProxyType(
@@ -523,12 +571,30 @@ class ValidatorChecklistTests(unittest.TestCase):
             (built._replace(weights=keyed(built.weights, first, SpeciesWeights(w.denominator + 1, w.variant_ids, w.contexts))),
              'set list weights: an exact int denominator, str variant ids and 16 exact-int rows summing to it'),
         ]
+        # The reviewer's substitutions on Absol (two sets, denominator 2, every context (1, 1)), and the entry's build field.
+        a = built.weights['absol']
+        self.assertEqual((a.denominator, a.contexts), (2, ((1, 1),) * 16))
+        absol = lambda row: built._replace(weights=keyed(built.weights, 'absol', row))
+        broken = fixture()
+        broken['species']['absol']['denominator'] = '4'   # the content changed, its recorded self-hash kept
+        cases += [
+            (absol(SpeciesWeights(2, tuple(reversed(a.variant_ids)), a.contexts)),
+             "set list weights: variant ids are not the listed sets' identities, in order"),
+            (absol(SpeciesWeights(2, a.variant_ids, ((-1, 3),) * 16)), 'set list weights: a negative weight'),
+            (absol(SpeciesWeights(2, a.variant_ids, ((2, 0),) * 16)), "set list weights: the stored table is not the version's (table_sha256)"),
+            (built._replace(version=built.version._replace(sets_sha256='0' * 64)), "set list enumeration: not the version's file or build"),
+            (built._replace(enumeration=None), 'set list: a port list carries its source, an enumeration list its enumeration file'),
+            (built._replace(enumeration=dict(fixture())), 'set list enumeration: None or a read-only enumeration file is required'),
+            (built._replace(enumeration=V._frozen(broken)), 'enumeration: hash mismatch'),
+            (built._replace(enumeration=MappingProxyType({**built.enumeration, 'context_keys': list(built.enumeration['context_keys'])})),
+             'set list enumeration: a nested value of type list'),
+        ]
         for value, message in cases:
             with self.subTest(message=message):
                 self.refused(lambda: V.check_set_list(value), message)
 
     def test_the_census_checks_the_set_list_first(self):
-        self.refused(lambda: tuple.__new__(V.SetList, (*self.built, [])).census(), 'a set list has exactly 6 fields')
+        self.refused(lambda: tuple.__new__(V.SetList, (*self.built, [])).census(), 'a set list has exactly 7 fields')
         self.refused(lambda: self.built._replace(weights=dict(self.built.weights)).census(), 'set list weights: a read-only mapping')
 
 
@@ -600,6 +666,12 @@ class AdversaryTests(unittest.TestCase):
         yield 'moves a list', good._replace(moves=list(good.moves))
         yield 'a str-like move', good._replace(moves=(UserString(good.moves[0]),) + good.moves[1:])
         yield 'moves a list whose type equals tuple', good._replace(moves=LooksLikeTuple(good.moves))
+        for label, changes in (('an empty species', dict(species='')), ('an empty move tuple', dict(moves=())),
+                               ('five moves', dict(moves=good.moves + ('toxic',))), ('unsorted moves', dict(moves=tuple(reversed(good.moves)))),
+                               ('a repeated move', dict(moves=(good.moves[0], good.moves[0]))), ('a non-canonical move', dict(moves=('Leech Seed',))),
+                               ('ability !PRESSURE', dict(ability='!PRESSURE')), ('an empty ability', dict(ability='')),
+                               ('a non-canonical item', dict(item='Leftovers'))):
+            yield label, good._replace(**changes)
         yield '_replace level 0', good._replace(level=0)
 
     def set_lists(self):
@@ -635,6 +707,19 @@ class AdversaryTests(unittest.TestCase):
         for label, seeds in (('a nested list', list(built.contexts['seeds'])), ('a nested list whose type equals tuple',
                                                                                LooksLikeTuple(built.contexts['seeds']))):
             yield f'contexts: {label}', built._replace(contexts=MappingProxyType({**built.contexts, 'seeds': seeds}))
+        a = built.weights['absol']
+        for label, row in (("Absol's variant ids reversed", SpeciesWeights(a.denominator, tuple(reversed(a.variant_ids)), a.contexts)),
+                           ("Absol's contexts (2, 0)", SpeciesWeights(a.denominator, a.variant_ids, ((2, 0),) * 16)),
+                           ("Absol's contexts (-1, 3)", SpeciesWeights(a.denominator, a.variant_ids, ((-1, 3),) * 16))):
+            yield f'weights: {label}', built._replace(weights=MappingProxyType({**built.weights, 'absol': row}))
+        yield 'version: sets_sha256 zeroes', built._replace(version=built.version._replace(sets_sha256='0' * 64))
+        yield 'enumeration: removed', built._replace(enumeration=None)
+        yield 'enumeration: a mutable dict', built._replace(enumeration=dict(self.payload))
+        broken = fixture()
+        broken['species']['absol']['denominator'] = '4'
+        yield 'enumeration: content changed under its recorded hash', built._replace(enumeration=V._frozen(broken))
+        yield 'enumeration: a nested mutable list', built._replace(enumeration=MappingProxyType(
+            {**built.enumeration, 'context_keys': list(built.enumeration['context_keys'])}))
         yield 'sets: a row tuple whose type equals tuple', built._replace(sets=MappingProxyType(
             {**built.sets, first: LooksLikeTuple(built.sets[first])}))
         for label, entry in self.entries():
@@ -698,6 +783,9 @@ class AdversaryTests(unittest.TestCase):
             'ListedSet.__hash__': (('listed', lambda x: V.ListedSet.__hash__(x)),),
             'SetList.__eq__': (('setlist', lambda x: V.SetList.__eq__(x, self.built)),),
             'SetList.__hash__': (('setlist', lambda x: V.SetList.__hash__(x)),),
+            'SetVersion.__eq__ (right operand)': (('entry', lambda x: V.SetVersion.__eq__(V.APRIL, x)),),
+            'ListedSet.__eq__ (right operand)': (('listed', lambda x: V.ListedSet.__eq__(V.ListedSet(*LISTED_SET_VALUES), x)),),
+            'SetList.__eq__ (right operand)': (('setlist', lambda x: V.SetList.__eq__(self.built, x)),),
             'SetVersion.identity': (('entry', lambda x: V.SetVersion.identity(x)),),
             'SetVersion.sha256': (('entry', lambda x: V.SetVersion.sha256.fget(x)),),
             'ListedSet.key': (('listed', lambda x: V.ListedSet.key.fget(x)),),
@@ -712,7 +800,7 @@ class AdversaryTests(unittest.TestCase):
             for name in dir(cls):
                 if not name.startswith('_') and name not in cls._fields and name not in RECORD_EXEMPT:
                     public.add(f'{cls.__name__}.{name}')
-            for name in ('__eq__', '__hash__'):   # the record's own equality and hash validate it too
+            for name in ('__eq__', '__hash__', '__eq__ (right operand)'):   # equality and hash validate both records too
                 public.add(f'{cls.__name__}.{name}')
         unclassified = sorted(public - set(drivers) - set(ADVERSARY_EXEMPT))
         self.assertEqual(unclassified, [], 'public callables neither driven nor exempted with a reason')
@@ -748,7 +836,7 @@ class PortRefusalTests(unittest.TestCase):
     no checkout is needed; the stand-ins pass every earlier check and fail only the one under test."""
 
     def build(self, *, source_hash=V.APRIL.source_hash, payload=V.APRIL.payload_sha256, provenance=V.APRIL.weights_sha256,
-              contexts=None, prior=None, rows='0' * 64):
+              contexts=None, prior=None, rows='0' * 64, table=V.APRIL.table_sha256):
         from pokezero import generator_weights, set_posterior_tables, v5_contract
         from pokezero.generator_weights import SpeciesWeights
         from pokezero.randbat import Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant
@@ -761,7 +849,8 @@ class PortRefusalTests(unittest.TestCase):
                    mock.patch.object(V, 'source_payload_sha256', lambda s: payload),
                    mock.patch.object(generator_weights, 'load_generator_weights',
                                      lambda s: NS(provenance=provenance, species=species)),
-                   mock.patch.object(v5_contract, 'source_variant_census', lambda s: {'source_rows_sha256': rows})]
+                   mock.patch.object(v5_contract, 'source_variant_census', lambda s: {'source_rows_sha256': rows}),
+                   mock.patch.object(V, '_weights_commitment', lambda w: table)]   # the stand-in table's commitment
         if contexts is not None:
             patches.append(mock.patch.object(set_posterior_tables, 'load_p1_contexts', lambda: contexts))
         patches.append(mock.patch.object(set_posterior_tables, 'k1_prior', prior or (lambda *a, **k: {'venusaur': (Fraction(1),)})))
@@ -794,6 +883,9 @@ class PortRefusalTests(unittest.TestCase):
 
     def test_a_row_census_of_another_hash_refuses(self):
         self.refused("the row census is not the version's")
+
+    def test_a_weight_table_of_other_contents_refuses(self):
+        self.refused("set list weights: the stored table is not the version's (table_sha256)", table='0' * 63 + '1')
 
 
 class EnumerationTests(unittest.TestCase):
@@ -830,6 +922,16 @@ class EnumerationTests(unittest.TestCase):
 
     def test_the_registry_entry_is_authored_from_the_files(self):
         self.assertEqual(V.enumeration_version(2, '24c80eef', FIXTURE, self.contexts), DECEMBER_ENTRY)
+
+    def test_the_table_literals_are_the_pinned_files_commitments(self):
+        """The registered table commitments are literals. Recomputed here from the plain files, without the module, they
+        equal the literals; and admission from the file (enumeration_version, the second route) gives the same December
+        commitment. The fixture's own self-hash is unchanged."""
+        self.assertEqual(oracle_table_sha256(december_table_rows(fixture())), DECEMBER_TABLE_SHA256)
+        self.assertEqual(oracle_table_sha256(april_table_rows()), APRIL_TABLE_SHA256)
+        self.assertEqual(V.enumeration_version(2, '24c80eef', FIXTURE, self.contexts).table_sha256, DECEMBER_TABLE_SHA256)
+        self.assertEqual(V.APRIL.table_sha256, APRIL_TABLE_SHA256)
+        self.assertEqual(fixture()['sha256'], DECEMBER_ENUMERATION_SHA256)
 
     def test_every_generated_set_is_listed_with_prior_weight_above_zero(self):
         built = self.built
@@ -1376,6 +1478,13 @@ class DefaultVersionTests(unittest.TestCase):
             V.check_set_list(built._replace(sets=swapped))
         self.assertIn("set list sets: not exactly the source's species and rows, in order", str(caught.exception))
         self.assertIs(V.check_set_list(built), built)
+
+    def test_a_port_list_holding_another_entry_is_refused(self):
+        """A port list's entry is compared with the default entry constructed anew: the same list under a renamed entry
+        keeps every table and digest the entry names, and is refused by that check alone."""
+        with self.assertRaises(Exception) as caught:
+            V.check_set_list(self.built._replace(version=V.APRIL._replace(name='renamed')))
+        self.assertIn('set list version: a port list holds only the default entry', str(caught.exception))
 
     def test_a_port_list_whose_source_changed_after_the_build_is_refused(self):
         """A port list's source is held to the entry's payload_sha256 on every check: the same source with one move's
