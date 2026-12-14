@@ -46,6 +46,7 @@ from pokezero import v6_contract as v6
 from pokezero.v5_model import V5ModelConfig
 import test_v5_contract as fixture
 from _subproc_env import subproc_env
+import _mutation_evidence as evidence
 
 HAS_TORCH = importlib.util.find_spec('torch') is not None
 HAS_JAX = importlib.util.find_spec('jax') is not None
@@ -92,6 +93,12 @@ RULES_BEFORE_DURATION_FILLS = {
     'state.locked.v1': ()}
 
 
+# Blocks appended to the catalogue after the duration fills, in order. Every historical reconstruction below is of the
+# catalogue without them; a test checks that they are exactly its last blocks.
+APPENDED_AFTER_DURATION_FILLS = ('bag.disabled_move.v1',)
+CATALOGUE_BEFORE_DISABLED_MOVE = tuple(b for b in v6.V0_CATALOGUE if b.v6_key not in APPENDED_AFTER_DURATION_FILLS)
+
+
 def before_duration_fills(block):
     """A duration block as it was before its fill (divisors open, its earlier rules); any other block unchanged."""
     if block.v6_key not in RULES_BEFORE_DURATION_FILLS:
@@ -106,7 +113,8 @@ def before_duration_fills(block):
 # that move with every engine change, and what a v6 test must show is only that importing v6 code leaves it unchanged
 # (see identity_probe below).
 PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
-          'catalogue': 'b23596ffb2d73622bb6d35421f9dbb58adf04e4886385d255306d0e40b2dda8f',
+          'catalogue': '1b10a5f0abf33ab8e7f6ec7d942552bf611ec2cbff9fa01d54bc40a7ffec370e',
+          'catalogue_before_disabled_move': 'b23596ffb2d73622bb6d35421f9dbb58adf04e4886385d255306d0e40b2dda8f',
           'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799'}
 
 # Run in a fresh interpreter of this checkout: the v5 and capture identities, computed (a) with no v6 module imported,
@@ -203,6 +211,13 @@ def capture_reach():
     return seen
 
 
+from _torch_state import torch_state_module_setup
+
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
+
+
 class ImportIdentityAssertions:
     """Importing a v6 module changes no v5 or capture identity: compared RELATIVELY and exactly, in fresh interpreters
     of the same tree, with no literal value of any identity; plus the structural fact that the capture's registered
@@ -289,7 +304,12 @@ WELL_FORMED = {('slot', 'v6_tokens', 'an entry removed'), ('slot', 'v6_shape', '
                ('hail', 'v6_rules', 'empty'), ('hail', 'v6_rules', 'an entry removed'),
                ('hail', 'v6_engine_facts', 'empty'), ('hail', 'v6_engine_facts', 'an entry removed'),
                ('hail', 'v6_open', 'empty'), ('hail', 'v6_open', 'an entry removed'),
-               ('declaration', 'v6_blocks', 'empty'), ('declaration', 'v6_blocks', 'an entry removed')}
+               ('declaration', 'v6_blocks', 'empty'), ('declaration', 'v6_blocks', 'an entry removed'),
+               ('disabled', 'v6_tokens', 'an entry removed'), ('disabled', 'v6_divisors', 'empty'),
+               ('disabled', 'v6_divisors', 'an entry removed'), ('disabled', 'v6_rules', 'empty'),
+               ('disabled', 'v6_rules', 'an entry removed'),
+               ('disabled', 'v6_engine_facts', 'empty'), ('disabled', 'v6_engine_facts', 'an entry removed'),
+               ('disabled', 'v6_open', 'empty'), ('disabled', 'v6_open', 'an entry removed')}
 
 
 class _EqualsTupleMeta(type):
@@ -379,10 +399,18 @@ class RefusalAssertions:
         """The call raises, the exception is an ``error`` and its message contains ``message``. Any other outcome,
         including a different exception, is an assertion failure, so a guard that stops refusing is caught by
         assertion and not reported as an error."""
-        with self.assertRaises(Exception) as caught:
+        try:
             call(*args, **kwargs)
-        self.assertIsInstance(caught.exception, error, repr(caught.exception))
-        self.assertIn(message, str(caught.exception))
+        except Exception as error_raised:   # kept with its traceback (assertRaises would clear it)
+            raised = error_raised
+        else:
+            self.fail(f'{getattr(call, "__name__", call)} did not raise')
+        try:
+            self.assertIsInstance(raised, error, repr(raised))
+            self.assertIn(message, str(raised))
+        except AssertionError as failure:
+            # Keep the exception that was raised in the failure's chain, so mutation evidence can see what and where.
+            raise failure from raised
 
 
 class FrozenSourceTests(unittest.TestCase):
@@ -446,7 +474,8 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         keys = [b.v6_key for b in v6.V0_CATALOGUE]
         self.assertEqual(keys, ['rows.universe.v1', 'rows.unknown.v1', 'labels.appended.v1', 'property.v1', 'slot.v1',
                                 'state.hail.v1', 'state.side_timers.v1', 'state.delayed.v1', 'state.restrict.v1',
-                                'state.locked.v1', 'state.stockpile.v1', 'rows.charge.v1', 'bag.overflow.v1'])
+                                'state.locked.v1', 'state.stockpile.v1', 'rows.charge.v1', 'bag.overflow.v1',
+                                'bag.disabled_move.v1'])
         for block in v6.V0_CATALOGUE:
             self.assertEqual(block.v6_status, 'DECLARED_ONLY')
             self.assertEqual(block.v6_initial_weight, 'ZERO')
@@ -693,6 +722,32 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(pickle.loads(pickle.dumps(descriptor())), descriptor())
         self.assertEqual(v6.v6_contract_descriptor(healthy)['declaration_sha256'], healthy.v6_digest)   # control
 
+    def test_the_records_representation_checks_the_record_before_formatting(self):
+        """Worker rule 9b on the representation of the two contract records: each defines its own __repr__ (none is
+        inherited from a generated one) which checks the record first: exact type by type(), never by a receiver's
+        __class__; registered; intact fields. A record that is not intact formats as a fixed placeholder, never its
+        fields and never raising (v5_cuda_training_component.tensor_tree_sha digests repr() of non-tensor values); a
+        valid record formats as the earlier dataclass did."""
+        executed = []
+
+        class Impostor:
+            @property
+            def __class__(self):
+                executed.append(True)
+                return v6.V6BlockDescriptor
+        block, declaration = descriptor(), catalogue()
+        for cls, record in ((v6.V6BlockDescriptor, block), (v6.V6Declaration, declaration)):
+            placeholder = f'<{cls.__name__}, not intact>'
+            for label, receiver in (('None', None), ('a plain tuple', ('state', 1)), ('an impostor', Impostor()),
+                                    ('unregistered', object.__new__(cls)), ('the other record', block
+                                    if cls is v6.V6Declaration else declaration)):
+                with self.subTest(record=cls.__name__, receiver=label):
+                    self.assertEqual(cls.__repr__(receiver), placeholder)
+            self.assertEqual(repr(record), _dataclass_repr(record))
+        self.assertEqual(executed, [])
+        for cls in (v6.V6BlockDescriptor, v6.V6Declaration):
+            self.assertIn('__repr__', vars(cls))
+
     def test_every_public_reader_refuses_every_malformed_record(self):
         """Worker rules 6, 7 and 9. Every public callable of the module is classified in MODULE_CALLABLES (with its
         argument names), and every public method and property of the two record types has a reader below; an
@@ -708,11 +763,29 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         D, L = v6.V6BlockDescriptor, v6.V6Declaration
         raw = lambda cls, values: forge(cls, tuple(values))
 
-        class SubD(D):
-            pass
+        class SubD(D):   # overrides inherited dispatch targets (worker rule 9b): the class's own code must not use them
+            def __eq__(self, other):
+                return True
+
+            def __hash__(self):
+                return 0
+
+            def v6_payload(self):
+                return {}
+
+            v6_key = property(lambda self: 'forged.v1')
 
         class SubL(L):
-            pass
+            def __eq__(self, other):
+                return True
+
+            def __hash__(self):
+                return 0
+
+            def v6_payload(self):
+                return {}
+
+            v6_digest = property(lambda self: '0' * 64)
 
         def outcome(call):
             try:
@@ -813,10 +886,13 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
                 self.assertFalse(hasattr(cls, name), name)   # opaque: no sequence protocol to read through
         # Python's own protocol and equality on a plain tuple or a subclass run no v6 code or compare unequal.
         not_for_plain = {'pickle', 'copy', 'deepcopy'}
-        equality = {'__eq__': False, '__eq__ reflected': False, '__ne__': True}
+        # A foreign or subclass RECEIVER is refused by every method (unbound calls included, worker rule 9b); a
+        # foreign OTHER operand of an intact record is simply unequal.
+        equality = {'__eq__ reflected': False}
 
         cases = []
-        for label, values in (('slot', slot_values), ('hail', hail_values)):
+        disabled_values = fields_of(v6.v0_catalogue_block('bag.disabled_move.v1'))   # the appended BAG block
+        for label, values in (('slot', slot_values), ('hail', hail_values), ('disabled', disabled_values)):
             for fixture_label, case, record, well in generated(label, D, SubD, values):
                 cases.append((f'descriptor {fixture_label} {case}', 'descriptor', descriptor_readers(values[0]), record, well))
                 if type(record) is D:
@@ -869,6 +945,15 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
             self.assertFalse(record == plain)
             self.assertTrue(plain != record)
             self.assertNotIn(plain, {record: 1})
+        # Unbound calls with foreign receivers, both operand orders (worker rule 9b): refused, never answered.
+        for cls, record in ((D, slot), (L, healthy)):
+            for receiver, other in ((None, None), (None, record), (fields_of(record), record), (object(), record)):
+                for method in (cls.__eq__, cls.__ne__, cls.__hash__):
+                    with self.subTest(cls=cls.__name__, method=method.__name__, receiver=type(receiver).__name__):
+                        args = (receiver,) if method is cls.__hash__ else (receiver, other)
+                        self.assertEqual(outcome(lambda: method(*args)), ('refused',))
+            self.assertIs(cls.__eq__(record, None), False)   # an intact receiver, a foreign other: unequal
+            self.assertIs(cls.__ne__(record, None), True)
 
     def test_type_checks_are_by_identity_and_equality_checks_both_operands(self):
         """Worker rule 9, from #2115's review. (1) A list whose type compares equal to tuple, as the open-field list of
@@ -1001,13 +1086,42 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(v6.V6Declaration(()).v6_digest, PINNED['empty'])
         self.assertEqual(catalogue().v6_digest, PINNED['catalogue'])
 
+    def test_the_disabled_move_block_is_appended(self):
+        """The opponent's disabled move is one appended BAG block; appending it moved the catalogue digest and changed
+        no earlier block and no earlier column position. Its fields are spelled out here."""
+        appended = v6.V0_CATALOGUE[len(CATALOGUE_BEFORE_DISABLED_MOVE):]
+        self.assertEqual(tuple(b.v6_key for b in appended), APPENDED_AFTER_DURATION_FILLS)
+        before = v6.V6Declaration(CATALOGUE_BEFORE_DISABLED_MOVE)
+        self.assertEqual(before.v6_digest, PINNED['catalogue_before_disabled_move'])
+        self.assertTrue(catalogue().v6_is_extension_of(before))
+        self.assertEqual(catalogue().v6_digest, self.oracle(v6.V0_CATALOGUE))
+        block = v6.v0_catalogue_block('bag.disabled_move.v1')
+        self.assertEqual(fields_of(block)[:10], ('bag.disabled_move', 1, 'BAG', 'v6_bag', 'EMBEDDING_SUM',
+                                                 (7, 8, 9, 10, 11, 12), (29, 1), ('opponent_disabled_move',), (), 0))
+        self.assertEqual((block.v6_status, block.v6_initial_weight, block.v6_open), ('DECLARED_ONLY', 'ZERO', ()))
+        self.assertEqual(block.v6_dtype, 'int64')
+        rule = ('Record the move named by a successful public Disable start on the opposing Pokemon. Clear it to 0 on '
+                'Disable end, when that Pokemon leaves the field (including forced switching and Baton Pass), or when '
+                'it faints, whether or not a Disable end line is emitted. It is not inherited by a replacement and '
+                'does not revive on re-entry. Never infer an unannounced name.')
+        self.assertEqual(block.v6_rules[0], rule)
+        self.assertEqual(block.v6_engine_facts, (rule,))
+        self.assertEqual(block.v6_rules[1:], ("the value is the move's row id in the move family, so name dropout's "
+                                              'unknown row for that family applies; no new vocabulary rows',
+                                              'padding id 0 adds nothing'))
+        self.assertEqual(catalogue().v6_carrier_layout('v6_bag'),
+                         (('bag.overflow.v1', 0, 6), ('bag.disabled_move.v1', 6, 7)))
+        for carrier in v6.OBSERVATION_CARRIERS:
+            if carrier != 'v6_bag':
+                self.assertEqual(catalogue().v6_carrier_layout(carrier), before.v6_carrier_layout(carrier))
+
     def test_the_duration_fills_are_append_consistent(self):
         """Filling the three duration blocks moved the catalogue digest and nothing else: reopening them recovers the
         earlier digest exactly; no other block's bytes, and no carrier layout, changed."""
-        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        reopened = tuple(before_duration_fills(b) for b in CATALOGUE_BEFORE_DISABLED_MOVE)
         self.assertEqual(v6.V6Declaration(reopened).v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
         self.assertNotEqual(catalogue().v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
-        self.assertEqual([b.v6_key for b in v6.V0_CATALOGUE], list(BLOCK_SHA256_BEFORE_DURATION_FILLS))
+        self.assertEqual([b.v6_key for b in CATALOGUE_BEFORE_DISABLED_MOVE], list(BLOCK_SHA256_BEFORE_DURATION_FILLS))
         sha = lambda block: hashlib.sha256(block._v6_bytes).hexdigest()
         for now, before in zip(v6.V0_CATALOGUE, reopened):
             pinned = BLOCK_SHA256_BEFORE_DURATION_FILLS[now.v6_key]
@@ -1021,7 +1135,8 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
             else:
                 self.assertEqual(sha(now), pinned, now.v6_key)   # unchanged, against independently pinned bytes
         for carrier in v6.OBSERVATION_CARRIERS:
-            self.assertEqual(catalogue().v6_carrier_layout(carrier), v6.V6Declaration(reopened).v6_carrier_layout(carrier))
+            self.assertEqual(v6.V6Declaration(CATALOGUE_BEFORE_DISABLED_MOVE).v6_carrier_layout(carrier),
+                             v6.V6Declaration(reopened).v6_carrier_layout(carrier))
         self.assertEqual({b.v6_key: b.v6_divisors for b in v6.V0_CATALOGUE if b.v6_key in RULES_BEFORE_DURATION_FILLS},
                          {'state.delayed.v1': (3.0, 3.0), 'state.restrict.v1': (2.0, 6.0, 1.0),
                           'state.locked.v1': (5.0, 5.0)})
@@ -1178,7 +1293,7 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
 
     def test_an_open_block_cannot_carry_data(self):
         # The catalogue's open observation block, and the three duration blocks reopened (as before their fill).
-        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        reopened = tuple(before_duration_fills(b) for b in CATALOGUE_BEFORE_DISABLED_MOVE)
         declaration = v6.V6Declaration(reopened)
         for key in ('state.delayed.v1', 'state.locked.v1', 'state.restrict.v1', 'slot.v1'):
             block = next(b for b in reopened if b.v6_key == key)
@@ -1458,7 +1573,7 @@ def mutation_sites():
     return sites
 
 
-_MUTATION_BOOTSTRAP = r'''
+_MUTATION_TEXT = r'''
 import builtins, dataclasses, importlib.abc, importlib.machinery, json, re, sys, unittest
 spec = json.loads(sys.argv[1])
 V6_TYPES = ('V6Observation', 'V6Declaration', 'V6BlockDescriptor')
@@ -1496,11 +1611,12 @@ class Loader(importlib.machinery.SourceFileLoader):
         source = self.get_data(self.path).decode()
         lines = source.split('\n')
         for number, guard in plan.get(self.rel, {}).items():
-            new = rewrite(lines[number - 1], guard)
-            if new == lines[number - 1]:
+            old = lines[number - 1]
+            new = rewrite(old, guard)
+            if new == old:
                 raise SystemExit('mutation did not change line %s:%s' % (self.rel, number))
             lines[number - 1] = new
-            applied.append([self.rel, number])
+            applied.append(dict(kind='line', path=self.rel, line=number, old=old, new=new))
         return compile('\n'.join(lines), self.path, 'exec', dont_inherit=True)
     def exec_module(self, module):
         super().exec_module(module)
@@ -1547,30 +1663,269 @@ def wrap(module, qualname):
         finally:
             state['on'] = False
     setattr(owner, name, mutated)
-    applied.append([spec['path'], qualname])
-suite = unittest.TestSuite()
-for test in spec['tests']:
-    suite.addTest(unittest.defaultTestLoader.loadTestsFromName(test))
-outcomes, broken = {}, []
-class Result(unittest.TestResult):
-    def addSuccess(self, t): outcomes.setdefault(t.id(), 'PASS')
-    def addFailure(self, t, e): outcomes[t.id()] = 'FAIL'
-    def addError(self, t, e):
-        if type(t).__name__ in ('_FailedTest', '_ErrorHolder'): broken.append(t.id())
-        elif outcomes.get(t.id()) != 'FAIL': outcomes[t.id()] = 'ERROR'
-    def addSkip(self, t, r): outcomes[t.id()] = 'SKIP'
-    def addSubTest(self, test, sub, err):
-        if err is not None:
-            if issubclass(err[0], test.failureException): outcomes[test.id()] = 'FAIL'
-            elif outcomes.get(test.id()) != 'FAIL': outcomes[test.id()] = 'ERROR'
-result = Result()
-suite.run(result)
-print('V6MUTATION ' + json.dumps(dict(outcomes=outcomes, broken=broken, applied=applied, run=result.testsRun)))
+    applied.append(dict(kind='wrap', path=spec['path'], qualname=qualname))
+report = record_run(spec['tests'])
+report['applied'] = applied
+with open(spec['out'], 'w') as handle:
+    json.dump(report, handle)
 '''
+_MUTATION_BOOTSTRAP = evidence.BOOTSTRAP_PREFIX + evidence.RECORDER + _MUTATION_TEXT   # record_run: every outcome
+# The wrapper's call of the original consumer only hands control to unmodified code; every other position in the
+# bootstrap is the mutant's own text.
+_PASSTHROUGH = evidence.call_positions(_MUTATION_BOOTSTRAP, 'mutated', 'original')
+_TEST_FILES = sorted(str(path) for path in (REPO / 'tests').rglob('*.py'))
+# The designated assertion helpers: an assertion failure counts as a test's own evidence only when raised by the test's
+# own assertions or by one of these, with no production frame between (tests/_mutation_evidence.py, Mutant.by_test).
+ASSERTION_HELPERS = ('RefusalAssertions.assertRefuses',)
+_THIS_TEXT = Path(__file__).read_text()
+
+
+# Approvals: a reviewer's classification of one record's exceptions not raised by the tests' assertions, bound to its
+# exact commitment (tests/_mutation_evidence.py): the site's guard or consumer and its rewrite, the test's source, the
+# subtest, and each exception's qualified class, message and origin expression. Only a matching approval lets such a
+# record count as detection; any change to what it covers makes the record SUSPECT again. The other fields restate the
+# commitment in words and must match the record.
+GUARD_APPROVALS = evidence.Approvals((
+    evidence.Approval(
+        commitment='b74c6449602fd065d5f3701beb549aee3495c5a315065b2d4a21d2af8e0f526c',
+        site='src/pokezero/v2_trainer.py:row_store',
+        guard='if type(model_config) is not V5ModelConfig or type(loss_config) is not V5LossConfig or model_config.arm != loss_config.arm:',
+        test='tests.test_v6_contract.TorchConsumerRefusalTests.test_row_store',
+        subtest=None,
+        summary='builtins.AttributeError from `model_config.arm` in src/pokezero/v2_trainer.py:row_store',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='15dc82fb49eff3344ebb754c3840ac6b7c85a72169eefb977f3261fdd7b4e159',
+        site='src/pokezero/v5_contract.py:privileged_view',
+        guard="if (type(public) is not V5Observation or public.view != 'PUBLIC'",
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_privileged_view',
+        subtest=None,
+        summary='builtins.AttributeError from `public.view` in src/pokezero/v5_contract.py:privileged_view',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the view of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='4bf755f52afe8b92496f7e4a8a5d33dbea6973b71296d08d81fb45546629e69d',
+        site='src/pokezero/v5_contract.py:batch_columns',
+        guard='if (any(type(o) is not V5Observation or type(t) is not V5Labels for o, t in zip(observations, labels))',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_batch_columns',
+        subtest=None,
+        summary='builtins.AttributeError from `o.label_vocabulary` in src/pokezero/v5_contract.py:batch_columns',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the label vocabulary of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='1fb07988494834b875ebd3551a5795573492b42c474ac54cf4d46ee39664bbac',
+        site='src/pokezero/v5_data.py:DecisionRow.__post_init__',
+        guard='or type(self.step) is not TrajectoryStep or type(self.observation) is not c.V5Observation',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_decision_row',
+        subtest=None,
+        summary='builtins.AttributeError from `self.observation.view` in src/pokezero/v5_data.py:DecisionRow.__post_init__',
+        reason="the type guard on the row's public observation must refuse a v6 observation with its own refusal before the code after it reads that observation's view; with the guard accepting, that read (self.observation.view) raises AttributeError",
+    ),
+    evidence.Approval(
+        commitment='f602f2dd4cdf963478ea5d7a296b4c94095fa4abe4ff5cfbb95559c03cbc1a55',
+        site='src/pokezero/v5_data.py:DecisionRow.__post_init__',
+        guard='if self.privileged is not None and (type(self.privileged) is not c.V5Observation',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_decision_row',
+        subtest=None,
+        summary='builtins.AttributeError from `self.privileged.view` in src/pokezero/v5_data.py:DecisionRow.__post_init__',
+        reason="the type guard on the row's privileged observation must refuse a v6 observation with its own refusal before the code after it reads that observation's view; with the guard accepting, that read (self.privileged.view) raises AttributeError",
+    ),
+    evidence.Approval(
+        commitment='41f7e612b9ba0630fd2d218141edc9e374ea685eee096f308a01748399f3bb79',
+        site='src/pokezero/v5_evaluation_capture.py:observation_to_dict',
+        guard="if type(observation) is not c.V5Observation or observation.view != 'PUBLIC':",
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_capture_observation_writer',
+        subtest=None,
+        summary='builtins.AttributeError from `observation.view` in src/pokezero/v5_evaluation_capture.py:observation_to_dict',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the view of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='f07f097610446418e76a08e9f7731da2b105fb4eb3020360702b7171d8383e7f',
+        site='src/pokezero/v5_label_extension.py:appended_head_shapes',
+        guard='if type(labels) is not AppendedMoveLabels or type(plain_config) is not V5ModelConfig:',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_appended_head_shapes',
+        subtest=None,
+        summary='builtins.AttributeError from `plain_config.label_vocabulary` in src/pokezero/v5_label_extension.py:appended_head_shapes',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the label vocabulary of the v6 declaration given as the plain configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='347fab7753ff03b822fb37710cabb26adb0c6a761fbd2b5b06192e9afdd45bae',
+        site='src/pokezero/v5_loss.py:v5_loss',
+        guard='if type(output) is not V5Output or type(model_config) is not V5ModelConfig or type(config) is not V5LossConfig:',
+        test='tests.test_v6_contract.TorchConsumerRefusalTests.test_v5_loss',
+        subtest=None,
+        summary='builtins.AttributeError from `config.category_vocabulary_sha256` in src/pokezero/v5_model.py:require_v5_bindings',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the category vocabulary binding (in v5_model.require_v5_bindings) of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='629510d0a056ced14907adf91d9a9e6eaaf2cc0bc8a16a67b8a74575438e6c2c',
+        site='src/pokezero/v5_model.py:build_v5_model',
+        guard='if enable_v5 is not True or type(config) is not V5ModelConfig:',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_model_builder',
+        subtest=None,
+        summary='builtins.AttributeError from `config.category_vocab_size` in src/pokezero/v5_model.py:_make_v5_model_type.<locals>.Model.__init__',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='66a1f8849739af11ad8f0a60d667fe2bed3ac03ed038ec16d6ca13acf049d5d4',
+        site='src/pokezero/v5_run.py:Plan.__post_init__',
+        guard='if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_run_plan',
+        subtest=None,
+        summary='builtins.AttributeError from `self.model.arm` in src/pokezero/v5_run.py:Plan.__post_init__',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='6b57a0888ed32d2f513f2a5162491b1e5d7b56953ca6658f004abf7eb9ad14de',
+        site='src/pokezero/v5_training.py:create',
+        guard='if (type(model_config) is not V5ModelConfig or type(loss_config) is not V5LossConfig',
+        test='tests.test_v6_contract.TorchConsumerRefusalTests.test_trainer_creation',
+        subtest="test_trainer_creation (tests.test_v6_contract.TorchConsumerRefusalTests.test_trainer_creation) (create='pokezero.v5_training')",
+        summary='builtins.AttributeError from `model_config.arm` in src/pokezero/v5_training.py:create',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='8d2db4c07b4b90c830e8f91f323fc3c7fa256ca33b636d01004eb4fb282eec67',
+        site='src/pokezero/v5_training.py:create',
+        guard='if (type(model_config) is not V5ModelConfig or type(loss_config) is not V5LossConfig',
+        test='tests.test_v6_contract.TorchConsumerRefusalTests.test_trainer_creation',
+        subtest="test_trainer_creation (tests.test_v6_contract.TorchConsumerRefusalTests.test_trainer_creation) (create='pokezero.v2_trainer')",
+        summary='builtins.AttributeError from `model_config.arm` in src/pokezero/v5_training.py:create',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='c6e51f4a2662511c8735c62edf77403641b3f28c48c7bda24fec9c1c44c5e469',
+        site='gpu_engine/device_selfplay_profile.py:profile_fixed',
+        guard='if type(config) is not V5ModelConfig:',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_fixed_input_profiler',
+        subtest=None,
+        summary='tests.test_v6_contract.JaxConsumerRefusalTests.test_fixed_input_profiler.<locals>.Reached from `v5_model.validate_weights(params, config)` in gpu_engine/device_selfplay_profile.py:profile_fixed',
+        reason="the test's sentinel stands immediately after the configuration check (the control reaches it with a plain configuration); with the guard accepting the v6 declaration, execution reaches the sentinel, so the guard did not refuse first",
+    ),
+    evidence.Approval(
+        commitment='5f819390047d38d9a348faa13e662da80cc7d5ac5a5727c71cbbed592cbb3bf4',
+        site='gpu_engine/v2_collector.py:RefillCollector.__init__',
+        guard='if type(model_config) is not V5ModelConfig or type(bindings) is not rollout.Bindings:',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_refill_collector',
+        subtest=None,
+        summary='builtins.AttributeError from `model_config.arm` in gpu_engine/v2_collector.py:RefillCollector.__init__',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='2f450cffef011cbde5b7dc767f62da6cdcc3cfa29044ce07c5ce88dd6bf3d985',
+        site='gpu_engine/v5_depth1_provider.py:DecisionContext.__post_init__',
+        guard='if (type(self.address) is not c.DecisionAddress or type(self.public_observation) is not c.V5Observation',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_depth1_decision_context',
+        subtest=None,
+        summary='builtins.AttributeError from `self.public_observation.address` in gpu_engine/v5_depth1_provider.py:DecisionContext.__post_init__',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='f067de3af4915b6a2d70c92fe82eb93d780edc96e8aeb357080881a0bc9db2b6',
+        site='gpu_engine/v5_device_rollout.py:make_collector',
+        guard="if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')",
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector',
+        subtest=None,
+        summary='builtins.AttributeError from `model_config.arm` in gpu_engine/v5_device_rollout.py:make_collector',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='81f0fa4cc734e27d5ce0ea8317b734b48d194db1caec841383bb9b1b9fe0e2b2',
+        site='gpu_engine/v5_model.py:shapes',
+        guard='if type(config) is not V5ModelConfig:',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_actor_shapes',
+        subtest=None,
+        summary='builtins.AttributeError from `c.width` in gpu_engine/v5_model.py:shapes',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the width of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='5f6f4265791ee51ee141cd38089e26515f66db2b1decdecda3cd0707fc977536',
+        site='gpu_engine/v5_model.py:forward',
+        guard="if compute_dtype not in ('float32', 'bfloat16') or type(config) is not V5ModelConfig:",
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_actor_forward',
+        subtest=None,
+        summary="builtins.ValueError from `raise ValueError('explicit v5 model configuration required')` in gpu_engine/v5_model.py:shapes",
+        reason="forward must refuse a v6 configuration at its own guard, with its own message, before computing shapes; with that guard accepting, the refusal comes later, from shapes' own check (ValueError, another message)",
+    ),
+    evidence.Approval(
+        commitment='82fd3674dd07a8f6187018ea3989e3ab21d7bddda3a42aa39cb5b3e1369aaa0d',
+        site='gpu_engine/v5_observation.py:compile_adapter',
+        guard='if type(model_config) is not V5ModelConfig:',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_adapter',
+        subtest=None,
+        summary='builtins.AttributeError from `catalog.vocabulary` in gpu_engine/v5_observation.py:compile_adapter',
+        reason="the guard must refuse the v6 declaration before the catalog is read; the test's stand-in catalog has no vocabulary, exactly as in its control, so reaching that read (AttributeError) shows the guard admitted the declaration",
+    ),
+    evidence.Approval(
+        commitment='fd2ded58d8e5174fd5a21284d20bb4cd7d43d268844d16228ec8fdf88af47968',
+        site='src/pokezero/v5_contract.py:append_belief_tokens',
+        guard='if type(v4) is not PokeZeroObservationV0 or v4.schema_version != OBSERVATION_SCHEMA_VERSION_V4:',
+        test='tests.test_v6_contract.ConsumerRefusalTests.test_v5_encoder',
+        subtest=None,
+        summary='builtins.AttributeError from `v4.schema_version` in src/pokezero/v5_contract.py:append_belief_tokens',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the schema version of the v6 observation given as the v4 observation; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='e3a7a3615e6a18808034d3ce77c69363a4e1f6737ecd79917dba722c3581a632',
+        site='gpu_engine/v5_model.py:load',
+        guard='',
+        test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
+        subtest=None,
+        summary="builtins.ValueError from `raise ValueError('exact original v5 model metadata required')` in gpu_engine/v5_model.py:_config",
+        reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
+    ),
+    evidence.Approval(
+        commitment='a57cc384510da3ada8f8d481e1b2454c847c7e05f80bd101d874ed62004fbdbe',
+        site='gpu_engine/v5_live_protocol.py:load_factory',
+        guard='',
+        test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
+        subtest=None,
+        summary="builtins.ValueError from `raise ValueError('exact original v5 model metadata required')` in gpu_engine/v5_model.py:_config",
+        reason="the live actor's loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison in v5_model refuses instead (ValueError, another message)",
+    ),
+    evidence.Approval(
+        commitment='9ba46acc81113b5dacd028654bb14426ff8df4783c3b8f0c08ba6746b5c8f606',
+        site='gpu_engine/v5_observation.py:_append_device',
+        guard='if type(encoded) is not v4_encoder.Encoded or type(public_state) is not v4_encoder.State or type(adapter) is not Adapter:',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_append',
+        subtest=None,
+        summary="builtins.ValueError from `raise ValueError('live original retained encoder catalog required')` in gpu_engine/v5_observation.py:_append_device",
+        reason="the type guard must refuse a v6 observation before the retained-catalog check; with it accepting, that later check refuses (ValueError, the control's message), so the guard admitted the v6 value",
+    ),
+    evidence.Approval(
+        commitment='5970defd5b2865e2b9c76f92f62bfb52cec2e0301d176f031bcd0b63ea24f103',
+        site='gpu_engine/v5_observation.py:actor_inputs',
+        guard='if type(observation) is not Observation or type(adapter) is not Adapter:',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_device_actor_inputs',
+        subtest=None,
+        summary='builtins.AttributeError from `observation.categorical_ids` in gpu_engine/v5_observation.py:actor_inputs',
+        reason='the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ),
+    evidence.Approval(
+        commitment='e641979130bba2dc3f11f88a7ffe0bae4c0d67ce8f50dbabd13a1fc378ce5dde',
+        site='gpu_engine/v2_engine_evaluation_device.py:make_batch',
+        guard='',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory',
+        subtest=None,
+        summary="builtins.KeyError from `inputs['categorical_ids']` in gpu_engine/v5_model.py:forward",
+        reason="the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
+    ),
+    evidence.Approval(
+        commitment='c2940c22c1327e9d86ea85fc263e9663fb408aff71ddaba0286de6e7275aa689',
+        site='gpu_engine/v2_search_head_to_head.py:make_step',
+        guard='',
+        test='tests.test_v6_contract.JaxConsumerRefusalTests.test_search_step_factory',
+        subtest=None,
+        summary="builtins.KeyError from `inputs['categorical_ids']` in gpu_engine/v5_model.py:forward",
+        reason="the step's default forward must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's stub inputs (KeyError), the point the plain control reaches",
+    ),
+))
 
 
 def run_site_mutation(site):
-    """Run the site's direct tests with its "accept v6 here" mutation applied at import; classify the outcome."""
+    """Run the site's direct tests with its "accept v6 here" mutation applied at import; classify every failing test and
+    subtest by cause and location (tests/_mutation_evidence.py)."""
     by_class = {name: cls for cls in _TEST_CLASSES for name in dir(cls) if name.startswith('test_')}
     tests = [f'tests.test_v6_contract.{by_class[t].__name__}.{t}' for t in site['tests'] if t in by_class]
     if site['mode'] == 'entry':
@@ -1582,25 +1937,42 @@ def run_site_mutation(site):
     else:
         guard = OTHER_CONSUMERS.get((site['path'], site['qualname']), {}).get('guard')
         rewrite = {site['path']: {str(site['line']): guard}}
-    spec = dict(mode=site['mode'], path=site['path'], qualname=site['qualname'], rewrite=rewrite, tests=tests,
-                repo=str(REPO))
-    process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
-                             capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
-                             timeout=1200)
-    lines = [l for l in process.stdout.splitlines() if l.startswith('V6MUTATION ')]
-    if not lines:
-        return dict(site, cls='BROKEN', note=(process.stdout + process.stderr)[-1500:])
-    report = json.loads(lines[-1][len('V6MUTATION '):])
-    values = list(report['outcomes'].values())
-    if report['broken'] or not report['applied'] or report['run'] == 0 or not tests or 'SKIP' in values:
-        cls = 'BROKEN'
-    elif 'FAIL' in values:
-        cls = 'DETECTED'
-    elif 'ERROR' in values:
-        cls = 'ERRORED'
-    else:
-        cls = 'SURVIVED'
-    return dict(site, cls=cls, outcomes=report['outcomes'], applied=report['applied'], broken=report['broken'])
+    with tempfile.TemporaryDirectory() as scratch:
+        out = str(Path(scratch) / 'report.json')
+        spec = dict(mode=site['mode'], path=site['path'], qualname=site['qualname'], rewrite=rewrite, tests=tests,
+                    repo=str(REPO), out=out)
+        bootstrap = evidence.write_bootstrap(scratch, _MUTATION_BOOTSTRAP)
+        process = subprocess.run([sys.executable, bootstrap, json.dumps(spec)], cwd=REPO,
+                                 capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
+                                 timeout=1200)
+        if not Path(out).exists():
+            return dict(site, cls='BROKEN', findings=[dict(reason='no report')], output=process.stdout + process.stderr)
+        report = json.loads(Path(out).read_text())
+    if not tests:
+        return dict(site, cls='BROKEN', findings=[dict(reason='no direct tests')], report=report)
+    lines = [entry for entry in report['applied'] if entry['kind'] == 'line']
+    sources, written = {}, {}
+    for entry in lines:
+        path = str(REPO / entry['path'])
+        text = sources.setdefault(path, (REPO / entry['path']).read_text()).split('\n')
+        text[entry['line'] - 1] = entry['new']
+        sources[path] = '\n'.join(text)
+        written.setdefault(path, []).append((entry['line'], *evidence.line_span(entry['old'], entry['new'])))
+    sources[bootstrap] = _MUTATION_BOOTSTRAP
+    mutant = evidence.Mutant(root=REPO, test_files=_TEST_FILES, helpers=ASSERTION_HELPERS, sources=sources,
+                             written=written, whole=[bootstrap],
+                             passthrough=[(bootstrap, *position) for position in _PASSTHROUGH])
+    consumer = evidence.function_source((REPO / site['path']).read_text(), site['qualname'])
+    own = [entry['old'].strip() for entry in lines if (entry['path'], entry['line']) == (site['path'], site['line'])]
+    material = dict(harness='guard', path=site['path'], qualname=site['qualname'], mode=site['mode'],
+                    rewrites=sorted([e['path'], e['old'], e['new']] for e in lines),
+                    wraps=sorted([e['path'], e['qualname']] for e in report['applied'] if e['kind'] == 'wrap'),
+                    consumer=None if consumer is None else evidence.sha256_text(consumer),
+                    mutation=evidence.sha256_text(_MUTATION_TEXT))
+    named = evidence.Site(site['id'], f"{site['path']}:{site['qualname']}", own[0] if own else '', material)
+    cls, findings = evidence.classify(report, mutant, GUARD_APPROVALS, named, lambda test: evidence.function_source(
+        _THIS_TEXT, '.'.join(test.split('.')[-2:])))
+    return dict(site, cls=cls, findings=findings, report=report)
 
 
 class ConsumerCompletenessTests(unittest.TestCase):
@@ -1626,17 +1998,21 @@ class GuardMutationTests(unittest.TestCase):
     """Each site's generated "accept v6 here" mutation must make its direct tests fail by assertion."""
 
     def test_every_site_mutation_is_detected(self):
+        """Every site DETECTED; every approval used, and no approval matched by records of two sites or tests."""
         sites = mutation_sites()
+        GUARD_APPROVALS.reset()
         workers = max(1, min(2, (os.cpu_count() or 1)))
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             results = list(pool.map(run_site_mutation, sites))
         report = os.environ.get('POKEZERO_V6_MUTATION_REPORT')
         if report:
             Path(report).write_text(json.dumps(results, indent=1, default=str))
-        undetected = [(r['id'], r['cls'], r.get('outcomes'), r.get('note', '')[-300:]) for r in results
-                      if r['cls'] != 'DETECTED']
+        undetected = [(r['id'], r['cls'], [f for f in r.get('findings', ()) if f.get('verdict') != 'DETECTED'])
+                      for r in results if r['cls'] != 'DETECTED']
         self.assertGreaterEqual(len(results), 45)
         self.assertEqual(undetected, [])
+        self.assertEqual(GUARD_APPROVALS.unused(), [])
+        self.assertEqual(GUARD_APPROVALS.collisions(), {})
 
 
 class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
