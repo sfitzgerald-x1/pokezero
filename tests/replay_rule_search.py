@@ -311,7 +311,8 @@ def guard(text):
                 out.append((node.lineno, 'branches on a revision'))
         elif isinstance(node, ast.Match) and _reads_revision(node.subject):
             out.append((node.lineno, 'matches on a revision'))
-        elif isinstance(node, ast.Compare):
+        elif isinstance(node, ast.Compare) and all(isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)) for op in node.ops):
+            # Equality only: a membership test reads a key or a member, not a rule value.
             operands = [node.left] + list(node.comparators)
             consts = [o for o in operands if isinstance(o, ast.Constant) and isinstance(o.value, str) and o.value in choices]
             if consts:

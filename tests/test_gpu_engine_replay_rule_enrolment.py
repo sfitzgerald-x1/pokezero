@@ -191,6 +191,8 @@ class EnrolmentTests(unittest.TestCase):
             row = hand.get(pair)
             if row is not None and row[0] == PENDING:
                 continue                        # the pending part removes it; its witness names the case
+            if row is not None and row[0] == AUDIT and pair[1].startswith('tests/'):
+                continue                        # a test oracle that states each revision's expectation by name
             findings[pair] = v
         self.assertEqual(findings, {})
 
@@ -217,6 +219,9 @@ class GuardTests(unittest.TestCase):
 
     def test_a_revision_ternary_is_found(self):
         self.assertTrue(rs.guard('y = 1 if contract.showdown_revision == CHAMPION_REVISION else 0\n'))
+
+    def test_a_membership_test_on_a_data_key_is_not_a_rule_comparison(self):
+        self.assertEqual(rs.guard("def f(data):\n    return 'queued_run_switch' in data\n"), [])
 
     def test_a_bare_rule_value_comparison_is_found(self):
         self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))
