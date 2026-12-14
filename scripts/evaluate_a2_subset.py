@@ -190,7 +190,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '070a9b27fb1ff8d7d5ec01871290e05d0f3cb940e85a52cf5b11283377fe611a',
                           '04f04bc763d3b33a4a529a6fc4f1e9e058f5806d2cb86391e62f48cfc550024b',
                           '1a3197e83fad93f26638f13cb20169e4d37626e15ae266809b4c20d99b9c4cb8',
-                          '128860cc730fb535785a91794e1e52c033c651e31102ecd8813579fab322d411')
+                          '128860cc730fb535785a91794e1e52c033c651e31102ecd8813579fab322d411',
+                          '2fc7ed4787afab93c6ccdba1148d5070753eccf5b601407535fb16d03329caea')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -204,7 +205,8 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z',
                           'A2 registration note (2026-12-14 19:14Z', 'A2 registration note (2026-12-14 19:30Z',
                           'A2 registration note (2026-12-14 19:41Z', 'Runtime registration (2026-12-14 19:48Z',
-                          'A2 registration note (2026-12-14 20:33Z', 'A2 registration note (2026-12-14 20:36Z')
+                          'A2 registration note (2026-12-14 20:33Z', 'A2 registration note (2026-12-14 20:36Z',
+                          'Registered acceptance roster (2026-12-14 20:37Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -1633,21 +1635,42 @@ def check_hazard_activation(runs, v):
 
 # The witnessed verdict binds to an EXTERNALLY registered roster (first_game 0, 40,000 games, the exact band and unique
 # addresses), --witnessed-roster, bound by its sha256; a qualifying run without it refuses.
-REGISTERED_WITNESSED_ROSTER_SHA256 = None
+REGISTERED_WITNESSED_ROSTER_SHA256 = '484d29c69a35a8b9e1d8d360d49a532171f82dffd803ed3bda0c907541facf14'   # plan 2fc7ed47 (20:37Z)
+WITNESSED_ROSTER_SCHEMA = 'pokezero.acceptance_registered_roster.v1'
 
 
-def check_witnessed_roster(runs, path, v, inputs):
+def canonical_bytes(obj):
+    """The roster's canonical JSON (sorted keys, compact, ASCII)."""
+    return json.dumps(obj, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()
+
+
+def check_witnessed_roster(runs, path, v, inputs, bridge=None):
     qualifying = [r.name for r in runs if r.meta.get('qualifying') is True]
     if path is None:
         if qualifying:raise Refuse(f'the qualifying runs {qualifying[:3]} need the externally registered --witnessed-roster')
         return
     got = hashlib.sha256(Path(path).read_bytes()).hexdigest();inputs['witnessed_roster_sha256'] = got
-    doc = read_json(path)
+    doc = read_json(path, WITNESSED_ROSTER_SCHEMA)
     addresses = doc.get('addresses')
     if doc.get('first_game') != 0 or doc.get('games') != 40000 or (isinstance(addresses, list) and len(set(addresses)) != len(addresses)):
         raise Refuse('--witnessed-roster: first_game 0, games 40000 and unique addresses required')
     if REGISTERED_WITNESSED_ROSTER_SHA256 is None:v.fail('-', 'frozen_inputs', 'the witnessed roster sha256 is not registered yet')
     elif got != REGISTERED_WITNESSED_ROSTER_SHA256:raise Refuse('--witnessed-roster is not the registered roster')
+    # A qualifying evaluation replays EXACTLY the roster's bridge subset: the bound bridge rows' recorded addresses
+    # (each row's address {team_ids, constructor_seeds, simulator_seed, action_rng, engine_key}) must be every pair of
+    # the subset and no other, and hash (canonical [{pair, **address}] in pair order) to the roster's bridge sha.
+    qualifying = [r.name for r in runs if r.meta.get('qualifying') is True]
+    if qualifying and bridge is not None:
+        sub = doc.get('bridge') or {}
+        want = {p for p in range(doc['games']) if p % 10 == 3}
+        if set(bridge) != want or sub.get('pairs') != len(want):
+            raise Refuse(f'REFUSE_ROSTER_ADDRESSES: the bridge rows hold {len(bridge)} pairs, not exactly the roster subset ({len(want)})')
+        if any(not isinstance(bridge[p].get('address'), dict) for p in bridge):
+            raise Refuse('REFUSE_ROSTER_ADDRESSES: a bridge row records no address')
+        recorded = hashlib.sha256(canonical_bytes([dict(pair=p, **bridge[p]['address']) for p in sorted(bridge)])).hexdigest()
+        if recorded != sub.get('addresses_sha256'):
+            raise Refuse(f'REFUSE_ROSTER_ADDRESSES: the bridge addresses hash to {recorded[:8]}, not the roster subset {str(sub.get("addresses_sha256"))[:8]}')
+        v.count('roster.bridge_pairs', len(bridge))
 
 
 def check_execution(runs, v):
@@ -1951,7 +1974,7 @@ def evaluate(args):
         if not args.legal_scenarios:raise Refuse('--guard needs --legal-scenarios (the R1-reduced coverage, plan 3f1a12be)')
         check_guard_coverage(runs, read_json(args.guard), read_json(args.guard_branches), args.guard_scenarios, v,
                              legal_root=args.legal_scenarios, legality=legality)
-    check_witnessed_roster(runs, args.witnessed_roster, v, inputs)
+    check_witnessed_roster(runs, args.witnessed_roster, v, inputs, bridge)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
         if not isinstance(roster.get('runs'), list):raise Refuse('--roster: a runs list required')

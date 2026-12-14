@@ -81,7 +81,11 @@ REGISTRATION = {'schema': 'pokezero.a2.consumed_registration.v1', 'lineage': 'ra
                 'actor': {'archives': [], 'forced': True}}
 
 
-WITNESSED = {'first_game': 0, 'games': 40000, 'addresses': [1, 2, 3]}
+SUBSET = [p for p in range(40000) if p % 10 == 3]
+ADDRESS = lambda p: dict(team_ids=[2 * p, 2 * p + 1], simulator_seed=670000000 + p)
+WITNESSED = {'schema': 'pokezero.acceptance_registered_roster.v1', 'first_game': 0, 'games': 40000,
+             'bridge': {'rule': 'p % 10 == 3', 'pairs': len(SUBSET), 'addresses_sha256': hashlib.sha256(json.dumps(
+                 [dict(pair=p, **ADDRESS(p)) for p in SUBSET], sort_keys=True, separators=(',', ':')).encode()).hexdigest()}}
 
 
 def consumed(**kw):
@@ -116,6 +120,8 @@ class Fixture:
         self.bridge = [dict(pair=p, comparison_digest=f'd{p}', request_steps=2, status='MATCHED_TERMINAL',
                             mismatch_step=None) for p in SLICE]
         self.bridge[0].update(status='STATE_MISMATCH', mismatch_step=0)     # first post-divergence boundary: 1
+        self.bridge_rest = [dict(pair=p, comparison_digest=f'd{p}', request_steps=2, status='MATCHED_TERMINAL', mismatch_step=None)
+                            for p in SUBSET if p not in set(SLICE)]   # the rest of the registered subset (bound rows only)
         self.runs = {}
         self.runs['clean'] = self.clean('clean', 'clean')
         self.runs['companion'] = self.clean('companion', 'companion')
@@ -239,7 +245,8 @@ class Fixture:
             for f in ('rows', 'pairs', 'anchors', 'facts', 'boundaries'):
                 (d / f'{f}.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in r[f]))
             dirs.append(str(d))
-        (self.root / 'bridge.jsonl').write_text(''.join(json.dumps(b) + '\n' for b in self.bridge))
+        rows = sorted(self.bridge + self.bridge_rest, key=lambda b: b['pair'])
+        (self.root / 'bridge.jsonl').write_text(''.join(json.dumps(dict(b, address=ADDRESS(b['pair']))) + '\n' for b in rows))
         e = self.root / 'gpu_engine' / 'a2_expect';(e / 'a2_witnesses').mkdir(parents=True, exist_ok=True)
         (e / 'a2_witnesses' / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
         (self.root / 'app.py').write_text(APPLICABILITY)
@@ -1279,6 +1286,13 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_fails('hazard_activation', lambda fx: fx.runs['clean']['meta'].update(hazard_activation={'D': {}}))
         def short(fx):fx.runs['clean']['meta']['hazard_activation'] = {x: dict(compared=1, nonzero_117=0, nonzero_118=0) for x in 'DWP'}
         self.assert_fails('hazard_activation', short)
+
+    def test_qualifying_bridge_replays_exactly_the_roster_subset(self):
+        def q(fx):fx.runs['clean']['meta']['qualifying'] = True
+        rc, v, err = self.run_eval(q);self.assertNotIn('REFUSE_ROSTER_ADDRESSES', err)
+        self.assertEqual(v['counts'].get('roster.bridge_pairs'), 4000)
+        self.assert_refuses(lambda fx: (q(fx), fx.bridge_rest.pop()), 'REFUSE_ROSTER_ADDRESSES')       # a pair missing
+        self.assert_refuses(lambda fx: (q(fx), fx.bridge_rest.append(dict(fx.bridge_rest[0], pair=40001))), 'REFUSE_ROSTER_ADDRESSES')
 
     def test_witnessed_roster_required_for_qualifying(self):
         with tempfile.TemporaryDirectory() as d:
