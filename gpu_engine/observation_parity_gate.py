@@ -286,7 +286,7 @@ class CollectorLane:
         roster = self.v2.roster_from_blocks([(carry, bank, int(sampling_seed))])
         if self.collector is None:
             self.collector = self.v2.RefillCollector(rd.engine, rd.tables, rd.model_config, rd.labels, roster, lanes=1,
-                max_requests=self.max_requests, chunk_steps=1, shrink_factor=2, min_lanes=1, rows_per_game=1024,
+                max_requests=self.max_requests, chunk_steps=1, shrink_factor=2, min_lanes=1, rows_per_game=2 * self.max_requests + 8,
                 emit_frames=True, donate=False)
             # One level; its sharing decision is static. The forced actor has no calculator layer.
             self.collector.calc_shared = tuple(True for _ in self.collector.levels)
@@ -597,6 +597,17 @@ class PairObserver:
 
     def on_step_error(self, game, index, pre_snapshot, native, events, failure, original, vocab):
         self.gate.on_step_error(game, index, pre_snapshot, native, events, failure, original, vocab)
+        self.pending = None
+        self._decide(index, pre_snapshot)        # the boundary still has its rows; it is never compared
+
+    def fill_missing(self, request_steps):
+        """Rows for request steps the driver stopped at before advancing (e.g. a legal-set mismatch), from the
+        last boundary's requests: complete accounting; such steps are never eligible."""
+        while self.boundaries < int(request_steps or 0):
+            self.pending = None
+            snap = self.last_snapshot
+            self.decide(self.boundaries, {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}),
+                        None if snap is None else snap.bridge_snapshot.get('battle'))
 
     def on_compared(self, game, index, state, maps, events, checked):
         self.gate.on_compared(game, index, state, maps, events, checked)
@@ -938,6 +949,7 @@ class BridgeWorker:
             self.showdown, self.node, GATE_SETTINGS['format_id'], obs.advance, game=pair, seed_offset=pair,
             turn_cap=GATE_SETTINGS['turn_cap'], request_cap=GATE_SETTINGS['request_cap'],
             full_state=GATE_SETTINGS['full_state'], compact=True, step_observer=obs, warm=self.warm)
+        obs.fill_missing(row.get('request_steps'))
         record = dict(game_id=pair, status=row['status'], ordinary_turns=row.get('gpu_ordinary_turns'),
                       request_steps=row.get('request_steps'), first_divergence=row.get('first_divergence'),
                       **obs.game_record(row))
@@ -1107,6 +1119,40 @@ class WitnessWorker:
 # --------------------------------------------------------------------------------------------------------------------
 # Command line.
 
+def start_memory_guard(out, fraction, period=5.0):
+    """Sample this process's RSS and the container's memory use every `period` s into out/memory.jsonl; above
+    `fraction` of the container limit, record out/memory_stop.json and exit 86, so a surprise kill becomes a
+    recorded measurement."""
+    import threading
+    def read(path):
+        try:
+            return Path(path).read_text().strip()
+        except OSError:
+            return None
+    limit = read('/sys/fs/cgroup/memory.max')
+    limit = int(limit) if limit and limit.isdigit() else None
+    def loop():
+        peak = 0
+        with (Path(out) / 'memory.jsonl').open('a') as log:
+            while True:
+                rss = 0
+                for line in (read('/proc/self/status') or '').splitlines():
+                    if line.startswith('VmRSS:'):
+                        rss = int(line.split()[1]) * 1024
+                current = read('/sys/fs/cgroup/memory.current')
+                current = int(current) if current and current.isdigit() else rss
+                peak = max(peak, current)
+                log.write(json.dumps(dict(t=round(time.time(), 1), rss=rss, cgroup=current, limit=limit)) + '\n')
+                log.flush()
+                if limit and current > fraction * limit:
+                    (Path(out) / 'memory_stop.json').write_text(json.dumps(dict(
+                        t=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), cgroup=current, rss=rss, limit=limit,
+                        fraction=fraction, peak=peak)) + '\n')
+                    os._exit(86)
+                time.sleep(period)
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def _bridge_pairs(text):
     lo, hi = (int(x) for x in text.split(':'))
     return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
@@ -1134,10 +1180,18 @@ def main(argv=None):
     p.add_argument('--out', required=True)
     p.add_argument('--workers', type=int, default=1)
     p.add_argument('--anchors', action='store_true', help='run the simulator-truth anchors on every boundary')
+    p.add_argument('--execution', default='eager', choices=('eager', 'compiled'),
+                   help='eager (default; CPU): every jitted function op by op; compiled: on an accelerator')
+    p.add_argument('--memory-stop', type=float, default=0.85, help='stop at this fraction of the container limit')
     p.add_argument('--run-name', default=None)
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
     p.add_argument('--family', default=None, choices=('pp', 'item', 'sleep', 'seat'))
     a = p.parse_args(argv)
+    if a.execution == 'eager':
+        # CPU runs never compile the engine step or the collector tick (one CPU compile of step_with_public does not
+        # fit in 80 GiB): every jitted function runs op by op, the same program, as the effect-probe light tier does.
+        import jax
+        jax.config.update('jax_disable_jit', True)
     fault_record = None
     if a.fault:
         from . import a2_faults            # test-only; installed before anything compiles
@@ -1147,6 +1201,8 @@ def main(argv=None):
         p.error('--pairs needs --bridge-rows (the game binding)')
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=False)
+    if a.memory_stop:
+        start_memory_guard(out, a.memory_stop)
     source_tree = _source_tree()
     with np.load(a.pool, allow_pickle=False) as archive:
         metadata = json.loads(archive['metadata_utf8'].tobytes())
@@ -1156,12 +1212,13 @@ def main(argv=None):
                   forced_actor='the collector tick runs with its actor forward replaced by forced logits that select '
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
                   harness_disclosures=[percent_hp_prelude.__doc__.strip()],
-                  started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
+                  execution=a.execution, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     from .device_observation_parity import AgreementParity
     parity = AgreementParity(source_bindings=dict(source_tree=source_tree, recipe_sha256=recipe['recipe_sha256']),
                              comparison_mode='source_routing_coordinates')
     rows_out = (out / 'rows.jsonl').open('x')
     pairs_out = (out / 'pairs.jsonl').open('x')
+    cases_out = (out / 'cases.jsonl').open('x')
     anchors_out = (out / 'anchors.jsonl').open('x')
     facts_out = (out / 'facts.jsonl').open('x')
     import gzip
@@ -1244,8 +1301,8 @@ def main(argv=None):
                         flush_boundaries(worker.observer)
                         for row in rows:
                             rows_out.write(R.canonical_line(R.to_jsonable(row)))
-                        pairs_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
-                        rows_out.flush();pairs_out.flush()
+                        cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
+                        rows_out.flush();cases_out.flush()
                         summary.update(case_row['counts'])
                         print(json.dumps(dict(case=case_row['case'], status=case_row['status'],
                             counts=case_row['counts'], ownership_diffs=sorted({d for r in rows
@@ -1253,13 +1310,14 @@ def main(argv=None):
             finally:
                 showdown.close()
     finally:
-        rows_out.close();pairs_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
+        rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree),
             indent=1, sort_keys=True) + '\n')
     header.update(finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
-                  files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'anchors.jsonl', 'facts.jsonl', 'run.json')})
+                  files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
+                                                                       'run.json')})
     (out / 'receipt.json').write_text(json.dumps(R.to_jsonable(header), indent=1, sort_keys=True, default=str) + '\n')
     return 0
 
