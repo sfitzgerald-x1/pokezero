@@ -1058,16 +1058,20 @@ def _fires(run, case, step, kind, expects, collector, capabilities, universe, pl
 
 
 def check_node_identity(runs, v):
+    """On a run marked qualifying (run.json qualifying: true) any node identity problem refuses. On a TRIAL run it is a
+    labelled deviation (check trial_deviation), so the other checks still report."""
     for run in runs:
-        m = run.meta;arch = m.get('arch')
+        m = run.meta;arch = m.get('arch');qualifying = m.get('qualifying') is True
+        def problem(detail, unregistered=False):
+            if qualifying and not unregistered:raise Refuse(f'REFUSE_NODE_IDENTITY {run.name}: {detail}')
+            v.fail(run.name, 'frozen_inputs' if qualifying else 'trial_deviation', f'REFUSE_NODE_IDENTITY: {detail}')
         if not (isinstance(m.get('node_path'), str) and m['node_path'].startswith('/')) or not _hex64(m.get('node_sha256')) \
                 or m.get('node_version') != NODE_VERSION or arch not in REGISTERED_NODE_SHA256:
-            raise Refuse(f'REFUSE_NODE_IDENTITY {run.name}: needs node_path (absolute), node_sha256, node_version '
-                         f'{NODE_VERSION} and arch in {sorted(REGISTERED_NODE_SHA256)}')
+            problem(f'needs node_path (absolute), node_sha256, node_version {NODE_VERSION} and arch in '
+                    f'{sorted(REGISTERED_NODE_SHA256)}');continue
         want = REGISTERED_NODE_SHA256[arch]
-        if want is None:v.fail(run.name, 'frozen_inputs', f'the {arch} node sha256 is not registered yet')
-        elif m['node_sha256'] != want:
-            raise Refuse(f'REFUSE_NODE_IDENTITY {run.name}: node {m["node_sha256"][:12]} is not the registered {arch} {want[:12]}')
+        if want is None:problem(f'the {arch} node sha256 is not registered yet', unregistered=True)
+        elif m['node_sha256'] != want:problem(f'node {m["node_sha256"][:12]} is not the registered {arch} {want[:12]}')
         v.count(f'node.{arch}')
 
 

@@ -936,15 +936,19 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(rc, 0, (err, v and v['failures']))
 
     def test_node_identity(self):
-        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(node_sha256='e' * 64), 'REFUSE_NODE_IDENTITY')
-        self.assert_refuses(lambda fx: fx.runs['nseat']['meta'].update(node_version='v20.0.0'), 'REFUSE_NODE_IDENTITY')
-        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(node_path='node'), 'REFUSE_NODE_IDENTITY')
-        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].pop('arch'), 'REFUSE_NODE_IDENTITY')
-        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(arch='arm64'), 'REFUSE_NODE_IDENTITY')   # x86 binary
+        def q(fx, **kw):fx.runs['clean']['meta'].update(qualifying=True, **kw)
+        self.assert_refuses(lambda fx: q(fx, node_sha256='e' * 64), 'REFUSE_NODE_IDENTITY')
+        self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].update(node_sha256='e' * 64))   # TRIAL
+        self.assert_refuses(lambda fx: q(fx, node_version='v20.0.0'), 'REFUSE_NODE_IDENTITY')
+        self.assert_refuses(lambda fx: q(fx, node_path='node'), 'REFUSE_NODE_IDENTITY')
+        self.assert_refuses(lambda fx: (q(fx), fx.runs['clean']['meta'].pop('arch')), 'REFUSE_NODE_IDENTITY')
+        self.assert_refuses(lambda fx: q(fx, arch='arm64'), 'REFUSE_NODE_IDENTITY')   # an x86 binary
         rc, v, err = self.run_eval(lambda fx: fx.runs['clean']['meta'].update(arch='arm64', node_sha256='d' * 64))
         self.assertEqual(rc, 0, (err, v and v['failures']))
         saved = dict(ev.REGISTERED_NODE_SHA256);ev.REGISTERED_NODE_SHA256['x86-64'] = None
-        try:self.assert_fails('frozen_inputs', lambda fx: None)                                      # unregistered fails
+        try:
+            self.assert_fails('trial_deviation', lambda fx: None)                     # unregistered: a TRIAL deviation
+            self.assert_fails('frozen_inputs', lambda fx: q(fx))                      # unregistered on a qualifying run fails
         finally:ev.REGISTERED_NODE_SHA256.update(saved)
 
     def test_device_execution_mode(self):
