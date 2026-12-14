@@ -266,22 +266,23 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(m.ManifestError):
             m.Manifest(broken)
 
-    def test_law_dependent_cells_from_law_reads(self):
+    def test_law_dependent_cells_from_law_support(self):
         document = copy.deepcopy(self.document)
+        support = dict(quantity='the abilities over the support', reads=['law.py:5'])
         document['inventory'] = [
-            dict(recipe='law', role='opponent', kind='categorical', columns=[9, 11], reader='W', writers=['a.py:1'],
-                 law_reads=['law.py:5']),
-            dict(recipe='law', role='tail', kind='numeric', columns=[0, 2], reader='D', writers=['b.py:1'], law_reads=['law.py:6']),
-            dict(recipe='law', role='opponent', kind='numeric', columns=[1, 1], reader='P', writers=['c.py:1'], law_reads=['law.py:7']),
-            dict(recipe='off', role='opponent', kind='numeric', columns=[2, 2], reader='D', writers=['d.py:1'], law_reads=['law.py:8'])]
-        self.assertEqual(m.p_lawdependent_cells(document), ['opponent:categorical:10', 'opponent:categorical:11',
-                                                            'opponent:categorical:9'])
+            dict(recipe='law', role='opponent', kind='categorical', columns=[9, 10], reader='W', writers=['a.py:1'], law_support=support),
+            dict(recipe='law', role='tail', kind='numeric', columns=[0, 2], reader='D', writers=['b.py:1'], law_support=support),
+            dict(recipe='law', role='opponent', kind='numeric', columns=[1, 1], reader='P', writers=['c.py:1'], law_support=support),
+            dict(recipe='off', role='opponent', kind='numeric', columns=[2, 2], reader='D', writers=['d.py:1'], law_support=support),
+            dict(recipe='law', role='opponent', kind='numeric', columns=[70, 70], reader='W', writers=['e.py:1'],
+                 law_reads=['law.py:9'])]                   # citation subtraction alone no longer counts
+        self.assertEqual(m.p_lawdependent_cells(document), ['opponent:categorical:10', 'opponent:categorical:9'])
         frozen = dict(schema=m.LAWDEPENDENT_SCHEMA, recipe='law',
-                      cells=[dict(role='opponent', kind='categorical', columns=[9, 11], reads=['law.py:5'])])
-        self.assertEqual(len(m.check_lawdependent_cells(frozen, document)), 3)
+                      cells=[dict(role='opponent', kind='categorical', columns=[9, 10], reads=['law.py:5'])])
+        self.assertEqual(len(m.check_lawdependent_cells(frozen, document)), 2)
         with self.assertRaises(m.ManifestError):
             m.check_lawdependent_cells(dict(frozen, schema=m.SETSOURCE_SCHEMA), document)
-        broken = copy.deepcopy(document); broken['inventory'][0]['law_reads'] = ['no citation']
+        broken = copy.deepcopy(document); broken['inventory'][0]['law_support'] = dict(quantity='', reads=['law.py:5'])
         with self.assertRaises(m.ManifestError):
             m.p_lawdependent_cells(broken)
 

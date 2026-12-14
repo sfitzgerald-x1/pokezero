@@ -411,18 +411,23 @@ def p_setsource_cells(manifest, recipe=None):
 
 
 def p_lawdependent_cells(manifest, recipe=None):
-    """Sorted ``<role>:<kind>:<column>`` keys of P-scope cells (tokens 0-22) whose D or W writer reads the set-posterior
-    law under the recipe, recomputed from the inventory rows' ``law_reads`` (the citations a D/W row carries with the
-    law on that the same cell and reader do not carry with it off). Lane roles report as ``actions``."""
+    """Sorted ``<role>:<kind>:<column>`` keys of P-scope cells (tokens 0-22) whose D or W writer reads a quantity of the
+    set-posterior law's SUPPORT under the recipe, recomputed from the inventory rows' ``law_support``
+    ({quantity, reads}): the support-dependent quantity the writer reads (support size, the abilities, items or moves
+    over the support, spread bounds over the support, a bucket position ranked over the support, an ability's certainty
+    over the support), with its citations. A writer that is merely enabled by the law (e.g. the held bit, written from
+    the public item state) carries none. Lane roles report as ``actions``."""
     document = manifest.document if isinstance(manifest, Manifest) else _validate(manifest)
     recipe = document['december_recipe'] if recipe is None else recipe
     cells = set()
     for row in document.get('inventory', ()):
-        if not row.get('law_reads') or row.get('reader') not in ('D', 'W'):
+        support = row.get('law_support')
+        if not support or row.get('reader') not in ('D', 'W'):
             continue
-        reads = row['law_reads']
-        if type(reads) is not list or any(type(r) is not str or ':' not in r for r in reads):
-            raise ManifestError('law_reads must be a list of path:line citations')
+        if (type(support) is not dict or type(support.get('quantity')) is not str or not support['quantity']
+                or type(support.get('reads')) is not list or not support['reads']
+                or any(type(r) is not str or ':' not in r for r in support['reads'])):
+            raise ManifestError('law_support is {quantity, reads: [path:line, ...]}')
         for row_recipe, role, kind, column, _ in _rows(row):
             if row_recipe == recipe and role != 'tail':
                 cells.add(f"{'actions' if role in ACTIONS else role}:{kind}:{column}")
