@@ -1364,6 +1364,7 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
         if HAS_JAX:
             from gpu_engine import public_belief, v4_encoder
             cat = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocab,
+                                             simulator_revision=champion.showdown_revision,
                                              checkpoint_sha256=champion.checkpoint_sha256,
                                              feature_masks=champion.encoder_masks())
             self.assertEqual(cat.source.source_hash, champion.belief_set_source_hash)

@@ -127,7 +127,6 @@ class PublicWorldTests(unittest.TestCase):
             {name:Gen3RandbatSpeciesUniverse(name,80,rows.variants[index]) for index,name in enumerate(rows.species_names) if index})
         masks=dict(cls.catalog.masks.__dict__);masks['opponent_tendency_stats_block']=masks.pop('stats_block')
         from types import MappingProxyType
-        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
         from pokezero import set_source
         from pokezero.v5_phasec import category_binding
         cls.config=LocalShowdownConfig(showdown_root='/literal-source-only',set_belief_source=True,

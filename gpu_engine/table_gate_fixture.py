@@ -1959,6 +1959,7 @@ def build_regression_fixture_world(profile_name: Any, *, simulator_root: Any) ->
             public_belief.compile_source(source),
             dex,
             vocabulary,
+            simulator_revision=contract.showdown_revision,
             checkpoint_sha256=contract.checkpoint_sha256,
             feature_masks=contract.encoder_masks(),
         )
@@ -2260,6 +2261,7 @@ def compile_regression_catalog(world: Any) -> Any:
         public_belief.compile_source(state.source),
         state.dex,
         state.vocabulary,
+        simulator_revision=state.contract.showdown_revision,
         checkpoint_sha256=state.contract.checkpoint_sha256,
         feature_masks=state.contract.encoder_masks(),
     )

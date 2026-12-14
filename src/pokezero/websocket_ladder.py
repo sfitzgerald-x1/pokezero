@@ -116,6 +116,7 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
     contract = replace(original, checkpoint_sha256=snapshot.checkpoint_sha256, model_config_sha256=snapshot.model_sha256,
                        set_posterior_law=archive_law(archive))
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), load_showdown_dex_cached(show['root']), v,
+                                         simulator_revision=contract.showdown_revision,
                                          checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
     factory = load_factory(archive, catalog=catalog, contract=contract, expected_archive_sha256=expected_archive_sha256,
                            expected_checkpoint_sha256=expected_checkpoint_sha256,
