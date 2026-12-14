@@ -149,6 +149,10 @@ class Readers(NamedTuple):
     constructors: object = None     # {reader part: 'file:line'} of each constructor used
 
 
+def _file_sha(path):
+    return None if not path else hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
 def _add_optional(total, value):
     """Sum counters that are None (absent) on trees without them."""
     return total if value is None else (value if total is None else total + value)
@@ -1190,11 +1194,34 @@ _MANIFEST = {'m': None}
 _ACTIVATION = {}   # run-level: '<reader>|<token>:<kind>:<column>' -> [case, step] of the first non-default value
 
 
+_DEFAULTS = {}     # reader -> {'numeric': [29,132], 'categorical': [29,41]} cell defaults (manifest rows, else 0)
+
+
+def manifest_defaults(manifest):
+    """Per-reader default arrays from the manifest's inventory rows that carry a 'default' (the writer's own default,
+    cited by the manifest), for the December recipe; every other cell defaults to 0."""
+    from . import a2_manifest as M
+    out = {reader: {kind: np.zeros((29, width), np.float64) for kind, width in M.KINDS.items()} for reader in M.READERS}
+    if manifest is None:
+        return out
+    recipe = manifest.recipe
+    for row in manifest.document.get('inventory', ()):
+        if 'default' not in row or row.get('recipe') not in (None, recipe):
+            continue
+        for _, role, kind, column, reader in M._rows(row):
+            start, stop = M.TOKENS[role]
+            out[reader][kind][start:stop, column] = float(row['default'])
+    return out
+
+
 def note_activation(reader, view, case, step):
-    """Record the first (case, step) at which each cell of this reader's view is non-default (non-zero), in view
-    order over the whole run."""
+    """Record the first (case, step) at which each cell of this reader's view differs from its default (the manifest
+    row's, else 0), in view order over the whole run."""
+    defaults = _DEFAULTS.get(reader)
     for kind, field in (('numeric', 'numeric_features'), ('categorical', 'categorical_ids')):
-        for token, column in zip(*np.nonzero(np.asarray(view[field]))):
+        values = np.asarray(view[field])
+        base = 0 if defaults is None else defaults[kind][:values.shape[0]]
+        for token, column in zip(*np.nonzero(values != base)):
             key = f'{reader}|{int(token)}:{kind}:{int(column)}'
             if key not in _ACTIVATION:
                 _ACTIVATION[key] = [case, int(step)]
@@ -1815,7 +1842,8 @@ def main(argv=None):
     p.add_argument('--actor-archive', default=None, help='QUALIFYING W: the December actor archive load_factory is '
                    'called with (its weights never reach an observation)')
     p.add_argument('--actor-archive-sha256', default=None)
-    p.add_argument('--run-name', default=None)
+    p.add_argument('--run-name', default=None, help="the roster entry's name")
+    p.add_argument('--applicability', default=None, help='the frozen applicability file (its sha256 is recorded)')
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
     p.add_argument('--tree', default='integrated', choices=('integrated', 'pre-fix'),
                    help="'pre-fix': the historical N-seat control, run from the runner on the pre-fix engine tree "
@@ -1886,6 +1914,7 @@ def main(argv=None):
         from . import a2_manifest
         manifest = a2_manifest.load(a.manifest)
         _MANIFEST['m'] = manifest
+        _DEFAULTS.update(manifest_defaults(manifest))
         manifest_sha256 = hashlib.sha256(Path(a.manifest).read_bytes()).hexdigest()
 
     def tracker_hooks(case):
@@ -2025,7 +2054,8 @@ def main(argv=None):
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
-            first_activation=dict(sorted(_ACTIVATION.items()))),
+            first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
+            roster_name=a.run_name, applicability_sha256=_file_sha(a.applicability)),
             indent=1, sort_keys=True) + '\n')
     header.update(first_activation=dict(sorted(_ACTIVATION.items())), removed_line_kinds=dict(run_removed), request_law_refused_boundaries=run_law_refused, source_binding=run_binding, constructors=run_constructors,
                   finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
