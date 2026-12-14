@@ -161,6 +161,20 @@ def _add_optional(total, value):
     return total if value is None else (value if total is None else total + value)
 
 
+def mechanics_runtime(showdown_root, node, revision):
+    """runtime['showdown'] for the verified mechanics checkout: its root, the contract's revision, the compiled tree's
+    digest (gender_policy.cjs compiledTree, as the evaluators compute it) and the Node binary bound by its digest."""
+    import shutil
+    import subprocess
+    node_path = str(Path(shutil.which(node) or node).resolve())
+    script = ROOT / 'gpu_engine' / 'gender_policy.cjs'
+    code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
+    tree = json.loads(subprocess.check_output([node_path, '-e', code, str(script), str(Path(showdown_root) / 'dist')],
+                                              text=True, timeout=600))
+    return dict(root=str(Path(showdown_root).resolve()), commit=revision, compiled_tree_sha256=tree['sha256'],
+                node=dict(path=node_path, sha256=hashlib.sha256(Path(node_path).read_bytes()).hexdigest()))
+
+
 def _where(fn):
     """'module.py:line' of a callable, for the run record of each reader's constructor."""
     import inspect
@@ -216,13 +230,25 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         except ImportError:
             declared = None
         if declared is not None and hasattr(ActorContract, 'for_set_source'):
-            runtime = {'set_source': {'name': lineage.pin, 'root': str(recipe['set_source_root'] or showdown_root)},
-                       'showdown': {'root': str(showdown_root)}}
-            tables = declared(runtime, doc)
-            real = tables.world.source
             if not recipe.get('mechanics_revision'):
                 raise ValueError('the declared reader path needs the recipe mechanics_revision (never None)')
             base = ActorContract.for_set_source(lineage.pin, recipe['mechanics_revision'])
+            runtime = {'set_source': {'name': lineage.pin, 'root': str(recipe['set_source_root'] or showdown_root)},
+                       'showdown': {'root': str(showdown_root)}}
+            import inspect
+            extra_declared = {}
+            if 'checkout' in inspect.signature(declared).parameters:
+                # The production declared route: the verified mechanics checkout (git HEAD = the contract's revision,
+                # a clean tracked tree, the compiled tree re-hashed, the dex loaded fresh), as the evaluators build it.
+                from pokezero import declared_binding
+                runtime['showdown'] = mechanics_runtime(showdown_root, node, base.showdown_revision)
+                checkout = declared_binding.verify_mechanics_checkout(runtime, base)
+                extra_declared['checkout'] = checkout
+                constructors.update(checkout=dict(root=checkout.root, head=checkout.revision,
+                                                  compiled_tree_sha256=getattr(checkout, 'compiled_tree_sha256', None),
+                                                  verifier=_where(declared_binding.verify_mechanics_checkout)))
+            tables = declared(runtime, doc, **extra_declared)
+            real = tables.world.source
             contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
             binding = 'DECLARED'
             constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
