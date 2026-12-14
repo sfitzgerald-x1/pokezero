@@ -815,6 +815,7 @@ class PairObserver:
         self.log_offsets = [len(x) for x in getattr(env, 'owner_transcripts', ([], []))]
         self.delta = [[], []]                     # owner lines not yet fed, per seat
         self.base_moves = ({}, {})                # per seat: {physical: real move ids}, from the first request
+        self.pre_tick_log = []                    # the fault hook's carry changes (role, step, digests)
         self.last_request = [None, None]          # per seat: the last request seen (own facts at the terminal)
         self.channel_mismatch = []
         self.display_violations = []
@@ -905,6 +906,7 @@ class PairObserver:
 
     # ---- the D advance closure handed to the gate driver ------------------------------------------------------------
     step_limit = None
+    pre_tick = None        # fn(role 'D'|'W0'|'W1', case, step, value) -> value (None or the same object: unchanged)
 
     def advance(self, state, actions, chance=None):
         """fidelity.run_one_game's advance: build the D view at this boundary, route the gate's engine actions
@@ -915,6 +917,14 @@ class PairObserver:
         import jax.numpy as j
         started = time.monotonic()
         carry = self.lane.carry
+        if self.pre_tick is not None:
+            # A fault's pre-tick carry hook (--fault pin_disjoint): applied on the host between ticks, after the
+            # previous tick completed; the modified carry feeds the next tick. Hashes recorded before and after.
+            changed = self.pre_tick('D', self.case, self.boundaries, carry)
+            if changed is not None and changed is not carry:
+                self.pre_tick_log.append(dict(role='D', step=self.boundaries, before=_tree_digest(carry),
+                                              after=_tree_digest(changed)))
+                self.lane.carry = carry = changed
         if self.routes_fn is None:
             self.routes_fn = scoped(jax.jit(all_routes, static_argnums=2))
         live = np.asarray(carry.status) == 0
@@ -966,6 +976,13 @@ class PairObserver:
                 self.w_first_step[seat] = index
             self.delta[seat] = []
             if sim[seat]['requested'] and refusal is None:
+                if self.pre_tick is not None and self.streams[seat].refusal is None:
+                    adapter = self.streams[seat].adapter
+                    changed = self.pre_tick(f'W{seat}', self.case, self.boundaries, adapter.state)
+                    if changed is not None and changed is not adapter.state:
+                        self.pre_tick_log.append(dict(role=f'W{seat}', step=self.boundaries,
+                                                      before=_tree_digest(adapter.state), after=_tree_digest(changed)))
+                        adapter.state = changed
                 arrays, refusal = self.streams[seat].view()
                 if refusal is not None and self.w_first_step[seat] is None:
                     self.w_first_step[seat] = index
@@ -985,7 +1002,11 @@ class PairObserver:
                     hidden_mask_any=bool(np.asarray(frames['hidden_mask'][seat]).any()), rows_emitted=len(lane_rows),
                     kind=ds['kind'], legal=ds['legal'], error=pending['errors'][seat],
                     error_kinds=[k for b, k in enumerate(ERROR_KINDS) if pending['errors'][seat] & (1 << b)],
-                    view_requested=bool(pending['requested'][seat]))
+                    view_requested=bool(pending['requested'][seat]),
+                    # Byte digests of this seat's D tensors and compacted learner rows, for compiled-against-eager and
+                    # cross-run identity checks without storing tensors.
+                    tensor_sha256=_tensor_digest(pending['observations'][seat]),
+                    rows_sha256=_tensor_digest({str(k): r for k, r in enumerate(lane_rows)}))
             self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat],
                                   lines=lines[seat], w=w_views[seat], pending=pending))
         if pending is not None:
@@ -1071,6 +1092,28 @@ class PairObserver:
         self.boundary_list.append(boundary)
         self.a1_rows.extend(a1_source_rows(self.case, step, _host_state(carry.state), battle))
         return boundary
+
+
+def _tree_digest(tree):
+    """sha256 over a pytree's leaves (host copies), in flattening order."""
+    import jax
+    leaves = jax.tree_util.tree_leaves(jax.device_get(tree))
+    return _tensor_digest({f'{i:05d}': leaf for i, leaf in enumerate(leaves)})
+
+
+def _tensor_digest(arrays):
+    """sha256 over a mapping of arrays (or mappings of arrays), in key order: name, dtype, shape and raw bytes."""
+    h = hashlib.sha256()
+    def feed(prefix, value):
+        if isinstance(value, dict):
+            for key in sorted(value):
+                feed(f'{prefix}/{key}', value[key])
+            return
+        a = np.ascontiguousarray(np.asarray(value))
+        h.update(f'{prefix}|{a.dtype.str}|{a.shape}|'.encode())
+        h.update(a.tobytes())
+    feed('', arrays)
+    return h.hexdigest()
 
 
 _TIMING = {'out': None}
@@ -1338,7 +1381,8 @@ class BridgeWorker:
             game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
             channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
             removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside,
-            request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), first_divergence_step=first_ineligible if diverged else None,
+            request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), pre_tick=obs.pre_tick_log,
+            first_divergence_step=first_ineligible if diverged else None,
             eligibility_reason=reason,
             counts=dict(counts), fault=self.fault, source_tree=self.source_tree,
             seconds=round(time.monotonic() - obs.started, 3))
@@ -1536,7 +1580,8 @@ class WitnessWorker:
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
                         game_identity='ok' if not obs.display_violations else 'refused',
                         display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds),
-                        request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), first_divergence_step=first_divergence,
+                        request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), pre_tick=obs.pre_tick_log,
+            first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
                         seconds=round(time.monotonic() - obs.started, 3))
         return case_row, rows
@@ -1653,9 +1698,11 @@ def main(argv=None):
     # does (engine_scope). The owner readers' fold, encode and append stay compiled.
     _ENGINE['eager'] = a.execution == 'eager'
     fault_record = None
+    pre_tick_hook = None
     if a.fault:
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
+        pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
     recipe = load_recipe(a.recipe)
     if a.actor_archive or a.actor_archive_sha256:
         if not (a.actor_archive and a.actor_archive_sha256):
@@ -1760,6 +1807,7 @@ def main(argv=None):
                 constructor = (source_provenance.load_constructor_pool(a.pool), readers.source, readers.catalog.source)
                 worker = BridgeWorker(readers, pool, a.pool, a.showdown_root, a.node, folder=folder, fault=a.fault,
                                       source_tree=source_tree, constructor_source=constructor, step_limit=a.max_steps)
+                worker.observer.pre_tick = pre_tick_hook
                 try:
                     for pair in _bridge_pairs(a.pairs):
                         if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
@@ -1803,6 +1851,7 @@ def main(argv=None):
                     header['harness_disclosures'].append('witness tail under a uniform literal prior; the true K1 '
                                                          'tail is carried by the 40-pair real-source slice')
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree)
+                worker.observer.pre_tick = pre_tick_hook
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
                         if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
