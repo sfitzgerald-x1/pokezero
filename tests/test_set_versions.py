@@ -777,18 +777,19 @@ PATHS = {
     'registered_version': 'registered', 'registry_identity': 'registered', 'registry_sha256': 'registered',
     'build_set_list': 'registered',
     'SetVersion.identity': 'registered', 'SetVersion.sha256': 'registered', 'SetVersion.__eq__': 'registered',
-    'SetVersion.__hash__': 'registered', 'SetVersion.__eq__ (right operand)': 'registered',
+    'SetVersion.__hash__': 'registered', 'SetVersion.__eq__ (right operand)': 'registered', 'SetVersion.__ne__': 'registered',
     'SetList.census': 'registered', 'SetList.__eq__': 'registered', 'SetList.__hash__': 'registered',
-    'SetList.__eq__ (right operand)': 'registered',
+    'SetList.__eq__ (right operand)': 'registered', 'SetList.__ne__': 'registered',
     'candidate_version': 'authoring', 'candidate_registry': 'authoring', 'author_enumeration_version': 'authoring',
     'author_set_list': 'authoring',
     'CandidateVersion.candidate_identity': 'authoring', 'CandidateVersion.candidate_sha256': 'authoring',
     'CandidateVersion.__eq__': 'authoring', 'CandidateVersion.__hash__': 'authoring',
-    'CandidateVersion.__eq__ (right operand)': 'authoring',
+    'CandidateVersion.__eq__ (right operand)': 'authoring', 'CandidateVersion.__ne__': 'authoring',
     'CandidateSetList.candidate_census': 'authoring', 'CandidateSetList.__eq__': 'authoring',
     'CandidateSetList.__hash__': 'authoring', 'CandidateSetList.__eq__ (right operand)': 'authoring',
+    'CandidateSetList.__ne__': 'authoring',
     'check_listed_set': 'structural', 'ListedSet.key': 'structural', 'ListedSet.__eq__': 'structural',
-    'ListedSet.__hash__': 'structural', 'ListedSet.__eq__ (right operand)': 'structural',
+    'ListedSet.__hash__': 'structural', 'ListedSet.__eq__ (right operand)': 'structural', 'ListedSet.__ne__': 'structural',
 }
 RECORD_TYPES = ('SetVersion', 'CandidateVersion', 'ListedSet', 'SetList', 'CandidateSetList')
 
@@ -932,6 +933,9 @@ class AdversaryTests(unittest.TestCase):
         for label, entry in self.malformed_entries(V.CandidateVersion):
             yield f'version: {label}', built._replace(version=entry)
         yield 'a registered-type list holding the candidate', V.SetList(*built)
+        if self.port is not None:   # April's port list repacked as a candidate: only the enumeration-origin check refuses it
+            yield "April's port list repacked as a candidate", V.CandidateSetList(*self.port)._replace(
+                version=V.CandidateVersion(*self.port.version))
 
     def registered_lists(self):
         """For registered list takers: the shapes, the not-registered probe (December's candidate tables under an
@@ -1046,11 +1050,13 @@ class AdversaryTests(unittest.TestCase):
             'SetVersion.__eq__': (('entry', lambda x: V.SetVersion.__eq__(x, V.APRIL)),),
             'SetVersion.__hash__': (('entry', lambda x: V.SetVersion.__hash__(x)),),
             'SetVersion.__eq__ (right operand)': (('entry', lambda x: V.SetVersion.__eq__(V.APRIL, x)),),
+            'SetVersion.__ne__': (('entry', lambda x: V.SetVersion.__ne__(x, V.APRIL)),),
             'SetList.census': (('setlist', lambda x: V.SetList.census(x)),),
             'SetList.__eq__': (('setlist', lambda x: V.SetList.__eq__(x, good_list if good_list is not None else x)),),
             'SetList.__hash__': (('setlist', lambda x: V.SetList.__hash__(x)),),
             'SetList.__eq__ (right operand)': (('setlist', lambda x: V.SetList.__eq__(good_list, x) if good_list is not None
                                                 else V.SetList.__eq__(x, x)),),
+            'SetList.__ne__': (('setlist', lambda x: V.SetList.__ne__(x, good_list if good_list is not None else x)),),
             # authoring path
             'candidate_version': (('fields', lambda x: V.candidate_version(**x)),),
             'candidate_registry': (('candidate_registry', V.candidate_registry),),
@@ -1062,16 +1068,19 @@ class AdversaryTests(unittest.TestCase):
             'CandidateVersion.__eq__': (('candidate_entry', lambda x: V.CandidateVersion.__eq__(x, DECEMBER_ENTRY)),),
             'CandidateVersion.__hash__': (('candidate_entry', lambda x: V.CandidateVersion.__hash__(x)),),
             'CandidateVersion.__eq__ (right operand)': (('candidate_entry', lambda x: V.CandidateVersion.__eq__(DECEMBER_ENTRY, x)),),
+            'CandidateVersion.__ne__': (('candidate_entry', lambda x: V.CandidateVersion.__ne__(x, DECEMBER_ENTRY)),),
             'CandidateSetList.candidate_census': (('candidate_list', lambda x: V.CandidateSetList.candidate_census(x)),),
             'CandidateSetList.__eq__': (('candidate_list', lambda x: V.CandidateSetList.__eq__(x, self.built)),),
             'CandidateSetList.__hash__': (('candidate_list', lambda x: V.CandidateSetList.__hash__(x)),),
             'CandidateSetList.__eq__ (right operand)': (('candidate_list', lambda x: V.CandidateSetList.__eq__(self.built, x)),),
+            'CandidateSetList.__ne__': (('candidate_list', lambda x: V.CandidateSetList.__ne__(x, self.built)),),
             # structural (not an authority)
             'check_listed_set': (('listed', V.check_listed_set),),
             'ListedSet.key': (('listed', lambda x: V.ListedSet.key.fget(x)),),
             'ListedSet.__eq__': (('listed', lambda x: V.ListedSet.__eq__(x, good_listed)),),
             'ListedSet.__hash__': (('listed', lambda x: V.ListedSet.__hash__(x)),),
             'ListedSet.__eq__ (right operand)': (('listed', lambda x: V.ListedSet.__eq__(good_listed, x)),),
+            'ListedSet.__ne__': (('listed', lambda x: V.ListedSet.__ne__(x, good_listed)),),
         }
 
     def test_every_public_callable_refuses_every_malformed_record(self):
@@ -1082,7 +1091,7 @@ class AdversaryTests(unittest.TestCase):
             for name in dir(cls):
                 if not name.startswith('_') and name not in cls._fields and name not in RECORD_EXEMPT:
                     public.add(f'{cls.__name__}.{name}')
-            for name in ('__eq__', '__hash__', '__eq__ (right operand)'):   # equality and hash validate both records too
+            for name in ('__eq__', '__ne__', '__hash__', '__eq__ (right operand)'):   # equality and hash validate both records too
                 public.add(f'{cls.__name__}.{name}')
         unclassified = sorted(public - set(drivers) - set(ADVERSARY_EXEMPT))
         self.assertEqual(unclassified, [], 'public callables neither driven nor exempted with a reason')
@@ -1093,7 +1102,14 @@ class AdversaryTests(unittest.TestCase):
                           setlist=self.registered_lists, candidate_list=self.candidate_lists, registry=self.registries,
                           candidate_registry=self.candidate_registries, port_registry=self.port_registries,
                           fields=self.field_sets, authoring=self.authoring_arguments, name=self.names, root=self.roots)
-        failures, probes, per_path, probed = [], 0, {}, {}
+        failures, probes, per_path, probed, origins = [], 0, {}, {}, {}
+
+        def origin(error):
+            """The exception's type and its raising frame (file name, line, function)."""
+            import traceback
+            frames = traceback.extract_tb(error.__traceback__)
+            where = f'{Path(frames[-1].filename).name}:{frames[-1].lineno}:{frames[-1].name}' if frames else '?'
+            return f'{type(error).__name__}@{where}'
         for name, feeds in sorted(drivers.items()):
             for kind, call in feeds:
                 for label, value in generators[kind]():
@@ -1103,11 +1119,16 @@ class AdversaryTests(unittest.TestCase):
                     try:
                         returned = call(value)
                     except V.SetVersionError as error:
+                        where = origin(error)
+                        origins[where] = origins.get(where, 0) + 1
                         if type(error) is not V.SetVersionError:
-                            failures.append((name, label, f'raised a subclass {type(error).__name__}'))
+                            failures.append((name, label, f'raised a subclass {where}'))
                     except Exception as error:   # noqa: BLE001 - any other exception is a failure of the module
-                        failures.append((name, label, f'raised {type(error).__name__}: {str(error)[:120]}'))
+                        where = origin(error)
+                        origins[where] = origins.get(where, 0) + 1
+                        failures.append((name, label, f'raised {where}: {str(error)[:200]}'))
                     else:
+                        origins['returned'] = origins.get('returned', 0) + 1
                         failures.append((name, label, f'returned {type(returned).__name__}'))
         # Every registered taker of a record got a not-registered probe and a candidate probe.
         for name, path in sorted(PATHS.items()):
@@ -1122,9 +1143,10 @@ class AdversaryTests(unittest.TestCase):
         print('ADVERSARY ' + json.dumps(dict(callables=len(drivers), exempt=len(ADVERSARY_EXEMPT) + len(RECORD_EXEMPT), probes=probes,
                                               failures=len(failures), paths=per_path,
                                               path_callables={p: sum(1 for v in PATHS.values() if v == p) for p in sorted(set(PATHS.values()))},
-                                              registered_list_content=self.port is not None)),
+                                              registered_list_content=self.port is not None, origins=origins)),
               file=sys.stderr, flush=True)
-        self.assertEqual(failures, [], f'{len(failures)} of {probes} probes did not refuse with SetVersionError: {failures[:25]}')
+        report = '\n'.join(' | '.join(failure) for failure in failures)   # every failing probe, with its type and origin
+        self.assertEqual(failures, [], f'{len(failures)} of {probes} probes did not refuse with SetVersionError:\n{report}')
 
 
 class PortRefusalTests(unittest.TestCase):
@@ -1785,6 +1807,20 @@ class DefaultVersionTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             with_registry((V.APRIL, other), lambda: check_registered(self.built._replace(version=other)))
         self.assertIn('set list version: a port list holds only the default entry', str(caught.exception))
+
+    def test_a_port_list_repacked_as_a_candidate_is_refused(self):
+        """April's legitimate port list repacked as a candidate (its entry's fields as a CandidateVersion) passes every
+        check but one: a candidate set list is authored from an enumeration file. That check refuses it, and so does
+        each candidate taker."""
+        built = self.built
+        repacked = V.CandidateSetList(*built)._replace(version=V.CandidateVersion(*built.version))
+        for call in (lambda: check_candidate(repacked), repacked.candidate_census, lambda: hash(repacked),
+                     lambda: repacked == repacked):
+            with self.subTest(call=call):
+                with self.assertRaises(Exception) as caught:
+                    call()
+                self.assertIs(type(caught.exception), V.SetVersionError, repr(caught.exception))
+                self.assertIn('a candidate set list is authored from an enumeration file', str(caught.exception))
 
     def test_a_malformed_port_source_refuses_with_the_named_error(self):
         """A port list's source is checked (its shape, then its whole payload) before any species or variant of it is

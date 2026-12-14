@@ -26,8 +26,9 @@ Two paths, which never mix:
 How each kind of set list is built:
 
 - ``port`` (registered, April): the repository's Python rule port (``randbat``) at a verified checkout of the pinned
-  commit (the default search-table pin's files, commit and executed build, as ``search_tables.load_source`` checks them),
-  the default weight table and context counts, and ``set_posterior_tables.k1_prior``. The source is always loaded fresh
+  commit (the default search-table pin's files, its commit when Git metadata is present, and its executed build, as
+  ``search_tables.load_source`` checks them), the default weight table and context counts, and
+  ``set_posterior_tables.k1_prior``. The source is always loaded fresh
   from the checkout, never from the on-disk source cache, and everything it returns (the species universes with their
   levels and variants, and the resolved dex metadata for moves and species) must reproduce the entry's
   ``payload_sha256``.
@@ -200,7 +201,7 @@ class SetVersion(NamedTuple):
         return tuple.__eq__(self, other)
 
     def __ne__(self, other: Any) -> bool:
-        return not self.__eq__(other)
+        return not SetVersion.__eq__(self, other)   # the validated equality, never dispatched on self
 
     def __hash__(self) -> int:
         _require_registered(self)
@@ -245,7 +246,7 @@ class CandidateVersion(NamedTuple):
         return tuple.__eq__(self, other)
 
     def __ne__(self, other: Any) -> bool:
-        return not self.__eq__(other)
+        return not CandidateVersion.__eq__(self, other)   # the validated equality, never dispatched on self
 
     def __hash__(self) -> int:
         _validate_entry(self, CandidateVersion)
@@ -432,7 +433,7 @@ class ListedSet(NamedTuple):
         return tuple.__eq__(self, other)
 
     def __ne__(self, other: Any) -> bool:
-        return not self.__eq__(other)
+        return not ListedSet.__eq__(self, other)   # the validated equality, never dispatched on self
 
     def __hash__(self) -> int:
         check_listed_set(self)
@@ -620,7 +621,7 @@ class SetList(NamedTuple):
         return tuple.__eq__(self, other)
 
     def __ne__(self, other: Any) -> bool:
-        return not self.__eq__(other)
+        return not SetList.__eq__(self, other)   # the validated equality, never dispatched on self
 
     def __hash__(self) -> int:
         _check_built(self, SetList)
@@ -651,7 +652,7 @@ class CandidateSetList(NamedTuple):
         return tuple.__eq__(self, other)
 
     def __ne__(self, other: Any) -> bool:
-        return not self.__eq__(other)
+        return not CandidateSetList.__eq__(self, other)   # the validated equality, never dispatched on self
 
     def __hash__(self) -> int:
         _check_built(self, CandidateSetList)
@@ -674,8 +675,10 @@ def build_set_list(name_or_index: Any, *, showdown_root: Any = None) -> SetList 
     index 0), loaded, derived and checked here against every hash and literal the entry records.
 
     The registry holds port versions only (April). ``showdown_root`` must be a built checkout of the entry's pinned
-    commit: its files, its git commit and its executed generator build are checked against the pin, and its source is
-    loaded fresh (no source cache is read or written). A root at another commit or with an altered file refuses. When
+    commit: its table and generator files (byte for byte), its git commit when Git metadata is present, and its executed
+    generator build are checked against the pin, and its source is loaded fresh (no source cache is read or written).
+    Without Git metadata, the content verification alone is accepted. A root with an altered file, or whose Git metadata
+    names another commit, refuses. When
     ``showdown_root`` is None the build refuses: there is no default checkout."""
     version = registered_version(name_or_index)
     if version is None:
@@ -695,8 +698,8 @@ def _enumeration_payload(enumeration: Any) -> dict[str, Any]:
 
 
 def _fresh_port_source(pin: Any, showdown_root: Any) -> Any:
-    """The pin's randbat source, loaded fresh from a checkout whose files, commit and executed build are the pin's (the
-    checks ``search_tables.load_source`` makes), never from the on-disk source cache: a cached object is accepted there on
+    """The pin's randbat source, loaded fresh from a checkout whose files, commit (when Git metadata is present) and
+    executed build are the pin's (the checks ``search_tables.load_source`` makes), never from the on-disk source cache: a cached object is accepted there on
     its embedded hash, which does not bind its universes or dex metadata."""
     from . import search_tables as ST
     from .randbat import Gen3RandbatSource

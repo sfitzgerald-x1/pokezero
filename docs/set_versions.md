@@ -26,9 +26,10 @@ the December head (`24c80eef`) stays a **candidate** on the authoring path.
 **Registered path: names in, records out.** No registered function takes a caller-supplied entry or set list as
 authority. `build_set_list(name_or_index, *, showdown_root=None)` is the boundary: it looks the entry up in the
 committed registry, then loads, derives and checks the set list itself. Its root is caller-supplied, so it is held to
-the entry's pinned commit and files on every build (the checkout's table and generator files byte for byte, its git
-commit, its executed generator build); a root at another commit or with an altered file refuses. A root of `None`
-refuses: there is no default checkout. Every method of a `SetVersion` or `SetList` a caller holds (`identity`, `sha256`,
+the entry's pinned files and commit on every build: the checkout's table and generator files byte for byte, its git
+commit when Git metadata is present, and its executed generator build. Without Git metadata (no `.git`), the content
+verification alone is accepted, by design. A root with an altered file, or whose Git metadata names another commit,
+refuses. A root of `None` refuses: there is no default checkout. Every method of a `SetVersion` or `SetList` a caller holds (`identity`, `sha256`,
 `census`, equality and hash) first establishes that the value is the registered one: the whole entry must equal the
 committed registry's entry of its name, and a set list's stored table must match that entry's `table_sha256` literal.
 A well-formed, self-consistent value that is not registered refuses.
@@ -89,7 +90,7 @@ recomputed on every read:
 | `payload_sha256` | port: recomputed from the stored source; enumeration: equals `source_hash` | port: recomputed from the fresh load; enumeration: the file's own hash |
 | `source_hash` | port: inside the payload; enumeration: the stored file's recomputed self-hash | port: the fresh source's; enumeration: the file's self-hash |
 | `weights_sha256` | port: the default entry, constructed anew; enumeration: equals `source_hash` | port: the weight table's provenance; enumeration: the file's hash |
-| `sets_sha256`, `executed_sha256`, `showdown_commit` | port: the default entry, constructed anew; enumeration: the stored file's recorded build | port: the checkout's files, commit and executed build; enumeration: the file's recorded build |
+| `sets_sha256`, `executed_sha256`, `showdown_commit` | port: the default entry, constructed anew; enumeration: the stored file's recorded build | port: the checkout's files, commit (when Git metadata is present) and executed build; enumeration: the file's recorded build |
 
 The variant ids of the stored weight table are also held to the listed sets (enumeration) or the source's variants
 (port), in order, and no weight may be negative. A port list's entry must equal the default entry constructed anew, so
@@ -104,7 +105,7 @@ Every digest field is also syntax-checked on each read: 64 lowercase hex charact
 ## Two ways to build a set list
 
 - **Rule port** (registered; the default version only). `build_set_list('f76228a1', showdown_root=ROOT)` checks the
-  checkout's files, commit and executed build as `search_tables.load_source` does, then loads the source **fresh from the
+  checkout's files, commit (when Git metadata is present) and executed build as `search_tables.load_source` does, then loads the source **fresh from the
   checkout**. It never reads or writes the on-disk source cache, which accepts a cached object on its embedded hash
   alone. It then checks the source hash and the whole source payload (`payload_sha256`), builds the default weight table,
   context counts and `set_posterior_tables.k1_prior`, and checks every recorded hash. The listed sets are the port's rows
