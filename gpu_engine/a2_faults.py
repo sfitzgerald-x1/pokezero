@@ -25,6 +25,14 @@ Faults:
   field is False.
 - sleep_shared: the skipped-sleep refund at re-entry instead of at departure (the April timing). Each reader's
   revision rule lookup returns False, which restores the April form in both places.
+- prior_shared: a common-mode corruption of a LITERAL law prior, the uniform test prior that replaces K1 on directed
+  witnesses only. Every literal prior row that reaches the law's lane tables is distorted identically for the device
+  and wire paths: the first positive weight is doubled, the last halved, then the row is renormalised (exact
+  Fractions). The support is unchanged; only the weights and lane values move. A swap of two weights would be a no-op
+  on a uniform prior, so it is not used. The K1 prior (no literal prior given or registered) passes through
+  untouched, so a slice or bridge run is never corrupted. Seams: engine_device_belief.law_source_tables (the device
+  belief tables, and the wire posterior features through set_posterior_features) and v5_observation.law_tables (the
+  encoder's P1 lanes).
 item_shared and sleep_shared are declared by their target names on all three readers. install() refuses, naming every
 missing target, until the fixed reader code exists in this tree: the knocked-off item strip at switch-in (wire and
 device; the belief ledger has it), and the skipped-sleep refund at departure (all three).
@@ -36,7 +44,7 @@ import hashlib
 import importlib
 from pathlib import Path
 
-FAULTS = ('pp_shared', 'item_shared', 'sleep_shared')
+FAULTS = ('pp_shared', 'item_shared', 'sleep_shared', 'prior_shared')
 
 # fault -> {reader: (module, attribute path)}: the targets each fault replaces. A target that does not exist refuses.
 TARGETS = {
@@ -75,6 +83,10 @@ REQUIRED = {
 # Extra seams patched with a fault, beside its per-reader target: the belief ledger's module-level rule lookup, which
 # its per-instance wrapper reads.
 ALSO_PATCHED = {'sleep_shared': (('pokezero.belief', 'sleep_refund_at_departure'),)}
+
+# prior_shared's seams, by function rather than reader: both readers reach the law tables through them.
+TARGETS['prior_shared'] = {'law_source_tables': ('gpu_engine.engine_device_belief', 'law_source_tables'),
+                           'law_tables': ('gpu_engine.v5_observation', 'law_tables')}
 
 _INSTALLED: dict = {}
 
@@ -164,6 +176,40 @@ def _item_shared(found):
     return [(owner_d, attr_d, device_gate), (owner_w, attr_w, wire_gate), (owner_p, attr_p, april)]
 
 
+def corrupt_literal_prior(prior):
+    """The common-mode corruption: in each species row with two or more positive weights, the first positive weight is
+    doubled and the last halved, and the row is renormalised to sum 1 (exact Fractions). Other rows stay. Support is
+    unchanged."""
+    from fractions import Fraction
+    out = {}
+    for key, row in prior.items():
+        row = [Fraction(w) for w in row];pos = [i for i, w in enumerate(row) if w > 0]
+        if len(pos) >= 2:
+            row[pos[0]] *= 2;row[pos[-1]] /= 2;total = sum(row);row = [w / total for w in row]
+        out[key] = tuple(row)
+    return out
+
+
+def _prior_shared(found):
+    owner_s, attr_s, law_source_tables, _ = found['law_source_tables']
+    belief = importlib.import_module('gpu_engine.engine_device_belief')
+
+    @functools.wraps(law_source_tables)
+    def source_tables(source_tables, *, source=None, prior=None):
+        literal = prior if prior is not None else belief._LAW_PRIORS.get(source_tables.source_hash)
+        if literal is not None:prior = corrupt_literal_prior(literal)
+        return law_source_tables(source_tables, source=source, prior=prior)
+
+    owner_l, attr_l, law_tables, _ = found['law_tables']
+
+    @functools.wraps(law_tables)
+    def lane_tables(source_tables, source=None, prior=None):
+        if prior is not None:prior = corrupt_literal_prior(prior)
+        return law_tables(source_tables, source=source, prior=prior)
+
+    return [(owner_s, attr_s, source_tables), (owner_l, attr_l, lane_tables)]
+
+
 def _false(original):
     @functools.wraps(original)
     def april(*args, **kwargs):
@@ -182,7 +228,7 @@ def _sleep_shared(found):
 READERS_ORDER = ('D', 'W', 'P')
 
 
-_BUILD = {'pp_shared': _pp_shared, 'item_shared': _item_shared, 'sleep_shared': _sleep_shared}
+_BUILD = {'pp_shared': _pp_shared, 'item_shared': _item_shared, 'sleep_shared': _sleep_shared, 'prior_shared': _prior_shared}
 
 
 def install(name):

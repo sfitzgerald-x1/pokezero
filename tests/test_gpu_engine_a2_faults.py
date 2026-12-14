@@ -38,9 +38,20 @@ class StaticTests(unittest.TestCase):
 
     def test_declared_faults_and_targets(self):
         from gpu_engine import a2_faults as f
-        self.assertEqual(f.FAULTS, ('pp_shared', 'item_shared', 'sleep_shared'))
+        self.assertEqual(f.FAULTS, ('pp_shared', 'item_shared', 'sleep_shared', 'prior_shared'))
         self.assertEqual(set(f.TARGETS), set(f.FAULTS))
-        for name in f.FAULTS:self.assertEqual(set(f.TARGETS[name]), {'D', 'W', 'P'}, name)
+        for name in f.FAULTS[:3]:self.assertEqual(set(f.TARGETS[name]), {'D', 'W', 'P'}, name)
+        self.assertEqual(set(f.TARGETS['prior_shared']), {'law_source_tables', 'law_tables'})
+
+    def test_literal_prior_corruption_keeps_support_and_moves_weights(self):
+        from fractions import Fraction as F
+        from gpu_engine import a2_faults as f
+        prior = {'a': (F(1, 3), F(1, 3), F(1, 3)), 'b': (F(1),), 'c': (F(1, 2), F(0), F(1, 2))}
+        bad = f.corrupt_literal_prior(prior)
+        self.assertEqual(bad['a'], (F(4, 7), F(2, 7), F(1, 7)));self.assertEqual(bad['b'], (F(1),))
+        self.assertEqual(bad['c'], (F(4, 5), F(0), F(1, 5)))
+        for k in prior:
+            self.assertEqual(sum(bad[k]), 1);self.assertEqual([w > 0 for w in bad[k]], [w > 0 for w in prior[k]])
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
@@ -79,6 +90,30 @@ print(json.dumps(dict(a=a, b=b, changed=changed, second=second, unknown=unknown,
         self.assertEqual(r['changed'], r['a']['patched'])
         self.assertIn('already installed', r['second']);self.assertIn('unknown fault', r['unknown'])
         self.assertRegex(r['a']['sha256'], '^[0-9a-f]{64}$')
+
+    def test_prior_fault_corrupts_literal_priors_only(self):
+        rc, out, err = self.run_py('''
+import json
+from fractions import Fraction as F
+from gpu_engine import a2_faults as f, engine_device_belief as b, v5_observation as o
+seen = []
+class S: source_hash = 'h'
+show = lambda prior: None if prior is None else {k: [str(w) for w in v] for k, v in prior.items()}
+def spy_s(source_tables, *, source=None, prior=None):seen.append(['s', show(prior)])
+def spy_l(source_tables, source=None, prior=None):seen.append(['l', show(prior)])
+b.law_source_tables, o.law_tables = spy_s, spy_l
+rec = f.install('prior_shared')
+lit = {'a': (F(1, 2), F(1, 2))}
+b.law_source_tables(S(), prior=lit); o.law_tables(S(), prior=lit); b.law_source_tables(S()); o.law_tables(S())
+b.register_law_prior('h', lit); b.law_source_tables(S())
+print(json.dumps(dict(rec=rec, seen=seen)))
+''')
+        self.assertEqual(rc, 0, err)
+        r = json.loads(out.strip().splitlines()[-1])
+        corrupted = {'a': ['4/5', '1/5']}
+        self.assertEqual(r['seen'], [['s', corrupted], ['l', corrupted], ['s', None], ['l', None], ['s', corrupted]])
+        self.assertEqual(r['rec']['patched'], ['gpu_engine.engine_device_belief.law_source_tables',
+                                               'gpu_engine.v5_observation.law_tables'])
 
     def test_faults_without_their_fixed_code_refuse_by_target(self):
         for name in ('item_shared', 'sleep_shared'):
