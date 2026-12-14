@@ -55,6 +55,20 @@ def read_boundaries(run_dir):
     return dict(units)
 
 
+def expected_units(run_dir):
+    """The units the run itself completed: run.json's witnesses and every pairs.jsonl pair ('pair:<p>'). The legs must
+    cover exactly these, so the case list comes from the run, never a hand list."""
+    run_dir = Path(run_dir)
+    units = set()
+    if (run_dir / 'run.json').exists():
+        units.update(json.loads((run_dir / 'run.json').read_text()).get('witnesses') or ())
+    if (run_dir / 'pairs.jsonl').exists():
+        for line in (run_dir / 'pairs.jsonl').read_text().splitlines():
+            if line.strip():
+                units.add(f"pair:{json.loads(line)['pair']}")
+    return units
+
+
 def _array_diff(a, b):
     a, b = np.asarray(a), np.asarray(b)
     if a.dtype != b.dtype or a.shape != b.shape:
@@ -146,7 +160,7 @@ def compare_unit(factory, unit, boundaries, removed=None):
     return coordinates, differences, terminal
 
 
-def run(readers, units, *, only=None):
+def run(readers, units, *, only=None, expected=None):
     """Compare every unit (or those in `only`) with one Factory per run (readers.factory). Returns the result dict."""
     coordinates, differences, legs = [], [], []
     removed = Counter()
@@ -161,10 +175,17 @@ def run(readers, units, *, only=None):
                      'views_compared': views, 'differing_coordinates': len(d), 'terminal_lines': terminal,
                      'verdict': 'PASS' if views and not d else 'FAIL'})
     views = sum(1 for c in coordinates if c['viewed'])
-    return dict(schema=SCHEMA, legs=legs, units=len({c['unit'] for c in coordinates}), coordinates=len(coordinates),
+    compared = {c['unit'] for c in coordinates}
+    coverage = None
+    if expected is not None:
+        coverage = dict(expected=len(expected), compared=len(compared & set(expected)),
+                        missing=sorted(set(expected) - compared), extra=sorted(compared - set(expected)))
+    complete = coverage is None or not coverage['missing']
+    return dict(schema=SCHEMA, legs=legs, coverage=coverage, units=len({c['unit'] for c in coordinates}), coordinates=len(coordinates),
                 views=views, differing_coordinates=len(differences), differences=differences[:200],
                 removed_line_kinds=dict(removed), address_released=True,
-                verdict='PASS' if views and not differences else 'FAIL',
+                verdict='PASS' if views and not differences and complete and all(
+                    leg['verdict'] == 'PASS' for leg in legs) else 'FAIL',
                 coordinates_sha256=hashlib.sha256(json.dumps(coordinates, sort_keys=True).encode()).hexdigest())
 
 
@@ -195,7 +216,8 @@ def main(argv=None):
     readers = G.prepare_readers(a.showdown_root, a.node, metadata, recipe)
     if readers.law_prior is not None:
         raise SystemExit('refused: the equivalence legs run on the declared source and K1, not a literal prior')
-    result = run(readers, read_boundaries(a.run_dir), only=set(a.unit) if a.unit else None)
+    result = run(readers, read_boundaries(a.run_dir), only=set(a.unit) if a.unit else None,
+                 expected=None if a.unit else expected_units(a.run_dir))
     result.update(run_dir_name=Path(a.run_dir).name, recipe_sha256=recipe['recipe_sha256'],
                   source_binding=readers.source_binding)
     Path(a.out).write_text(json.dumps(result, indent=1, sort_keys=True) + '\n')

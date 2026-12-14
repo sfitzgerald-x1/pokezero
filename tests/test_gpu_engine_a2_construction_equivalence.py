@@ -78,6 +78,14 @@ class EquivalenceTests(unittest.TestCase):
         self.assertEqual(first['diffs'][0]['field'], 'numeric_features')
         self.assertEqual(first['diffs'][0]['first_index'], [1])
 
+    def test_coverage_from_the_run(self):
+        readers = type('R', (), {'factory': _Factory()})()
+        result = E.run(readers, {'pair:3': UNIT}, expected={'pair:3', 'pair:13'})
+        self.assertEqual(result['coverage']['missing'], ['pair:13'])
+        self.assertEqual(result['verdict'], 'FAIL')
+        result = E.run(type('R', (), {'factory': _Factory()})(), {'pair:3': UNIT}, expected={'pair:3'})
+        self.assertEqual(result['verdict'], 'PASS')
+
     def test_compare_views(self):
         a = {name: np.zeros(2, np.int32) for name in E.VIEW_FIELDS}
         a['admitted'] = True
