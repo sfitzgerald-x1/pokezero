@@ -51,10 +51,15 @@ def declaration(reference):
     required = {'schema','role','stop_rule','source_commit','source_sha256','pool_sha256',
         'category_vocabulary_sha256','category_count','label_vocabulary','actors','batches',
         'max_requests','output_directory','training_roster_index','cost_recipe_seed','cost_selectors'}
-    if set(value) - {'self_moves'} != required or value['schema'] != DECLARATION or value['role'] != 'NONTRAINING_EVALUATION' or value['stop_rule'] != STOP_RULE:
+    optional = {'self_moves', 'set_source', 'set_source_sha256', 'mechanics_revision'}
+    if set(value) - optional != required or value['schema'] != DECLARATION or value['role'] != 'NONTRAINING_EVALUATION' or value['stop_rule'] != STOP_RULE:
         raise ValueError('explicit prospective nontraining device-bank declaration required')
     if 'self_moves' in value and value['self_moves'] is not True:
         raise ValueError('device-bank self_moves must be omitted or declared as true')
+    from . import mechanics_revision as declared_mechanics, set_source as declared_source
+    declared_set_source = declared_source.read_declaration(value, context='device-bank declaration')[0]
+    declared_mech = declared_mechanics.read_declaration(value, context='device-bank declaration')
+    declared_mechanics.require_supported(declared_set_source, declared_mech, context='device-bank declaration')
     if (type(value['source_commit']) is not str or len(value['source_commit']) != 40
             or any(ch not in '0123456789abcdef' for ch in value['source_commit'])):
         raise ValueError('exact frozen device source required')
