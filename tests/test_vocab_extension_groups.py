@@ -587,13 +587,15 @@ class GroupedEntryPointRefusalTests(catalogs.EntryPointRefusalTests):
 
 class ContractFillTests(unittest.TestCase):
     def reverted(self, block):
-        return dataclasses.replace(block, v6_rules=None, v6_open=(('v6_rules', V0_OPEN[block.v6_key]),))
+        return block._replace(v6_rules=None, v6_open=(('v6_rules', V0_OPEN[block.v6_key]),))
 
     def test_old_digest_is_the_catalogue_with_the_two_fields_open_again(self):
-        catalogue = v6.V0_CATALOGUE
+        import test_v6_contract as contract
+        catalogue = tuple(contract.before_duration_fills(b) for b in v6.V0_CATALOGUE)   # V2's state: before V6's fills
         reverted = tuple(self.reverted(b) if b.v6_key in V0_OPEN else b for b in catalogue)
         self.assertEqual(v6.V6Declaration(reverted).v6_digest, MAIN_V0['catalogue'])
         self.assertNotEqual(v6.V6Declaration(catalogue).v6_digest, MAIN_V0['catalogue'])
+        self.assertEqual(v6.V6Declaration(catalogue).v6_digest, contract.CATALOGUE_BEFORE_DURATION_FILLS)
         for block in catalogue:
             digest = hashlib.sha256(block._v6_bytes).hexdigest()
             if block.v6_key in V0_OPEN:

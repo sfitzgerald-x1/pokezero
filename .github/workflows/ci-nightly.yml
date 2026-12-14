@@ -170,6 +170,8 @@ jobs:
           tests.test_v5_model_types
           tests.test_v5_training
           tests.test_v5_training_diagnostics
+          tests.test_v5_worker
+          tests.test_build_v2_scratch_initializer
           tests.test_search_tables
           tests.test_search_tables_worlds
           tests.test_set_source
@@ -182,10 +184,12 @@ jobs:
           tests.test_v5_label_extension
           tests.test_damage_calc_extension
           tests.test_table_gate
+          tests.test_check_declared_differences
           tests.test_v6_contract
           tests.test_vocab_extension_groups
           tests.test_v6_state_projector
           tests.test_v6_data
+          tests.test_v6_observation
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]

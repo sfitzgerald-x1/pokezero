@@ -3,7 +3,7 @@ its admission checks; the report check; and the encoder-only check over a stored
 
 tests/test_table_gate_full.py replays whole games through the public engine step, which a hosted runner cannot compile;
 it also writes and checks this fixture (tests/fixtures/table_gate/states.npz): the engine states and public tracker
-carries of eight recorded games at a few steps. Here the fixture is encoded without the engine step, so the tables
+carries of the 32 corpus games (table_gate_world.CorpusWorld) at a few steps. Here the fixture is encoded without the engine step, so the tables
 covered are the ones the encoder, the calculator and the actor read (the belief fold's tables are covered by the full
 gate only). Bundle A comes from the unchanged production preparation (gpu_engine/table_gate_world.py).
 
@@ -71,7 +71,8 @@ import numpy as np
 from _showdown_root import requires_showdown
 from gpu_engine import table_gate as G
 from gpu_engine import table_gate_rule as rule
-from gpu_engine.table_gate_world import World, _emit
+from gpu_engine.table_gate_world import (CANONICAL_CORPUS, CorpusWorld, _emit, admit_canonical, check_reproduction,
+                                         fixture_digest)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
@@ -81,7 +82,7 @@ FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 # (taken on x86_64 CPU).
 # sha256 of bundle A's encoder outputs on the fixture, their integer, boolean and categorical fields (categorical ids,
 # token types, attention and legal-action masks, switch and move targets, error bits; table_gate.discrete_digest).
-PINNED_OBSERVATION_DISCRETE_SHA256 = 'd7959726e8673e8991b1fd26a73c0b6ca49b0d9bff1430781dc3c8b04395182b'
+PINNED_OBSERVATION_DISCRETE_SHA256 = '91e503f89f115532d3c707b693087674580efb93824c365186c3c53aae68910c'   # the 32-game corpus fixture
 # sha256 of the integer and boolean leaves of bundle A's observation tables (table_gate._digest), which the fixture's
 # states were recorded under.
 PINNED_TABLES_DISCRETE_SHA256 = '2d881f26273204c0f429395ca5b528213ff456fc236f4608e8c6eadd0fe7ed24'
@@ -89,7 +90,7 @@ PINNED_TABLES_DISCRETE_SHA256 = '2d881f26273204c0f429395ca5b528213ff456fc236f460
 # The committed leaf manifest's version and its leaves per family (gpu_engine/table_gate_manifest.json).
 MANIFEST_VERSION = 1
 MANIFEST_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 175}
-PINNED_COVERAGE = {'abilities': 46, 'abilities_shown': 2, 'decision_states': 124, 'evidence': {'ability_shown': 29, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 44, 'damage_taken': 50, 'excluded_abilities': 0, 'excluded_items': 35, 'item_removed': 4, 'item_shown': 49, 'law_conflict': 0, 'law_evidence': 64, 'law_stay_move': 55, 'move_revealed': 55, 'nonproc_item': 11, 'port_known': 0, 'visible_pin': 0}, 'features': {'charge': 0, 'encore': 0, 'fainted': 35, 'hp_at_most_half': 40, 'hp_at_most_quarter': 19, 'hp_at_most_third': 28, 'hp_below_max': 51, 'recharge': 0, 'spikes': 4, 'status': 22, 'substitute': 0, 'transformed': 0, 'weather': 0, 'wish': 1}, 'items': 8, 'items_shown': 3, 'moves': 76, 'moves_revealed': 52, 'source_species': 79, 'source_species_total': 220, 'species': 79, 'stored_rows': 64, 'weather_values': [0]}
+PINNED_COVERAGE = {'abilities': 71, 'abilities_shown': 27, 'decision_states': 657, 'evidence': {'ability_shown': 346, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 390, 'damage_taken': 423, 'excluded_abilities': 0, 'excluded_items': 401, 'item_removed': 203, 'item_shown': 424, 'law_conflict': 0, 'law_evidence': 480, 'law_stay_move': 441, 'move_revealed': 443, 'nonproc_item': 189, 'port_known': 2, 'visible_pin': 0}, 'evidence_decision': {'ability_shown': 219, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 258, 'damage_taken': 283, 'excluded_abilities': 0, 'excluded_items': 261, 'item_removed': 101, 'item_shown': 284, 'law_conflict': 0, 'law_evidence': 340, 'law_stay_move': 301, 'move_revealed': 303, 'nonproc_item': 53, 'port_known': 2, 'visible_pin': 0}, 'features': {'charge': 1, 'encore': 1, 'fainted': 346, 'hp_at_most_half': 268, 'hp_at_most_quarter': 166, 'hp_at_most_third': 226, 'hp_below_max': 404, 'recharge': 1, 'spikes': 109, 'status': 307, 'substitute': 24, 'transformed': 0, 'weather': 64, 'wish': 12}, 'features_decision': {'charge': 1, 'encore': 1, 'fainted': 206, 'hp_at_most_half': 190, 'hp_at_most_quarter': 117, 'hp_at_most_third': 158, 'hp_below_max': 293, 'recharge': 1, 'spikes': 55, 'status': 217, 'substitute': 18, 'transformed': 0, 'weather': 39, 'wish': 1}, 'items': 13, 'items_shown': 6, 'moves': 117, 'moves_revealed': 96, 'source_species': 220, 'source_species_active': 208, 'source_species_total': 220, 'species': 221, 'stored_rows': 480, 'weather_values': [0, 1, 2, 3], 'weather_values_decision': [0, 1, 2, 3]}
 
 
 # ------------------------------------------------------------------------------------------------ synthetic encodings
@@ -1498,10 +1499,124 @@ class TablesProfileTests(unittest.TestCase):
         self.assertIn('disagree with the dump', str(caught.exception))
 
 
+# ------------------------------------------------------------------------------------------------ the canonical corpus
+
+def _fixture_arrays(path=FIXTURE):
+    with np.load(path, allow_pickle=False) as data:
+        return {k: data[k] for k in data.files}
+
+
+def _write_fixture(path, arrays):
+    with open(path, 'wb') as stream:
+        np.savez_compressed(stream, **arrays)
+
+
+class CanonicalCorpusTests(unittest.TestCase):
+    """The committed fixture is bound to its contents by constants in code (table_gate_world.CANONICAL_CORPUS): its
+    counts, checked by name first, then its stored bytes. The reviewer's two substitutions are refused. No engine."""
+
+    def test_committed_fixture_is_the_canonical_corpus(self):
+        counts = admit_canonical(FIXTURE)
+        self.assertEqual(counts, {k: CANONICAL_CORPUS[k] for k in ('stored_steps', 'stored_rows', 'decision_states')})
+        self.assertEqual((counts['stored_steps'], counts['stored_rows'], counts['decision_states']), (15, 480, 657))
+
+    def test_lowered_active_hp_is_refused(self):
+        """Active HP lowered by one at 143 decision-bearing positions, everything else (the header included) as
+        committed: refused by the stored-bytes digest."""
+        arrays = _fixture_arrays()
+        changed = 0
+        for k in range(len(arrays['steps'])):
+            hp, active = arrays[f'{k}/state.hp'].copy(), arrays[f'{k}/state.active']
+            for b, seat in np.argwhere(arrays['requested'][k]):
+                slot = int(active[b, seat])
+                if changed < 143 and hp[b, seat, slot] > 1:
+                    hp[b, seat, slot] -= 1
+                    changed += 1
+            arrays[f'{k}/state.hp'] = hp
+        self.assertEqual(changed, 143)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'states.npz'
+            _write_fixture(path, arrays)
+            with self.assertRaises(Exception) as caught:
+                admit_canonical(path)
+        self.assertIn("are not the committed corpus's", str(caught.exception))
+
+    def test_first_step_only_is_refused_by_count(self):
+        """Only the first of the 15 stored steps kept, with the original header: refused by name, by its step count."""
+        arrays = _fixture_arrays()
+        kept = {k: v for k, v in arrays.items() if '/' not in k or k.startswith('0/')}
+        kept['steps'], kept['requested'] = arrays['steps'][:1], arrays['requested'][:1]
+        self.assertEqual(kept['identity'].tobytes(), arrays['identity'].tobytes())
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'states.npz'
+            _write_fixture(path, kept)
+            with self.assertRaises(Exception) as caught:
+                admit_canonical(path)
+        self.assertIn('stored_steps is 1, the committed corpus has 15', str(caught.exception))
+
+    def test_stored_input_changed_is_refused_generated_float_ulp_reproduces(self):
+        """The two checks told apart. The committed fixture's stored inputs are pinned byte for byte: one stored public
+        float moved by one ULP is refused. A NEWLY GENERATED fixture is checked for discrete reproduction only: the same
+        one-ULP move in a computed public float reproduces, while one integer state field changed does not."""
+        arrays = _fixture_arrays()
+        name = '3/public.damage_exact_taken'
+        moved = arrays[name].copy()
+        index = np.unravel_index(int(np.argmax(np.abs(moved))), moved.shape)
+        self.assertNotEqual(float(moved[index]), 0.0)
+        moved[index] = np.nextafter(moved[index], np.float32(np.inf))
+        stored = dict(arrays, **{name: moved})
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'states.npz'
+            _write_fixture(path, stored)
+            # The stored-bytes digest sees the moved float (it covers float arrays byte for byte) ...
+            self.assertNotEqual(fixture_digest(path), fixture_digest(FIXTURE))
+            # ... so admission refuses it.
+            with self.assertRaises(Exception) as caught:
+                admit_canonical(path)
+        self.assertIn("are not the committed corpus's", str(caught.exception))
+
+        def snap(a):
+            steps = range(len(a['steps']))
+            tree = lambda prefix, k: {key: v for key, v in a.items() if key.startswith(f'{k}/{prefix}')}
+            return G.Snapshot(a['steps'], a['requested'], [tree('state', k) for k in steps], [tree('public', k) for k in steps])
+        canonical = snap(arrays)
+        try:
+            check_reproduction(snap(stored), canonical)             # a one-ULP computed float: reproduces
+        except G.Refused as refusal:
+            self.fail(f'a one-ULP change in a generated float was refused: {refusal}')
+        hp = arrays['3/state.hp'].copy()
+        hp[np.unravel_index(int(np.argmax(hp)), hp.shape)] -= 1
+        with self.assertRaises(Exception) as caught:
+            check_reproduction(snap(dict(arrays, **{'3/state.hp': hp})), canonical)
+        self.assertIn('does not reproduce the canonical corpus', str(caught.exception))
+
+    def test_recording_digest_covers_the_compile_spec(self):
+        """A stored recording whose compile options were changed (xla_backend_optimization_level) no longer
+        reproduces its digest: load_recording refuses it."""
+        initial = dict(a=np.arange(4, dtype=np.int32))
+        spec = G.CompileSpec.of(dict(xla_backend_optimization_level=0))
+        recording = G.Recording(None, initial, np.zeros((2, 1, 2), np.int32), np.ones((2, 1, 2), bool), 'final',
+                                dict(species=np.zeros((1, 2, 6), np.int32)), np.zeros(1, bool), 5, spec)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'recording.npz'
+            G.save_recording(path, recording)
+            loaded, _ = G.load_recording(path, None, initial)
+            self.assertEqual(loaded.compile_spec, spec)
+            with np.load(path, allow_pickle=False) as data:
+                stored = {k: data[k] for k in data.files}
+            meta = json.loads(stored['meta'].tobytes())
+            meta['compiler_options'] = dict(xla_backend_optimization_level=1)
+            stored['meta'] = np.frombuffer(json.dumps(meta, sort_keys=True).encode(), np.uint8)
+            _write_fixture(path, stored)
+            with self.assertRaises(Exception) as caught:
+                G.load_recording(path, None, initial)
+        self.assertIn('does not reproduce its own digest', str(caught.exception))
+
+
 # ------------------------------------------------------------------------------------------------ the stored fixture
 
 @requires_showdown('the fixture is bound to the pinned generator\'s teams and tables')
-class TableGateTests(World, unittest.TestCase):
+class TableGateTests(CorpusWorld, unittest.TestCase):
     _cache = {}
 
     @classmethod
@@ -1552,6 +1667,8 @@ class TableGateTests(World, unittest.TestCase):
 
     def test_fixture_is_the_pinned_games(self):
         from gpu_engine.table_gate_world import coverage
+        self.assertEqual(admit_canonical(FIXTURE)['decision_states'], 657)
+        self.assertEqual(self.gate.snapshot_digest(self.snap), CANONICAL_CORPUS['snapshot_sha256'])
         self.assertEqual(self.mismatches(self.stored_identity), [])
         print('TABLE_GATE ' + json.dumps(dict(case='fixture:header', metadata_equal=self.stored_identity['metadata_sha256']
                                               == self.identity()['metadata_sha256'], header=self.stored_identity),

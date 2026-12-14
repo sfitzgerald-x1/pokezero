@@ -31,7 +31,7 @@ update. The only changes are reduction order and the optimizer kernel; see
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 import hashlib
 import json
 import math
@@ -41,6 +41,7 @@ import tempfile
 
 from . import v5_contract as contract, v5_data, v5_training as v5
 from .v2_lr_start import LRStart
+from .v2_fused_state import FIXED_ROLE_FP32, token_backward
 from .v2_campaign_schedule import CAMPAIGN_TYPES, CampaignSchedule, CampaignStart, CheckpointAnchor, campaign_from_dict
 from .v5_contract import MAX_VARIANTS, OBSERVATION_SCHEMA_VERSION_V5, TRAINING_CONTRACT_SCHEMA
 from .v5_loss import (BASE_PPO_FIELDS, FLOAT_FIELDS, INTEGER_FIELDS, MASK_FIELDS,
@@ -214,6 +215,10 @@ def row_store(store, model_config, loss_config, *, segments=None, store_id=None,
     return result
 
 
+def _roles_match(roles):
+    return (roles == roles.new_tensor(TOKEN_ROLES)).all()
+
+
 def validate_store(store, model_config, loss_config):
     """Every data check made by ``forward_v5`` and ``v5_loss``, once, over all rows.
 
@@ -246,8 +251,7 @@ def validate_store(store, model_config, loss_config):
     require(torch.isfinite(numeric).all() & (cats >= 0).all() & (cats < mc.category_vocab_size).all()
         & history.all() & attention.any(-1).all(), 'finite original public categories and active frame required')
     require(attention[:, :, 23:29].all(), 'all six declared v5 belief tokens must be attended')
-    require((roles == torch.tensor(TOKEN_ROLES, dtype=torch.long, device=store.device)).all(),
-        'original v4 roles plus six belief role7 tokens required')
+    require(_roles_match(roles), 'original v4 roles plus six belief role7 tokens required')
     weights = t['training_weights']
     require(torch.isfinite(weights).all() & (weights >= 0).all(), 'finite nonnegative training weights required')
     active = weights > 0
@@ -462,6 +466,11 @@ def forward_unchecked(model, tensors, *, include_auxiliary, experts, role_routin
     Default ``RoleExperts`` replaces per-call ``nonzero`` with precomputed
     indices. Explicit sliced routing uses the validated fixed role layout.
     """
+    return _forward_unchecked(model, tensors, include_auxiliary, experts, role_routing, native_embedding_backward, None)
+
+
+def _forward_unchecked(model, tensors, include_auxiliary, experts, role_routing, native_embedding_backward,
+                       learner_token_backward):
     torch = _torch()
     config = model.config
     categorical_ids = tensors['categorical_ids']; numeric_features = tensors['numeric_features']
@@ -472,9 +481,13 @@ def forward_unchecked(model, tensors, *, include_auxiliary, experts, role_routin
         category = lookup(model.category_embedding, categorical_ids[:, 0])
     else:
         category = model.category_embedding(categorical_ids[:, 0])
-    x = (category.sum(-2)
-        + model.numeric_projection(numeric_features[:, 0])
-        + model.token_type_embedding(token_type_ids[:, 0]) + model.history_position_embedding.weight[0])
+    x = category.sum(-2) + model.numeric_projection(numeric_features[:, 0])
+    if learner_token_backward == FIXED_ROLE_FP32:
+        from .v2_fixed_token_embedding import FixedTokenLookup
+        token = FixedTokenLookup.apply(model.token_type_embedding.weight, token_type_ids[:, 0])
+    else:
+        token = model.token_type_embedding(token_type_ids[:, 0])
+    x = x + token + model.history_position_embedding.weight[0]
     calc = tensors.get('calc_features')
     if calc is not None:
         # Damage-calculator layer (pokezero.damage_calc_model): absent from the batch when the run is off.
@@ -707,12 +720,12 @@ def _autocast(torch, device, precision):
 
 
 def _static_forward_loss(model, tensors, model_config, loss_config, precision, device, experts, variant_counts,
-                         role_routing='indexed', native_embedding_backward=False):
+                         role_routing='indexed', native_embedding_backward=False, learner_token_backward=None):
     """Forward + loss under the original autocast scope; returns (loss, metric vector, logits_ok)."""
     torch = _torch()
     with _autocast(torch, device, precision):
-        output = forward_unchecked(model, tensors, include_auxiliary=model_config.treatment, experts=experts,
-            role_routing=role_routing, native_embedding_backward=native_embedding_backward)
+        output = _forward_unchecked(model, tensors, model_config.treatment, experts, role_routing,
+                                    native_embedding_backward, learner_token_backward)
         loss, metrics, logits_ok = static_v5_loss(output, tensors, model_config, loss_config, variant_counts=variant_counts)
     names = metric_names(model_config, loss_config) + _STABILITY_SUMS
     vector = torch.stack([metrics[name].float() for name in names])
@@ -752,6 +765,17 @@ class Runtime:
     v5_calc_tables: dict | None = None    # its static numpy tables
     set_source: str | None = None         # a declared set source (pokezero.set_source), recorded in checkpoints
     mechanics_revision: str | None = None  # a declared mechanics revision (pokezero.mechanics_revision), likewise
+    _token_backward_parent_sha256: str | None = field(default=None, init=False, repr=False)
+
+    @property
+    def learner_token_backward(self):
+        return FIXED_ROLE_FP32 if self._token_backward_parent_sha256 is not None else None
+
+    def _checkpoint_token_backward(self):
+        if self._token_backward_parent_sha256 is None:
+            return {}
+        return dict(learner_token_backward=FIXED_ROLE_FP32,
+                    learner_token_backward_parent_sha256=self._token_backward_parent_sha256)
 
 
 def _distributed(process_group):
@@ -894,6 +918,9 @@ class Trainer:
         if runtime.v2_config.native_embedding_backward:
             from .v2_native_embedding import validate
             validate(runtime.model.category_embedding)
+        if runtime.learner_token_backward is not None:
+            from .v2_fixed_token_embedding import validate
+            validate(runtime.model.token_type_embedding)
         self._variant_counts = _variant_counts(runtime.model_config, runtime.device)
         self._names = metric_names(runtime.model_config, runtime.loss_config) + _STABILITY_SUMS
         self._parameters = [p for p in runtime.model.parameters()]
@@ -929,11 +956,14 @@ class Trainer:
         self._build(target)
 
     def mode_report(self):
-        return dict(requested=self.requested_mode, active=self.mode, fallbacks=list(self.fallbacks),
+        report = dict(requested=self.requested_mode, active=self.mode, fallbacks=list(self.fallbacks),
             optimizer=self.runtime.v2_config.optimizer, pad_partial=self.runtime.v2_config.pads(self.mode),
             role_routing=self.runtime.v2_config.role_routing,
             native_embedding_backward=self.runtime.v2_config.native_embedding_backward,
             fallback_random=self.runtime.v2_config.fallback_random)
+        if self.runtime.learner_token_backward is not None:
+            report['learner_token_backward'] = self.runtime.learner_token_backward
+        return report
 
     def _call(self, arguments):
         torch = _torch()
@@ -952,6 +982,8 @@ class Trainer:
         rt = self.runtime; torch = _torch()
         arguments = (rt.model, batch, rt.model_config, rt.loss_config, rt.train_config.precision, rt.device,
             self._experts, self._variant_counts, rt.v2_config.role_routing, rt.v2_config.native_embedding_backward)
+        if rt.learner_token_backward is not None:
+            arguments += (rt.learner_token_backward,)
         while self._compiled is not None and not self._warm:
             rng = v5._rng_state(torch, rt.device.startswith('cuda'))
             try:
@@ -978,6 +1010,12 @@ class Trainer:
         rt = self.runtime; config = rt.train_config
         if type(store) is not RowStore or not _same_device(store.device, rt.device):
             raise ValueError('row store on the runtime device required')
+        if rt.learner_token_backward is not None:
+            # Also covers unchecked stores and zero-weight templates after rank exchange.
+            roles = store.tensors.get('token_type_ids')
+            if (roles is None or roles.shape != (store.rows, 1, len(TOKEN_ROLES))
+                    or roles.dtype != _torch().long or roles.device != store.device or not _roles_match(roles)):
+                raise ValueError('fixed token backward requires TOKEN_ROLES in every row, including padding')
         scheduled = config.learning_rate_schedule != 'constant' or rt.v2_config.lr_start is not None
         if scheduled and type(window) is not v5.DeclaredGameWindow:
             raise ValueError('explicit immutable declared-game learning-rate window required')
@@ -1228,6 +1266,7 @@ def _v5_metadata(runtime):
         runtime.optimizer, runtime.rng, runtime.source_contract, steps=runtime.steps, rows=runtime.rows,
         self_moves=runtime.self_moves)
     metadata = v5._metadata(shim)
+    metadata.update(runtime._checkpoint_token_backward())
     if runtime.damage_calc is not None:
         metadata['damage_calc'] = dict(runtime.damage_calc)
     if runtime.v5_calc is not None:
@@ -1244,6 +1283,7 @@ def _v5_metadata(runtime):
 
 def _v2_section(runtime, rng_by_rank):
     config = asdict(runtime.v2_config)
+    config.update(runtime._checkpoint_token_backward())
     if runtime.v2_config.lr_start is None:
         config.pop('lr_start')
     if runtime.v2_config.campaign is None:
@@ -1423,7 +1463,7 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
                     expected_train_config=None, device=None, process_group=None, expected_self_moves=None,
                     off_provenance=None, expected_checkpoint_sha256=None, damage_calc=None, calc_warm_start=False,
                     allow_world_size_change=False, set_posterior_law=None, law_warm_start=False, v5_calc=None,
-                    set_source=None, mechanics_revision=None):
+                    learner_token_backward=None, committed_report=None, set_source=None, mechanics_revision=None):
     """Resume a V2 checkpoint exactly: model, optimizer, RNG, cursor and counters.
 
     ``v2_config`` may change execution-only choices (mode, check interval,
@@ -1431,33 +1471,39 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
     ``allow_world_size_change`` (2026-12-02, branch forks at a smaller world size): a checkpoint saved at a completed round
     boundary (complete cursor) may load at another world size; the next window binds a new batch order. Counters, optimizer state and
     the global batch are world-size independent; rank r takes the saved rank r % saved_world_size RNG stream.
+
+    Pass ``learner_token_backward=(FIXED_ROLE_FP32, original_parent_sha256)`` on adoption and every subsequent
+    restore. Adoption requires the four-rank committed round report naming these checkpoint bytes. A later
+    checkpoint carries the original parent binding and can also resume a partially completed round.
     """
     world_size, _ = _distributed(process_group)
     error = None
     try:
-        runtime, digest = _restore_checkpoint(path, enable_v5=enable_v5, v2_config=v2_config,
+        runtime, digest, parent = _restore_checkpoint(path, enable_v5=enable_v5, v2_config=v2_config,
             expected_model_config=expected_model_config, expected_loss_config=expected_loss_config,
             expected_train_config=expected_train_config, device=device, process_group=process_group,
             expected_self_moves=expected_self_moves, off_provenance=off_provenance,
             expected_checkpoint_sha256=expected_checkpoint_sha256, world_size=world_size, damage_calc=damage_calc,
             calc_warm_start=calc_warm_start, allow_world_size_change=allow_world_size_change,
             set_posterior_law=set_posterior_law, law_warm_start=law_warm_start, v5_calc=v5_calc,
-            set_source=set_source, mechanics_revision=mechanics_revision)
+            learner_token_backward=learner_token_backward, committed_report=committed_report, set_source=set_source,
+            mechanics_revision=mechanics_revision)
     except Exception as exc:
         if world_size == 1:
             raise
         error = exc
-        digest = None
+        digest = parent = None
     if world_size > 1:
         import torch.distributed as dist
         inputs = [None] * world_size
-        dist.all_gather_object(inputs, (digest, None if error is None else str(error)), group=process_group)
-        for rank, (_, failure) in enumerate(inputs):
+        dist.all_gather_object(inputs, (digest, parent, None if error is None else str(error)), group=process_group)
+        for rank, (_, _, failure) in enumerate(inputs):
             if failure is not None:
                 raise ValueError(f'rank {rank} checkpoint resume failed: {failure}') from error
-        if any(other != digest for other, _ in inputs):
-            raise ValueError('ranks must resume the same immutable checkpoint bytes')
+        if any((other, anchor) != (digest, parent) for other, anchor, _ in inputs):
+            raise ValueError('ranks must resume the same immutable checkpoint bytes and token backward binding')
         _broadcast_parameters(runtime)
+    runtime._token_backward_parent_sha256 = parent
     return runtime
 
 
@@ -1465,7 +1511,8 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
                         expected_train_config, device, process_group, expected_self_moves,
                         off_provenance, expected_checkpoint_sha256, world_size, damage_calc=None,
                         calc_warm_start=False, allow_world_size_change=False, set_posterior_law=None,
-                        law_warm_start=False, v5_calc=None, set_source=None, mechanics_revision=None):
+                        law_warm_start=False, v5_calc=None, learner_token_backward=None, committed_report=None,
+                        set_source=None, mechanics_revision=None):
     """``damage_calc`` = (tables, declaration) or None must equal the checkpoint's own declaration, except that a
     ``calc_warm_start`` (a branch from a parent without the layer) adds a zero projection with fresh AdamW state.
     ``allow_world_size_change`` (branches only) restores a parent saved at another rank count; ranks beyond the
@@ -1491,8 +1538,12 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     for expected, actual in ((expected_model_config, model), (expected_loss_config, loss), (expected_train_config, training)):
         if expected is not None and expected != actual:
             raise ValueError('explicit resume configuration differs')
-    saved = V2Config(**section['config'])
+    saved, saved_parent = _read_checkpoint_config(section['config'], metadata)
     v2_config = saved if v2_config is None else v2_config
+    parent = None
+    if saved_parent is not None or learner_token_backward is not None or committed_report is not None:
+        parent = _restore_token_backward(checked, saved_parent, learner_token_backward, committed_report,
+                                        v2_config, world_size, warm_start=calc_warm_start or law_warm_start)
     if saved.lr_start != v2_config.lr_start:
         raise ValueError('resume requires the original LR-start declaration')
     if saved.campaign != v2_config.campaign:
@@ -1588,7 +1639,47 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     with v5._rng_scope(torch, runtime.device, state=runtime.rng):
         pass
     runtime.model.train(metadata['model_training'])
-    return runtime, checked.sha256
+    return runtime, checked.sha256, parent
+
+
+def _read_checkpoint_config(settings, metadata):
+    mode = token_backward(settings)
+    if mode != token_backward(metadata):
+        raise ValueError('checkpoint learner token backward declarations differ')
+    parent_key = 'learner_token_backward_parent_sha256'
+    if mode is None:
+        if parent_key in settings or parent_key in metadata:
+            raise ValueError('checkpoint token backward parent requires its mode')
+        return V2Config(**settings), None
+    config = dict(settings)
+    del config['learner_token_backward']
+    parent = config.pop(parent_key, None)
+    if parent is None or parent != metadata.get(parent_key):
+        raise ValueError('missing or mismatched checkpoint learner token backward parent SHA-256')
+    contract._binding(parent)
+    return V2Config(**config), parent
+
+
+def _restore_token_backward(checked, saved_parent, request, report, config, world_size, *, warm_start):
+    """Validate against the same immutable bytes used for model, optimizer and per-rank RNG restore."""
+    parent = checked.sha256 if saved_parent is None else saved_parent
+    if not isinstance(request, (tuple, list)) or tuple(request) != (FIXED_ROLE_FP32, parent):
+        raise ValueError('fixed token backward requires its mode and original parent checkpoint SHA-256')
+    section = checked.payload['v2']
+    metadata = checked.metadata
+    if (warm_start or world_size != 4 or section['world_size'] != 4 or len(section['rng_by_rank']) != 4
+            or (section['order'] or {}).get('rank_count') != 4 or not config.distributed_rows
+            or config.mode == 'reference' or metadata['training']['precision'] != 'float32'):
+        raise ValueError('fixed token backward requires a native four-rank distributed FP32 restore')
+    if saved_parent is None or report is not None:
+        training = report.get('training') if isinstance(report, dict) else None
+        if (not isinstance(training, dict) or not isinstance(training.get('mode'), dict) or report.get('world_size') != 4
+                or report.get('snapshot', {}).get('checkpoint_sha256') != checked.sha256
+                or (section['cursor'] or {}).get('complete') is not True or section['steps'] <= 0
+                or any(training.get(k) != section[k] or metadata.get(k) != section[k] for k in ('steps', 'rows'))
+                or token_backward(training['mode']) != (None if saved_parent is None else FIXED_ROLE_FP32)):
+            raise ValueError('fixed token backward requires the matching committed four-rank round report')
+    return parent
 
 
 def advance_campaign_step(runtime, committed_game):
@@ -1627,6 +1718,9 @@ def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_ga
     """
     contract._binding(parent_checkpoint_sha256)
     runtime = load_checkpoint(path, expected_checkpoint_sha256=parent_checkpoint_sha256, **resume_options)
+    if runtime.learner_token_backward is not None:
+        # Fixed token backward starts only from a scratch initializer or resumes its own run; no cooldown lineage.
+        raise ValueError('fixed token backward has no cooldown fork')
     campaign = runtime.v2_config.campaign
     if (campaign is None or runtime.cursor is None or not runtime.cursor['complete'] or runtime.window is None
             or runtime.window.end_game != start_game):

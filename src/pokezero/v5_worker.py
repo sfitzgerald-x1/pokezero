@@ -68,11 +68,22 @@ class Inputs:
     def gender_policy(self):return json.loads(self.gender_policy_json)
 
 
+# The model dimensions a declaration must state (spelled out here; V5ModelConfig.from_metadata reads the same names and
+# would raise KeyError on an omitted one).
+_MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate','width','layers','attention_heads',
+    'expert_width','value_hidden','value_bins','value_sigma_ratio','norm_epsilon','dropout','label_vocabulary')
+
+
 def _plan(document,profile,arm,category_vocabulary,set_source=None):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
-    model=V5ModelConfig.from_metadata(document['model'])
+    declared=document['model']
+    if type(declared) is not dict:raise ValueError('declared model metadata must be an object')
+    missing=[k for k in _MODEL_KEYS if k not in declared]
+    if missing:raise ValueError('declared model omits '+', '.join(missing))
+    model=V5ModelConfig.from_metadata(declared)
+    if set(model.metadata())!=set(declared):raise ValueError('declared model keys differ from its metadata')
     if model.arm+str(model.replicate)!=arm:raise ValueError('selected arm differs from original declaration')
     loss=V5LossConfig(**{f.name:document['loss'][f.name] for f in fields(V5LossConfig)})
     # These controls are mandatory production choices, never dataclass defaults.
@@ -113,6 +124,8 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None):
     expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
         replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed,
         **({} if set_source is None else dict(set_source=set_source)))
+    if result.compact:
+        expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
     if expected!=result:raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result
