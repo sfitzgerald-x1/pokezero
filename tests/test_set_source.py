@@ -441,6 +441,7 @@ class AdversaryTests(unittest.TestCase):
         'name_of_source_hash': ('hash', ('source_hash',), ''),
         'name_of_label_vocabulary': ('hash', ('label_vocabulary_sha256',), ''),
         'name_of_category_vocabulary': ('hash', ('category_vocabulary_sha256',), ''),
+        'name_of_category_binding': ('hash', ('category_vocabulary_binding',), ''),
         'declared_prior_inputs': ('source', ('source',), ''),
         'runtime_declaration': ('runtime', ('runtime', 'context'), ''),
         'source_payload': ('content', ('source',), 'the payload of the source it is given'),
@@ -577,7 +578,8 @@ class AdversaryTests(unittest.TestCase):
         from collections import UserString
         record = set_source.LINEAGES[DEC]
         for name, value in (('name_of_source_hash', record.source_hash), ('name_of_label_vocabulary', record.label_vocabulary_sha256),
-                            ('name_of_category_vocabulary', record.category_vocabulary_sha256)):
+                            ('name_of_category_vocabulary', record.category_vocabulary_sha256),
+                            ('name_of_category_binding', record.category_vocabulary_binding)):
             call = getattr(set_source, name)
             for label, bad in (('a str-like', UserString(value)), ('bytes', value.encode()), ('an int', 3), ('None', None)):
                 self.assert_refused(f'{name} <- {label}', lambda: call(bad))
