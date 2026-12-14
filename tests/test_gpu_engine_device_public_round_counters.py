@@ -79,6 +79,8 @@ class PublicRoundCounterTests(unittest.TestCase):
             h.public_turn(c,s,use,j.full(1,turn+1,j.int32));line('|turn|'+str(turn+1))
         away=s._replace(active=s.active.at[:,0].set(1));h.install(c,away,0,use)
         line('|switch|p1a: Gardevoir|Gardevoir, L80|160/160')
+        # The benched sleeper keeps its run until it returns (Rest time 1, skippedTime 2).
+        self.assertEqual((int(value(c,'sleep_turns')[0]),int(value(c,'sleep_skipped_turns')[0])),(2,2));same()
         h.install(c,s,0,use);line('|switch|p1a: Snorlax|Snorlax, L80|160/160 slp');same()
         self.assertEqual(int(value(c,'sleep_turns')[0]),0)
         # A plain sleep cant clears prior skippedTime only at actual upkeep.
