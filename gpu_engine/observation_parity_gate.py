@@ -1668,7 +1668,8 @@ def main(argv=None):
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
-            corrupt=a.anchor_corrupt, set_source=recipe['set_source'], source_hashes=source_hashes,
+            corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
+            mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
             indent=1, sort_keys=True) + '\n')
