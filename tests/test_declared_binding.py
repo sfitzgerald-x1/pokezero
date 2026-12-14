@@ -7,6 +7,7 @@ Each test fails by its own assertion when the guard it names is removed. Lineage
 patched into the registry (set_source.LINEAGES) only for the test.
 """
 from dataclasses import dataclass, field, replace
+import contextlib
 import hashlib
 import importlib.util
 import inspect
@@ -1054,6 +1055,25 @@ class GuardStackTests(unittest.TestCase):
 _REAL_LINEAGES = set_source.LINEAGES
 
 
+@contextlib.contextmanager
+def _modules_patched(stand_ins):
+    """Put exactly these entries in sys.modules for the block and restore exactly them after. (mock.patch.dict over
+    sys.modules restores the WHOLE dict: a module first imported inside the block is dropped, and a later import makes
+    a second copy of its classes, so an exact-type check against the first copy fails in an unrelated test.)"""
+    import sys
+    missing = object()
+    saved = {name: sys.modules.get(name, missing) for name in stand_ins}
+    sys.modules.update(stand_ins)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is missing:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = value
+
+
 def _host_jax():
     """On a host without JAX only: a stand-in for jax.numpy (asarray) and for gpu_engine.private_self_moves holding its
     two pure-Python run-actor checks compiled from their real source, so a CPU test reaches the code after the load.
@@ -1073,7 +1093,7 @@ def _host_jax():
     wanted = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)
               and node.name in ('check_run_actor', 'checked_actor_initializer')]
     exec(compile(ast.Module(body=wanted, type_ignores=[]), 'gpu_engine/private_self_moves.py', 'exec'), private.__dict__)
-    return mock.patch.dict(sys.modules, {'jax': jax, 'jax.numpy': numpy_module, 'gpu_engine.private_self_moves': private})
+    return _modules_patched({'jax': jax, 'jax.numpy': numpy_module, 'gpu_engine.private_self_moves': private})
 
 
 def _event_sha(value):
@@ -1721,7 +1741,7 @@ class FusedCalculatorAdmissionTests(unittest.TestCase):
             stand_ins = {} if HAS_JAX else {   # a host without JAX: main's device imports, never reached here
                 'gpu_engine.v2_collector': types.ModuleType('gpu_engine.v2_collector'),
                 'gpu_engine.v5_device_backend': types.SimpleNamespace(RuntimeBackend=None)}
-            with mock.patch.dict(sys.modules, stand_ins), \
+            with _modules_patched(stand_ins), \
                     mock.patch.object(v2_fused, 'prepare', return_value=context), \
                     mock.patch('pokezero.declared_binding.admit_calculator', return_value=admitted) as admit, \
                     mock.patch.object(v2_fused, 'log'), self.assertRaises((ValueError, _Stop)) as caught:
