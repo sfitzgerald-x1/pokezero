@@ -591,7 +591,8 @@ class ContractFillTests(unittest.TestCase):
 
     def test_old_digest_is_the_catalogue_with_the_two_fields_open_again(self):
         import test_v6_contract as contract
-        catalogue = tuple(contract.before_duration_fills(b) for b in v6.V0_CATALOGUE)   # V2's state: before V6's fills
+        # V2's state: before V6's fills, and before the blocks appended since.
+        catalogue = tuple(contract.before_duration_fills(b) for b in contract.CATALOGUE_BEFORE_DISABLED_MOVE)
         reverted = tuple(self.reverted(b) if b.v6_key in V0_OPEN else b for b in catalogue)
         self.assertEqual(v6.V6Declaration(reverted).v6_digest, MAIN_V0['catalogue'])
         self.assertNotEqual(v6.V6Declaration(catalogue).v6_digest, MAIN_V0['catalogue'])

@@ -14,6 +14,7 @@ const DEFAULT_IVS = {hp:31, atk:31, def:31, spa:31, spd:31, spe:31};
 function setup(root) {
   const {Battle, extractChannelMessages} = require(path.join(root, 'dist/sim/battle.js'));
   const {PRNG} = require(path.join(root, 'dist/sim/prng.js'));
+  const {State} = require(path.join(root, 'dist/sim/state.js'));
   const pool = rows.load(root);
   const levels = JSON.parse(fs.readFileSync(path.join(root, 'dist/data/random-battles/gen3/sets.json'), 'utf8'));
   let tape = null, audit = [], initializing = null;
@@ -46,7 +47,7 @@ function setup(root) {
     }
     return randomFoe.call(this);
   };
-  return {Battle, extractChannelMessages, pool, levels, setTape(value) {tape = value;}, setInitializing(value) {initializing = value;},
+  return {Battle, State, extractChannelMessages, pool, levels, setTape(value) {tape = value;}, setInitializing(value) {initializing = value;},
     takeAudit() {const a = audit; audit = []; return a;}};
 }
 
@@ -230,7 +231,7 @@ function main() {
   const root = process.argv[2];
   if (!root) throw new Error('usage: effect_probe.cjs SHOWDOWN_ROOT');
   const env = setup(root);
-  let battles = [], device = false;
+  let battles = [], device = false, a2 = false;
   const reply = value => process.stdout.write(JSON.stringify(value) + '\n');
   const handlers = {
     prepare(cmd) {
@@ -251,6 +252,7 @@ function main() {
       if (cmd.initial_ties !== undefined && (!Array.isArray(cmd.initial_ties) || cmd.initial_ties.length !== cmd.cases
           || cmd.initial_ties.some(x => x !== 0 && x !== 1))) throw Error('one initial tie bit per case required');
       device = !!cmd.device;
+      a2 = device && !!cmd.a2;   // observation-parity runs: also each seat's request and the serialized battle
       try {
         battles = Array.from({length:cmd.cases}, (_, i) => {
           const initial = {allow_inert_gender: !genderSensitive};
@@ -269,7 +271,15 @@ function main() {
       } finally {env.setInitializing(null);}
       const out = {snapshots:battles.map(snapshot), audit:env.takeAudit(),
         detectors:battles.map(b => ({battle:detectorBattle(b), log:freshLog(b)}))};
-      if (device) out.channels = battles.map(b => playerChannels(env, b));
+      if (device) {
+        out.channels = battles.map(b => playerChannels(env, b));
+        // Each seat's full request at this boundary (null: none), for request-ownership checks, and the simulator's
+        // own serialized battle (sim/state.ts serializeBattle) for the independent simulator-side expectations.
+        if (a2) {
+          out.requests = battles.map(b => b.sides.map(s => s.activeRequest ? JSON.parse(JSON.stringify(s.activeRequest)) : null));
+          out.battles = battles.map(b => JSON.parse(JSON.stringify(env.State.serializeBattle(b))));
+        }
+      }
       return out;
     },
     // Guard-witness state edits (effect_probe.py check_guard_edit / apply_engine_edits): the same edits on every live
@@ -351,7 +361,13 @@ function main() {
         env.setTape(null);
         const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored,
           detector:{pre, post:detectorBattle(b), log:freshLog(b), requests, actions:{p1:made[0], p2:made[1]}}};
-        if (device) out.channels = playerChannels(env, b);
+        if (device) {
+          out.channels = playerChannels(env, b);
+          if (a2) {
+            out.requests = b.sides.map(s => s.activeRequest ? JSON.parse(JSON.stringify(s.activeRequest)) : null);
+            out.battle = JSON.parse(JSON.stringify(env.State.serializeBattle(b)));
+          }
+        }
         return out;
       });
       return {results};

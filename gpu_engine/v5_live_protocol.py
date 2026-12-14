@@ -91,8 +91,11 @@ def catalog_law_declaration(catalog):
     from pokezero.posterior_law_flag import check,declaration
     law=check(getattr(catalog.masks,'set_posterior_law',None),context='serving catalog')
     if law is None:return None,None
-    from pokezero.set_posterior_tables import K1_PRIOR_SHA256
-    return declaration(law,prior_sha256=K1_PRIOR_SHA256,source_binding=catalog.source.source_hash)
+    # The prior is the catalog source's own: the frozen K1 prior for the default source, a declared set source's lineage
+    # prior for its source (pokezero.set_source).
+    from pokezero.set_source import law_inputs,name_of_source_hash
+    prior_sha256=law_inputs(name_of_source_hash(catalog.source.source_hash))[0]
+    return declaration(law,prior_sha256=prior_sha256,source_binding=catalog.source.source_hash)
 
 
 def archive_law(path):
@@ -103,6 +106,25 @@ def archive_law(path):
     with np.load(path,allow_pickle=False) as archive:
         metadata=json.loads(archive['metadata_json'].tobytes())
     return read_declaration(metadata,context='v5 archive')[0]
+
+
+def archive_set_source(path):
+    """The set source an actor archive's metadata declares (None = the default), read before its digest check so an
+    evaluator or server can build that set source's catalog and contract. load_factory then binds the digest and refuses
+    any archive whose set source is not the contract's (v5_model.load and take_declaration): this read only chooses."""
+    from pokezero.set_source import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    return read_declaration(metadata,context='v5 archive')[0]
+
+
+def archive_mechanics_revision(path):
+    """The mechanics revision an actor archive's metadata declares (None = the champion's), read like archive_set_source:
+    it only chooses the contract; load_factory binds the digest and refuses any difference."""
+    from pokezero.mechanics_revision import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    return read_declaration(metadata,context='v5 archive')
 
 
 def take_declaration(metadata,*,contract,catalog):
@@ -117,6 +139,16 @@ def take_declaration(metadata,*,contract,catalog):
     prior or source all refuse; a law-off archive on a law-off catalog (neither key) is served exactly as before."""
     from . import v4_encoder
     from pokezero.posterior_law_flag import read_declaration,require_equal_declaration
+    # A declared set source is REFUSED on any difference, never taken: the archive's must be the contract's, and the
+    # catalog's source the contract's (both absent: the default, served exactly as before).
+    from pokezero import set_source as declared_source
+    declared_source.require_equal(declared_source.read_declaration(metadata,context='v5 archive')[0],getattr(contract,'set_source',None),
+        context='v5 serving contract')
+    if getattr(contract,'set_source',None) is not None and catalog.source.source_hash!=contract.belief_set_source_hash:
+        raise ValueError(f"v5 serving catalog: its source is not set source '{contract.set_source}''s")
+    from pokezero import mechanics_revision as declared_mechanics   # likewise refused, never taken
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata,context='v5 archive'),
+        getattr(contract,'mechanics_revision',None),context='v5 serving contract')
     if contract.set_posterior_law!=getattr(catalog.masks,'set_posterior_law',None):
         raise ValueError('serving contract and catalog set_posterior_law differ')
     require_equal_declaration(read_declaration(metadata,context='v5 archive'),catalog_law_declaration(catalog),
@@ -125,15 +157,18 @@ def take_declaration(metadata,*,contract,catalog):
     if type(declared) is not bool:raise ValueError('v5 archive self_moves must be a bool')
     if contract.self_moves==declared and bool(getattr(catalog.masks,'self_moves',False))==declared:return contract,catalog
     contract=replace(contract,self_moves=declared)
-    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,simulator_revision=catalog.moves.device.pressure_rule.simulator_revision,checkpoint_sha256=catalog.checkpoint_sha256,
+    catalog=v4_encoder.compile_encoder(catalog.source,catalog.dex,catalog.vocabulary,simulator_revision=catalog.moves.device.rules.revision,checkpoint_sha256=catalog.checkpoint_sha256,
         feature_masks=contract.encoder_masks())
     return contract,catalog
 
 
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
         expected_category_vocabulary_sha256,expected_label_vocabulary_sha256,compute_dtype='float32',
-        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False):
-    """Load only the externally digest-bound explicit v5 archive, never legacy."""
+        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None,
+        expected_mechanics_revision=None,expected_v5_calc_sha256=None):
+    """Load only the externally digest-bound explicit v5 archive, never legacy. ``expected_set_source``: the declared set
+    source the catalog and contract are built on (None = the default); the archive must declare exactly it.
+    ``expected_mechanics_revision`` likewise (None = the champion's)."""
     _host()
     if enable_v5 is not True:raise ValueError('explicit v5 protocol enablement required')
     if (type(contract) is not live.ActorContract or type(deterministic) is not bool or compute_dtype not in ('float32','bfloat16')
@@ -144,11 +179,26 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     params,config,metadata=model.load(archive,enable_v5=True,
         expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256)
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source,
+        expected_mechanics_revision=expected_mechanics_revision,
+        **({} if expected_v5_calc_sha256 is None else dict(expected_v5_calc_sha256=expected_v5_calc_sha256)))
+    # Duck-typed contracts of existing callers and tests carry no set_source: they are undeclared, exactly as before.
+    declared=getattr(contract,'set_source',None)
+    if declared!=expected_set_source:
+        raise ValueError(f"v5 factory: the contract's set source {declared!r} is not the expected {expected_set_source!r}")
+    mechanics=getattr(contract,'mechanics_revision',None)
+    if mechanics!=expected_mechanics_revision:
+        raise ValueError(f"v5 factory: the contract's mechanics revision {mechanics!r} is not the expected "
+                         f"{expected_mechanics_revision!r}")
+    if declared is not None or mechanics is not None:
+        live.ActorContract.require_set_source_fields(contract)   # a contract changed after construction is refused here
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.
     contract,catalog=take_declaration(metadata,contract=contract,catalog=catalog)
+    # The catalog's move ledger must replay the contract's own world: refuse rules of another revision.
+    from .public_moves import require_simulator_revision
+    require_simulator_revision(catalog.moves.device.rules,contract.showdown_revision,world="the serving contract's Showdown checkout")
     encoder=CompiledEncoderFunctions(catalog)
     if (contract.checkpoint_sha256!=expected_checkpoint_sha256
             or contract.model_config_sha256!=c._sha(config.metadata())

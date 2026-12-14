@@ -104,6 +104,12 @@ class ThunderWaveStaticTests(unittest.TestCase):
   from types import SimpleNamespace
   source=ast.parse(Path('src/pokezero/v5_worker.py').read_text());before=ast.parse(subprocess.check_output(['git','show',BASE+':src/pokezero/v5_worker.py'],text=True))
   current=next(n for n in source.body if isinstance(n,ast.FunctionDef)and n.name=='_prepare_runtime')
+  # A declared set source or mechanics revision: the Python route refuses it first (two imports and two raises, a
+  # documented delta); every other statement is the original's.
+  declared=lambda n:(isinstance(n,ast.ImportFrom)and [a.name for a in n.names]in(['set_source'],['mechanics_revision']))or(
+      isinstance(n,ast.If)and isinstance(n.body[0],ast.Raise)and 'DEVICE_ONLY' in ast.unparse(n.body[0])
+      and any(x in ast.unparse(n.body[0])for x in('SET_SOURCE_DEVICE_ONLY','MECHANICS_DEVICE_ONLY')))
+  current.body=[n for n in current.body if not declared(n)]
   old=next(n for n in before.body if isinstance(n,ast.FunctionDef)and n.name=='_prepare_runtime')
   # V2 self_moves: the compile site passes the contract's declared masks (ActorContract.encoder_masks), a documented delta.
   normalized=ast.parse(ast.unparse(current).replace("name in ('recoil', 'thunder_wave')","name == 'recoil'")

@@ -153,7 +153,7 @@ class PublicTendencyJointContextTests(unittest.TestCase):
         cls.field_catalog=cls.f.compile_field(cls.vocab)
         cls.damage_tables=public_damage.compile_damage(cls.vocab)
         cls.type_catalog=public_types.compile_types(cls.species_catalog,cls.dex,cls.vocab)
-        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab)
+        cls.sleep_tables=public_sleep.compile_sleep(cls.species_catalog,cls.vocab,simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.toxic_tables=public_toxic.compile_toxic(cls.species_catalog,cls.vocab)
         cls.tendency_catalog=cls.t.compile_tendency(cls.species_catalog,cls.catalog,cls.vocab);cls.tables=cls.tendency_catalog.device
         cls.contexts={n:cls.c.compile_context(cls.host,cls.abilities,cls.catalog,items=cls.item_catalog,

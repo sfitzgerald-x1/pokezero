@@ -25,7 +25,47 @@ catch (e) {process.stdout.write(JSON.stringify({error: e.message}));}
     return json.loads(result.stdout)
 
 
+APRIL = "f76228a1354b5d0f307ca2d16101294ad3a2308b"
+DECEMBER = "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
+
+
+class ReferenceSleepRevisionAdmissionTests(unittest.TestCase):
+    """The reference Rest/joint sleep reconstructions store a benched sleeper's Sleep Talk/Snore run
+    for its next switch-in: the f76228a1 rule. They are admitted only when the server and the source
+    world both refund at re-entry; 24c80eef (refund at departure) and unnamed revisions refuse."""
+
+    def materialize(self, server, source, **kwargs):
+        from types import SimpleNamespace as NS
+        env = NS(_simulator_revision=server)
+        state = NS(belief_engine=NS(simulator_revision=source), observation_format_id="gen9randombattle")
+        LocalShowdownEnv.materialize_public_world(env, state=state, start_override=None, seed=1, **kwargs)
+
+    def test_reference_sleep_routes_refuse_every_world_on_the_departure_rule(self):
+        for server, source in ((DECEMBER, APRIL), (APRIL, DECEMBER), (DECEMBER, DECEMBER),
+                               (None, APRIL), (APRIL, None), ("24c80eef", APRIL)):
+            for kwargs in (dict(reference_rest_sleep=True), dict(reference_joint_sleep=[])):
+                with self.subTest(server=server, source=source, route=tuple(kwargs)):
+                    with self.assertRaisesRegex(LocalShowdownError, "REFERENCE_SLEEP_REFUND_AT_REENTRY_ONLY"):
+                        self.materialize(server, source, **kwargs)
+
+    def test_reentry_worlds_pass_the_admission_and_plain_materialization_is_unaffected(self):
+        # Past the admission, the next (format) check is reached.
+        with self.assertRaisesRegex(LocalShowdownError, "Gen 3 public ledger"):
+            self.materialize(APRIL, APRIL, reference_rest_sleep=True)
+        with self.assertRaisesRegex(LocalShowdownError, "exclusive Gen 3"):
+            self.materialize(APRIL, APRIL, reference_joint_sleep=[])
+        # Without a reference opt-in no sleep revision is required.
+        with self.assertRaisesRegex(LocalShowdownError, "matching source observation format"):
+            from types import SimpleNamespace as NS
+            LocalShowdownEnv.materialize_public_world(
+                NS(_simulator_revision=DECEMBER),
+                state=NS(belief_engine=NS(simulator_revision=DECEMBER), observation_format_id="a", format_id="b"),
+                start_override=None, seed=1)
+
+
 class ReferenceRestCounterTests(unittest.TestCase):
+    # The helper's f76228a1 form (refund at the next switch-in); it is admitted only for f76228a1
+    # worlds (ReferenceSleepRevisionAdmissionTests).
     def test_active_skipped_time_is_not_refunded_until_switch_in(self):
         result = rest_state(dict(active=True, restSleepAttempts=1,
             restSleepSkippedTime=1, restSleepActiveRefundPending=True, restSleepRefundPending=True))

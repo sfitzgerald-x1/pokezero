@@ -1,0 +1,282 @@
+{
+ "schema": "pokezero.test_fixture.spikes_ko_replacement.v1",
+ "note": "The owner's own channel and request at its forced replacement, captured from the simulator by playing the effect probe gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.json (teams and script; randbats EVs/IVs) on the seeded PRNG; the first seed whose battle requests the owner alone after its replacement entrant fainted to Spikes. Timestamp lines removed. The payload is the minimal public materialization replacement_phase reads, built from the request (own side) and the public lines (the peer's active).",
+ "probe": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko",
+ "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+ "seed": 1,
+ "script_step": 6,
+ "owner": "p2",
+ "lines": [
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|teamsize|p1|6",
+  "|teamsize|p2|6",
+  "|start",
+  "|switch|p1a: Forretress|Forretress, L52, M|167/167",
+  "|switch|p2a: Pineco|Pineco, L20, F|60/60",
+  "|turn|1",
+  "|",
+  "|move|p1a: Forretress|Seismic Toss|p2a: Pineco",
+  "|-damage|p2a: Pineco|8/60",
+  "|move|p2a: Pineco|Splash|p2a: Pineco",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|",
+  "|switch|p2a: Smeargle|Smeargle, L15, F|49/49",
+  "|move|p1a: Forretress|Spikes|p2a: Smeargle",
+  "|-sidestart|p2: p2|Spikes",
+  "|",
+  "|upkeep",
+  "|turn|3",
+  "|",
+  "|move|p1a: Forretress|Spikes|p2a: Smeargle",
+  "|-sidestart|p2: p2|Spikes",
+  "|move|p2a: Smeargle|Splash|p2a: Smeargle",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|4",
+  "|",
+  "|move|p1a: Forretress|Spikes|p2a: Smeargle",
+  "|-sidestart|p2: p2|Spikes",
+  "|move|p2a: Smeargle|Splash|p2a: Smeargle",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|5",
+  "|",
+  "|move|p1a: Forretress|Explosion|p2a: Smeargle",
+  "|-damage|p2a: Smeargle|0 fnt",
+  "|faint|p1a: Forretress",
+  "|faint|p2a: Smeargle",
+  "|",
+  "|switch|p1a: Gyarados|Gyarados, L85, F|300/300",
+  "|switch|p2a: Pineco|Pineco, L20, F|8/60",
+  "|-ability|p1a: Gyarados|Intimidate|boost",
+  "|-unboost|p2a: Pineco|atk|1",
+  "|-damage|p2a: Pineco|0 fnt|[from] Spikes",
+  "|faint|p2a: Pineco"
+ ],
+ "request": {
+  "forceSwitch": [
+   true
+  ],
+  "side": {
+   "name": "p2",
+   "id": "p2",
+   "pokemon": [
+    {
+     "ident": "p2: Pineco",
+     "details": "Pineco, L20, F",
+     "condition": "0 fnt",
+     "active": true,
+     "stats": {
+      "atk": 41,
+      "def": 51,
+      "spa": 29,
+      "spd": 29,
+      "spe": 21
+     },
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "tackle"
+     ],
+     "baseAbility": "sturdy",
+     "item": "",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p2: Smeargle",
+     "details": "Smeargle, L15, F",
+     "condition": "0 fnt",
+     "active": false,
+     "stats": {
+      "atk": 18,
+      "def": 23,
+      "spa": 18,
+      "spd": 26,
+      "spe": 35
+     },
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "tackle"
+     ],
+     "baseAbility": "owntempo",
+     "item": "",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p2: Snorlax",
+     "details": "Snorlax, F",
+     "condition": "482/482",
+     "active": false,
+     "stats": {
+      "atk": 277,
+      "def": 187,
+      "spa": 187,
+      "spd": 277,
+      "spe": 117
+     },
+     "moves": [
+      "bodyslam",
+      "splash",
+      "protect",
+      "rest"
+     ],
+     "baseAbility": "immunity",
+     "item": "",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p2: Starmie",
+     "details": "Starmie, L75",
+     "condition": "214/214",
+     "active": false,
+     "stats": {
+      "atk": 156,
+      "def": 171,
+      "spa": 194,
+      "spd": 171,
+      "spe": 216
+     },
+     "moves": [
+      "splash",
+      "surf",
+      "recover",
+      "protect"
+     ],
+     "baseAbility": "illuminate",
+     "item": "leftovers",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p2: Blissey",
+     "details": "Blissey, L75, F",
+     "condition": "506/506",
+     "active": false,
+     "stats": {
+      "atk": 59,
+      "def": 59,
+      "spa": 156,
+      "spd": 246,
+      "spe": 126
+     },
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "baseAbility": "serenegrace",
+     "item": "leftovers",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p2: Skarmory",
+     "details": "Skarmory, L75, M",
+     "condition": "221/221",
+     "active": false,
+     "stats": {
+      "atk": 164,
+      "def": 254,
+      "spa": 104,
+      "spd": 149,
+      "spe": 149
+     },
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "baseAbility": "keeneye",
+     "item": "leftovers",
+     "pokeball": "pokeball"
+    }
+   ]
+  },
+  "noCancel": true
+ },
+ "other_request_wait": true,
+ "payload": {
+  "turn": 5,
+  "selfPlayer": "p2",
+  "selfRequestKind": "force-switch",
+  "pendingBatonPassSides": [],
+  "wishSetTurns": {},
+  "sides": {
+   "p2": {
+    "pokemon": [
+     {
+      "species": "Pineco",
+      "active": true,
+      "condition": "0 fnt"
+     },
+     {
+      "species": "Smeargle",
+      "active": false,
+      "condition": "0 fnt"
+     },
+     {
+      "species": "Snorlax",
+      "active": false,
+      "condition": "482/482"
+     },
+     {
+      "species": "Starmie",
+      "active": false,
+      "condition": "214/214"
+     },
+     {
+      "species": "Blissey",
+      "active": false,
+      "condition": "506/506"
+     },
+     {
+      "species": "Skarmory",
+      "active": false,
+      "condition": "221/221"
+     }
+    ],
+    "volatiles": []
+   },
+   "p1": {
+    "pokemon": [
+     {
+      "species": "Gyarados",
+      "active": true,
+      "condition": "300/300"
+     }
+    ],
+    "volatiles": []
+   }
+  }
+ },
+ "continuation": [
+  "|",
+  "|switch|p2a: Snorlax|Snorlax, F|482/482",
+  "|-damage|p2a: Snorlax|362/482|[from] Spikes",
+  "|",
+  "|upkeep",
+  "|turn|6",
+  "|",
+  "|move|p1a: Gyarados|Body Slam|p2a: Snorlax",
+  "|-crit|p2a: Snorlax",
+  "|-damage|p2a: Snorlax|201/482",
+  "|move|p2a: Snorlax|Body Slam|p1a: Gyarados",
+  "|-damage|p1a: Gyarados|142/300"
+ ]
+}

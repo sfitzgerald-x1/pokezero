@@ -59,6 +59,7 @@ from .failure_capture import (boundary, captured_decision, configured_quarantine
                               record_native_refusals, record_refusal, require_capture_admission,
                               snapshot as capture_snapshot)
 from .randbat import canonical_gen3_randbat_species_id
+from .replay_rules import described_rules
 from .poke_engine_adapter import (
     PokeEngineAttractUnsupportedError,
     PokeEngineMoveTrapUnsupportedError,
@@ -8667,8 +8668,20 @@ class EngineMctsPolicy:
         from the round-indexed public action record (turn-exact). Without
         clear acted-last-round evidence the volatile stays off (fail-open:
         the mon is modeled as free to act — the pre-fix behavior).
+
+        Where the world keeps Truant's volatile beside its clock (``truant_state``
+        ``clock_and_volatile``, read from the replay-rule registry for the world's
+        revision), the before-move check reads a volatile that a Trace acquired
+        after the residual does not set, so acting last round says nothing about
+        this turn: no slot is proxied, and engine_world refuses a holder whose
+        phase the parser does not know. Otherwise (``clock_only``, or no revision
+        given) the proxy stands, as before.
         """
 
+        materialization = getattr(context, "public_materialization_state", None)
+        revision = getattr(getattr(materialization, "belief_engine", None), "simulator_revision", None)
+        if revision is not None and described_rules(revision).truant_state == "clock_and_volatile":
+            return ()
         trajectory = getattr(context, "trajectory", None)
         round_index = getattr(context, "decision_round_index", None)
         if trajectory is None or not isinstance(round_index, int):

@@ -203,6 +203,9 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
     No weights are broadcast per game. The original B/D .5 historical/
     32-snapshot planner remains authoritative. D never falls back to FULL.
     """
+    from .mechanics_guard import refuse_regression_fixture_world, require_admitted_tables
+    refuse_regression_fixture_world(engine_tables, observation_tables, model_config, labels, bindings,
+        actor_bank, context='v5_device_rollout.make_collector')
     if type(model_config)is not V5ModelConfig or type(bindings)is not Bindings:raise ValueError('explicit model/config bindings required')
     if type(retain_teacher_roots)is not bool or retain_teacher_roots!=(model_config.arm=='D'):
         raise ValueError('device D teacher consumer requires explicit PRE roots; no old FULL fallback')
@@ -213,6 +216,7 @@ def make_collector(engine_tables,observation_tables,model_config,labels,bindings
         raise ValueError('finite chunk/request bounds and original sampling seed required')
     if actor_bank is not None and (type(actor_bank)is not ActorBank or actor_bank.bindings!=bindings):
         raise ValueError('same immutable actor bank/bindings required')
+    require_admitted_tables(engine_tables, observation_tables, context='v5_device_rollout.make_collector')
     # Known indices are grouped ONCE before the device loop. Every real
     # (row,seat) appears in exactly one group. No padding or per-game weights.
     groups=() if actor_bank is None else tuple((actor,tuple(2*row+side for row,pair in enumerate(actor_bank.actor_indices)
@@ -360,6 +364,13 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
                 if label is not None:
                     targets[row,side,p]=label.probabilities(vocabulary)
                     species[row,side,p]=vocabulary.species.index(label.species);known[row,side,p]=True
+    # A declared set source's teams are drawn by its own generator, every set of which is a source variant: a member that
+    # matches none would train with no hidden-set target, so it is refused (undeclared runs are unchanged).
+    from pokezero.set_source import name_of_source_hash
+    declared=name_of_source_hash(source.metadata.source_hash)
+    if declared is not None and not known.all():
+        raise ValueError(f"set source '{declared}': {int((~known).sum())} constructor team members match no variant of the "
+                         'declared source (a bank drawn by another generator?)')
     return ConstructorTruth(j.asarray(targets),j.asarray(species),j.asarray(known))
 
 

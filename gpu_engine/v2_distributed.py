@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import errno
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -26,6 +28,22 @@ from uuid import UUID
 
 CHECKPOINT_WRITE_EXIT = 75
 CHECKPOINT_WRITE_EXIT_GRACE = 10
+# Only for a run with --rank-state-digests: a rank whose rank-state gate refused (pokezero.v2_gate_refusal) exits with
+# this code after trying to write its receipt, and the coordinator gives it precedence over every other outcome. After
+# an ordinary nonzero rank exit it keeps collecting the other ranks for up to GATE_REFUSAL_GRACE seconds, so a refusing
+# peer's reserved exit and receipt are seen even when a secondary failure exits first. Every other run keeps the
+# immediate stop after an ordinary nonzero exit, and its exit record and code are unchanged.
+GATE_REFUSAL_EXIT = 79
+GATE_REFUSAL_GRACE = 30
+# One coordinator writes an output at a time. It holds an exclusive flock on <out>/.resume.lock, the file the launcher's
+# resume pod script already locks on descriptor 9, and passes the same locked open file description to every rank, so
+# the lock is held until the last writer exits. A coordinator that cannot take it within OUTPUT_LOCK_WAIT seconds, or
+# cannot use flock at all, writes nothing and exits OUTPUT_LOCK_EXIT. A fresh launch with rank-state digests that finds
+# committed state once it holds the lock also exits OUTPUT_LOCK_EXIT.
+OUTPUT_LOCK = '.resume.lock'
+OUTPUT_LOCK_EXIT = 73
+OUTPUT_LOCK_WAIT = 90
+LAUNCHER_LOCK_FD = 9
 IDLE_WINDOW_SECONDS = 900
 GPU_SAMPLE_SECONDS = 15
 GPU_PROBE_TIMEOUT = 8
@@ -55,8 +73,18 @@ class Distribution:
             dist.barrier(group=self.process_group)
 
     def bind(self, context, args):
+        from gpu_engine.mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+            require_engine_mechanics_revision)
+        refuse_regression_fixture_world(context, args,
+            context.get('plan') if isinstance(context, dict) else None,
+            context.get('prepared') if isinstance(context, dict) else None,
+            context='v2_distributed.Distribution.bind')
         from pokezero.v2_distributed import shard_bounds
         plan = context['plan']
+        require_engine_mechanics_revision(getattr(plan, 'mechanics_revision', None),
+            context='v2_distributed.Distribution.bind')
+        if isinstance(context, dict) and 'prepared' in context and context['prepared'] is not None:
+            require_admitted_prepared(context['prepared'], context='v2_distributed.Distribution.bind')
         if args.row_order not in (None, 'file') or args.order != 'ordered' or args.mode == 'reference':
             raise ValueError('distributed V2 requires file row order and static ordered learner')
         if plan.train.batch_size % self.world_size:
@@ -141,16 +169,97 @@ def _worker(args, fused_args):
             rank=args.rank, world_size=args.ranks, timeout=datetime.timedelta(seconds=args.collective_timeout))
         group = dist.group.WORLD
     try:
-        from gpu_engine import v2_fused
-        from pokezero.v2_trainer import CheckpointWriteError
-        try:
-            return v2_fused.main(fused_args, distribution=Distribution(args.rank, args.ranks, group))
-        except CheckpointWriteError as error:
-            print(str(error), file=sys.stderr, flush=True)
-            return CHECKPOINT_WRITE_EXIT
+        return _run_rank(fused_args, Distribution(args.rank, args.ranks, group))
     finally:
         if group is not None:
             dist.destroy_process_group()
+
+
+def _run_rank(fused_args, distribution):
+    """One rank's fused run; a checkpoint write failure and a gate refusal each map to their reserved exit code."""
+    import traceback
+    from gpu_engine import v2_fused
+    from pokezero.v2_gate_refusal import GateRefusal
+    from pokezero.v2_trainer import CheckpointWriteError
+    try:
+        return v2_fused.main(fused_args, distribution=distribution)
+    except CheckpointWriteError as error:
+        print(str(error), file=sys.stderr, flush=True)
+        return CHECKPOINT_WRITE_EXIT
+    except GateRefusal:
+        traceback.print_exc(file=sys.stderr)
+        sys.stderr.flush()
+        return GATE_REFUSAL_EXIT
+
+
+def gate_outcome(out, attempt, codes):
+    """The gate refusal evidence for this attempt, derived from the published receipts and the rank exit codes.
+
+    Receipts bound to another attempt are ignored here (they are stale for this attempt). A reserved exit without a
+    valid receipt for this attempt is reported as incomplete evidence, never as an ordinary failure.
+    """
+    from pokezero.v2_gate_refusal import read_receipts
+    valid, invalid, partial = read_receipts(out) if attempt is not None else ([], [], [])
+    ours = sorted(name for name, receipt in valid if receipt['attempt'] == attempt)
+    unreadable = sorted(name for name, _ in invalid if attempt is not None and name.startswith(attempt + '-'))
+    exit_seen = any(code == GATE_REFUSAL_EXIT for code in codes.values())
+    refused = bool(ours or unreadable or exit_seen)
+    return dict(refused=refused, receipts=ours, unreadable=unreadable, partial=sorted(partial), exit_seen=exit_seen,
+                complete=bool(ours) and not unreadable)
+
+
+class OutputLockRefused(Exception):
+    """The output lock could not be taken: another holder within the wait, or flock failed outright."""
+
+
+def _borrowed_lock(path):
+    """The launcher's descriptor 9 when it is open on this very lock file (same device and inode, a regular file);
+    otherwise None, and any unrelated descriptor 9 is left alone."""
+    try:
+        held = os.fstat(LAUNCHER_LOCK_FD)
+        named = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return None
+    if stat.S_ISREG(held.st_mode) and stat.S_ISREG(named.st_mode) and (held.st_dev, held.st_ino) == (
+            named.st_dev, named.st_ino):
+        return LAUNCHER_LOCK_FD
+    return None
+
+
+def acquire_output_lock(out, wait_seconds):
+    """Hold the output lock: ``(descriptor, owned)``. A borrowed descriptor is never unlocked or closed; an owned one
+    is released only by closing it (after every rank holding it has exited). Raises OutputLockRefused."""
+    path = Path(out) / OUTPUT_LOCK
+    fd = _borrowed_lock(path)
+    owned = fd is None
+    if owned:
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+        except OSError as error:
+            raise OutputLockRefused(f'cannot open the output lock {path}: {error}') from error
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise OutputLockRefused(f'the output lock {path} is not a regular file')
+    end = time.monotonic() + wait_seconds
+    waiting = False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd, owned
+        except OSError as error:
+            busy = error.errno in (errno.EWOULDBLOCK, errno.EAGAIN)
+            if busy and time.monotonic() < end:
+                if not waiting:
+                    print(f'waiting up to {wait_seconds:.0f} s for the output lock {path}', file=sys.stderr, flush=True)
+                    waiting = True
+                time.sleep(min(1.0, max(0.0, end - time.monotonic())))
+                continue
+            if owned:
+                os.close(fd)
+            if busy:
+                raise OutputLockRefused(f'output {Path(out)} is held by another coordinator or its ranks '
+                                        f'(waited {wait_seconds:.0f} s)') from error
+            raise OutputLockRefused(f'flock failed on the output lock {path}: {error}') from error
 
 
 def _stop(processes):
@@ -299,20 +408,30 @@ def _observe_idle(completed, processes, logs, identifiers, cache, started, retir
         retire.wait(GPU_SAMPLE_SECONDS)
 
 
-def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None):
+def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None, refusal_grace=None):
+    """Collect rank exits. ``refusal_grace`` (seconds; only for a run with rank-state digests) keeps collecting peers
+    after an ordinary nonzero exit; None stops at once, as every other run always has.
+
+    Within that grace the end of collection, whether the grace, a checkpoint drain or the parent deadline, never adds
+    a deadline outcome: the ordinary failure already recorded stands as the outcome. A code 75 exit keeps its own
+    10-second drain, which ends any grace with it.
+    """
     codes = {}
     checkpoint_deadline = None
+    grace_end = None    # after an ordinary nonzero exit: the end of the window in which peers may still report
     while len(codes) < ranks:
-        end = deadline if checkpoint_deadline is None else checkpoint_deadline
+        end = min(value for value in (deadline, checkpoint_deadline, grace_end) if value is not None)
         try:
             rank, code = completed.get(timeout=max(.001, end - time.monotonic()))
         except queue.Empty:
-            codes['deadline'] = 124
+            if grace_end is None:
+                codes['deadline'] = 124
             break
         if rank == 'idle':
             now = time.monotonic()
             if now >= end:
-                codes['deadline'] = 124
+                if grace_end is None:
+                    codes['deadline'] = 124
                 break
             if codes or not processes or not 0 <= now - code <= GPU_SAMPLE_SECONDS:
                 continue
@@ -332,7 +451,12 @@ def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None):
             if checkpoint_deadline is None:
                 checkpoint_deadline = min(deadline, time.monotonic() + CHECKPOINT_WRITE_EXIT_GRACE)
         elif code:
-            break
+            if refusal_grace is None:
+                break
+            # A run with rank-state digests: keep collecting peers briefly, so a refusing rank's reserved exit and
+            # receipt are seen even when a secondary failure (a broken collective, say) exits first.
+            if grace_end is None:
+                grace_end = min(deadline, time.monotonic() + refusal_grace)
     return codes
 
 
@@ -393,11 +517,48 @@ def main(argv=None):
     from pokezero.v2_fused_state import validate_output
 
     fused = parse_fused_args(fused_args)
+    digests = bool(fused.rank_state_digests)    # only such a run has refusal receipts, a reserved exit and a grace
     out = Path(fused.out)
     validate_output(out, Path(fused.cooldown_child) if fused.cooldown_child else None)
+    if digests:
+        # Admission before any child exists and before this attempt's exit record can replace the last one: recorded
+        # refusal evidence stops the attempt here and is left exactly as it is (pokezero.v2_gate_refusal). It runs
+        # before the output lock too, so a refusal (79) takes precedence over a busy lock (73).
+        from pokezero.v2_gate_refusal import admission_findings, clearing_instruction
+
+        def refused():
+            findings = admission_findings(out)
+            if findings:
+                print(f'uncleared gate refusals: {"; ".join(findings)}. {clearing_instruction(out)}', file=sys.stderr,
+                      flush=True)
+            return bool(findings)
+        if refused():
+            return GATE_REFUSAL_EXIT
     if fused.require_resume and not (out / 'state.json').is_file():
         raise ValueError('--require-resume needs a committed state.json in --out')
     out.mkdir(parents=True, exist_ok=True)
+    budget_start = time.monotonic()      # the lock wait is charged against the worker execution budget
+    try:
+        lock_fd, lock_owned = acquire_output_lock(out, min(OUTPUT_LOCK_WAIT, args.timeout_seconds))
+    except OutputLockRefused as error:
+        print(f'output lock refused: {error}', file=sys.stderr, flush=True)
+        return OUTPUT_LOCK_EXIT
+    try:
+        if digests:
+            if refused():                # rechecked under the lock: evidence another holder published meanwhile
+                return GATE_REFUSAL_EXIT
+            if not fused.require_resume and (out / 'state.json').exists():
+                print('output lock refused: a fresh launch with rank-state digests found committed state under the '
+                      'output lock; resubmit as a resume', file=sys.stderr, flush=True)
+                return OUTPUT_LOCK_EXIT
+        return _coordinate(args, fused_args, out, digests, lock_fd, budget_start)
+    finally:
+        if lock_owned:
+            os.close(lock_fd)            # released by closing, never by unlocking; ranks still holding it keep it
+
+
+def _coordinate(args, fused_args, out, digests, lock_fd, budget_start):
+    """Start the ranks, each holding the output lock's open file description, and collect them."""
     # Respect the container's allocated GPU visibility. A parent allocation
     # larger than the declared rank count must not silently leave GPUs idle.
     import torch
@@ -418,8 +579,8 @@ def main(argv=None):
             return GPU_PREFLIGHT_EXIT
     with tempfile.TemporaryDirectory(prefix='v2-rendezvous-') as temporary:
         rendezvous = str(Path(temporary) / 'store')
-        processes = []; logs = []; completed = queue.Queue(); codes = {}
-        started = time.monotonic(); deadline = started + args.timeout_seconds
+        processes = []; logs = []; completed = queue.Queue(); codes = {}; gate = None
+        started = time.monotonic(); deadline = budget_start + args.timeout_seconds
         retire = threading.Event() if args.s0_idle_guard else None
         try:
             for rank, identifier in enumerate(identifiers):
@@ -429,7 +590,8 @@ def main(argv=None):
                     '--ranks', str(args.ranks), '--rank', str(rank), '--rendezvous', rendezvous,
                     '--timeout-seconds', str(args.timeout_seconds), '--collective-timeout', str(args.collective_timeout), *fused_args]
                 log = (out / f'rank-{rank}.log').open('ab'); logs.append(log)
-                process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                                           pass_fds=(lock_fd,))
                 processes.append(process)
                 threading.Thread(target=lambda r=rank, p=process: completed.put((r, p.wait())), daemon=True).start()
             if retire is not None:
@@ -441,7 +603,8 @@ def main(argv=None):
                     ), daemon=True).start()
                 except RuntimeError as error:
                     print(f'S0 idle guard observer unavailable: {error}', file=sys.stderr, flush=True)
-            codes = _wait_workers(completed, args.ranks, deadline, processes=processes, retire=retire)
+            codes = _wait_workers(completed, args.ranks, deadline, processes=processes, retire=retire,
+                                  refusal_grace=GATE_REFUSAL_GRACE if digests else None)
         finally:
             if retire is not None:
                 retire.set()
@@ -450,9 +613,33 @@ def main(argv=None):
                 log.close()
             for rank, process in enumerate(processes):
                 codes.setdefault(rank, process.returncode)
-            (out / 'rank-exit.json').write_text(json.dumps(dict(codes=codes,
-                wall_seconds=time.monotonic() - started, world_size=args.ranks), indent=2) + '\n')
-    return 0 if len(codes) == args.ranks and all(code == 0 for code in codes.values()) else 1
+            record = dict(codes=codes, wall_seconds=time.monotonic() - started, world_size=args.ranks)
+            outcome = 0 if len(codes) == args.ranks and all(code == 0 for code in codes.values()) else 1
+            if digests:
+                try:
+                    gate = gate_outcome(out, os.environ.get('V2_RUN_NAME'), codes)
+                except Exception as error:   # noqa: BLE001 - unreadable refusal evidence is a hard stop, not a pass
+                    gate = dict(refused=True, receipts=[], unreadable=[f'{type(error).__name__}: {error}'], partial=[],
+                                exit_seen=any(code == GATE_REFUSAL_EXIT for code in codes.values()), complete=False)
+                    # The raw codes may be ordinary, and no reader trusts this summary: leave a marker in the refusals
+                    # folder, whose presence alone stops admission and resubmission until a person clears it.
+                    from pokezero.v2_gate_refusal import mark_incomplete_inspection
+                    if mark_incomplete_inspection(out, os.environ.get('V2_RUN_NAME'),
+                                                  f'{type(error).__name__}: {error}') is None:
+                        print('the incomplete-inspection marker could not be written; the exit record carries the '
+                              'refusal as the coordinator exit', file=sys.stderr, flush=True)
+                if gate['refused']:
+                    outcome = GATE_REFUSAL_EXIT
+                # The coordinator's own return, raw: a reserved value here stops the next admission by itself.
+                record.update(attempt=os.environ.get('V2_RUN_NAME'), gate_refusal=gate, coordinator_exit=outcome)
+            try:
+                (out / 'rank-exit.json').write_text(json.dumps(record, indent=2) + '\n')
+            except Exception as error:   # noqa: BLE001 - a decided refusal is returned even when it cannot be recorded
+                if outcome != GATE_REFUSAL_EXIT:
+                    raise
+                print(f'the exit record could not be written ({type(error).__name__}: {error}); returning the reserved '
+                      'exit', file=sys.stderr, flush=True)
+    return outcome
 
 
 if __name__ == '__main__':

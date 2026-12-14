@@ -161,12 +161,13 @@ class ConstructorTests(unittest.TestCase):
         from pathlib import Path
         from pokezero.live_protocol_actor import _packet
         from gpu_engine.phase_d_constructor_rules import own_pp_carry
+        from test_own_moves import APRIL_PRESSURE_SPECIES
         data = json.loads((Path(__file__).parent / 'fixtures/phase_d_constructor_walls/ditto_transform.json').read_text())
         lines = data['request']['lines'];owner = data['request']['owner']
         at = next(i for i, line in enumerate(lines) if line.startswith('|request|') and '"Hidden Power Grass 70"' in line)
         packet = _packet(lines[at], owner);maximum = data['own_pp_carry']['maximum_pp']
-        rows, base = own_pp_carry(lines[:at + 1], packet, maximum, transform_base=True)
-        self.assertEqual(rows, own_pp_carry(lines[:at + 1], packet, maximum))
+        rows, base = own_pp_carry(lines[:at + 1], packet, maximum, transform_base=True, pressure_species=APRIL_PRESSURE_SPECIES)
+        self.assertEqual(rows, own_pp_carry(lines[:at + 1], packet, maximum, pressure_species=APRIL_PRESSURE_SPECIES))
         ditto = next(i for i, row in enumerate(packet['side']['pokemon']) if row['ident'].endswith(': Ditto'))
         self.assertEqual(base[ditto], [('transform', 15)])
         self.assertEqual([b for k, b in enumerate(base) if k != ditto], [None] * 5)

@@ -87,10 +87,16 @@ def validate_records(frames,bank,recipe,records):
 class Provider:
     """Construct once from genuine Prepared+Plan, before any real constructor."""
     def __init__(self,prepared,plan,*,batch_joint=True,frame_batch=False,chunk_batch=False,vectorized=False,batched_prep=False):
+        from .mechanics_guard import (refuse_regression_fixture_world, require_admitted_prepared,
+            require_engine_mechanics_revision)
+        refuse_regression_fixture_world(prepared, plan, context='v5_device_teacher.Provider')
         from .v5_device_backend import Prepared
         from pokezero.v5_run import Plan,_sha
         if type(prepared)is not Prepared or type(plan)is not Plan or plan.model.arm!='D':
             raise ValueError('actual prepared device D Plan required')
+        require_admitted_prepared(prepared, context='v5_device_teacher.Provider')
+        require_engine_mechanics_revision(getattr(plan,'mechanics_revision',None),
+            context='v5_device_teacher.Provider')
         if type(batch_joint)is not bool:raise ValueError('explicit joint batching bool required')
         if type(frame_batch)is not bool or frame_batch and not batch_joint:
             raise ValueError('frame batching requires the original mapped joint executor')

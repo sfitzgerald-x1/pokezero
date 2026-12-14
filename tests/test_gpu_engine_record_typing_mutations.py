@@ -41,14 +41,10 @@ ROWS = (
      '        if kind is str or kind is int or kind is bool:\n            return v\n',
      '        if kind in (str, int, bool):\n            return v\n',
      T + 'RecordDigestTypingTests.test_a_mutable_list_whose_class_claims_a_primitive_is_not_digested'),
-    ('static ledger rule equality without its guard', 'gpu_engine/public_moves.py',
-     '        sleep_talk_caller_extra(self)\n'
-     '        if type(other) is not PressureLedgerRule:\n'
-     '            return False\n'
-     '        sleep_talk_caller_extra(other)\n'
-     '        return tuple.__getitem__(self, 0) == tuple.__getitem__(other, 0)\n',
-     '        return tuple.__eq__(self, other)\n',
-     T + 'PressureLedgerRuleStaticKeyTests.test_a_plain_tuple_neither_equals_nor_hashes_like_a_rule'),
+    ('static ledger rules accepted without the registry identity check', 'gpu_engine/public_moves.py',
+     '        return replay_rules_device.require_compiled(rules)\n',
+     '        return rules\n',
+     T + 'LedgerRulesStaticKeyTests.test_a_non_registry_value_never_selects_a_ledger_body'),
     ('decoded mapping keys not required to be exact str', 'gpu_engine/engine_status_residual_callbacks.py',
      'all(type(k)is str for k in dict.keys(value)) and ',
      '',

@@ -119,6 +119,9 @@ class ChampionEvaluator:
     kind = 'champion'
 
     def __post_init__(self):
+        from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+        refuse_regression_fixture_world(self.params, self.config, self.meta, context='champion_evaluator.ChampionEvaluator')
+        require_metadata_engine_mechanics(self.meta, context='champion_evaluator.ChampionEvaluator')
         from pokezero.checkpoint_self_moves import archive_self_moves
         archive_self_moves(self.meta)
         if self.precision not in PRECISIONS.values():raise ValueError(f'champion precision in {tuple(PRECISIONS.values())} required')
@@ -221,6 +224,8 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, precision
     """champion.load(path) plus the caller checks phase_d_search.Search applies (lines 89-93) that champion.load leaves to its
     caller: the sha256 of the archive bytes actually deserialized (champion.snapshot) and the export's recorded checkpoint
     sha256 must equal the expected ones, and the config must read 23 tokens. Returns a ChampionEvaluator; ValueError otherwise."""
+    from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+    refuse_regression_fixture_world(path, context='champion_evaluator.load')
     for name, value in (('archive', expected_archive_sha256), ('checkpoint', expected_checkpoint_sha256)):
         if not _hex64(value):raise ValueError(f'explicit 64-hex champion {name} sha256 required')
     if precision not in PRECISIONS.values():raise ValueError(f'champion precision in {tuple(PRECISIONS.values())} required')
@@ -231,6 +236,7 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, precision
     if meta.get('checkpoint_sha256') != expected_checkpoint_sha256:
         raise ValueError(f'champion archive\'s checkpoint sha256 {meta.get("checkpoint_sha256")} differs from the expected {expected_checkpoint_sha256}')
     if config.tokens != TOKENS:raise ValueError(f'champion archive config reads {config.tokens} tokens, not the {TOKENS}-token v4 prefix')
+    require_metadata_engine_mechanics(meta, context='champion_evaluator.load')
     return ChampionEvaluator(params, config, meta, precision)
 
 
@@ -254,6 +260,9 @@ class V2ArchiveEvaluator:
     view = None
 
     def __post_init__(self):
+        from .mechanics_guard import refuse_regression_fixture_world, require_metadata_engine_mechanics
+        refuse_regression_fixture_world(self.params, self.config, self.meta, context='champion_evaluator.V2ArchiveEvaluator')
+        require_metadata_engine_mechanics(self.meta, context='champion_evaluator.V2ArchiveEvaluator')
         from pokezero.checkpoint_self_moves import archive_self_moves
         archive_self_moves(self.meta)
         if self.precision not in PRECISIONS.values():raise ValueError(f'V2 evaluator precision in {tuple(PRECISIONS.values())} required')
@@ -292,24 +301,36 @@ class V2ArchiveEvaluator:
 
 
 def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False):
+            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False, expected_set_source=None):
     """v5_model.load of a committed V2 actor archive (every binding explicit) as a V2ArchiveEvaluator. v5_model.load also checks
     the archive's own declarations for internal consistency (the law key with its hash, the calculator's layer against its
     tables); what the server serves is check_v2_declarations'."""
+    from .mechanics_guard import load_engine_v5_model, refuse_regression_fixture_world
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    refuse_regression_fixture_world(path, context='champion_evaluator.load_v2')
     if precision not in PRECISIONS.values():raise ValueError(f'V2 evaluator precision in {tuple(PRECISIONS.values())} required')
-    from . import v5_model
-    params, config, meta = v5_model.load(path, expected_archive_sha256=expected_archive_sha256,
+    params, config, meta = load_engine_v5_model(path, expected_archive_sha256=expected_archive_sha256,
         expected_checkpoint_sha256=expected_checkpoint_sha256, expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True)
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True,
+        expected_set_source=expected_set_source, expected_mechanics_revision=ENGINE_MECHANICS_REVISION,
+        context='champion_evaluator.load_v2')
     return V2ArchiveEvaluator(params, config, meta, precision, search_calc13=search_calc13)
 
 
-def check_v2_binding(evaluator, catalog):
+def check_v2_binding(evaluator, catalog, *, contract=None):
     """A V2 archive evaluator against the search's encoder catalog: the routing contract's category vocabulary (sha256 and the
     archive's size) and feature masks, and the archive's own self_moves declaration equal to the catalog's. ValueError otherwise."""
+    from .mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(evaluator, catalog, contract, context='champion_evaluator.check_v2_binding')
+    mechanics = require_metadata_engine_mechanics(evaluator.meta, context='champion_evaluator.check_v2_binding')
     from pokezero.live_protocol_actor import ActorContract, _mask_values, _vocab_sha
     from pokezero.checkpoint_self_moves import archive_self_moves
-    contract = ActorContract.champion()
+    from pokezero import set_source as declared_source
+    if contract is None:
+        set_source = declared_source.read_declaration(evaluator.meta, context='V2 archive')[0]
+        contract = ActorContract.for_set_source(set_source, mechanics)
+    require_contract_engine_mechanics(contract, context='champion_evaluator.check_v2_binding')
     if _vocab_sha(catalog.vocabulary) != contract.category_vocab_sha256 or catalog.vocabulary.size != evaluator.config.category_vocab_size:
         raise ValueError('the search encoder catalog\'s category vocabulary is not the V2 archive\'s (sha256 or size)')
     if _mask_values(catalog.masks) != contract.feature_masks:
@@ -353,12 +374,13 @@ def check_v2_declarations(evaluator, catalog, *, set_posterior_law=None, k1=None
       calculator contract: v5_calc.VERSION and its normalisation) and the archive's declared K1 entry must equal
       v5_calc_model.k1_declaration(k1, set_posterior_law) (the payload's sha256, prior, source hash and class sizes, the law, its
       hash and held column). The archive's tables are already held to its declaration's tables_sha256 by v5_model.load."""
-    from pokezero import v5_calc_model as v5_layer
+    from pokezero import set_source as declared_source, v5_calc_model as v5_layer
     from pokezero.posterior_law_flag import check as check_law, read_declaration, require_equal_declaration, run_declaration
     meta = evaluator.meta;check_law(set_posterior_law, context='served set_posterior_law')
+    declared_set_source = declared_source.read_declaration(meta, context='V2 archive')[0]
     archive_law = read_declaration(meta, context='V2 archive')
     if archive_law[0] != set_posterior_law:
-        require_equal_declaration(archive_law, run_declaration(set_posterior_law),
+        require_equal_declaration(archive_law, run_declaration(set_posterior_law, declared_set_source),
             context='the V2 archive against the server\'s --set-posterior-law (version, law hash)')
     catalog_law = getattr(catalog.masks, 'set_posterior_law', None)
     if catalog_law != set_posterior_law:
@@ -374,7 +396,7 @@ def check_v2_declarations(evaluator, catalog, *, set_posterior_law=None, k1=None
     if k1 is None:raise ValueError('the V2 archive declares the v5 calculator layer: --v5-calc-k1 and --v5-calc-k1-sha256 required')
     try:v5_layer.check_declaration(declared)
     except ValueError as error:raise ValueError(f'the V2 archive\'s calculator declaration: {error}')from None
-    expected = v5_layer.k1_declaration(k1, set_posterior_law=set_posterior_law)
+    expected = v5_layer.k1_declaration(k1, set_posterior_law=set_posterior_law, set_source=declared_set_source)
     got = (declared.get('calc') or {}).get('k1')
     if got != expected:
         differs = sorted(k for k in set(expected) | set(got or {}) if (got or {}).get(k) != expected.get(k))
@@ -391,13 +413,22 @@ def check_checkpoint(evaluator):
     return True
 
 
-def check_binding(evaluator, catalog):
+def check_binding(evaluator, catalog, *, contract=None):
     """The rest of phase_d_search.Search's binding on a bank run: the archive's checkpoint is the real champion 9375
     (ActorContract.champion()), and the bank's encoder catalog was compiled for it: its checkpoint sha256, its category
     vocabulary (the contract's sha256 and the archive's size) and its feature masks are the champion contract's, the JAX
     encoder contract live_protocol_actor checks for B2. ValueError otherwise."""
+    from .mechanics_guard import (refuse_regression_fixture_world, require_contract_engine_mechanics,
+        require_metadata_engine_mechanics)
+    refuse_regression_fixture_world(evaluator, catalog, contract, context='champion_evaluator.check_binding')
+    mechanics = require_metadata_engine_mechanics(evaluator.meta, context='champion_evaluator.check_binding')
     from pokezero.live_protocol_actor import ActorContract, _mask_values, _vocab_sha
-    contract = ActorContract.champion();check_checkpoint(evaluator)
+    from pokezero import set_source as declared_source
+    if contract is None:
+        set_source = declared_source.read_declaration(evaluator.meta, context='champion evaluator')[0]
+        contract = ActorContract.for_set_source(set_source, mechanics)
+    require_contract_engine_mechanics(contract, context='champion_evaluator.check_binding')
+    check_checkpoint(evaluator)
     if catalog.checkpoint_sha256 != evaluator.checkpoint_sha256:
         raise ValueError(f'the bank encoder catalog was compiled for checkpoint {catalog.checkpoint_sha256}, not the champion\'s')
     if _vocab_sha(catalog.vocabulary) != contract.category_vocab_sha256 or catalog.vocabulary.size != evaluator.config.vocabulary:
@@ -464,13 +495,19 @@ def check_v2_arguments(parser, args):
 def load_v2_from_arguments(args, catalog):
     """The V2 archive evaluator the parsed flags name, checked against the search's catalog (check_v2_binding) and against what
     the server serves (check_v2_declarations: --set-posterior-law, --v5-calc-k1), or None without --v2-archive."""
+    from .mechanics_guard import refuse_regression_fixture_world
+    refuse_regression_fixture_world(args, catalog, context='champion_evaluator.load_v2_from_arguments')
     if not getattr(args, 'v2_archive', None):return None
     from pokezero.v5_phasec import category_binding
+    from pokezero import set_source as declared_source
+    expected_set_source = getattr(args, 'set_source', None)
+    if expected_set_source is None and hasattr(getattr(catalog, 'source', None), 'source_hash'):
+        expected_set_source = declared_source.name_of_source_hash(catalog.source.source_hash)
     k1 = read_k1(args.v5_calc_k1, args.v5_calc_k1_sha256) if getattr(args, 'v5_calc_k1', None) else None
     evaluator = load_v2(args.v2_archive, expected_archive_sha256=args.v2_archive_sha256, expected_checkpoint_sha256=args.v2_checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(catalog.vocabulary),
         expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'],
-        search_calc13=getattr(args, 'v2_search_calc13', False))
+        search_calc13=getattr(args, 'v2_search_calc13', False), expected_set_source=expected_set_source)
     check_v2_declarations(evaluator, catalog, set_posterior_law=getattr(args, 'set_posterior_law', None), k1=k1)
     check_v2_self_moves(evaluator, catalog, bool(getattr(args, 'self_moves', False)))
     check_v2_binding(evaluator, catalog)

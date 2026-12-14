@@ -22,6 +22,9 @@ import operator
 import struct
 from typing import Any
 
+from pokezero import replay_rules
+from pokezero.replay_rules import engine_rules
+
 
 # Every field must have an explicit policy, including external chance addresses.
 FIELD_POLICY = {
@@ -171,12 +174,15 @@ CONDITIONS = ("aurora_veil", "crafty_shield", "healing_wish", "light_screen", "l
     "spikes", "stealth_rock", "sticky_web", "tailwind", "toxic_count", "toxic_spikes", "wide_guard")
 DURATIONS = ("confusion", "encore", "lockedmove", "slowstart", "taunt", "yawn")
 VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain", 64: "destinybond", 128: "attract", 256: "truant"}
+TRUANT_BIT = 256
 MON_FIELDS = ("id", "level", "type0", "type1", "base_type0", "base_type1", "hp", "maxhp",
     "ability", "base_ability", "item", "nature", "evs", "attack", "defense", "special_attack",
     "special_defense", "speed", "status", "rest_turns", "sleep_turns", "weight_kg")
 INT_MON = frozenset(("level", "hp", "maxhp", "attack", "defense", "special_attack",
     "special_defense", "speed", "rest_turns", "sleep_turns"))
 CONDITIONAL_LAST = frozenset(("encore", "fakeout"))
+# Moves by which a knocked-off Pokemon can receive an item where the engine record allows it (Trick, Thief, Covet).
+ITEM_GIVING_MOVES = frozenset(("trick", "thief", "covet"))
 CONDITIONAL_DAMAGE = frozenset(("counter", "mirrorcoat", "focuspunch"))
 DYNAMIC_INVENTORY = frozenset(("transform", "mimic", "sketch", "metronome", "assist", "mirrormove", "naturepower"))
 SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hidden_power_power",
@@ -333,8 +339,12 @@ def _move(metadata, data, side, slot, move):
 
 
 def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
-             original_static=None, original_genders=None):
-    """Make complete expected native fields, or enumerate named mapping gaps."""
+             original_static=None, original_genders=None, rules=None):
+    """Make complete expected native fields, or enumerate named mapping gaps.
+
+    ``rules``: the replay-rule record of the battle the state belongs to; None is the engine's own
+    (pokezero.replay_rules.engine_rules). A described record is for evidence at a stated revision."""
+    record = engine_rules() if rules is None else rules
     # coupled-output is only for independently executed complete ordinary
     # outputs. It is not a constructor or a promise that the next requested
     # continuation is executable. Its caller binds the full external capsule.
@@ -426,6 +436,8 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
                         "The native infatuation's source is the opposing active; a departed source awaiting its Update has no native representation")
     inventory = {_move(metadata, data, side, p, move) for side in range(2) for p in range(6)
                  for move in data["moves"][side][p]}
+    # The engine's own record (the carry is an engine state): whether a knocked-off Pokemon can receive an item again.
+    receives = replay_rules.engine_rules().knocked_off_item == "stripped_on_switch_in"
     use_last = bool(inventory & CONDITIONAL_LAST)
     use_damage = bool(inventory & CONDITIONAL_DAMAGE)
     if boundary == "suspended" and (use_last or use_damage):
@@ -508,6 +520,13 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             knocked = data.get("item_knocked", ((False,)*6,)*2)[side][p]
             if knocked not in (0, 1):
                 add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "Expected an explicit boolean knocked-off flag")
+            elif knocked and receives:
+                # The engine's record lets a knocked-off Pokemon hold a received item, which its next switch-in strips; the
+                # native engine has no itemKnockedOff, so it keeps the item there.
+                if data["item"][side][p]:
+                    add(path+".item_knocked", "KNOCKED_ITEM_STRIP_UNREPRESENTED", "Native has no itemKnockedOff; the received item of a knocked-off holder survives its next native switch-in, which Showdown strips")
+                elif inventory & ITEM_GIVING_MOVES:
+                    add(path+".item_knocked", "KNOCKED_ITEM_STRIP_UNREPRESENTED", "Native has no itemKnockedOff; an item this knocked-off Pokemon receives in-tree survives its next native switch-in, which Showdown strips")
             elif knocked and data["item"][side][p]:
                 add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "A knocked-off Pokemon holds no item")
             elif knocked and "trick" in inventory:
@@ -578,8 +597,24 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         volatiles = {name for bit, name in VOLATILES.items() if bits & bit}
         if data["substitute_hp"][side][active] > 0:
             volatiles.add("substitute")
-        if data.get("truant_loaf", ((False,)*6,)*2)[side][active] and mons[active]["ability"] == "truant":
-            volatiles.add("truant")
+        if mons[active]["ability"] == "truant":
+            # Native Truant is one volatile: the holder loafs while it is present and the residual flips it.
+            # truant_state decides which engine leaf is that state. clock_only: the before-move check reads the
+            # clock truant_loaf, and the engine's TRUANT bit carries nothing of its own. clock_and_volatile: it
+            # reads the TRUANT bit, and the residual sets the bit from the flipped clock, so one native volatile
+            # carries the holder only while the two agree.
+            clock = bool(data.get("truant_loaf", ((False,)*6,)*2)[side][active])
+            held = bool(bits & TRUANT_BIT)
+            volatiles.discard("truant")
+            if record.truant_state == "clock_only":
+                loafs = clock
+            else:
+                if clock != held:
+                    add(side_name+".truant", "TRUANT_CLOCK_VOLATILE_SPLIT",
+                        "The Truant clock and its before-move volatile differ; one native volatile cannot carry both")
+                loafs = held
+            if loafs:
+                volatiles.add("truant")
         charge, ticks = data["charge_move"][side][active], data["charge_counter"][side][active]
         if charge or ticks:
             if _vocab(metadata, "moves", charge) != "solarbeam" or ticks != 1:
@@ -774,6 +809,24 @@ def _native_wire(raw):
     return result
 
 
+def _engine_refunds_sleep_at_departure():
+    """The JAX engine's sleep-refund rule (canonical futures are compared against that engine)."""
+    from pokezero.belief import sleep_refund_at_departure
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+
+
+def _fold_bench_rest_refund(mon):
+    """Native credits a Rest sleeper's pending Sleep Talk/Snore refund when it next enters; an engine that refunds
+    at departure (entry.depart) has already credited a benched sleeper and stores no refund. No attempt can happen on
+    the bench, so the two agree before every attempt: the canonical (engine-convention) bench member carries the
+    refund in its timer, capped at 3 as entry.depart caps it. The raw native wire is kept unchanged."""
+    if (_engine_refunds_sleep_at_departure() and mon["status"] == "sleep" and mon["rest_turns"] > 0
+            and mon["rest_sleep_pending_refund"] > 0):
+        mon["rest_turns"] = min(3, mon["rest_turns"] + mon["rest_sleep_pending_refund"])
+        mon["rest_sleep_pending_refund"] = 0
+
+
 def canonical_native_future(native_state, certificate):
     """Parse complete bound wire state; unknown live native-only fields refuse."""
     return _canonical_native_future(native_state, certificate)
@@ -843,6 +896,8 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                     gaps.append(Gap(f"{name}.pokemon[{p}].base_ability", "NATIVE_BASE_ABILITY_CHANGED", "Retained original ability changed"))
                 if mon["pre_transform"]:
                     gaps.append(Gap(f"{name}.pokemon[{p}].pre_transform", "NATIVE_LIVE_FUTURE_FIELD", repr(mon["pre_transform"])))
+                if p != int(side["active_index"]):
+                    _fold_bench_rest_refund(mon)
                 rest,elapsed,refund=mon["rest_turns"],mon["sleep_turns"],mon["rest_sleep_pending_refund"]
                 if mon["status"] == "sleep" and rest > 0:
                     if not 1 <= rest <= 3 or elapsed != 0 or not 0 <= refund <= 3:

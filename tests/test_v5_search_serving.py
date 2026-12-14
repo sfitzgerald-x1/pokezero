@@ -19,36 +19,42 @@ from unittest.mock import patch
 import numpy as np
 
 from gpu_engine import champion_evaluator as evaluators
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero import mechanics_revision as _mechanics_revision, set_source as _set_source
 
 ARCHIVE = 'a' * 64
 CHECKPOINT = 'c' * 64
+DEC_SET_SOURCE = 'sets-24c80eef'
+_DEC_LINEAGE = _set_source.lineage(DEC_SET_SOURCE)
 
 
 def k1_payload(**over):
-    from pokezero.set_posterior_tables import K1_PRIOR_SHA256
-    return dict(dict(schema='k1', sha256='20cbe0f2' + '0' * 56, prior_sha256=K1_PRIOR_SHA256, source_hash='f5a5265143d423af',
-                     declared=dict(Ca=6, Cd=6, Cs=4, pool=14)), **over)
+    return dict(dict(schema='k1', sha256=_DEC_LINEAGE.k1_tables_sha256, prior_sha256=_DEC_LINEAGE.k1_prior_sha256,
+                     source_hash=_DEC_LINEAGE.source_hash, declared=dict(Ca=6, Cd=6, Cs=4, pool=14)), **over)
 
 
 def calc_declaration(k1, law, *, version=None, width=512):
     """A v5 calculator layer declaration as an archive records it (v5_calc_model.declaration of build's calc entry)."""
     from pokezero import v5_calc as v5, v5_calc_model as cm
     calc = dict(version=version or v5.VERSION, rung=dict(cm.RUNG_DEFAULT), normalisation_sha256=v5.normalisation_sha256(),
-                tables_sha256='f' * 64, k1=cm.k1_declaration(k1, set_posterior_law=law), source=dict(showdown='f' * 40))
+                tables_sha256='f' * 64, k1=cm.k1_declaration(k1, set_posterior_law=law, set_source=DEC_SET_SOURCE),
+                source=dict(showdown=ENGINE_MECHANICS_REVISION))
     return cm.declaration(calc, width=width)
 
 
 def meta(law=None, calc=None, **extra):
-    """Archive metadata: the law key pair only when declared (posterior_law_flag.write_declaration), the calculator's when on."""
+    """Archive metadata: December set_source & mechanics_revision, law key pair only when declared, calculator's when on."""
     from pokezero.posterior_law_flag import run_declaration, write_declaration
     out = dict(weights_archive_sha256=ARCHIVE, checkpoint_sha256=CHECKPOINT, **extra)
-    write_declaration(out, *run_declaration(law))
+    _set_source.write_declaration(out, DEC_SET_SOURCE)
+    _mechanics_revision.write_declaration(out, ENGINE_MECHANICS_REVISION)
+    write_declaration(out, *run_declaration(law, set_source=DEC_SET_SOURCE))
     if calc is not None:
         out['v5_calc'] = calc
     return out
 
 
-SOURCE_HASH = 'f5a5265143d423af'   # the served belief source (ActorContract.champion().belief_set_source_hash)
+SOURCE_HASH = _DEC_LINEAGE.source_hash
 
 
 def catalog(law=None, self_moves=False, source_hash=SOURCE_HASH):
@@ -56,7 +62,7 @@ def catalog(law=None, self_moves=False, source_hash=SOURCE_HASH):
 
 
 def evaluator(m):
-    return evaluators.V2ArchiveEvaluator(params={}, config=NS(category_vocab_size=916), meta=m)
+    return evaluators.V2ArchiveEvaluator(params={}, config=NS(category_vocab_size=_DEC_LINEAGE.category_vocab_size), meta=m)
 
 
 class EvaluatorTests(unittest.TestCase):
@@ -82,7 +88,8 @@ class EvaluatorTests(unittest.TestCase):
         k1 = k1_payload();calc = calc_declaration(k1, 3)
         got = evaluator(meta(3, calc, self_moves=True)).declarations()
         from pokezero.posterior_law_flag import run_declaration
-        self.assertEqual(got, dict(self_moves=True, set_posterior_law=3, set_posterior_law_sha256=run_declaration(3)[1], v5_calc=calc,
+        self.assertEqual(got, dict(self_moves=True, set_posterior_law=3,
+                                   set_posterior_law_sha256=run_declaration(3, set_source=DEC_SET_SOURCE)[1], v5_calc=calc,
                                    damage_calc=None))
         self.assertEqual(evaluator(meta()).declarations(), dict(self_moves=False, set_posterior_law=None, set_posterior_law_sha256=None,
                                                                  v5_calc=None, damage_calc=None))
@@ -109,9 +116,9 @@ class DeclarationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'against the search encoder catalog'):   # a catalog over another belief source
             evaluators.check_v2_declarations(e, catalog(3, source_hash='0123456789abcdef'), set_posterior_law=3)
         from pokezero.live_protocol_actor import ActorContract
-        self.assertEqual(SOURCE_HASH, ActorContract.champion().belief_set_source_hash)
+        self.assertEqual(SOURCE_HASH, ActorContract.for_set_source(DEC_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION).belief_set_source_hash)
         from pokezero.posterior_law_flag import run_declaration
-        self.assertEqual(evaluators.catalog_law_declaration(catalog(3)), run_declaration(3))   # the served source: the run's hash
+        self.assertEqual(evaluators.catalog_law_declaration(catalog(3)), run_declaration(3, set_source=DEC_SET_SOURCE))   # the served source: the run's hash
         self.assertEqual(evaluators.catalog_law_declaration(catalog()), (None, None))
 
     def test_calculator_must_match_the_served_k1_payload_under_the_law(self):
@@ -171,11 +178,12 @@ class DeclarationTests(unittest.TestCase):
         from pokezero import v5_calc as v5, v5_calc_model as cm
         from pokezero.posterior_law_flag import run_declaration
         k1 = k1_payload()
-        self.assertEqual(cm.k1_declaration(k1), dict(sha256=k1['sha256'], prior_sha256=k1['prior_sha256'], source_hash=k1['source_hash'],
+        self.assertEqual(cm.k1_declaration(k1, set_source=DEC_SET_SOURCE), dict(sha256=k1['sha256'], prior_sha256=k1['prior_sha256'], source_hash=k1['source_hash'],
                                                      declared=k1['declared'], law=None))
-        self.assertEqual(cm.k1_declaration(k1, set_posterior_law=3), dict(sha256=k1['sha256'], prior_sha256=k1['prior_sha256'],
-            source_hash=k1['source_hash'], declared=k1['declared'], law=3, law_sha256=run_declaration(3)[1], held_column=v5.HELD_ITEM_COLUMN))
-        with self.assertRaisesRegex(ValueError, 'must be absent or one of'):cm.k1_declaration(k1, set_posterior_law=1)
+        self.assertEqual(cm.k1_declaration(k1, set_posterior_law=3, set_source=DEC_SET_SOURCE), dict(sha256=k1['sha256'], prior_sha256=k1['prior_sha256'],
+            source_hash=k1['source_hash'], declared=k1['declared'], law=3,
+            law_sha256=run_declaration(3, set_source=DEC_SET_SOURCE)[1], held_column=v5.HELD_ITEM_COLUMN))
+        with self.assertRaisesRegex(ValueError, 'must be absent or one of'):cm.k1_declaration(k1, set_posterior_law=1, set_source=DEC_SET_SOURCE)
 
 
 class ArgumentTests(unittest.TestCase):

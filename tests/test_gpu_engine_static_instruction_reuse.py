@@ -80,7 +80,7 @@ def reverse_self_moves(module):
 SIMULATOR_REVISION_DELTA = (
     ('def compile_encoder(source, dex, vocabulary, *, simulator_revision, checkpoint_sha256, feature_masks):',
      'def compile_encoder(source, dex, vocabulary, *, checkpoint_sha256, feature_masks):'),
-    ('    public_moves.pressure_ledger_rule(simulator_revision)\n', ''),
+    ('    public_moves.ledger_rules(simulator_revision)\n', ''),
     ('moves = public_moves.compile_moves(source, dex, vocabulary, simulator_revision=simulator_revision)',
      'moves = public_moves.compile_moves(source, dex, vocabulary)'),
 )
