@@ -213,10 +213,9 @@ class A2GuardWitnessTest(unittest.TestCase):
                 self.assertEqual(set(guard), {'branch', 'context', 'firing_step', 'side', 'physical', 'move'})
                 self.assertIn(guard['context'], ('pressure', 'plain', '-'))
                 suffix = {'pressure': '_PRESSURE', 'plain': '_PLAIN'}.get(guard['context'])
+                # two-context branches carry the suffix; a single-context template keeps its own name (TRACE_PRESSURE)
                 if suffix:
                     self.assertTrue(path.stem.endswith(suffix), 'the file suffix must agree with the context')
-                else:
-                    self.assertFalse(path.stem.endswith(('_PRESSURE', '_PLAIN')))
                 self.assertIsInstance(guard['firing_step'], int)
                 self.assertTrue(1 <= guard['firing_step'] <= len(scenario['script']))
                 # side, physical and move are always present, null when the branch names no member or slot
