@@ -1,0 +1,217 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_attract_perish_source_end_turn_replacement",
+ "note": "Misdreavus Attracts a Soundproof Mr. Mime (infatuated; source Misdreavus), then uses Perish Song (Mr. Mime is immune) and faints at the residual at the residual of the fourth turn after it. The replacement request returns before any Update, so the infatuation stands at that boundary; the replacement Metagross installs and the Update after its runSwitch ends it (its source is no longer active). Axis: the infatuation roll on the turns before the faint.",
+ "teams": [
+  [
+   {
+    "species": "Misdreavus",
+    "moves": [
+     "attract",
+     "perishsong",
+     "splash",
+     "protect"
+    ],
+    "ability": "Levitate",
+    "item": "",
+    "level": 75,
+    "gender": "M"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Mr. Mime",
+    "moves": [
+     "splash",
+     "psychic",
+     "protect",
+     "reflect"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 75,
+    "gender": "F"
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "level": 100,
+    "gender": "M"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "cant",
+   "field": "effect.1.4",
+   "values": [
+    0,
+    1
+   ],
+   "steps": [
+    2,
+    3,
+    4
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect",
+  "perish_counter"
+ ]
+}
