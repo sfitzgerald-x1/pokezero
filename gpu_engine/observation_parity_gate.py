@@ -814,6 +814,8 @@ class PairObserver:
         self.rows, self.boundaries, self.pending = [], 0, None
         self.log_offsets = [len(x) for x in getattr(env, 'owner_transcripts', ([], []))]
         self.delta = [[], []]                     # owner lines not yet fed, per seat
+        self.base_moves = ({}, {})                # per seat: {physical: real move ids}, from the first request
+        self.last_request = [None, None]          # per seat: the last request seen (own facts at the terminal)
         self.channel_mismatch = []
         self.display_violations = []
         self.removed_kinds = Counter()
@@ -994,9 +996,14 @@ class PairObserver:
         def w_name(o):
             return lambda t: (wire.request_species(request[o], t)
                               if request[o] is not None and 0 <= t < len(request[o]['side']['pokemon']) else f'?{t}')
+        for o in (0, 1):
+            a2_facts.first_request_moves(self.base_moves[o], request[o], o, self.physical_species)
+            if request[o] is not None:
+                self.last_request[o] = request[o]
         facts_d = tuple(a2_facts.facts_D(pending['trackers'], pending['observations'][o], o, self.physical_species,
                                          self.vocab, rd.catalog, item_held_written=law_on,
-                                         legal=lane_identities(pending['observations'][o], request[o], d_name(o)))
+                                         legal=lane_identities(pending['observations'][o], request[o], d_name(o)),
+                                         request=request[o], base_moves=self.base_moves[o])
                         for o in (0, 1))
         facts_w = []
         for o in (0, 1):
@@ -1005,7 +1012,8 @@ class PairObserver:
             state = None if (arrays is None or captured is None) else jax.device_get(captured[0])
             facts_w.append(a2_facts.facts_W(state, arrays, o, self.physical_species, rd.catalog,
                                             item_held_written=law_on, refusal=refusal,
-                                            legal=() if arrays is None else lane_identities(arrays, request[o], w_name(o))))
+                                            legal=() if arrays is None else lane_identities(arrays, request[o], w_name(o)),
+                                            request=request[o], base_moves=self.base_moves[o]))
         frames = pending['lane'].frames
         rows = [x for x in self.rows if x['index'] == index]
         boundary = R.Boundary(self.source, self.case, int(index), battle, tuple(request),
@@ -1041,11 +1049,13 @@ class PairObserver:
         facts_d, facts_w = [], []
         for o in (0, 1):
             facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
-                                            self.vocab, rd.catalog, item_held_written=law_on))
+                                            self.vocab, rd.catalog, item_held_written=law_on,
+                                            request=self.last_request[o], base_moves=self.base_moves[o]))
             refusal = self.streams[o].feed(project_channel(lines[o], self.removed_kinds))
             state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
             facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
-                                            item_held_written=law_on, refusal=refusal))
+                                            item_held_written=law_on, refusal=refusal,
+                                            request=self.last_request[o], base_moves=self.base_moves[o]))
         self.delta = [[], []]
         request = (requests.get('p1'), requests.get('p2'))
         boundary = R.Boundary(self.source, self.case, int(step), battle, request, lines, self.physical_species,
