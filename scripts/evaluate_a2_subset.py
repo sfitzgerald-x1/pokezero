@@ -1228,6 +1228,42 @@ def check_replay_equality(runs, receipt, receipt_sha, v):
 # The law-3 prior (Captain ruling, 18:42Z): a December law-3 result is valid only from a tree containing the commit
 # that redirects k1_prior to the lineage prior; the runner records the ancestry check as run.json contains_aea3a15f3.
 LAW3_PRIOR_COMMIT = 'aea3a15f3'
+# Defence in depth: run.json law_prior_consumed_sha256 (the prior W's fold and D's law tables actually read, from the
+# consumed-object check) must equal the registered lineage K1 prior on law-3 runs. Unregistered fails (or is a TRIAL
+# deviation); a different value refuses.
+REGISTERED_LAW_PRIOR_SHA256 = None
+LAW_PRIOR_SHA256_PREFIX = '50831535'
+# The independent consumed-object check (carry-forward ruling, answer 3): run.json consumed_check = {segments:
+# {bridge|witness: {expected_items, expected_count, checked_count, missing, p_owners_expected, p_owners_checked,
+# sealed, rechecks, refusal}}, complete, development_only?}. A qualifying run needs complete: true and, for every segment
+# its rows use, checked == the stated list, every P owner checked and no refusal; otherwise REFUSE_CONSUMED_CHECK. A
+# development_only check is never qualifying. On a TRIAL run any shortfall is a labelled trial_deviation.
+
+
+def check_consumed(runs, v):
+    for run in runs:
+        m = run.meta;qualifying = m.get('qualifying') is True;c = m.get('consumed_check')
+        problems = []
+        if not isinstance(c, dict):problems.append('no consumed_check')
+        else:
+            if c.get('development_only'):problems.append('development_only (--no-consumed-check) is never qualifying')
+            if c.get('complete') is not True:problems.append('complete is not true')
+            segs = c.get('segments') if isinstance(c.get('segments'), dict) else {}
+            used = {'bridge' if r['source'] == 'bridge' else 'witness' for r in run.rows}
+            for seg in sorted(used):
+                g = segs.get(seg)
+                if not isinstance(g, dict):problems.append(f'no {seg} segment');continue
+                items = g.get('expected_items')
+                if not isinstance(items, list) or g.get('expected_count') != len(items) or g.get('checked_count') != len(items):
+                    problems.append(f'{seg}: checked {g.get("checked_count")!r} of the stated {g.get("expected_count")!r}')
+                if g.get('missing'):problems.append(f'{seg}: missing {g["missing"][:5]}')
+                if type(g.get('p_owners_expected')) is not int or g.get('p_owners_checked') != g.get('p_owners_expected'):
+                    problems.append(f'{seg}: P owners checked {g.get("p_owners_checked")!r} of {g.get("p_owners_expected")!r}')
+                if g.get('refusal'):problems.append(f'{seg}: refusal {canonical(g["refusal"])[:120]}')
+        for p in problems:
+            if qualifying:raise Refuse(f'REFUSE_CONSUMED_CHECK {run.name}: {p}')
+            v.fail(run.name, 'trial_deviation', f'REFUSE_CONSUMED_CHECK: {p}')
+        if not problems:v.count('consumed_check.complete')
 
 
 def check_law3_prior(runs, v):
@@ -1236,7 +1272,15 @@ def check_law3_prior(runs, v):
         if law not in (None, 1, 2, 3):raise Refuse(f'{run.name}: set_posterior_law {law!r}')
         if law == 3 and run.meta.get(f'contains_{LAW3_PRIOR_COMMIT}') is not True:
             raise Refuse(f'{run.name}: a law-3 run whose source tree does not contain {LAW3_PRIOR_COMMIT} (the lineage prior)')
-        if law == 3:v.count('law3.prior_tree_ok')
+        if law == 3:
+            got = run.meta.get('law_prior_consumed_sha256')
+            if not _hex64(got) or not got.startswith(LAW_PRIOR_SHA256_PREFIX):
+                raise Refuse(f'{run.name}: law_prior_consumed_sha256 {got!r} is not the lineage K1 prior {LAW_PRIOR_SHA256_PREFIX}...')
+            if REGISTERED_LAW_PRIOR_SHA256 is None:
+                v.fail(run.name, 'frozen_inputs' if run.meta.get('qualifying') is True else 'trial_deviation',
+                       'the lineage K1 prior sha256 is not registered yet')
+            elif got != REGISTERED_LAW_PRIOR_SHA256:raise Refuse(f'{run.name}: law_prior_consumed_sha256 is not the registered K1 prior')
+            v.count('law3.prior_tree_ok')
 
 
 def check_execution(runs, v):
@@ -1484,6 +1528,7 @@ def evaluate(args):
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     check_execution(runs, v)
     check_law3_prior(runs, v)
+    check_consumed(runs, v)
     check_node_identity(runs, v)
     record = None
     if args.dex_root_record:

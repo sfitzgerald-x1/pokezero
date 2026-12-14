@@ -76,6 +76,12 @@ DEX_RECORD = {'schema': 'pokezero.a2.dex_root_record.v1', 'head': '24c80eefdadc0
               'compiled_tree_sha256': 'f' * 64, 'paths': ['/srv/showdown', '/srv/other']}
 
 
+def consumed(**kw):
+    seg = lambda n: dict(expected_items=[f'i{k}' for k in range(n)], expected_count=n, checked_count=n, missing=[],
+                         p_owners_expected=2, p_owners_checked=2, sealed={}, rechecks=1, refusal=None)
+    return dict(dict(segments={'bridge': seg(30), 'witness': seg(22)}, complete=True), **kw)
+
+
 class Fixture:
     """A passing set of runs: clean (slice + witnesses), a sleep fault, the overlay and its companion, the seat control."""
 
@@ -158,7 +164,7 @@ class Fixture:
                               dex_root=dict(path='/srv/showdown', head=ev.DEX_ROOT_HEAD, compiled_tree_sha256='f' * 64,
                                             node_path='/usr/local/bin/node', node_sha256='c' * 64),
                               dex_root_configured=dict(path='/srv/showdown', head=ev.DEX_ROOT_HEAD, compiled_tree_sha256='f' * 64),
-                              w_constructed=dict(VOCAB), p_constructed=dict(VOCAB),
+                              w_constructed=dict(VOCAB), p_constructed=dict(VOCAB), consumed_check=consumed(),
                               lowering_id=f'lowering-{name}'),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
@@ -1064,11 +1070,35 @@ class EvaluatorTests(unittest.TestCase):
         rc, err, _ = self.run_replay(lambda fx, leg: leg.update(replay_tool_sha256='8' * 64));self.assertIn('replay tool', err)
         rc, err, _ = self.run_replay(receipt_mutate=lambda doc: doc.update(verdict='FAIL'));self.assertIn('not PASS', err)
 
+    def test_consumed_check(self):
+        def q(m):
+            def both(fx):fx.runs['clean']['meta']['qualifying'] = True;m(fx)
+            return both
+        self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check=consumed(complete=False))), 'REFUSE_CONSUMED_CHECK')
+        self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check=consumed(development_only=True))), 'development_only')
+        def short(fx):fx.runs['clean']['meta']['consumed_check']['segments']['bridge']['checked_count'] = 29
+        self.assert_refuses(q(short), 'checked 29')
+        def owners(fx):fx.runs['clean']['meta']['consumed_check']['segments']['witness']['p_owners_checked'] = 1
+        self.assert_refuses(q(owners), 'P owners')
+        def no_seg(fx):fx.runs['clean']['meta']['consumed_check']['segments'].pop('bridge')
+        self.assert_refuses(q(no_seg), 'no bridge segment')
+        self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].pop('consumed_check'))   # TRIAL: labelled
+
     def test_law3_runs_need_the_prior_commit(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3), 'aea3a15f3')
         self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=False), 'aea3a15f3')
-        rc, v, err = self.run_eval(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True))
-        self.assertEqual(rc, 0, (err, v and v['failures']))
+        good = '50831535' + '0' * 56
+        from unittest import mock
+        with mock.patch.object(ev, 'REGISTERED_LAW_PRIOR_SHA256', good):
+            rc, v, err = self.run_eval(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True,
+                                                                                 law_prior_consumed_sha256=good))
+            self.assertEqual(rc, 0, (err, v and v['failures']))
+            self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True,
+                                                                          law_prior_consumed_sha256='1' * 64), 'law_prior_consumed_sha256')
+            self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True),
+                                'law_prior_consumed_sha256')
+        self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].update(
+            set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good))          # unregistered yet
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
