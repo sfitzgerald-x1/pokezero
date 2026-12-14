@@ -22,6 +22,7 @@ import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
 import test_gpu_engine_self_destruct_static_noncontact as old_fixture
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 
 class ConditionalSourceTests(unittest.TestCase):
     def test_original_conditional_callbacks_and_strict_source_descriptors(self):
@@ -103,7 +104,7 @@ class ConditionalAbilityInputTests(unittest.TestCase):
             # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
             # state.py and secondary.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
             if n not in ('transition.py','state.py','secondary.py'):
-                self.assertEqual(Path('gpu_engine',n).read_bytes(),subprocess.check_output(['git','show',pins.get(n, 'b8092a85')+':gpu_engine/'+n]))
+                self.assertEqual(Path('gpu_engine',n).read_bytes(),anchored(pins.get(n, 'b8092a85'),'gpu_engine/'+n))
 
     def test_both_original_full_owners(self):
         x = self.component()

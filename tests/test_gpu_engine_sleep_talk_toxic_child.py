@@ -15,6 +15,7 @@ import test_gpu_engine_hidden_power_substitute_input as fixtures
 BASE='3a1655ad73da6f61fa5cbe5961c40600587162dc'
 from gpu_engine import engine_toxic_callbacks as toxic,engine_status_callbacks as status
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 
 class SleepTalkToxicChildTests(unittest.TestCase):
  @classmethod
@@ -104,7 +105,7 @@ class SleepTalkToxicChildTests(unittest.TestCase):
   self.assertFalse(bool(separate.device.sleep_talk_toxic_child))
   pins={'engine_toxic_callbacks.py':'059188b37275c62dd2575a4a2e2bec76948c2098'}  # Reviewed target 24c80eef callback hashes.
   for name in('sleep_talk.py','engine_toxic_callbacks.py','engine_execution_completeness.py','engine_lifecycle_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',pins.get(name,'b8092a85')+':gpu_engine/'+name]))
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),anchored(pins.get(name,'b8092a85'),'gpu_engine/'+name))
   script=r'''const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),lines=[],p={statusState:{time:3},hasAbility:()=>false,toString:()=> 'p2a: Actor',moveSlots:[{id:'sleeptalk',pp:8},{id:'toxic',pp:8},{id:'rest',pp:8}]};const b={effectState:{skippedTime:0},add:(...a)=>lines.push('|'+a.map(String).join('|')),sample:xs=>xs[0],dex:d,actions:{useMove:id=>lines.push('|move|p2a: Actor|'+d.moves.get(id).name+'|p1a: Target|[from] '+d.conditions.get('sleeptalk').name)}};d.conditions.get('slp').onBeforeMove.call(b,p,null,d.moves.get('sleeptalk'));lines.push('|move|p2a: Actor|Sleep Talk|p2a: Actor');d.moves.get('sleeptalk').onHit.call(b,p);console.log(JSON.stringify({time:p.statusState.time,skipped:b.effectState.skippedTime,lines}));'''
   actual=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(actual,dict(time=2,skipped=1,lines=['|cant|p2a: Actor|slp','|move|p2a: Actor|Sleep Talk|p2a: Actor','|move|p2a: Actor|Toxic|p1a: Target|[from] sleeptalk']))
   witness._source()

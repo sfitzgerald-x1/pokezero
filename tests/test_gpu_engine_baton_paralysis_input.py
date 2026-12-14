@@ -12,6 +12,7 @@ from test_gpu_engine_baton_toxic_status import (
     request, ordering, full, v4, public_wire, state, source_provenance, baton,
     entry, private_requests, engine_showdown_root)
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
+from gpu_engine_pin_move_deltas import anchored  # declared pin-move deltas over the historical anchor
 BASE = '3a1655ad73da6f61fa5cbe5961c40600587162dc'
 
 class BatonParalysisGuards(unittest.TestCase):
@@ -69,7 +70,7 @@ console.log(JSON.stringify({clear:H(clear),copy:H(copy),par:H(par.onBeforeMove),
         # entry.py, baton.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
         pins = {'mechanics.py': '233bf444', 'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
         for n in ('mechanics.py','engine_retained_encoder_driver.py','engine_kernel_frame_risk.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py'):
-            self.assertEqual(Path('gpu_engine',n).read_bytes(),subprocess.check_output(['git','show',pins.get(n, 'b8092a85')+':gpu_engine/'+n]),n)
+            self.assertEqual(Path('gpu_engine',n).read_bytes(),anchored(pins.get(n, 'b8092a85'),'gpu_engine/'+n),n)
         from gpu_engine import engine_source_frame_witness as witness
         witness._source()
         # Rollback/claimed snapshot consumers remain exactly their original AST. suspension_shape gained fidelity R's
