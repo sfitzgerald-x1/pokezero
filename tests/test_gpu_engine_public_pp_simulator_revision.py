@@ -202,9 +202,10 @@ class EncoderSimulatorRevisionTests(unittest.TestCase):
             self.e.compile_encoder(self.f.source, self.f.inputdex, self.f.vocab, checkpoint_sha256='a' * 64,
                                    feature_masks=self.f.masks)
         for revision in (None, '0' * 40):
-            with self.subTest(revision=revision), self.assertRaises(ValueError) as caught:
-                self.compile(simulator_revision=revision)
-            self.assertEqual(type(caught.exception).__name__, 'UnregisteredSimulatorRevision')
+            with self.subTest(revision=revision):
+                with self.assertRaises(ValueError) as caught:
+                    self.compile(simulator_revision=revision)
+                self.assertEqual(type(caught.exception).__name__, 'UnregisteredSimulatorRevision')
 
     def test_engine_world_device_tables_accept_only_the_engine_revision(self):
         import test_gpu_engine_device_observation as observation
