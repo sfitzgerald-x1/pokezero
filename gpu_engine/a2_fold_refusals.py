@@ -69,8 +69,53 @@ def wire_readers(encoder_root, literal_sets):
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
                                          checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
                                          **extra)
-    return SimpleNamespace(contract=contract, catalog=catalog, law_prior=prior, functions=CompiledEncoderFunctions(catalog),
-                           binding=dict(literal_source_hash=source.metadata.source_hash, law_prior_sha256=prior_sha))
+    binding = dict(literal_source_hash=source.metadata.source_hash, law_prior_sha256=prior_sha)
+    try:
+        functions = CompiledEncoderFunctions(catalog)
+    except ValueError as error:
+        # The shared compiled-function holder refuses this catalog; each backend then compiles its own functions
+        # (the backend's own default), and the refusal is reported with the offending catalog path.
+        functions = None
+        binding['compiled_functions_refused'] = dict(error=str(error), offender=catalog_offender(catalog))
+    return SimpleNamespace(contract=contract, catalog=catalog, law_prior=prior, functions=functions, binding=binding)
+
+
+def catalog_offender(catalog):
+    """The first catalog path whose value the compiled-function holder's immutability guard refuses
+    (pokezero.live_protocol_runtime._catalog_structure_guard's traversal), with its type."""
+    from dataclasses import fields, is_dataclass
+    from types import MappingProxyType
+    import jax
+    import numpy as np
+    seen = set()
+    def walk(value, path):
+        if id(value) in seen:
+            return None
+        seen.add(id(value))
+        if isinstance(value, jax.Array):
+            return None
+        if is_dataclass(value):
+            for item in fields(value):
+                found = walk(getattr(value, item.name), path + '.' + item.name)
+                if found:
+                    return found
+            return None
+        if type(value) is dict or isinstance(value, MappingProxyType):
+            for key, child in value.items():
+                found = walk(key, path + '{key}') or walk(child, '%s[%r]' % (path, key))
+                if found:
+                    return found
+            return None
+        if isinstance(value, tuple):
+            for i, child in enumerate(value):
+                found = walk(child, '%s[%d]' % (path, i))
+                if found:
+                    return found
+            return None
+        if isinstance(value, (str, int, float, bool, bytes, type(None), np.generic)):
+            return None
+        return dict(path=path, type='%s.%s' % (type(value).__module__, type(value).__qualname__))
+    return walk(catalog, 'catalog')
 
 
 def fold_diagnosis(backend, lines):
