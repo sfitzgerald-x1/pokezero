@@ -468,5 +468,9 @@
    "move": "sleeptalk"
   }
  ],
- "a2_semantic_keys": []
+ "a2_semantic_keys": [],
+ "a2_status": {
+  "legality": "held receipt 20261214T205418Z (tree e64a7a301cc0), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T205418Z (tree e64a7a301cc0), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
+ }
 }
