@@ -12,7 +12,9 @@ selectors and the expected setting differences.
 """
 import importlib
 import io
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -112,6 +114,9 @@ class FixtureIsolationTests(unittest.TestCase):
             import unittest
             class C(unittest.TestCase):
                 def test_pass(self): pass
+        """, empty="""
+            import unittest
+            HELPER = 1
         """)
         mixed, = quietly([mods('mixed')])
         self.assertEqual(mixed[1:7], (6, 1, 1, 1, 1, 1))
@@ -127,7 +132,7 @@ class FixtureIsolationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'At least one test selector is required'):
             runner.run_selection([])
         with self.assertRaisesRegex(ValueError, 'No tests found for'):
-            quietly([mods('clean') + '.C.test_pass', 'unittest.TestCase'])
+            quietly([mods('clean') + '.C.test_pass', mods('empty')])
 
 
 class ChargingTests(unittest.TestCase):
@@ -192,21 +197,22 @@ class ChargingTests(unittest.TestCase):
             import unittest, STATE as s
             class C(unittest.TestCase):
                 @classmethod
-                def setUpClass(cls): s.SETTINGS['threads'] = 1
+                def setUpClass(cls): cls.saved = s.SETTINGS['threads']; s.SETTINGS['threads'] = 1
                 @classmethod
-                def tearDownClass(cls): s.SETTINGS['threads'] = 2
+                def tearDownClass(cls): s.SETTINGS['threads'] = cls.saved
                 def test_a(self): pass
         """, by_cleanup="""
             import unittest, STATE as s
             class C(unittest.TestCase):
                 @classmethod
                 def setUpClass(cls):
-                    cls.addClassCleanup(s.SETTINGS.__setitem__, 'mkldnn', True); s.SETTINGS['mkldnn'] = False
+                    cls.addClassCleanup(s.SETTINGS.__setitem__, 'mkldnn', s.SETTINGS['mkldnn']); s.SETTINGS['mkldnn'] = False
                 def test_a(self): pass
         """, by_module="""
             import unittest, STATE as s
-            def setUpModule(): s.SETTINGS['threads'] = 1
-            def tearDownModule(): s.SETTINGS['threads'] = 2
+            SAVED = []
+            def setUpModule(): SAVED.append(s.SETTINGS['threads']); s.SETTINGS['threads'] = 1
+            def tearDownModule(): s.SETTINGS['threads'] = SAVED.pop()
             class C(unittest.TestCase):
                 def test_a(self): pass
         """, leaking="""
@@ -266,15 +272,15 @@ class TorchSettingsTests(unittest.TestCase):
         """)
         outcomes = quietly([mods('leaking')], runner.torch_global_state)
         after = runner.torch_global_state()
-        expected = {k: (before[k], after[k]) for k in ('threads', 'deterministic_algorithms', 'deterministic_warn_only',
-                                                       'mkldnn', 'default_dtype')}
-        self.assertTrue(all(old != new for old, new in expected.values()))
+        expected = {k: (before.get(k), after.get(k)) for k in ('threads', 'deterministic_algorithms', 'deterministic_warn_only',
+                                                               'mkldnn', 'default_dtype')}
+        self.assertTrue(all(old != new for old, new in expected.values()), f'the leaking module changed only some settings: {expected}')
         assert_changed(self, outcomes, {mods('leaking'): expected})
 
     def test_the_module_set_up_restores_after_a_passing_failing_erroring_or_skipped_test(self):
         for ending in ('pass', "self.fail('x')", "raise RuntimeError('x')", "self.skipTest('x')"):
             with self.subTest(ending=ending):
-                mods = _Modules(self, restored=self.CHANGE_ALL + f"""
+                mods = _Modules(self, restored=textwrap.dedent(self.CHANGE_ALL) + textwrap.dedent(f"""
                 import unittest
                 from _torch_state import torch_state_module_setup
                 setUpModule = torch_state_module_setup()
@@ -282,7 +288,7 @@ class TorchSettingsTests(unittest.TestCase):
                     def test_a(self):
                         change_all()
                         {ending}
-                """)
+                """))
                 assert_changed(self, quietly([mods('restored')], runner.torch_global_state), {mods('restored'): {}})
 
     def test_the_module_clean_up_runs_when_a_later_set_up_step_fails(self):
@@ -365,15 +371,24 @@ class PortableRestorationTests(unittest.TestCase):
 
 
 class LearnerModuleTests(unittest.TestCase):
-    """The learner modules that change Torch settings leave them unchanged, judged by the runner itself. The nightly
+    """The learner modules that change Torch settings leave them unchanged, judged by the runner itself in a fresh
+    interpreter (so the modules' own state, such as a class registry, is not shared with this process). The nightly
     runs one small module here; a mutation harness names others through POKEZERO_TORCH_STATE_MODULES."""
     MODULES = tuple(os.environ.get('POKEZERO_TORCH_STATE_MODULES', 'tests.test_v5_model_types').split(','))
+    CHILD = ("import io, json, sys\n"
+             "from scripts import run_ci_unittest as runner\n"
+             "outcomes = runner.run_selection(sys.argv[1:], stream=io.StringIO())\n"
+             "print('OUTCOMES=' + json.dumps([o._asdict() for o in outcomes]))\n")
 
     def test_each_named_learner_module_leaves_torch_settings_unchanged(self):
-        outcomes = runner.run_selection(list(self.MODULES), stream=io.StringIO())
+        process = subprocess.run([sys.executable, '-c', self.CHILD, *self.MODULES], cwd=Path(__file__).resolve().parents[1],
+                                 capture_output=True, text=True, timeout=3600)
+        lines = [line for line in process.stdout.splitlines() if line.startswith('OUTCOMES=')]
+        self.assertEqual(len(lines), 1, process.stderr[-3000:])
+        outcomes = tuple(runner.SelectorOutcome(**dict(o, changed={k: tuple(v) for k, v in o['changed'].items()}))
+                         for o in json.loads(lines[0][len('OUTCOMES='):]))
         self.assertFalse(any(o.failures or o.errors or o.skipped for o in outcomes), 'a learner module did not pass')
         assert_changed(self, outcomes, {name: {} for name in self.MODULES})
-
 
 if __name__ == '__main__':
     unittest.main()
