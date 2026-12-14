@@ -27,9 +27,44 @@ MIN_TRIGGERS = 20
 REGISTERED_CONSTRUCTOR_RANGE = (3508000000, 3508020000)
 
 
+_RECORD_TYPES = set()
+_RECORD_VALIDATORS = {}
+_FACTORY_TOKEN = object()
+
+
 class _ImmutableRecordMeta(type):
+    """Metaclass of the registered immutable records.
+
+    Only the record factory can create a class with it (it holds the factory token), so a registered
+    record type has no subclasses: a class statement, type(), and this metaclass called directly are
+    all refused, and type.__new__ called directly is refused by the record's __init_subclass__.
+    A record class is frozen: its validator is registered exactly once, by assigning `_validator`
+    a staticmethod, and no other class attribute can be set or deleted.
+    """
+
+    def __new__(mcls, name, bases, namespace, *, _token=None):
+        if _token is not _FACTORY_TOKEN:
+            raise TypeError(f'{name}: a registered record type cannot be subclassed or re-created')
+        return super().__new__(mcls, name, bases, namespace)
+
+    def __init__(cls, name, bases, namespace, *, _token=None):
+        super().__init__(name, bases, namespace)
+
     def __call__(cls, *args, **kwargs):
+        if type(cls) is not _ImmutableRecordMeta or cls not in _RECORD_TYPES:
+            raise TypeError('not a registered record type')
         return cls.__new__(cls, *args, **kwargs)
+
+    def __setattr__(cls, attr, value):
+        if (attr == '_validator' and type(cls) is _ImmutableRecordMeta and cls in _RECORD_TYPES
+                and cls not in _RECORD_VALIDATORS and type(value) is staticmethod and callable(value.__func__)):
+            _RECORD_VALIDATORS[cls] = value.__func__
+            type.__setattr__(cls, attr, value)
+            return
+        raise TypeError(f'{cls.__name__}: the attributes of a registered record type are fixed')
+
+    def __delattr__(cls, attr):
+        raise TypeError(f'{cls.__name__}: the attributes of a registered record type are fixed')
 
 
 class Refused(ValueError):
@@ -99,42 +134,156 @@ def _checked_record(value, cls, field_types, loc):
     return value
 
 
+def _registered(cls, value, loc):
+    """Check that `value` is exactly the registered record type `cls`, then run that type's validator.
+
+    `cls` is always the defining record class, named by the caller, never type(value), so a foreign
+    or forged receiver cannot pick the check that is applied to it.
+    """
+    if type(value) is not cls:
+        raise Refused(f'{loc}: expected exact {cls.__name__}, got {type(value).__name__}')
+    validator = _RECORD_VALIDATORS.get(cls)
+    if validator is None:
+        raise Refused(f'{loc}: {cls.__name__} has no registered validator')
+    validator(value, loc)
+    return value
+
+
+def _tagged(value):
+    """Type-tagged encoding of a validated record: each element paired with its exact type.
+
+    Equality and hashing use this, so True never stands for 1, a str subclass never stands for str,
+    and a plain tuple never stands for a record.
+    """
+    kind = type(value)
+    if kind is tuple or kind in _RECORD_VALIDATORS:
+        return (kind, tuple(_tagged(item) for item in tuple.__iter__(value)))
+    if kind is str or kind is int or kind is bool:
+        return (kind, value)
+    raise Refused(f'record element: unsupported type {kind.__name__}')
+
+
+def _rebuild_record(cls, values):
+    """Reconstructor for copy, deepcopy and unpickling: rebuilds and re-validates."""
+    if type(cls) is not _ImmutableRecordMeta or cls not in _RECORD_VALIDATORS:
+        raise Refused('rebuild: not a registered record type')
+    return _registered(cls, tuple.__new__(cls, values), f'{cls.__name__} (copy or unpickle)')
+
+
 def record_digest(record) -> str:
-    """Deterministic 64-hex SHA-256 covering every element of an immutable record (or tuple of records)."""
+    """Deterministic 64-hex SHA-256 covering every element of an immutable record (or tuple of records).
+
+    Every registered record met is re-validated first; any other tuple subclass is refused.
+    """
     def _encode(v):
-        if isinstance(v, tuple):
+        kind = type(v)
+        if kind in _RECORD_VALIDATORS:
+            _registered(kind, v, 'record_digest')
+            return [_encode(x) for x in tuple.__iter__(v)]
+        if kind is tuple:
             return [_encode(x) for x in v]
-        if type(v) in (str, int, bool):
+        if kind in (str, int, bool):
             return v
-        raise Refused(f'record_digest: unsupported element type {type(v).__name__}')
+        raise Refused(f'record_digest: unsupported element type {kind.__name__}')
     payload = json.dumps(_encode(record), separators=(',', ':'), ensure_ascii=True).encode('utf-8')
     return hashlib.sha256(payload).hexdigest()
 
 
 def _immutable_record(name: str, fields: tuple[str, ...]):
+    """Build a registered immutable record type.
+
+    The constructor builds a value without checking it; so does tuple.__new__(Record, ...), which no
+    class can prevent. Such a value is refused at every reader: each validator re-checks exact type,
+    length and field types, and every method below re-validates its receiver against the defining
+    class (never type(self)) before acting. Methods that would derive an instance (_replace,
+    __replace__, _make, copy, deepcopy, pickle) re-validate the result. Equality holds only between
+    validated records of the same type with identical type-tagged elements; ordering and element
+    membership, which would compare with plain tuple semantics, are refused.
+    """
     base = namedtuple(name, fields)
+    record_cls = None
 
-    class Record(base, metaclass=_ImmutableRecordMeta):
-        __slots__ = ()
-        _validator = None
+    def _refuse(what):
+        def refused(*args, **kwargs):
+            raise TypeError(f'{name}.{what} is not supported on a registered record')
+        refused.__name__ = what
+        return refused
 
-        def __init__(self, *args, **kwargs):
-            raise TypeError(f'{name} is immutable and cannot be re-initialised')
+    def __init__(self, *args, **kwargs):
+        raise TypeError(f'{name} is immutable and cannot be re-initialised')
 
-        def _replace(self, **kw):
-            unknown = set(kw) - set(self._fields)
-            if unknown:
-                raise Refused(f'{name}._replace: unknown fields {sorted(unknown)}')
-            rebuilt = super()._replace(**kw)
-            validator = type(self)._validator
-            if validator is not None:
-                return validator(rebuilt)
-            return rebuilt
+    def __init_subclass__(cls, **kwargs):
+        raise TypeError(f'{name}: a registered record type cannot be subclassed')
 
-    Record.__name__ = name
-    Record.__qualname__ = name
-    Record.__module__ = __name__
-    return Record
+    def __eq__(self, other):
+        _registered(record_cls, self, f'{name}.__eq__')
+        if type(other) is not record_cls:
+            return False
+        _registered(record_cls, other, f'{name}.__eq__ operand')
+        return _tagged(self) == _tagged(other)
+
+    def __ne__(self, other):
+        return not __eq__(self, other)
+
+    def __hash__(self):
+        _registered(record_cls, self, f'{name}.__hash__')
+        return hash(_tagged(self))
+
+    def _replace(self, **kw):
+        _registered(record_cls, self, f'{name}._replace')
+        unknown = set(kw) - set(record_cls._fields)
+        if unknown:
+            raise Refused(f'{name}._replace: unknown fields {sorted(unknown)}')
+        values = tuple(kw[field] if field in kw else item
+                       for field, item in zip(record_cls._fields, tuple.__iter__(self)))
+        return _registered(record_cls, tuple.__new__(record_cls, values), f'{name}._replace')
+
+    def _make(cls, iterable):
+        if cls is not record_cls:
+            raise Refused(f'{name}._make: expected exact {name}')
+        return _registered(record_cls, tuple.__new__(record_cls, iterable), f'{name}._make')
+
+    def _asdict(self):
+        _registered(record_cls, self, f'{name}._asdict')
+        return dict(zip(record_cls._fields, tuple.__iter__(self)))
+
+    def __reduce__(self):
+        _registered(record_cls, self, f'{name}.__reduce__')
+        return (_rebuild_record, (record_cls, tuple(tuple.__iter__(self))))
+
+    def __reduce_ex__(self, protocol):
+        return __reduce__(self)
+
+    namespace = dict(
+        __module__=__name__,
+        __qualname__=name,
+        __doc__=f'Registered immutable record {name}({", ".join(fields)}).',
+        __slots__=(),
+        _validator=None,
+        __init__=__init__,
+        __init_subclass__=classmethod(__init_subclass__),
+        __eq__=__eq__,
+        __ne__=__ne__,
+        __hash__=__hash__,
+        _replace=_replace,
+        __replace__=_replace,
+        _make=classmethod(_make),
+        _asdict=_asdict,
+        __reduce__=__reduce__,
+        __reduce_ex__=__reduce_ex__,
+        __lt__=_refuse('__lt__'),
+        __le__=_refuse('__le__'),
+        __gt__=_refuse('__gt__'),
+        __ge__=_refuse('__ge__'),
+        __contains__=_refuse('__contains__'),
+        count=_refuse('count'),
+        index=_refuse('index'),
+        __getnewargs__=_refuse('__getnewargs__'),
+        __class_getitem__=classmethod(_refuse('__class_getitem__')),
+    )
+    record_cls = _ImmutableRecordMeta(name, (base,), namespace, _token=_FACTORY_TOKEN)
+    _RECORD_TYPES.add(record_cls)
+    return record_cls
 
 
 CauseSpec = _immutable_record('CauseSpec', ('id', 'label'))
