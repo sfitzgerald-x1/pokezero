@@ -905,7 +905,13 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual({genuine: 1}[v6.V6Declaration((hail,))], 1)   # control
         for record in (hail, genuine):
             plain = fields_of(record)
-            self.assertFalse(plain == record or record == plain)
+            for compare, expected in ((lambda: plain == record, False), (lambda: record == plain, False),
+                                      (lambda: record != plain, True), (lambda: plain != record, True)):
+                try:
+                    got = compare()
+                except Exception as error:   # a failure by assertion, never an error
+                    self.fail(f'comparing a record with a plain tuple raised {error!r}')
+                self.assertIs(got, expected)
         # (3) the v5 base digest's syntax.
         base = json.loads(genuine.v6_base)
         for digest in ('x', '3' * 63, '3' * 65, base['contract_descriptor_sha256'].upper(), 'g' * 64, '3' * 63 + 'G'):
@@ -1295,7 +1301,7 @@ class SourceScanTests(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom):
                 imported.update((node.module or '') + ':' + a.name for a in node.names)
         self.assertEqual(imported, {'__future__:annotations', 'dataclasses:dataclass', 'hashlib', 'json', 'math', 're',
-                                    'struct', 'typing:NamedTuple', ':v5_contract'})
+                                    'struct', 'typing:NamedTuple', 'weakref', ':v5_contract'})
 
 
 # ---- Consumer coverage, made mechanical (rule 2) --------------------------------------------------------------------
@@ -2204,8 +2210,11 @@ class RecordsAtV5PathsTests(unittest.TestCase):
                             with ExitStack() as stack:
                                 for helper in helpers:
                                     stack.enter_context(patch.object(module, helper, offered))
-                                stack.enter_context(patch.object(sys.modules[__name__], 'catalogue', offered))
-                                stack.enter_context(patch.object(RefusalAssertions, 'assertRefuses', loose))
+                                # The data tests import this file under its top-level name, a second module object:
+                                # patch the helpers and the assertion in both.
+                                for contract_module in {sys.modules[__name__], data_tests.contract}:
+                                    stack.enter_context(patch.object(contract_module, 'catalogue', offered))
+                                    stack.enter_context(patch.object(contract_module.RefusalAssertions, 'assertRefuses', loose))
                                 result = unittest.TestResult()
                                 cls(name).run(result)
                             self.assertEqual(result.failures, [], label)
