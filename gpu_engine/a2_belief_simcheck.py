@@ -269,7 +269,7 @@ def evaluate(sd, cat, keys, scenario, assignment):
                                prior={str(64 + i): prior for i in range(len(variants))},
                                prior_valid_count=len(variants), support_count=len(support), reason=reason,
                                conflict=conflicts),
-            scores={str(i): scores[i] for i in support},
+            scores={str(i): s_ for i, s_ in scores.items()},
             strikes={f'{k[0]}:{k[1]}': v for k, v in strike_cache.items()})
     return out
 
