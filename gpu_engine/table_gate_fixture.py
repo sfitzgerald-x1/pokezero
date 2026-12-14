@@ -1268,13 +1268,22 @@ def _read_git_head_pure(root: Path) -> str:
     head_file = gdir / 'HEAD'
     if not head_file.is_file():
         raise _refuse(f'simulator root {root}: missing .git/HEAD')
+    # A worktree's gitdir holds its own HEAD; its branches and packed refs live in the common git dir it names.
+    common = gdir
+    commondir_file = gdir / 'commondir'
+    if commondir_file.is_file():
+        named = Path(commondir_file.read_text(encoding='utf-8').strip())
+        common = named if named.is_absolute() else (gdir / named).resolve()
+        if not common.is_dir():
+            raise _refuse(f'simulator root {root}: worktree common git dir {common} is missing')
     head_text = head_file.read_text(encoding='utf-8').strip()
     if head_text.startswith('ref:'):
         ref = head_text[len('ref:'):].strip()
-        ref_file = gdir / ref
-        if ref_file.is_file():
-            return ref_file.read_text(encoding='utf-8').strip()
-        packed = gdir / 'packed-refs'
+        for base in dict.fromkeys((gdir, common)):
+            ref_file = base / ref
+            if ref_file.is_file():
+                return ref_file.read_text(encoding='utf-8').strip()
+        packed = common / 'packed-refs'
         if packed.is_file():
             for line in packed.read_text(encoding='utf-8').splitlines():
                 if line and not line.startswith('#') and not line.startswith('^'):
@@ -1619,14 +1628,54 @@ _PREPARED_STORE: dict[int, tuple[weakref.ref, '_PreparedState']] = {}
 _CONSTRUCT_TOKEN = object()
 
 
+def _engine_replay_revision() -> str | None:
+    """The revision of the battle these tables replay: the current engine's (``pokezero.replay_rules.engine_rules``).
+    None on a tree without the replay-rule registry."""
+    try:
+        from pokezero.replay_rules import engine_rules
+    except ModuleNotFoundError as error:
+        if error.name != 'pokezero.replay_rules':
+            raise
+        return None
+    return engine_rules().revision
+
+
+def _replay_revision() -> str:
+    """The replayed battle's revision a world states: the engine's; on a tree without the replay-rule registry, whose
+    catalogs carry no simulator revision, the move ledger follows the inputs' (April) world."""
+    revision = _engine_replay_revision()
+    return APRIL_SHOWDOWN_COMMIT if revision is None else revision
+
+
+def _compile_fixture_catalog(source: Any, dex: Any, vocabulary: Any, contract: Any) -> Any:
+    """Every fixture catalog: the April inputs, compiled for the battle these tables replay (``simulator_revision`` =
+    ``ENGINE_REPLAY_REVISION``, where the encoder takes one)."""
+    from gpu_engine import public_belief, v4_encoder
+    options = dict(checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+    revision = _engine_replay_revision()
+    if revision is not None:
+        options['simulator_revision'] = revision
+    return v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary, **options)
+
+
+def __getattr__(name: str) -> Any:
+    # ENGINE_REPLAY_REVISION: the revision of the battle these tables replay: the current engine's. Read on access, so
+    # importing this module stays stdlib-only.
+    if name == 'ENGINE_REPLAY_REVISION':
+        return _engine_replay_revision()
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
 class _WorldState:
     __slots__ = (
         'profile', 'root', 'temporary', 'pool', 'metadata', 'source', 'dex', 'vocabulary',
         'contract', 'catalog', 'catalog_binding_sha256', 'indices', 'initial', 'design',
+        'input_revision', 'replay_revision',
     )
 
     def __init__(self, *, profile, root, temporary, pool, metadata, source, dex, vocabulary,
-                 contract, catalog, catalog_binding_sha256, indices, initial, design):
+                 contract, catalog, catalog_binding_sha256, indices, initial, design,
+                 input_revision, replay_revision):
         self.profile = profile
         self.root = root
         self.temporary = temporary
@@ -1641,6 +1690,8 @@ class _WorldState:
         self.indices = indices
         self.initial = initial
         self.design = design
+        self.input_revision = input_revision
+        self.replay_revision = replay_revision
 
 
 class _PreparedState:
@@ -1705,6 +1756,10 @@ def _remeasure_world_state(state: _WorldState) -> None:
         raise _refuse('RegressionFixtureWorld: catalog source_hash differs from registered April profile')
     if catalog_binding_sha256(state.catalog) != state.catalog_binding_sha256:
         raise _refuse('RegressionFixtureWorld: catalog binding was mutated after construction')
+    if state.input_revision != APRIL_SHOWDOWN_COMMIT or state.contract.showdown_revision != APRIL_SHOWDOWN_COMMIT:
+        raise _refuse('RegressionFixtureWorld: its inputs are not the April simulator revision')
+    if state.replay_revision != _replay_revision():
+        raise _refuse('RegressionFixtureWorld: its replayed battle is not the current engine\'s')
     indices_list = [int(x) for x in np.asarray(state.indices).ravel().tolist()]
     if _sha_json(indices_list) != profile.chosen_teams_sha256:
         raise _refuse('RegressionFixtureWorld: re-measured chosen team indices differ from registered April profile')
@@ -1955,13 +2010,13 @@ def build_regression_fixture_world(profile_name: Any, *, simulator_root: Any) ->
         if contract_identity_sha256(contract) != profile.contract_identity_sha256:
             raise _refuse(f'build_regression_fixture_world({profile.name}): modified champion contract mismatch')
 
-        catalog = v4_encoder.compile_encoder(
-            public_belief.compile_source(source),
-            dex,
-            vocabulary,
-            checkpoint_sha256=contract.checkpoint_sha256,
-            feature_masks=contract.encoder_masks(),
-        )
+        # Two revisions, each stated where it is used: the inputs above (set source, dex, vocabulary, teams, contract)
+        # and the stored states are April's; the battle these tables replay is the current engine's.
+        input_revision = contract.showdown_revision
+        if input_revision != APRIL_SHOWDOWN_COMMIT:
+            raise _refuse(f'build_regression_fixture_world({profile.name}): inputs are not the April simulator revision')
+        replay_revision = _replay_revision()
+        catalog = _compile_fixture_catalog(source, dex, vocabulary, contract)
         cat_binding_sha = catalog_binding_sha256(catalog)
 
         species_names = metadata['vocabulary']['species']
@@ -2023,6 +2078,8 @@ def build_regression_fixture_world(profile_name: Any, *, simulator_root: Any) ->
             indices=indices,
             initial=initial,
             design=design,
+            input_revision=input_revision,
+            replay_revision=replay_revision,
         )
         handle = object.__new__(RegressionFixtureWorld)
         key = id(handle)
@@ -2121,6 +2178,8 @@ def regression_world_parts(world: Any) -> dict[str, Any]:
         indices=state.indices,
         initial=state.initial,
         design=None if state.design is None else json.loads(json.dumps(state.design)),
+        input_revision=state.input_revision,
+        replay_revision=state.replay_revision,
     )
 
 
@@ -2255,14 +2314,7 @@ def compile_regression_catalog(world: Any) -> Any:
     """Compile a fresh encoder catalog inside a verified ``RegressionFixtureWorld``."""
     state = _lookup_world(world)
     _remeasure_world_state(state)
-    from gpu_engine import public_belief, v4_encoder
-    catalog = v4_encoder.compile_encoder(
-        public_belief.compile_source(state.source),
-        state.dex,
-        state.vocabulary,
-        checkpoint_sha256=state.contract.checkpoint_sha256,
-        feature_masks=state.contract.encoder_masks(),
-    )
+    catalog = _compile_fixture_catalog(state.source, state.dex, state.vocabulary, state.contract)
     if catalog_binding_sha256(catalog) != state.catalog_binding_sha256:
         raise _refuse('compile_regression_catalog: fresh catalog binding differs from verified world')
     return catalog
