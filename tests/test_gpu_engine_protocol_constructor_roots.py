@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 from gpu_engine import depthn_live_search as live
 from gpu_engine import phase_d_protocol_constructor as pc
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class FakeSession:
@@ -47,7 +48,9 @@ class IncrementalRootTests(unittest.TestCase):
         self.c = object.__new__(pc.ProtocolConstructor)
         # __init__ always sets actor_contract (champion, or with the catalog's narrowing masks); _capture and public_root pass it.
         self.c.__dict__.update(incremental_roots=True, root_sessions={}, roots=OrderedDict(),
-                               owning_config=object(), actor_contract=pc.ActorContract.champion(), seed=7, rung='DN2W16')
+                               owning_config=object(),
+                               actor_contract=pc.ActorContract.for_set_source('sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION),
+                               seed=7, rung='DN2W16')
         for target, value in (('RootSession', FakeSession), ('capture_root', Mock(side_effect=fresh))):
             p = patch.object(pc, target, value);p.start();self.addCleanup(p.stop)
 

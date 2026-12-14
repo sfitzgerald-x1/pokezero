@@ -17,8 +17,15 @@ import numpy as np
 
 from gpu_engine import phase_d_protocol_world as pw, phase_d_protocol_constructor as pc
 from gpu_engine import v5_public_world
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 from pokezero import determinization
 from pokezero.v5_contract import DecisionAddress
+
+DEC_SET_SOURCE = 'sets-24c80eef'
+
+
+def _dec_contract():
+    return pc.ActorContract.for_set_source(DEC_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
 
 
 def catalog(law):
@@ -91,7 +98,8 @@ class Plumbing(unittest.TestCase):
         cat = catalog(law)
         with patch.object(pw, '_generator_weights', return_value=self.WEIGHTS):
             con = pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'), metadata={},
-                owning_config=None, count=count, functions=NS(catalog=cat), seed=17, world_prior=prior)
+                owning_config=None, count=count, functions=NS(catalog=cat), seed=17, world_prior=prior,
+                actor_contract=_dec_contract())
         return con, pc.PreparedRoot(public, root, ('|turn|3',), (True, False), count, 17)
 
     def run_range(self, con, prepared, **options):
@@ -142,7 +150,8 @@ class Plumbing(unittest.TestCase):
                 cat = catalog(law)
                 with patch.object(pw, '_generator_weights', return_value=self.WEIGHTS) as weights:
                     pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'),
-                        metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior=prior)
+                        metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior=prior,
+                        actor_contract=_dec_contract())
                 with self.subTest(law=law, prior=prior):
                     drawn = prior in ('law3', 'law3-uncapped') or (prior == 'model' and law == 3)
                     self.assertEqual(weights.call_args_list, [unittest.mock.call('source')] if drawn else [])
@@ -150,7 +159,8 @@ class Plumbing(unittest.TestCase):
             cat = catalog(3)
             with self.assertRaisesRegex(ValueError, 'K1 prior'):
                 pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'),
-                    metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior='model')
+                    metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior='model',
+                    actor_contract=_dec_contract())
 
     # A generator-weighted prior also names its backline: capped (the generator's team rules, pinned by the team model's
     # sha256) or uncapped. Before the team rules law3/model (law 3) drew the uncapped backline and recorded no backline.
