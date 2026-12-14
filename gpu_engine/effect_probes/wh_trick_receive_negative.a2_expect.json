@@ -10,7 +10,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -20,7 +20,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -30,7 +30,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -40,7 +40,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -50,7 +50,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -60,7 +60,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -70,7 +70,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -80,7 +80,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -90,7 +90,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": true,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -100,7 +100,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -110,7 +110,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -120,7 +120,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "choiceband",
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -130,7 +130,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": true,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -140,7 +140,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -150,7 +150,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -160,7 +160,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "choiceband",
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -170,7 +170,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -180,7 +180,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -190,7 +190,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -200,7 +200,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -210,7 +210,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -220,7 +220,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -230,7 +230,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -240,7 +240,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "sim/pokemon.ts:1891-1910 (setItem runs the received item's Start), data/items.ts:7705-7716 (White Herb Start restores negative boosts and calls useItem), sim/pokemon.ts:1834-1872 (useItem: item = ''): the herb is consumed inside Trick, before the user's own -item line"
   },
@@ -250,7 +250,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": true,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -260,7 +260,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -270,7 +270,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -280,7 +280,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "choiceband",
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -290,7 +290,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": true,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -300,7 +300,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -310,7 +310,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": false,
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   },
@@ -320,7 +320,7 @@
    "side": 1,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "choiceband",
    "citation": "data/moves.ts:19883-19913 (Trick: the holder gives its item and receives the other; -item [from] move: Trick)"
   }

@@ -15,7 +15,8 @@ Field meanings (step = the index of the request decided at the boundary: 0 initi
   sleep.attempts (blocked attempts, refunds not subtracted) and sleep.units (timer units consumed net of refunds);
 - pp: per revealed slot {move_id: value}: moves.charged (raw charge, unclamped), pp.remaining (clamped at 0), pp.max;
   copied (move ids in copied slots);
-- item: item_held (current possession), item_removed (publicly lost), knocked_mark, shown_item (revealed history).
+- item: item.possession (current possession), item.removed (publicly lost), item.knocked (the knocked-off mark),
+  item.revealed (the revealed item history).
 """
 import itertools
 import json
@@ -33,7 +34,7 @@ FIELDS = {
     'seat': {'requested', 'wait', 'force_switch', 'kind', 'trainable', 'aux_targets', 'legal'},
     'sleep': {'status', 'sleep_raw.sleep_turns', 'sleep_raw.rest', 'wake_known', 'sleep.timer', 'sleep.attempts', 'sleep.units'},
     'pp': {'moves.charged', 'pp.remaining', 'pp.max', 'copied'},
-    'item': {'item_held', 'item_removed', 'knocked_mark', 'shown_item'},
+    'item': {'item.possession', 'item.removed', 'item.knocked', 'item.revealed'},
 }
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
 CITE = re.compile(r'((?:sim|data)/[A-Za-z0-9_./-]+\.ts):(\d+)(?:-(\d+))?((?:,\d+(?:-\d+)?)*)')

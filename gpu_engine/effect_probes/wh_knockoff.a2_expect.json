@@ -10,7 +10,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -20,7 +20,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -30,7 +30,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -40,7 +40,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -50,7 +50,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -60,7 +60,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -70,7 +70,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -80,7 +80,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item)"
   },
@@ -90,7 +90,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   },
@@ -100,7 +100,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   },
@@ -110,7 +110,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   },
@@ -120,7 +120,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   },
@@ -130,7 +130,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_held",
+   "field": "item.possession",
    "value": false,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   },
@@ -140,7 +140,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "item_removed",
+   "field": "item.removed",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   },
@@ -150,7 +150,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "knocked_mark",
+   "field": "item.knocked",
    "value": true,
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   },
@@ -160,7 +160,7 @@
    "side": 0,
    "physical": 0,
    "family": "item",
-   "field": "shown_item",
+   "field": "item.revealed",
    "value": "whiteherb",
    "citation": "data/mods/gen4/moves.ts:718-731 (Knock Off: item = '', itemKnockedOff = true, -enditem [from] move: Knock Off reveals the item); no switch, no change"
   }
