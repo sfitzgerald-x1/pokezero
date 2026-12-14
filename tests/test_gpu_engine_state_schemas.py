@@ -122,6 +122,16 @@ class TableGateSnapshotTests(unittest.TestCase):
                      **{'0/public.turn': np.full((1,), 3, np.int32)})
             with self.assertRaises(KeyError):table_gate.load_snapshot(path, state, public)
 
+    def test_the_gate_digest_skips_only_all_zero_added_leaves(self):
+        from collections import namedtuple
+        from gpu_engine import table_gate
+        Old = namedtuple('Old', 'hp');New = namedtuple('New', 'hp reflect_turns')
+        old = Old(np.array([[3, 4]], np.int32))
+        self.assertEqual(table_gate._digest(New(old.hp, np.zeros((1, 2), np.int32))), table_gate._digest(old))
+        self.assertNotEqual(table_gate._digest(New(old.hp, np.array([[0, 5]], np.int32))), table_gate._digest(old))
+        Other = namedtuple('Other', 'hp mist_turns')        # not on the list: hashed even at zero
+        self.assertNotEqual(table_gate._digest(Other(old.hp, np.zeros((1, 2), np.int32))), table_gate._digest(old))
+
 
 if __name__ == '__main__':
     unittest.main()

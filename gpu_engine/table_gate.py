@@ -243,10 +243,12 @@ def _digest(tree):
     CPU float output differs between x86_64 and ARM64 by up to 1 ulp, so floats are compared in-process, both sides in
     one job, and only integer, boolean and categorical leaves are pinned (on the reference architecture, x86_64, where a
     pin remains). For a tree without float leaves (the engine state, the actions and decision masks) this covers every
-    byte."""
+    byte. A leaf added after the pinned digests were taken (ADDED_LEAVES) is skipped while it is all zero, so a state
+    whose added leaves hold nothing digests as it did before they existed; a non-zero one is hashed like any other."""
     h = hashlib.sha256()
-    for leaf in jax.tree.leaves(jax.device_get(tree)):
+    for path, leaf in jax.tree_util.tree_flatten_with_path(jax.device_get(tree))[0]:
         a = np.ascontiguousarray(np.asarray(leaf))
+        if _added_leaf(path) and not a.any():continue
         h.update(str((a.shape, a.dtype.str)).encode())
         if not _floating(a.dtype):
             h.update(a.tobytes())
