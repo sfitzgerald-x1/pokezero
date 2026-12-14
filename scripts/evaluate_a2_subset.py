@@ -174,7 +174,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '070d3483ab4bf44f8d75e4a3ecbcf2f90834c03078b30342e0043af775e5ba14',
                           '509b2da192494113d2533990d4b6599ceaed8355d43b5293dcb939245d047b78',
                           'ee4e77bac73387e872ba318475a6538f04169113d8e3d8f74d16326dce6cb682',
-                          'd93ac270507833e8ff1c8adc1926a7a5c60125bc11eee12c055540cce21ffc35')
+                          'd93ac270507833e8ff1c8adc1926a7a5c60125bc11eee12c055540cce21ffc35',
+                          '8a3e0dd242ba1093fa26f8ba692aef4bd77a3a74410789eeb917a4bb226b7ea5')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -185,7 +186,8 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 extension 5, note on |debug| lines (', 'A2 extension 5(c), note on the frozen removal list (',
                           'A2 extension 5(d–e), registration note (', 'A2 note: the reviewer\'s ruling on own PP and P activation (',
                           'A2 registration note (2026-12-14 17:03Z',
-                          'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z')
+                          'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z',
+                          'A2 registration note (2026-12-14 19:14Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -843,7 +845,8 @@ DEX_ROOT_HEAD = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # (rows) and vocabulary_aliases_sha256, equal to each other and to the registered set-source lineage values (rows: the
 # lineage's category_vocabulary_sha256; aliases: registered at the freeze), and vocabulary_binding = {verdict: 'ok',
 # binding_sha256 == lineage_binding_sha256} (else REFUSE_VOCABULARY_BINDING). Anything else refuses.
-REGISTERED_VOCABULARY_SHA256 = None
+# Registered values: ACCEPTANCE-PLAN.md 8a3e0dd2 (note 19:14Z).
+REGISTERED_VOCABULARY_SHA256 = '0c91474a53d5e5dfa8c2fcd9591ec920ca9b4390cf9c7729a457fa23b604c1f3'
 # Offline W/P replay (the carry-forward ruling, replay contract section 3): a run whose W/P outputs come from offline
 # replay (run.json w_p_source: offline_replay, replay: {online_run, receipt_sha256}) is accepted only with the
 # registered replay-equality receipt (--replay-receipt, schema REPLAY_SCHEMA) passing for its leg, AND the evaluator's
@@ -854,9 +857,9 @@ REGISTERED_REPLAY_RECEIPT_SHA256 = None
 REPLAY_SCHEMA = 'pokezero.a2.replay_equality.v1'
 REPLAY_CONDITIONS = ('a', 'b', 'c', 'd', 'e', 'f')
 TRANSCRIPT_CHECK = ('pass', 'not_applicable')
-REGISTERED_VOCABULARY_ALIASES_SHA256 = None
+REGISTERED_VOCABULARY_ALIASES_SHA256 = 'f60a8e74e91ea56c29433164b6e400bc9db5ffc18f765b4883eac8206b6c24a0'
 # The lineage's category_vocabulary_binding digest: vocabulary_binding.binding_sha256 must equal it once registered.
-REGISTERED_VOCABULARY_BINDING_SHA256 = None
+REGISTERED_VOCABULARY_BINDING_SHA256 = 'd3eac3f21516f4ad6b860a0bff341e0eab3009c60a292bb40bfd65ab1cebcf91'
 REGISTERED_GUARD_BRANCHES_SHA256 = None
 GUARD_DIR = 'a2_witnesses/guard'
 GUARD_STATUS = ('absent', 'supported')
@@ -869,7 +872,7 @@ GUARD_CONTEXT_SUFFIX = {'pressure': '_PRESSURE', 'plain': '_PLAIN', '-': ''}
 # sha256 of the canonical JSON without the top-level a2_status key, which the receipt pointer itself lives in)
 # must have every member exact and no problem; its Node must be a registered Node (version and an arch sha from the
 # runtime registration) and its set_root a registered dex root. Otherwise REFUSE_LEGALITY_RECEIPT.
-REGISTERED_LEGALITY_CHECKER_SHA256 = None
+REGISTERED_LEGALITY_CHECKER_SHA256 = None   # registered at the freeze (the scenario_digest checker, 6008677a...)
 LEGALITY_SCHEMA = 'pokezero.a2.legality_receipt.v1'
 
 
@@ -1386,7 +1389,7 @@ def is_custom(run):
 # Defence in depth: run.json law_prior_consumed_sha256 (the prior W's fold and D's law tables actually read, from the
 # consumed-object check) must equal the registered lineage K1 prior on law-3 runs. Unregistered fails (or is a TRIAL
 # deviation); a different value refuses.
-REGISTERED_LAW_PRIOR_SHA256 = None
+REGISTERED_LAW_PRIOR_SHA256 = '50831535aea4028b7323da4fe8c2de1e3d4b795f30b9a434e70ac3763a05183a'   # plan 8a3e0dd2
 LAW_PRIOR_SHA256_PREFIX = '50831535'
 # The independent consumed-object check (carry-forward ruling, answer 3): run.json consumed_check = {segments:
 # {bridge|witness: {expected_items, expected_count, checked_count, missing, p_owners_expected, p_owners_checked,

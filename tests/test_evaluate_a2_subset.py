@@ -1213,8 +1213,12 @@ class EvaluatorTests(unittest.TestCase):
                 fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good)
                 fx.runs['clean']['meta']['consumed_check']['segments']['bridge']['items'] = {'prior.w_fold': {'sha256': '2' * 64}}
             self.assert_refuses(copies_differ, "consumed check's own record")
-        self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].update(
-            set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good))          # unregistered yet
+        self.assertEqual(ev.REGISTERED_LAW_PRIOR_SHA256[:8], '50831535')                     # registered (plan 8a3e0dd2)
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(
+            set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good), 'not the registered K1 prior')
+        with mock.patch.object(ev, 'REGISTERED_LAW_PRIOR_SHA256', None):
+            self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].update(
+                set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good))      # unregistered: TRIAL deviation
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
