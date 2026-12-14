@@ -290,6 +290,17 @@ def name_of_label_vocabulary(label_vocabulary_sha256: Any) -> str | None:
     return None
 
 
+def name_of_category_vocabulary(category_vocabulary_sha256: Any) -> str | None:
+    """The declarable pin whose lineage has this category vocabulary (its tokens digest), or None (the default's, or no
+    lineage's). The digest must be exactly a str."""
+    if type(category_vocabulary_sha256) is not str:
+        raise _refuse(f'set source: a category vocabulary digest is a str, not {type(category_vocabulary_sha256).__name__}')
+    for name in _registry():
+        if lineage(name).category_vocabulary_sha256 == category_vocabulary_sha256:
+            return name
+    return None
+
+
 def declared_prior_inputs(source: Any):
     """(weight table, context counts, recorded K1 prior digest) of the declared pin whose lineage has this source's
     hash, for ``set_posterior_tables.k1_prior``; None for any other source (the default pin's tables apply). The
@@ -634,18 +645,37 @@ def _vocabulary_document(record: SetSourceLineage, vocabulary: Any) -> dict[str,
     return write_declaration(document, record.pin)
 
 
-def _k1_document(record: SetSourceLineage, k1_tables: Any) -> dict[str, Any]:
-    """The K1 class-table document of tables ``load`` has just built (private). Its digest is RECOMPUTED from its content
-    (the canonical JSON of every key but ``sha256``, the rule of ``set_posterior_tables.build``) and must equal both its
-    embedded digest and the registered record's; its source must be the lineage's."""
-    payload = dict(k1_tables) if _mapping(k1_tables) else None
-    if payload is None or type(payload.get('sha256')) is not str or type(payload.get('species')) is not dict or not payload['species']:
-        raise _refuse(f"set source '{record.pin}': the K1 class tables are not a complete payload")
+def _verified_k1(record: SetSourceLineage, k1_tables: Any, *, context: str) -> dict[str, Any]:
+    """A K1 class-table payload checked by its CONTENT (private): exact JSON types throughout (``_plain``: str keys, no
+    key converted), a non-empty species map, its digest RECOMPUTED from the content (the canonical JSON of every key but
+    ``sha256``, the rule of ``set_posterior_tables.build``) and equal to both its embedded digest and the registered
+    record's, and its source and prior equal to the record's. Returns a fresh copy built from the checked content, so a
+    caller's object is never read again after the check."""
+    payload = _plain(k1_tables) if _mapping(k1_tables) else None
+    if (type(payload) is not dict or type(payload.get('sha256')) is not str or type(payload.get('species')) is not dict
+            or not payload['species']):
+        raise _refuse(f"{context}: set source '{record.pin}': the K1 class tables are not a complete payload")
     content = {key: value for key, value in payload.items() if key != 'sha256'}
     recomputed = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-    if not (recomputed == payload['sha256'] == record.k1_tables_sha256) or payload.get('source_hash') != record.source_hash:
-        raise _refuse(f"set source '{record.pin}': the K1 class tables are not the lineage's")
-    return payload
+    if not (recomputed == payload['sha256'] == record.k1_tables_sha256):
+        raise _refuse(f"{context}: set source '{record.pin}': the K1 class tables' content does not hash to the "
+                      f"lineage's ({recomputed[:12]}..., recorded {payload['sha256'][:12]}..., lineage "
+                      f"{record.k1_tables_sha256[:12]}...)")
+    if payload.get('source_hash') != record.source_hash or payload.get('prior_sha256') != record.k1_prior_sha256:
+        raise _refuse(f"{context}: set source '{record.pin}': the K1 class tables' source or prior is not the lineage's")
+    return json.loads(json.dumps(payload))
+
+
+def check_k1_tables(name: Any, k1_tables: Any, *, context: str = 'K1 class tables') -> dict[str, Any]:
+    """The K1 class tables a declared run's calculator compiles, checked by content against the registered lineage of
+    ``name`` (names in: the record is looked up here, never taken from the caller). Returns the checked copy: compile
+    from it, not from the object passed in."""
+    return _verified_k1(lineage(name), k1_tables, context=context)
+
+
+def _k1_document(record: SetSourceLineage, k1_tables: Any) -> dict[str, Any]:
+    """The K1 class-table document of tables ``load`` has just built (private), checked by content (``_verified_k1``)."""
+    return _verified_k1(record, k1_tables, context='lineage files')
 
 
 def vocabulary_document(name: Any, *, set_source_root: Any, mechanics_root: Any) -> dict[str, Any]:

@@ -127,7 +127,10 @@ def _plan(document,profile,arm,category_vocabulary,set_source=None):
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
-    if expected!=result:raise ValueError('declared controls differ from Phase C direct9375 recipe')
+    # The Phase C builders now carry the set source they were given; the document compared here has it removed (its
+    # caller, _declared_plan, restores every declared key and compares the whole manifest).
+    if expected!=(result if set_source is None else replace(result,set_source=set_source)):
+        raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result
 
 
@@ -301,6 +304,38 @@ def _source(runtime):
         raise ValueError('original Showdown source differs')
 
 
+def verify_mechanics_checkout(runtime,contract,*,context='runtime'):
+    """The mechanics checkout ITSELF, against independent authorities, for every DECLARED route (and the engine-side
+    guard's lanes). The revision it must be at is the contract's (ActorContract.for_set_source: the registry by name),
+    never a value the runtime document supplies:
+    - git on runtime['showdown']['root']: HEAD equals the contract's showdown_revision, and no tracked file is modified
+      (as live_protocol_runtime._require_source); the runtime's recorded commit must equal it too;
+    - the declared Node (bound by its digest in the runtime document) computes the compiled tree of the checkout's dist
+      (gpu_engine/gender_policy.cjs compiledTree), whose digest must equal the runtime's recorded compiled_tree_sha256.
+    Returns the computed compiled tree. Undeclared routes keep their original checks unchanged."""
+    from .live_protocol_actor import ActorContract
+    ActorContract.require_set_source_fields(contract)   # exactly an ActorContract, its declared fields re-validated
+    show=runtime['showdown'];_keys(show,('root','commit','compiled_tree_sha256','node'))
+    _absolute(show['root']);_digest(show['compiled_tree_sha256']);_record(show['node'],json_value=False)
+    git=lambda *args:subprocess.run(['git','-C',show['root'],*args],capture_output=True,text=True,timeout=300)
+    head=git('rev-parse','HEAD');dirty=git('status','--porcelain','--untracked-files=no')
+    if head.returncode!=0 or dirty.returncode!=0:
+        raise ValueError(f"{context}: the mechanics checkout {show['root']!r} is not a readable git checkout")
+    head=head.stdout.strip()
+    if head!=contract.showdown_revision or show['commit']!=contract.showdown_revision:
+        raise ValueError(f"{context}: the mechanics checkout is at {head!r} (the runtime records {show['commit']!r}), but "
+                         f"the run is built on Showdown revision {contract.showdown_revision}")
+    if dirty.stdout.strip():
+        raise ValueError(f"{context}: the mechanics checkout at {head} has modified tracked files")
+    script=Path(__file__).resolve().parents[2]/'gpu_engine'/'gender_policy.cjs'
+    code="const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
+    compiled=json.loads(subprocess.check_output([show['node']['path'],'-e',code,str(script),str(Path(show['root'])/'dist')],
+        text=True,timeout=600))
+    if type(compiled) is not dict or compiled.get('sha256')!=show['compiled_tree_sha256']:
+        raise ValueError(f"{context}: the mechanics checkout's compiled tree is not the runtime's recorded one")
+    return compiled
+
+
 def prepare_runtime(inputs):
     """Original training wrapper; compilation is shared with nontraining capture."""
     if getattr(inputs.plan,'self_moves',False):raise ValueError(SELF_MOVES_DEVICE_ONLY)
@@ -356,6 +391,9 @@ def prepare_device_runtime(inputs, *, material_pool=None):
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime,context='runtime'),mechanics,context='runtime')
     contract=replace(ActorContract.for_set_source(set_source,mechanics),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
         set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
+    if set_source is not None or mechanics is not None:
+        # A declared run's mechanics checkout is verified itself (git and Node) before anything is read from it.
+        verify_mechanics_checkout(runtime,ActorContract.for_set_source(set_source,mechanics),context='device runtime')
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     tables=declared_tables(runtime,v)
     # Dex data and mechanics are always the runtime's own (mechanics) checkout; the set source is the declared pin's.

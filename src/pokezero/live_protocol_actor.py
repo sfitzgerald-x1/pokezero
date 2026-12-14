@@ -167,53 +167,74 @@ class ActorContract:
     mechanics_revision: str | None = None
 
     def __post_init__(self):
-        _require(all(_hex(v) for v in (self.checkpoint_sha256,
-            self.category_vocab_sha256, self.model_config_sha256)), 'exact SHA256 bindings required')
-        # The production factory pins f5a5265143d423af. Source unit catalogs
-        # also use explicit version labels; equality is exact, never normalized.
-        _require(type(self.belief_set_source_hash) is str and 0 < len(self.belief_set_source_hash) <= 128
-            and self.belief_set_source_hash.isascii()
-            and all(c.isalnum() or c in '-_:' for c in self.belief_set_source_hash)
-            and _hex(self.showdown_revision, 40),
-                 'source and Showdown bindings required')
-        _require(type(self.categorical_vocab_size) is int and self.categorical_vocab_size > 0
-            and type(self.token_type_vocab_size) is int and self.token_type_vocab_size > 0,
-            'positive exact vocabulary sizes required')
-        _require(type(self.feature_masks) is tuple and tuple(k for k, _ in self.feature_masks) in
-                 (MASK_NAMES,MASK_NAMES+('set_posterior_narrowing',)),
-                 'ordered complete immutable mask contract required')
-        for key, value in self.feature_masks:
-            _require(type(value) is (int if key == 'transition_token_budget' else bool), 'mask type')
-        if len(self.feature_masks)>len(MASK_NAMES):
-            _require(dict(self.feature_masks)['set_posterior_narrowing'] is True,'optional mask emitted only when true')
-        masks = dict(self.feature_masks)
-        _require(masks['transition_token_budget'] == 0 and not masks['investment_belief_narrowing'],
-                 'installed one-frame V4 masks required')
-        _require(type(self.self_moves) is bool, 'self_moves must be a bool')
-        from .posterior_law_flag import check as check_law
-        check_law(self.set_posterior_law, context='actor contract')
         ActorContract.require_set_source_fields(self)
 
     def require_set_source_fields(self):
-        """A declared contract's source, vocabulary and size, compared with values built independently from its lineage
-        record (set_source.lineage, an immutable value). Run at construction and again where a contract is used (a frozen
-        dataclass can still be changed in place), so a contract changed after construction is refused at its use. The
-        receiver must be exactly an ActorContract: every method below calls this one by name (WORKER-RULES rule 9b), so
-        neither a subclass nor a foreign receiver called unbound can answer in its place."""
+        """The WHOLE contract validated, at construction and again at every reader (a frozen dataclass can still be
+        changed in place, so a contract changed after construction is refused where it is used). Types are matched by
+        identity (``type(x) is T``), never by equality of types or isinstance. A declared contract's source, vocabulary,
+        size and Showdown revision are compared with values built independently from the registries by name; an
+        undeclared contract may not carry a registered lineage's source or vocabulary, nor a declarable mechanics
+        revision (the absent-declaration direction). The receiver must be exactly an ActorContract: every method calls
+        this one by name (rule 9b), so neither a subclass nor a foreign receiver called unbound can answer in its place.
+        Genuinely authored undeclared contracts (unit catalogs with their own version labels) are unchanged."""
         _require(type(self) is ActorContract, 'actor contract: exactly an ActorContract is required')
-        if self.set_source is not None:
-            from .set_source import lineage
-            record = lineage(self.set_source)   # refuses a name that is not exactly a registered str
-            fields = (self.belief_set_source_hash, self.category_vocab_sha256, self.categorical_vocab_size)
-            _require(tuple(type(v) for v in fields) == (str, str, int)
+        get = lambda name: object.__getattribute__(self, name)
+        _require(all(_hex(get(name)) for name in ('checkpoint_sha256', 'category_vocab_sha256', 'model_config_sha256')),
+                 'exact SHA256 bindings required')
+        # The production factory pins f5a5265143d423af. Source unit catalogs
+        # also use explicit version labels; equality is exact, never normalized.
+        source = get('belief_set_source_hash')
+        _require(type(source) is str and 0 < len(source) <= 128 and source.isascii()
+                 and all(c.isalnum() or c in '-_:' for c in source) and _hex(get('showdown_revision'), 40),
+                 'source and Showdown bindings required')
+        _require(type(get('categorical_vocab_size')) is int and get('categorical_vocab_size') > 0
+                 and type(get('token_type_vocab_size')) is int and get('token_type_vocab_size') > 0,
+                 'positive exact vocabulary sizes required')
+        masks = get('feature_masks')
+        _require(type(masks) is tuple and all(type(item) is tuple and len(item) == 2 and type(item[0]) is str
+                                              for item in masks), 'ordered complete immutable mask contract required')
+        keys = tuple(key for key, _ in masks)
+        _require(keys == MASK_NAMES or keys == MASK_NAMES + ('set_posterior_narrowing',),
+                 'ordered complete immutable mask contract required')
+        for key, value in masks:
+            _require(type(value) is (int if key == 'transition_token_budget' else bool), 'mask type')
+        if len(masks) > len(MASK_NAMES):
+            _require(dict(masks)['set_posterior_narrowing'] is True, 'optional mask emitted only when true')
+        values = dict(masks)
+        _require(values['transition_token_budget'] == 0 and values['investment_belief_narrowing'] is False,
+                 'installed one-frame V4 masks required')
+        _require(type(get('self_moves')) is bool, 'self_moves must be a bool')
+        from .posterior_law_flag import check as check_law
+        check_law(get('set_posterior_law'), context='actor contract')
+        from . import set_source as declared_source
+        from .mechanics_revision import MechanicsRevisionError, check as check_mechanics, require_supported
+        name, revision = get('set_source'), get('mechanics_revision')
+        if name is not None:
+            record = declared_source.lineage(name)   # refuses a name that is not exactly a registered str
+            fields = (source, get('category_vocab_sha256'), get('categorical_vocab_size'))
+            _require(all(type(value) is kind for value, kind in zip(fields, (str, str, int)))
                      and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
-                     f"actor contract: set source '{self.set_source}' needs its lineage's source, vocabulary and size")
-        if self.mechanics_revision is not None:
-            from .mechanics_revision import check as check_mechanics, require_supported
-            revision = check_mechanics(self.mechanics_revision, context='actor contract')   # exactly a registered str
-            require_supported(self.set_source, revision, context='actor contract')
-            _require(type(self.showdown_revision) is str and self.showdown_revision == revision,
+                     f"actor contract: set source '{name}' needs its lineage's source, vocabulary and size")
+        else:
+            # the absent direction: no registered lineage's source or vocabulary without its declaration
+            _require(declared_source.name_of_source_hash(source) is None
+                     and declared_source.name_of_category_vocabulary(get('category_vocab_sha256')) is None,
+                     "actor contract: a registered set source's source or vocabulary needs that set source declared")
+        if revision is not None:
+            revision = check_mechanics(revision, context='actor contract')   # exactly a registered str
+            require_supported(name, revision, context='actor contract')
+            _require(get('showdown_revision') == revision,
                      f'actor contract: mechanics revision {revision} needs it as its showdown_revision')
+        else:
+            # the absent direction: a declarable mechanics revision needs its declaration
+            try:
+                declarable = check_mechanics(get('showdown_revision'), context='actor contract')
+            except MechanicsRevisionError:
+                declarable = None   # the champion's revision, or an undeclarable fixture label
+            _require(declarable is None,
+                     f"actor contract: Showdown revision {get('showdown_revision')} is a declarable mechanics revision "
+                     f"and needs its declaration")
 
     def _field_values(self):
         return tuple(object.__getattribute__(self, f.name) for f in _dataclass_fields(ActorContract))
@@ -285,6 +306,7 @@ class ActorContract:
         OPTIONAL key, here self_moves, always declared (so an OBS_SELF_MOVES measurement override cannot flip a served
         catalog). THE single place optional mask keys are added. See gpu_engine.v4_encoder OPTIONAL_KEYS / ENCODE_ONLY: a
         future optional key that changes the fold (e.g. set-posterior narrowing) must stay IN the fold binding."""
+        ActorContract.require_set_source_fields(self)
         masks = dict(self.feature_masks, self_moves=self.self_moves)
         if self.set_posterior_law is not None:
             masks['set_posterior_law'] = self.set_posterior_law   # fold-changing: joins the encoder's binding

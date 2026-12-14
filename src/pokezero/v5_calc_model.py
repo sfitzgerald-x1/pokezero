@@ -61,6 +61,11 @@ def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=No
     from .dex import load_showdown_dex_cached
     dc.check_layout()
     check_k1_source(k1, set_source)
+    if set_source is not None:
+        # A declared run compiles the K1 class tables only after their CONTENT is checked against the registered lineage
+        # (its digest recomputed, its source and prior compared), and compiles from the checked copy, not the object given.
+        from .set_source import check_k1_tables
+        k1 = check_k1_tables(set_source, k1, context='v5 calculator')
     vocabulary = worker._record(runtime_document['category_vocabulary'])
     dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
     tables, meta = dc.build_tables(vocabulary['tokens'], dex, rows=model_config.category_vocab_size)
@@ -103,6 +108,10 @@ def k1_declaration(k1, *, set_posterior_law=None, set_source=None):
     source hash and class sizes, the law version, and when the law is declared its hash and held-item column."""
     from . import v5_calc as v5
     from .posterior_law_flag import check as check_law
+    if set_source is not None:
+        # A declared run's K1 identity is emitted only from tables whose content was checked against its lineage.
+        from .set_source import check_k1_tables
+        k1 = check_k1_tables(set_source, k1, context='K1 declaration')
     out = dict(sha256=k1.get('sha256'), prior_sha256=k1.get('prior_sha256'), source_hash=k1.get('source_hash'),
                declared=k1.get('declared'), law=check_law(set_posterior_law))
     if set_posterior_law is not None:   # the law's hash and held column beside its version (absent when off)

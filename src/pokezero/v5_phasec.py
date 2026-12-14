@@ -107,7 +107,8 @@ class ChampionProfile:
             games=GAMES_PER_ARM,historical_fraction=0. if arm=='A' else .5,historical_window=32)
 
 
-def bind_plan(profile,vocabulary,*,category_vocabulary,run_id,arm,replicate,iterations,pool_sha256,selection_seed,set_source=None):
+def bind_plan(profile,vocabulary,*,category_vocabulary,run_id,arm,replicate,iterations,pool_sha256,selection_seed,set_source=None,
+              mechanics_revision=None):
     """Bind only an already declared full bank, never create/redraw its cells."""
     iterations=tuple(tuple(batch for batch in iteration) for iteration in iterations)
     if sum(len(batch.games) for iteration in iterations for batch in iteration)!=GAMES_PER_ARM:
@@ -115,7 +116,7 @@ def bind_plan(profile,vocabulary,*,category_vocabulary,run_id,arm,replicate,iter
     if any(type(batch) is not runs.Batch for iteration in iterations for batch in iteration):
         raise ValueError('Phase C original declarations require literal games')
     return _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate, iterations,
-                      pool_sha256, selection_seed, set_source=set_source)
+                      pool_sha256, selection_seed, set_source=set_source, mechanics_revision=mechanics_revision)
 
 
 CAMPAIGN_GAMES_PER_ROUND = 20_000
@@ -166,7 +167,7 @@ def campaign_iterations(run_id, rounds, *, stream_start, team_start, identity_se
 
 
 def bind_campaign_plan(profile, vocabulary, *, category_vocabulary, run_id, arm, replicate, iterations,
-                       pool_sha256, selection_seed, set_source=None):
+                       pool_sha256, selection_seed, set_source=None, mechanics_revision=None):
     """Bind the full V2 horizon using the same certified Phase C recipe."""
     iterations = tuple(tuple(batches) for batches in iterations)
     if len(iterations) not in CAMPAIGN_ROUNDS or any(
@@ -176,18 +177,19 @@ def bind_campaign_plan(profile, vocabulary, *, category_vocabulary, run_id, arm,
     ):
         raise ValueError('campaign requires complete 20,000-game rounds at a supported horizon')
     return _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate, iterations,
-                      pool_sha256, selection_seed, set_source=set_source)
+                      pool_sha256, selection_seed, set_source=set_source, mechanics_revision=mechanics_revision)
 
 
 def _bind_plan(profile, vocabulary, category_vocabulary, run_id, arm, replicate, iterations, pool_sha256, selection_seed,
-               set_source=None):
+               set_source=None, mechanics_revision=None):
     config=profile.configurations(vocabulary,category_vocabulary=category_vocabulary,arm=arm,replicate=replicate,
                                   set_source=set_source)
     if 'learning_rate_schedule' not in {f.name for f in fields(training.TrainConfig)}:
         raise runs.MissingDependency('reviewed scheduled v5 trainer is not integrated')
     return runs.Plan(run_id,config['model'],config['loss'],training.TrainConfig(**config['training']),iterations,
         pool_sha256,selection_seed,config['historical_fraction'],config['historical_window'],1024,
-        runs.Watchdog(1800,longest_multiplier=5.,backstop_seconds=30*24*3600.),discount=config['discount'])
+        runs.Watchdog(1800,longest_multiplier=5.,backstop_seconds=30*24*3600.),discount=config['discount'],
+        set_source=set_source,mechanics_revision=mechanics_revision)   # the declarations it was given (absent: unchanged)
 
 
 def build_backend(plan,prepared,pool,*,public_config=None,actor_contract=None,gender_policy=None,device_rollout=False,device_teacher=False,cache_workers=0,teacher_frame_batch=False,
