@@ -1,0 +1,25 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_weather_df_drizzle_vs_drought",
+ "case_id": "dmg0=0,dmg1=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": null, "physical": null, "family": "spikes", "field": "spikes", "value": [1, 1], "citation": "data/moves.ts:17516-17527; data/mods/gen4/moves.ts:1263-1275"},
+  {"step": 3, "seat_observer": 0, "side": null, "physical": null, "family": "spikes", "field": "spikes", "value": [1, 1], "citation": "data/moves.ts:17516-17527; data/mods/gen4/moves.ts:1263-1275"},
+  {"step": 1, "seat_observer": 1, "side": null, "physical": null, "family": "spikes", "field": "spikes", "value": [1, 1], "citation": "data/moves.ts:17516-17527; data/mods/gen4/moves.ts:1263-1275"},
+  {"step": 3, "seat_observer": 1, "side": null, "physical": null, "family": "spikes", "field": "spikes", "value": [1, 1], "citation": "data/moves.ts:17516-17527; data/mods/gen4/moves.ts:1263-1275"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 3, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sunnyday", "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/mods/gen3/abilities.ts:36-42; data/abilities.ts:1088-1092; sim/field.ts:39-84"},
+  {"step": 3, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather_permanent", "value": true, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/mods/gen3/abilities.ts:36-42; data/abilities.ts:1088-1092; sim/field.ts:39-84; data/conditions.ts:501-504"},
+  {"step": 3, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather_upkeeps", "value": 1, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/mods/gen3/abilities.ts:36-42; data/abilities.ts:1088-1092; sim/field.ts:39-84; data/conditions.ts:501-504; sim/battle.ts:2916-2927; sim/battle.ts:530-536; data/conditions.ts:509-512"},
+  {"step": 3, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sunnyday", "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/mods/gen3/abilities.ts:36-42; data/abilities.ts:1088-1092; sim/field.ts:39-84"},
+  {"step": 3, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather_permanent", "value": true, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/mods/gen3/abilities.ts:36-42; data/abilities.ts:1088-1092; sim/field.ts:39-84; data/conditions.ts:501-504"},
+  {"step": 3, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather_upkeeps", "value": 1, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/mods/gen3/abilities.ts:36-42; data/abilities.ts:1088-1092; sim/field.ts:39-84; data/conditions.ts:501-504; sim/battle.ts:2916-2927; sim/battle.ts:530-536; data/conditions.ts:509-512"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "weather", "field": "original_ability", "value": "drizzle", "citation": "sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/conditions.ts:501-504"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 1, "family": "weather", "field": "original_ability", "value": "drought", "citation": "sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:36-42; data/abilities.ts:1088-1092; data/conditions.ts:575-580"}
+ ]
+}

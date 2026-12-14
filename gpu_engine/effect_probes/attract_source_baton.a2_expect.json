@@ -1,0 +1,32 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "attract_source_baton",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": [], "citation": "data/moves.ts:736-741; data/moves.ts:750-752"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "data/moves.ts:1092-1114; sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": [], "citation": "data/moves.ts:736-741; data/moves.ts:750-752"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "data/moves.ts:1092-1114; sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "last_move", "value": "pound", "citation": "data/moves.ts:736-741; data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:348; sim/pokemon.ts:925-931"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "last_move", "value": "batonpass", "citation": "data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:348; sim/pokemon.ts:925-931"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "alakazam", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "alakazam", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "field", "field": "species", "value": "metagross", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "field", "field": "species", "value": "metagross", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "clefable", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "clefable", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 1, "family": "field", "field": "present", "value": false, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}

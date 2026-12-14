@@ -1,0 +1,28 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_trace_truant_forced_stay",
+ "case_id": "dmg=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": null, "family": "truant", "field": "truant_known", "value": true, "citation": "data/mods/gen3/abilities.ts:232-241; sim/pokemon.ts:1949-1967"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": null, "family": "truant", "field": "truant_known", "value": true, "citation": "data/mods/gen3/abilities.ts:232-241; sim/pokemon.ts:1949-1967"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": null, "family": "truant", "field": "traced_truant", "value": true, "citation": "data/mods/gen3/abilities.ts:232-241; sim/pokemon.ts:1949-1967"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": null, "family": "truant", "field": "traced_truant", "value": true, "citation": "data/mods/gen3/abilities.ts:232-241; sim/pokemon.ts:1949-1967"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 1, "family": "truant", "field": "borrowed_ability", "value": "truant", "citation": "data/mods/gen3/abilities.ts:232-241; sim/pokemon.ts:1949-1967"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "truant", "field": "original_ability", "value": "truant", "citation": "data/mods/gen3/abilities.ts:232-241; sim/pokemon.ts:1949-1967"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": null, "family": "truant", "field": "truant_loaf", "value": false, "citation": "data/mods/gen3/abilities.ts:244-265; data/mods/gen4/abilities.ts:568-575; data/mods/gen4/abilities.ts:571-573"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": null, "family": "truant", "field": "truant_loaf", "value": false, "citation": "data/mods/gen3/abilities.ts:244-265; data/mods/gen4/abilities.ts:568-575; data/mods/gen4/abilities.ts:571-573"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": null, "family": "truant", "field": "truant_loaf", "value": true, "citation": "data/mods/gen3/abilities.ts:244-265; data/mods/gen4/abilities.ts:568-575"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": null, "family": "truant", "field": "truant_loaf", "value": true, "citation": "data/mods/gen3/abilities.ts:244-265; data/mods/gen4/abilities.ts:568-575"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "field", "field": "last_move", "value": "psychic", "citation": "data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": null, "physical": null, "family": "field", "field": "post_upkeep", "value": true, "citation": "sim/battle.ts:2868-2875; sim/battle.ts:2916-2927"},
+  {"step": 1, "seat_observer": 1, "side": null, "physical": null, "family": "field", "field": "post_upkeep", "value": true, "citation": "sim/battle.ts:2868-2875; sim/battle.ts:2916-2927"},
+  {"step": 0, "seat_observer": 0, "side": null, "physical": null, "family": "field", "field": "post_upkeep", "value": false, "citation": "sim/battle.ts:1819"},
+  {"step": 0, "seat_observer": 1, "side": null, "physical": null, "family": "field", "field": "post_upkeep", "value": false, "citation": "sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 0, "side": null, "physical": null, "family": "field", "field": "post_upkeep", "value": false, "citation": "sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": null, "physical": null, "family": "field", "field": "post_upkeep", "value": false, "citation": "sim/battle.ts:1819"}
+ ]
+}

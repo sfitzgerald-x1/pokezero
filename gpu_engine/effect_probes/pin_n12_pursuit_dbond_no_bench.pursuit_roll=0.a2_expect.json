@@ -1,0 +1,26 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n12_pursuit_dbond_no_bench",
+ "case_id": "pursuit_roll=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 10, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sandstorm", "citation": "data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/conditions.ts:632-660"},
+  {"step": 10, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather_permanent", "value": true, "citation": "data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/conditions.ts:632-660; data/conditions.ts:632-660"},
+  {"step": 10, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather_upkeeps", "value": 1, "citation": "sim/battle.ts:530-536; data/conditions.ts:632-660; sim/battle.ts:2916-2927"},
+  {"step": 10, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "sandstorm", "citation": "data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/conditions.ts:632-660"},
+  {"step": 10, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather_permanent", "value": true, "citation": "data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/conditions.ts:632-660; data/conditions.ts:632-660"},
+  {"step": 10, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather_upkeeps", "value": 1, "citation": "sim/battle.ts:530-536; data/conditions.ts:632-660; sim/battle.ts:2916-2927"},
+  {"step": 10, "seat_observer": 0, "side": 1, "physical": 5, "family": "pursuit", "field": "original_ability", "value": "sandstream", "citation": "data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/conditions.ts:632-660"},
+  {"step": 10, "seat_observer": 0, "side": 0, "physical": null, "family": "field", "field": "active_slot", "value": 5, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 10, "seat_observer": 0, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 5, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 11, "seat_observer": 0, "side": 0, "physical": 5, "family": "pursuit", "field": "volatiles", "value": ["destinybond"], "citation": "data/moves.ts:3493-3521"},
+  {"step": 12, "seat_observer": 0, "side": 0, "physical": 5, "family": "pursuit", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 12, "seat_observer": 0, "side": 1, "physical": 5, "family": "pursuit", "field": "fainted", "value": true, "citation": "data/moves.ts:3493-3521; sim/battle.ts:2616"},
+  {"step": 10, "seat_observer": 1, "side": 0, "physical": null, "family": "field", "field": "active_slot", "value": 5, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 10, "seat_observer": 1, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 5, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 11, "seat_observer": 1, "side": 0, "physical": 5, "family": "pursuit", "field": "volatiles", "value": ["destinybond"], "citation": "data/moves.ts:3493-3521"},
+  {"step": 12, "seat_observer": 1, "side": 0, "physical": 5, "family": "pursuit", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 12, "seat_observer": 1, "side": 1, "physical": 5, "family": "pursuit", "field": "fainted", "value": true, "citation": "data/moves.ts:3493-3521; sim/battle.ts:2616"}
+ ]
+}

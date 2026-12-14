@@ -1,0 +1,22 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "protect",
+ "case_id": "stall_roll=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "stall_counter", "value": 1, "citation": "data/moves.ts:13966-13990; data/conditions.ts:443-465; data/mods/gen4/conditions.ts:138-142"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "stall_counter", "value": 1, "citation": "data/moves.ts:13966-13990; data/conditions.ts:443-465; data/mods/gen4/conditions.ts:138-142"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "stall_counter", "value": 0, "citation": "data/moves.ts:13966-13990; data/conditions.ts:443-465; data/mods/gen4/conditions.ts:138-142"},
+  {"step": 0, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "stall_counter", "value": 0, "citation": "data/moves.ts:13966-13990; data/conditions.ts:443-465; data/mods/gen4/conditions.ts:138-142"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "last_move", "value": "protect", "citation": "data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:348; sim/pokemon.ts:925-931"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "raichu", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "raichu", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}

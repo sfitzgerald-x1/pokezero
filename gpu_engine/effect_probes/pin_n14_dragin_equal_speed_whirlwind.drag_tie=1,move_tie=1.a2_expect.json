@@ -1,0 +1,21 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n14_dragin_equal_speed_whirlwind",
+ "case_id": "drag_tie=1,move_tie=1",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 0, "citation": "sim/battle-actions.ts:150-158; sim/battle-actions.ts:186-192; sim/battle.ts:2880-2888; sim/battle-actions.ts:216-226; sim/battle.ts:1600-1620"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "order", "field": "turns_active", "value": 1, "citation": "sim/battle.ts:2880-2888; sim/battle-actions.ts:216-226; sim/battle.ts:1600-1620; sim/battle-actions.ts:157; sim/battle.ts:1799; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "order", "field": "turns_active", "value": 3, "citation": "sim/battle-actions.ts:157; sim/battle.ts:1799; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:150-158; sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "order", "field": "turns_active", "value": 2, "citation": "sim/battle-actions.ts:157; sim/battle.ts:1799; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 0, "citation": "sim/battle-actions.ts:150-158; sim/battle-actions.ts:186-192; sim/battle.ts:2880-2888; sim/battle-actions.ts:216-226; sim/battle.ts:1600-1620"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "order", "field": "turns_active", "value": 1, "citation": "sim/battle.ts:2880-2888; sim/battle-actions.ts:216-226; sim/battle.ts:1600-1620; sim/battle-actions.ts:157; sim/battle.ts:1799; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "order", "field": "turns_active", "value": 3, "citation": "sim/battle-actions.ts:157; sim/battle.ts:1799; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 1, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:150-158; sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "order", "field": "turns_active", "value": 2, "citation": "sim/battle-actions.ts:157; sim/battle.ts:1799; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "last_move", "value": "whirlwind", "citation": "data/moves.ts:20767-20782; data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:348; sim/pokemon.ts:925-931"},
+  {"step": 2, "seat_observer": 0, "side": null, "physical": null, "family": "field", "field": "turn", "value": 3, "citation": "sim/battle.ts:1657; sim/battle.ts:1819"}
+ ]
+}

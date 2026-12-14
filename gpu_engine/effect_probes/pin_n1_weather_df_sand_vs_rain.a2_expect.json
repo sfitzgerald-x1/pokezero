@@ -1,0 +1,23 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n1_weather_df_sand_vs_rain",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 1, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "", "citation": "sim/field.ts:39-84"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "fainted", "value": true, "citation": "sim/battle.ts:2616"},
+  {"step": 1, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "", "citation": "sim/field.ts:39-84"},
+  {"step": 2, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "raindance", "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; sim/field.ts:39-84"},
+  {"step": 2, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather_permanent", "value": true, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; sim/field.ts:39-84; data/conditions.ts:501-504"},
+  {"step": 2, "seat_observer": 0, "side": null, "physical": null, "family": "weather", "field": "weather_upkeeps", "value": 1, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; sim/field.ts:39-84; data/conditions.ts:501-504; sim/battle.ts:2916-2927; sim/battle.ts:530-536; data/conditions.ts:509-512"},
+  {"step": 2, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather", "value": "raindance", "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; sim/field.ts:39-84"},
+  {"step": 2, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather_permanent", "value": true, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; sim/field.ts:39-84; data/conditions.ts:501-504"},
+  {"step": 2, "seat_observer": 1, "side": null, "physical": null, "family": "weather", "field": "weather_upkeeps", "value": 1, "citation": "sim/battle-queue.ts:62-63; sim/battle-queue.ts:275; sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; sim/field.ts:39-84; data/conditions.ts:501-504; sim/battle.ts:2916-2927; sim/battle.ts:530-536; data/conditions.ts:509-512"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 1, "family": "weather", "field": "original_ability", "value": "sandstream", "citation": "sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:208-215; data/abilities.ts:3997-4000; data/conditions.ts:632-660"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 1, "family": "weather", "field": "original_ability", "value": "drizzle", "citation": "sim/battle-actions.ts:196-205; data/mods/gen3/abilities.ts:28-34; data/abilities.ts:1078-1082; data/conditions.ts:501-504"}
+ ]
+}

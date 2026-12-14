@@ -1,0 +1,29 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "transform_levitate_ghost",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "transform", "field": "transformed", "value": true, "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "transform", "field": "transform_species", "value": "gengar", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "ditto", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365; sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "transform", "field": "types", "value": ["Ghost", "Poison"], "citation": "sim/pokemon.ts:1315-1316; data/pokedex.ts:2208-2211"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "transformed", "value": true, "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "transform_species", "value": "gengar", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "ditto", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365; sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "types", "value": ["Ghost", "Poison"], "citation": "sim/pokemon.ts:1315-1316; data/pokedex.ts:2208-2211"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "transform", "field": "transformed", "value": true, "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "transform", "field": "transform_species", "value": "gengar", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "ditto", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365; sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "transform", "field": "types", "value": ["Ghost", "Poison"], "citation": "sim/pokemon.ts:1315-1316; data/pokedex.ts:2208-2211"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "transformed", "value": true, "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "transform_species", "value": "gengar", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "ditto", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365; sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "types", "value": ["Ghost", "Poison"], "citation": "sim/pokemon.ts:1315-1316; data/pokedex.ts:2208-2211"},
+  {"step": 0, "seat_observer": 0, "side": 0, "physical": 0, "family": "transform", "field": "types", "value": ["Normal"], "citation": "data/pokedex.ts:3006-3011"},
+  {"step": 0, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "types", "value": ["Normal"], "citation": "data/pokedex.ts:3006-3011"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}

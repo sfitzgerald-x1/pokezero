@@ -1,0 +1,18 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "attract_recipient_baton",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 1, "family": "attract", "field": "volatiles", "value": [], "citation": "data/moves.ts:715-735; sim/pokemon.ts:1267-1285; data/moves.ts:1092-1114"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "data/moves.ts:1092-1114; sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract"], "citation": "data/moves.ts:715-735"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 1, "family": "attract", "field": "volatiles", "value": [], "citation": "data/moves.ts:715-735; sim/pokemon.ts:1267-1285; data/moves.ts:1092-1114"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "data/moves.ts:1092-1114; sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "last_move", "value": "batonpass", "citation": "data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:348; sim/pokemon.ts:925-931"}
+ ]
+}

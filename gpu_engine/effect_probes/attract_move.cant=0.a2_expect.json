@@ -1,0 +1,22 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "attract_move",
+ "case_id": "cant=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["substitute"], "citation": "data/moves.ts:18311-18345"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "sub_present", "value": true, "citation": "data/moves.ts:18311-18345"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract", "substitute"], "citation": "data/moves.ts:715-735; data/moves.ts:18311-18345"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract", "substitute"], "citation": "data/moves.ts:715-735; data/moves.ts:18311-18345"},
+  {"step": 4, "seat_observer": 0, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["substitute"], "citation": "data/moves.ts:736-741; data/moves.ts:750-752"},
+  {"step": 4, "seat_observer": 0, "side": 0, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["substitute"], "citation": "data/moves.ts:18311-18345"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "sub_present", "value": true, "citation": "data/moves.ts:18311-18345"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract", "substitute"], "citation": "data/moves.ts:715-735; data/moves.ts:18311-18345"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["attract", "substitute"], "citation": "data/moves.ts:715-735; data/moves.ts:18311-18345"},
+  {"step": 4, "seat_observer": 1, "side": 1, "physical": 0, "family": "attract", "field": "volatiles", "value": ["substitute"], "citation": "data/moves.ts:736-741; data/moves.ts:750-752"},
+  {"step": 4, "seat_observer": 1, "side": 0, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "last_move", "value": "attract", "citation": "data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:348; sim/pokemon.ts:925-931"}
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "transform_boosts",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "transform", "field": "boosts", "value": {"atk": 1, "def": 1, "spa": 0, "spd": 0, "spe": -1, "accuracy": 0, "evasion": 0}, "citation": "data/moves.ts:3269-3310"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "transform", "field": "boosts", "value": {"atk": 2, "def": 2, "spa": 0, "spd": 0, "spe": -2, "accuracy": 0, "evasion": 0}, "citation": "data/moves.ts:3269-3310"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 1, "family": "transform", "field": "boosts", "value": {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0, "accuracy": 0, "evasion": 0}, "citation": "sim/battle-actions.ts:134"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "transform", "field": "boosts", "value": {"atk": 2, "def": 2, "spa": 0, "spd": 0, "spe": -2, "accuracy": 0, "evasion": 0}, "citation": "sim/pokemon.ts:1346-1349; data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 4, "seat_observer": 0, "side": 0, "physical": 1, "family": "transform", "field": "boosts", "value": {"atk": 3, "def": 3, "spa": 0, "spd": 0, "spe": -3, "accuracy": 0, "evasion": 0}, "citation": "sim/pokemon.ts:1346-1349; data/moves.ts:3269-3310"},
+  {"step": 4, "seat_observer": 0, "side": 1, "physical": 0, "family": "transform", "field": "boosts", "value": {"atk": 2, "def": 2, "spa": 0, "spd": 0, "spe": -2, "accuracy": 0, "evasion": 0}, "citation": "data/moves.ts:3269-3310"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "transform", "field": "boosts", "value": {"atk": 1, "def": 1, "spa": 0, "spd": 0, "spe": -1, "accuracy": 0, "evasion": 0}, "citation": "data/moves.ts:3269-3310"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "transform", "field": "boosts", "value": {"atk": 2, "def": 2, "spa": 0, "spd": 0, "spe": -2, "accuracy": 0, "evasion": 0}, "citation": "data/moves.ts:3269-3310"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 1, "family": "transform", "field": "boosts", "value": {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0, "accuracy": 0, "evasion": 0}, "citation": "sim/battle-actions.ts:134"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "transform", "field": "boosts", "value": {"atk": 2, "def": 2, "spa": 0, "spd": 0, "spe": -2, "accuracy": 0, "evasion": 0}, "citation": "sim/pokemon.ts:1346-1349; data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 4, "seat_observer": 1, "side": 0, "physical": 1, "family": "transform", "field": "boosts", "value": {"atk": 3, "def": 3, "spa": 0, "spd": 0, "spe": -3, "accuracy": 0, "evasion": 0}, "citation": "sim/pokemon.ts:1346-1349; data/moves.ts:3269-3310"},
+  {"step": 4, "seat_observer": 1, "side": 1, "physical": 0, "family": "transform", "field": "boosts", "value": {"atk": 2, "def": 2, "spa": 0, "spd": 0, "spe": -2, "accuracy": 0, "evasion": 0}, "citation": "data/moves.ts:3269-3310"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "transform", "field": "transformed", "value": true, "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "transform", "field": "transform_species", "value": "snorlax", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "field", "field": "species", "value": "ditto", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365; sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 1, "family": "transform", "field": "types", "value": ["Normal"], "citation": "sim/pokemon.ts:1315-1316; data/pokedex.ts:3205-3210"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "transform", "field": "transformed", "value": true, "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "transform", "field": "transform_species", "value": "snorlax", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "field", "field": "species", "value": "ditto", "citation": "data/moves.ts:19835-19847; sim/pokemon.ts:1291-1365; sim/battle-actions.ts:186-192"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 1, "family": "transform", "field": "types", "value": ["Normal"], "citation": "sim/pokemon.ts:1315-1316; data/pokedex.ts:3205-3210"}
+ ]
+}

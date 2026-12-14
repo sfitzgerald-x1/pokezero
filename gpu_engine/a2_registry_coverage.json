@@ -1,0 +1,4262 @@
+{
+ "schema": "pokezero.a2.registry_coverage.v1",
+ "simulator": "24c80eef",
+ "registry": "gpu_engine/effect_probe_device.py FIELDS",
+ "verdict": "FAIL",
+ "summary": {
+  "files": 53,
+  "valid_files": 53,
+  "facts": 1151,
+  "registry_fields": 72,
+  "independent": 50,
+  "with_authored_fact": 45,
+  "controls": 30,
+  "controls_detected": 30,
+  "citations_resolved": true
+ },
+ "gaps": {
+  "no_independent_expectation": [
+   "belief_conflicts",
+   "belief_hard",
+   "belief_pin",
+   "blocked",
+   "damage_exact_dealt",
+   "damage_exact_taken",
+   "hazard_exact",
+   "hazard_shown",
+   "last_damage_dealt",
+   "last_damage_taken",
+   "matchup",
+   "opportunity_turn",
+   "pursuit",
+   "sleep_clause_holder",
+   "sleep_clause_victims",
+   "stayed_and_attacked",
+   "switched_before_attack",
+   "truant_skip_flip",
+   "turns_active_total",
+   "visible_hard",
+   "visible_pin",
+   "weather_reveals"
+  ],
+  "reasons": {
+   "belief_conflicts": "catalog-derived conflict ledger (as belief_hard)",
+   "belief_hard": "catalog-derived candidate mask: its expectation needs the registered set catalog, not simulator behaviour; needs a ruling (a catalog anchor over the revealed facts, or parity only)",
+   "belief_pin": "catalog-derived pin (as belief_hard)",
+   "blocked": "tendency ledger: the counting convention must be registered before authoring",
+   "damage_exact_dealt": "as damage_exact_taken",
+   "damage_exact_taken": "previous-round exact damage sum: authorable on fixed-damage witnesses once the unit convention is registered",
+   "hazard_exact": "as hazard_shown",
+   "hazard_shown": "cumulative Spikes damage: authorable once the unit convention (HP, 48ths or max-HP fraction) is registered",
+   "last_damage_dealt": "as last_damage_taken",
+   "last_damage_taken": "previous-round damage sum in shared (48ths) units: authorable on fixed-damage witnesses once the unit convention is registered",
+   "matchup": "tendency ledger: the counting convention must be registered before authoring",
+   "opportunity_turn": "tendency ledger: the counting convention must be registered before authoring",
+   "pursuit": "tendency ledger: the counting convention must be registered before authoring",
+   "sleep_clause_holder": "sleep family (pre-start set): expected from its authored sleep-clause facts",
+   "sleep_clause_victims": "sleep family (pre-start set): expected from its authored sleep-clause facts",
+   "stayed_and_attacked": "tendency ledger: the counting convention must be registered before authoring",
+   "switched_before_attack": "tendency ledger: the counting convention must be registered before authoring",
+   "truant_skip_flip": "reader staging flag with no public event of its own; needs a ruling",
+   "turns_active_total": "tendency ledger: the counting convention must be registered before authoring",
+   "visible_hard": "catalog-derived candidate mask (as belief_hard)",
+   "visible_pin": "catalog-derived pin (as belief_hard)",
+   "weather_reveals": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "anchor_only_no_authored_fact": [
+   "moves",
+   "rest_sleep",
+   "sleep_cant_pending",
+   "sleep_skipped_turns",
+   "sleep_turns"
+  ]
+ },
+ "controls": [
+  {
+   "family": "herb",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 1 boosts"
+  },
+  {
+   "family": "herb",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "6 value disagreement(s), first at step 1 active_slot"
+  },
+  {
+   "family": "herb",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "4 value disagreement(s), first at step 1 species"
+  },
+  {
+   "family": "encore",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "13 value disagreement(s), first at step 1 encore_turns"
+  },
+  {
+   "family": "encore",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 1 present"
+  },
+  {
+   "family": "encore",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "6 value disagreement(s), first at step 1 last_move"
+  },
+  {
+   "family": "weather",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 2 weather"
+  },
+  {
+   "family": "weather",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "5 value disagreement(s), first at step 2 active_slot"
+  },
+  {
+   "family": "weather",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "10 value disagreement(s), first at step 2 original_ability"
+  },
+  {
+   "family": "forecast",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "8 value disagreement(s), first at step 1 CATEGORY_PRIMARY"
+  },
+  {
+   "family": "forecast",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 1 present"
+  },
+  {
+   "family": "forecast",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "4 value disagreement(s), first at step 1 species"
+  },
+  {
+   "family": "spikes",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "8 value disagreement(s), first at step 2 spikes"
+  },
+  {
+   "family": "spikes",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "6 value disagreement(s), first at step 7 active_slot"
+  },
+  {
+   "family": "spikes",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "8 value disagreement(s), first at step 7 species"
+  },
+  {
+   "family": "order",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "4 value disagreement(s), first at step 1 turns_active"
+  },
+  {
+   "family": "order",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "4 value disagreement(s), first at step 1 present"
+  },
+  {
+   "family": "order",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "8 value disagreement(s), first at step 1 switches"
+  },
+  {
+   "family": "pursuit",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 12 active_slot"
+  },
+  {
+   "family": "pursuit",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "6 value disagreement(s), first at step 12 active_slot"
+  },
+  {
+   "family": "pursuit",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "8 value disagreement(s), first at step 12 species"
+  },
+  {
+   "family": "truant",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "12 value disagreement(s), first at step 2 truant_loaf"
+  },
+  {
+   "family": "truant",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "5 value disagreement(s), first at step 2 active_slot"
+  },
+  {
+   "family": "truant",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "12 value disagreement(s), first at step 4 truant_loaf"
+  },
+  {
+   "family": "attract",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 3 volatiles"
+  },
+  {
+   "family": "attract",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 3 present"
+  },
+  {
+   "family": "attract",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "6 value disagreement(s), first at step 3 species"
+  },
+  {
+   "family": "transform",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "10 value disagreement(s), first at step 1 transformed"
+  },
+  {
+   "family": "transform",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "8 value disagreement(s), first at step 3 active_slot"
+  },
+  {
+   "family": "transform",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "4 value disagreement(s), first at step 3 species"
+  }
+ ],
+ "cases_by_family": {
+  "attract": [
+   "attract_move/cant=0",
+   "attract_move/cant=1",
+   "attract_recipient_baton/base",
+   "attract_source_baton/base"
+  ],
+  "encore": [
+   "pin_encore_slower_shuckle/dur=0,dmg=0",
+   "pin_encore_slower_shuckle/dur=3,dmg=0",
+   "pin_n2_encore_faster_queued/encore_roll=0",
+   "pin_n2_encore_faster_queued/encore_roll=3",
+   "pin_n2_encore_slower_immobilized/encore_roll=0",
+   "pin_n2_encore_slower_immobilized/encore_roll=3",
+   "pin_n2_encore_slower_moved/encore_roll=0",
+   "pin_n2_encore_slower_moved/encore_roll=3",
+   "transform_encore_next_turn/base"
+  ],
+  "field": [
+   "attract_move/cant=0",
+   "attract_move/cant=1",
+   "attract_recipient_baton/base",
+   "attract_source_baton/base",
+   "confusion_status/selfhit=0,paralysis=0",
+   "knockoff/roll=0",
+   "perishsong_meanlook/base",
+   "pin_encore_slower_shuckle/dur=0,dmg=0",
+   "pin_encore_slower_shuckle/dur=3,dmg=0",
+   "pin_n11_truant_repeat_voluntary/base",
+   "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+   "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+   "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+   "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+   "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+   "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
+   "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
+   "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
+   "pin_n1_forecast_df_airlock_rain/base",
+   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+   "pin_n1_spikes_df_first_ko_weather/base",
+   "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+   "pin_n1_weather_df_sand_vs_rain/base",
+   "pin_n1_weather_df_second_wins/base",
+   "pin_n1_wh_baton_intimidate/base",
+   "pin_n1_wh_drag_intimidate/base",
+   "pin_n1_wh_intimidate_switch/base",
+   "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+   "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+   "pin_n2_encore_faster_queued/encore_roll=0",
+   "pin_n2_encore_faster_queued/encore_roll=3",
+   "pin_n2_encore_slower_immobilized/encore_roll=0",
+   "pin_n2_encore_slower_immobilized/encore_roll=3",
+   "pin_n2_encore_slower_moved/encore_roll=0",
+   "pin_n2_encore_slower_moved/encore_roll=3",
+   "pin_trace_truant_forced_stay/dmg=0",
+   "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
+   "pin_whiteherb_intimidate_lead/dmg=0",
+   "protect/stall_roll=0",
+   "toxic/accuracy=0",
+   "transform_basic/base",
+   "transform_boosts/base",
+   "transform_encore_next_turn/base",
+   "transform_levitate_ghost/base",
+   "transform_switch/base",
+   "trick/roll=0",
+   "wrap/duration=0,accuracy=0"
+  ],
+  "forecast": [
+   "pin_n1_forecast_df_airlock_rain/base",
+   "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+   "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1"
+  ],
+  "herb": [
+   "pin_n1_wh_baton_intimidate/base",
+   "pin_n1_wh_drag_intimidate/base",
+   "pin_n1_wh_intimidate_switch/base",
+   "pin_n1_wh_lead_trace_intimidate/base",
+   "pin_whiteherb_intimidate_lead/dmg=0"
+  ],
+  "item": [
+   "knockoff/roll=0",
+   "trick/roll=0"
+  ],
+  "order": [
+   "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+   "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+   "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
+   "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
+   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1"
+  ],
+  "pursuit": [
+   "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+   "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0"
+  ],
+  "spikes": [
+   "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+   "pin_n1_spikes_df_first_ko_weather/base",
+   "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+   "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0"
+  ],
+  "tendency": [
+   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+   "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1"
+  ],
+  "transform": [
+   "transform_basic/base",
+   "transform_boosts/base",
+   "transform_encore_next_turn/base",
+   "transform_levitate_ghost/base",
+   "transform_switch/base"
+  ],
+  "truant": [
+   "pin_n11_truant_first_trace/base",
+   "pin_n11_truant_repeat_voluntary/base",
+   "pin_n11_truant_slaking_switch/base",
+   "pin_trace_truant_forced_stay/dmg=0"
+  ],
+  "weather": [
+   "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+   "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+   "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+   "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+   "pin_n1_forecast_df_airlock_rain/base",
+   "pin_n1_spikes_df_first_ko_weather/base",
+   "pin_n1_weather_df_sand_vs_rain/base",
+   "pin_n1_weather_df_second_wins/base",
+   "pin_n1_weather_lead_tie/initial_tie=0",
+   "pin_n1_weather_lead_tie/initial_tie=1",
+   "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+   "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+   "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0"
+  ]
+ },
+ "fields": {
+  "present": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "attract_source_baton/base",
+     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "confusion_status/selfhit=0,paralysis=0",
+     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "knockoff/roll=0",
+     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "perishsong_meanlook/base",
+     "file": "gpu_engine/effect_probes/perishsong_meanlook.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      12
+     ],
+     "families": [
+      "field",
+      "pursuit"
+     ]
+    },
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      7
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_drag_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "protect/stall_roll=0",
+     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "toxic/accuracy=0",
+     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_switch/base",
+     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "wrap/duration=0,accuracy=0",
+     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_whiteherb_intimidate_lead/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "species": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "attract_source_baton/base",
+     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "confusion_status/selfhit=0,paralysis=0",
+     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "knockoff/roll=0",
+     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "perishsong_meanlook/base",
+     "file": "gpu_engine/effect_probes/perishsong_meanlook.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      12
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      7
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_drag_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "protect/stall_roll=0",
+     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "toxic/accuracy=0",
+     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_basic/base",
+     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_boosts/base",
+     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_levitate_ghost/base",
+     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_switch/base",
+     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      5
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "wrap/duration=0,accuracy=0",
+     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_whiteherb_intimidate_lead/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [
+    "S-FORECAST.forme"
+   ],
+   "sources": [
+    "authored fact",
+    "anchor S-FORECAST.forme"
+   ],
+   "independent": true
+  },
+  "level": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_whiteherb_intimidate_lead/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "fainted": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      12
+     ],
+     "families": [
+      "pursuit"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      12
+     ],
+     "families": [
+      "pursuit"
+     ]
+    },
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      6
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      2,
+      3
+     ],
+     "families": [
+      "field",
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_sand_vs_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "hp_percent": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "spikes"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "status": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "toxic/accuracy=0",
+     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "shown_item": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "knockoff/roll=0",
+     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "item"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_baton_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_drag_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_intimidate_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_lead_trace_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "item"
+     ]
+    },
+    {
+     "case": "pin_whiteherb_intimidate_lead/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    }
+   ],
+   "anchors": [
+    "S-ITEM.revealed"
+   ],
+   "sources": [
+    "authored fact",
+    "anchor S-ITEM.revealed"
+   ],
+   "independent": true
+  },
+  "item_removed": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "knockoff/roll=0",
+     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "item"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_baton_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_drag_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_intimidate_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_lead_trace_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_whiteherb_intimidate_lead/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    }
+   ],
+   "anchors": [
+    "S-ITEM.knocked"
+   ],
+   "sources": [
+    "authored fact",
+    "anchor S-ITEM.knocked"
+   ],
+   "independent": true
+  },
+  "item_mutated": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "item"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "item_original": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "item"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "moves": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [
+    "S-PP.raw",
+    "S-PP.effective"
+   ],
+   "sources": [
+    "anchor S-PP.raw",
+    "anchor S-PP.effective"
+   ],
+   "independent": true
+  },
+  "original_ability": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_n11_truant_first_trace/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_slaking_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "steps": [
+      5
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "pursuit"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "pursuit"
+     ]
+    },
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      6,
+      7
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "order"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "order"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "forecast"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "steps": [
+      3,
+      4
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_sand_vs_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_baton_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_drag_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_intimidate_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_lead_trace_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_whiteherb_intimidate_lead/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "borrowed_ability": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_n11_truant_first_trace/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      0,
+      2,
+      3
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_lead_trace_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "shown_ability": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_n11_truant_first_trace/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_slaking_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "steps": [
+      5
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "forecast"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_lead_trace_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "types": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "forecast"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "forecast"
+     ]
+    },
+    {
+     "case": "transform_basic/base",
+     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_boosts/base",
+     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_levitate_ghost/base",
+     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_switch/base",
+     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      5
+     ],
+     "families": [
+      "transform"
+     ]
+    }
+   ],
+   "anchors": [
+    "S-FORECAST.types"
+   ],
+   "sources": [
+    "authored fact",
+    "anchor S-FORECAST.types"
+   ],
+   "independent": true
+  },
+  "transformed": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "transform_basic/base",
+     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_boosts/base",
+     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_encore_next_turn/base",
+     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_levitate_ghost/base",
+     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_switch/base",
+     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "transform"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "transform_species": {
+   "scope": "mon",
+   "authored": [
+    {
+     "case": "transform_basic/base",
+     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_boosts/base",
+     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_encore_next_turn/base",
+     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_levitate_ghost/base",
+     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "transform_switch/base",
+     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "transform"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "belief_hard": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "catalog-derived candidate mask: its expectation needs the registered set catalog, not simulator behaviour; needs a ruling (a catalog anchor over the revealed facts, or parity only)"
+  },
+  "visible_hard": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "catalog-derived candidate mask (as belief_hard)"
+  },
+  "belief_pin": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "catalog-derived pin (as belief_hard)"
+  },
+  "visible_pin": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "catalog-derived pin (as belief_hard)"
+  },
+  "belief_conflicts": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "catalog-derived conflict ledger (as belief_hard)"
+  },
+  "turns_active": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "order"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "order"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "order"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "order"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "order"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "order"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "sleep_turns": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [
+    "S-SLEEP.raw",
+    "S-SLEEP.normalized"
+   ],
+   "sources": [
+    "anchor S-SLEEP.raw",
+    "anchor S-SLEEP.normalized"
+   ],
+   "independent": true
+  },
+  "rest_sleep": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [
+    "S-SLEEP.normalized"
+   ],
+   "sources": [
+    "anchor S-SLEEP.normalized"
+   ],
+   "independent": true
+  },
+  "sleep_skipped_turns": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [
+    "S-SLEEP.raw"
+   ],
+   "sources": [
+    "anchor S-SLEEP.raw"
+   ],
+   "independent": true
+  },
+  "sleep_cant_pending": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [
+    "S-SLEEP.raw"
+   ],
+   "sources": [
+    "anchor S-SLEEP.raw"
+   ],
+   "independent": true
+  },
+  "switched_before_attack": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "stayed_and_attacked": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "turns_active_total": {
+   "scope": "mon",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "active_slot": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "attract_move/cant=0",
+     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "attract_move/cant=1",
+     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "attract_recipient_baton/base",
+     "file": "gpu_engine/effect_probes/attract_recipient_baton.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "attract_source_baton/base",
+     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      12
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      6,
+      7
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "steps": [
+      3,
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_baton_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_drag_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_intimidate_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_levitate_ghost/base",
+     "file": "gpu_engine/effect_probes/transform_levitate_ghost.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_switch/base",
+     "file": "gpu_engine/effect_probes/transform_switch.a2_expect.json",
+     "steps": [
+      3,
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "boosts": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      7
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "steps": [
+      3,
+      4
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_baton_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_drag_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_drag_intimidate.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_intimidate_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_lead_trace_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_lead_trace_intimidate.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    },
+    {
+     "case": "transform_boosts/base",
+     "file": "gpu_engine/effect_probes/transform_boosts.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "transform"
+     ]
+    },
+    {
+     "case": "pin_whiteherb_intimidate_lead/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "herb"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "volatiles": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "attract_move/cant=0",
+     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "attract"
+     ]
+    },
+    {
+     "case": "attract_move/cant=1",
+     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "attract"
+     ]
+    },
+    {
+     "case": "attract_recipient_baton/base",
+     "file": "gpu_engine/effect_probes/attract_recipient_baton.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "attract"
+     ]
+    },
+    {
+     "case": "attract_source_baton/base",
+     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "attract"
+     ]
+    },
+    {
+     "case": "confusion_status/selfhit=0,paralysis=0",
+     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      11
+     ],
+     "families": [
+      "pursuit"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      11
+     ],
+     "families": [
+      "pursuit"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_faster_queued/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_faster_queued/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "transform_encore_next_turn/base",
+     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "wrap/duration=0,accuracy=0",
+     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "steps": [
+      1,
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_encore_slower_shuckle/dur=0,dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_encore_slower_shuckle/dur=3,dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "families": [
+      "encore"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "sub_present": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "attract_move/cant=0",
+     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "attract_move/cant=1",
+     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "stall_counter": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "protect/stall_roll=0",
+     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "meanlook_trap": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "perishsong_meanlook/base",
+     "file": "gpu_engine/effect_probes/perishsong_meanlook.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "item_swapped": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "item"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "choice_public": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "choice_locked": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "trick/roll=0",
+     "file": "gpu_engine/effect_probes/trick.roll=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "confusion_turns": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "confusion_status/selfhit=0,paralysis=0",
+     "file": "gpu_engine/effect_probes/confusion_status.selfhit=0,paralysis=0.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "encore_turns": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "pin_n2_encore_faster_queued/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_faster_queued/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "transform_encore_next_turn/base",
+     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_encore_slower_shuckle/dur=0,dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "encore"
+     ]
+    },
+    {
+     "case": "pin_encore_slower_shuckle/dur=3,dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "families": [
+      "encore"
+     ]
+    }
+   ],
+   "anchors": [
+    "S-ENCORE.elapsed"
+   ],
+   "sources": [
+    "authored fact",
+    "anchor S-ENCORE.elapsed"
+   ],
+   "independent": true
+  },
+  "wrap_trap_turns": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "wrap/duration=0,accuracy=0",
+     "file": "gpu_engine/effect_probes/wrap.duration=0,accuracy=0.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "toxic_stage": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "toxic/accuracy=0",
+     "file": "gpu_engine/effect_probes/toxic.accuracy=0.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "last_move": {
+   "scope": "active",
+   "authored": [
+    {
+     "case": "attract_move/cant=0",
+     "file": "gpu_engine/effect_probes/attract_move.cant=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "attract_move/cant=1",
+     "file": "gpu_engine/effect_probes/attract_move.cant=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "attract_recipient_baton/base",
+     "file": "gpu_engine/effect_probes/attract_recipient_baton.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "attract_source_baton/base",
+     "file": "gpu_engine/effect_probes/attract_source_baton.a2_expect.json",
+     "steps": [
+      2,
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      11
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_baton_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_intimidate_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_faster_queued/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_faster_queued/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_faster_queued.encore_roll=3.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_immobilized/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_immobilized.encore_roll=3.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n2_encore_slower_moved/encore_roll=3",
+     "file": "gpu_engine/effect_probes/pin_n2_encore_slower_moved.encore_roll=3.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "protect/stall_roll=0",
+     "file": "gpu_engine/effect_probes/protect.stall_roll=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_basic/base",
+     "file": "gpu_engine/effect_probes/transform_basic.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "transform_encore_next_turn/base",
+     "file": "gpu_engine/effect_probes/transform_encore_next_turn.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_encore_slower_shuckle/dur=0,dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_encore_slower_shuckle/dur=3,dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "last_damage_taken": {
+   "scope": "active",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "previous-round damage sum in shared (48ths) units: authorable on fixed-damage witnesses once the unit convention is registered"
+  },
+  "last_damage_dealt": {
+   "scope": "active",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "as last_damage_taken"
+  },
+  "damage_exact_taken": {
+   "scope": "active",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "previous-round exact damage sum: authorable on fixed-damage witnesses once the unit convention is registered"
+  },
+  "damage_exact_dealt": {
+   "scope": "active",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "as damage_exact_taken"
+  },
+  "hazard_shown": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "cumulative Spikes damage: authorable once the unit convention (HP, 48ths or max-HP fraction) is registered"
+  },
+  "hazard_exact": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "as hazard_shown"
+  },
+  "moved": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "switches": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "opportunities": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    },
+    {
+     "case": "pin_n1_speed_tie_ordinary_switch/run_switch_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_speed_tie_ordinary_switch.run_switch_tie=1.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "tendency"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "opportunity_turn": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "matchup": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "blocked": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "pursuit": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "weather_reveals": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "tendency ledger: the counting convention must be registered before authoring"
+  },
+  "sleep_clause_holder": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "sleep family (pre-start set): expected from its authored sleep-clause facts"
+  },
+  "sleep_clause_victims": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "sleep family (pre-start set): expected from its authored sleep-clause facts"
+  },
+  "truant_known": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "pin_n11_truant_first_trace/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      0,
+      3
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_slaking_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "steps": [
+      5
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "truant_loaf": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "pin_n11_truant_first_trace/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "steps": [
+      3,
+      4
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_slaking_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "steps": [
+      5,
+      7,
+      8,
+      9
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "truant"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "traced_truant": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "pin_n11_truant_first_trace/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_first_trace.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_repeat_voluntary/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_repeat_voluntary.a2_expect.json",
+     "steps": [
+      0,
+      3
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_n11_truant_slaking_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n11_truant_slaking_switch.a2_expect.json",
+     "steps": [
+      5
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "truant_skip_flip": {
+   "scope": "side",
+   "authored": [],
+   "anchors": [],
+   "sources": [],
+   "independent": false,
+   "gap_reason": "reader staging flag with no public event of its own; needs a ruling"
+  },
+  "items_removed_credit": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "knockoff/roll=0",
+     "file": "gpu_engine/effect_probes/knockoff.roll=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "wish_set_turn": {
+   "scope": "side",
+   "authored": [
+    {
+     "case": "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "turn": {
+   "scope": "field",
+   "authored": [
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_whirlwind/drag_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_whirlwind.drag_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_baton_intimidate/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_baton_intimidate.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "pin_n1_wh_intimidate_switch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_wh_intimidate_switch.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "weather": {
+   "scope": "field",
+   "authored": [
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      1,
+      3
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      3,
+      4
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_sand_vs_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "weather"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "spikes": {
+   "scope": "field",
+   "authored": [
+    {
+     "case": "pin_n14_df_faster_intimidate_vs_slower_spikes_ko/base",
+     "file": "gpu_engine/effect_probes/pin_n14_df_faster_intimidate_vs_slower_spikes_ko.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      7
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      1,
+      4
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_second_ko_queued_runswitch/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_second_ko_queued_runswitch.a2_expect.json",
+     "steps": [
+      1,
+      4
+     ],
+     "families": [
+      "spikes"
+     ]
+    },
+    {
+     "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "steps": [
+      1,
+      3
+     ],
+     "families": [
+      "spikes"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "weather_upkeeps": {
+   "scope": "field",
+   "authored": [
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_spikes_df_first_ko_weather/base",
+     "file": "gpu_engine/effect_probes/pin_n1_spikes_df_first_ko_weather.a2_expect.json",
+     "steps": [
+      4
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_sand_vs_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "weather"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "weather_permanent": {
+   "scope": "field",
+   "authored": [
+    {
+     "case": "pin_n12_pursuit_dbond_lastmon_no_spikes/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_lastmon_no_spikes.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n12_pursuit_dbond_no_bench/pursuit_roll=0",
+     "file": "gpu_engine/effect_probes/pin_n12_pursuit_dbond_no_bench.pursuit_roll=0.a2_expect.json",
+     "steps": [
+      10
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=0.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n14_dragin_equal_speed_fresh_swiftswim/drag_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n14_dragin_equal_speed_fresh_swiftswim.drag_tie=1.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_forecast_df_airlock_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_forecast_df_airlock_rain.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_sand_vs_rain/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_sand_vs_rain.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_df_second_wins/base",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_df_second_wins.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=0.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n1_weather_lead_tie/initial_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n1_weather_lead_tie.initial_tie=1.a2_expect.json",
+     "steps": [
+      0
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=0,move_tie=0",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=0,move_tie=0.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_n28_weatherchange_eqspeed_forecast_vs_other/initial_tie=1,move_tie=1",
+     "file": "gpu_engine/effect_probes/pin_n28_weatherchange_eqspeed_forecast_vs_other.initial_tie=1,move_tie=1.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "weather"
+     ]
+    },
+    {
+     "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "weather"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  },
+  "post_upkeep": {
+   "scope": "field",
+   "authored": [
+    {
+     "case": "pin_trace_truant_forced_stay/dmg=0",
+     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    }
+   ],
+   "anchors": [],
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
+  }
+ },
+ "errors": []
+}

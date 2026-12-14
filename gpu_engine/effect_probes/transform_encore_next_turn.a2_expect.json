@@ -1,0 +1,21 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "transform_encore_next_turn",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "encore", "field": "encore_turns", "value": 1, "citation": "data/mods/gen3/moves.ts:251-259; data/mods/gen4/moves.ts:405-416; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "encore", "field": "encore_turns", "value": 1, "citation": "data/mods/gen3/moves.ts:251-259; data/mods/gen4/moves.ts:405-416; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "encore", "field": "volatiles", "value": ["encore"], "citation": "data/mods/gen4/moves.ts:405-416"},
+  {"step": 3, "seat_observer": 0, "side": 0, "physical": 0, "family": "encore", "field": "encore_turns", "value": 2, "citation": "data/mods/gen3/moves.ts:251-259; data/mods/gen4/moves.ts:405-416; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 0, "family": "encore", "field": "encore_turns", "value": 2, "citation": "data/mods/gen3/moves.ts:251-259; data/mods/gen4/moves.ts:405-416; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 3, "seat_observer": 1, "side": 0, "physical": 0, "family": "encore", "field": "volatiles", "value": ["encore"], "citation": "data/mods/gen4/moves.ts:405-416"},
+  {"step": 4, "seat_observer": 0, "side": 0, "physical": 0, "family": "encore", "field": "encore_turns", "value": 0, "citation": "data/mods/gen3/moves.ts:251-259; sim/battle.ts:530-536; data/moves.ts:4770-4772"},
+  {"step": 4, "seat_observer": 1, "side": 0, "physical": 0, "family": "encore", "field": "encore_turns", "value": 0, "citation": "data/mods/gen3/moves.ts:251-259; sim/battle.ts:530-536; data/moves.ts:4770-4772"},
+  {"step": 4, "seat_observer": 1, "side": 0, "physical": 0, "family": "encore", "field": "volatiles", "value": [], "citation": "sim/battle.ts:530-536; data/moves.ts:4770-4772"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "transformed", "value": true, "citation": "sim/pokemon.ts:1311-1365"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "transform", "field": "transform_species", "value": "wobbuffet", "citation": "sim/pokemon.ts:1311-1365"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "last_move", "value": "tackle", "citation": "sim/pokemon.ts:1311-1365; data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:348; sim/pokemon.ts:925-931"}
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "toxic",
+ "case_id": "accuracy=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 1, "citation": "data/conditions.ts:138-160"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 2, "citation": "data/conditions.ts:138-160"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 3, "citation": "data/conditions.ts:138-160"},
+  {"step": 4, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 4, "citation": "data/conditions.ts:138-160"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "status", "value": "tox", "citation": "data/moves.ts:19740-19760; data/conditions.ts:138-160"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 1, "citation": "data/conditions.ts:138-160"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 2, "citation": "data/conditions.ts:138-160"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 3, "citation": "data/conditions.ts:138-160"},
+  {"step": 4, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "toxic_stage", "value": 4, "citation": "data/conditions.ts:138-160"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "status", "value": "tox", "citation": "data/moves.ts:19740-19760; data/conditions.ts:138-160"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "snorlax", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "snorlax", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 1, "family": "field", "field": "present", "value": false, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}

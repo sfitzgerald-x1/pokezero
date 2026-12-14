@@ -1,0 +1,23 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n1_wh_baton_intimidate",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "herb", "field": "boosts", "value": {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0, "accuracy": 0, "evasion": 0}, "citation": "data/moves.ts:1092-1114"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "herb", "field": "item_removed", "value": false, "citation": "sim/pokemon.ts:1834-1836"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "last_move", "value": "batonpass", "citation": "data/moves.ts:1092-1114; data/mods/gen3/scripts.ts:188"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "herb", "field": "boosts", "value": {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0, "accuracy": 0, "evasion": 0}, "citation": "data/mods/gen3/abilities.ts:98-123; data/mods/gen4/items.ts:465-468; data/items.ts:7705-7721; data/items.ts:7733-7736; data/moves.ts:1113; sim/battle-actions.ts:208-212; sim/battle-actions.ts:228-237"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "herb", "field": "shown_item", "value": "whiteherb", "citation": "data/items.ts:7705-7721; sim/pokemon.ts:1854"},
+  {"step": 2, "seat_observer": 0, "side": 0, "physical": 0, "family": "herb", "field": "item_removed", "value": true, "citation": "sim/pokemon.ts:1854; sim/pokemon.ts:1864-1865"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "herb", "field": "boosts", "value": {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0, "accuracy": 0, "evasion": 0}, "citation": "data/mods/gen3/abilities.ts:98-123; data/mods/gen4/items.ts:465-468; data/items.ts:7705-7721; data/items.ts:7733-7736; data/moves.ts:1113; sim/battle-actions.ts:208-212; sim/battle-actions.ts:228-237"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "herb", "field": "shown_item", "value": "whiteherb", "citation": "data/items.ts:7705-7721; sim/pokemon.ts:1854"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "herb", "field": "item_removed", "value": true, "citation": "sim/pokemon.ts:1854; sim/pokemon.ts:1864-1865"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 1, "family": "herb", "field": "original_ability", "value": "intimidate", "citation": "data/mods/gen3/abilities.ts:114"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": null, "family": "field", "field": "active_slot", "value": 1, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "last_move", "value": "bodyslam", "citation": "data/mods/gen3/scripts.ts:188"},
+  {"step": 2, "seat_observer": 0, "side": null, "physical": null, "family": "field", "field": "turn", "value": 2, "citation": "sim/battle.ts:1657; sim/battle.ts:1819"}
+ ]
+}

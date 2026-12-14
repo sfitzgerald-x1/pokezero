@@ -1,0 +1,25 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "pin_n16_inert_wish_and_expiry_tie",
+ "case_id": "move_tie=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 0, "seat_observer": 0, "side": 0, "physical": null, "family": "field", "field": "wish_set_turn", "value": 0, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": null, "family": "field", "field": "wish_set_turn", "value": 1, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": null, "family": "field", "field": "wish_set_turn", "value": 0, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": null, "family": "field", "field": "wish_set_turn", "value": 1, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 0, "seat_observer": 1, "side": 0, "physical": null, "family": "field", "field": "wish_set_turn", "value": 0, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": null, "family": "field", "field": "wish_set_turn", "value": 1, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 0, "seat_observer": 1, "side": 1, "physical": null, "family": "field", "field": "wish_set_turn", "value": 0, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": null, "family": "field", "field": "wish_set_turn", "value": 1, "citation": "data/mods/gen4/moves.ts:1518-1545; data/moves.ts:20922-20950; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "snorlax", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "snorlax", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "snorlax", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "snorlax", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}

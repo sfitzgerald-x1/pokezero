@@ -1,0 +1,27 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "wrap",
+ "case_id": "duration=0,accuracy=0",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "wrap_trap_turns", "value": 1, "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "wrap_trap_turns", "value": 2, "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "wrap_trap_turns", "value": 0, "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "volatiles", "value": ["partiallytrapped"], "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536"},
+  {"step": 3, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "volatiles", "value": [], "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "wrap_trap_turns", "value": 1, "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 2, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "wrap_trap_turns", "value": 2, "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536; sim/battle.ts:1657; sim/battle.ts:1819"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "wrap_trap_turns", "value": 0, "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "volatiles", "value": ["partiallytrapped"], "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536"},
+  {"step": 3, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "volatiles", "value": [], "citation": "data/mods/gen4/conditions.ts:106-114; data/conditions.ts:222-247; sim/battle.ts:530-536"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "shuckle", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "shuckle", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}
