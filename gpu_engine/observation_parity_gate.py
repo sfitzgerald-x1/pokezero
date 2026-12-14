@@ -1628,7 +1628,14 @@ MASK_FIELDS = ('requested', 'policy_valid', 'trainable', 'semantic_mask', 'hidde
 D_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask')
 
 
-def persist_unit(unit, observer_rows):
+def _terminal_carry(worker):
+    if _PERSIST['dir'] is None or getattr(worker, 'lane', None) is None or worker.lane.carry is None:
+        return None
+    import jax
+    return jax.device_get(worker.lane.carry)
+
+
+def persist_unit(unit, observer_rows, terminal=None):
     """One compressed npz shard per unit (pair or witness case) of the D side as the collector produced it, keyed by
     (step, seat): the D tensors, the five masks, the compacted learner rows, and per step the successor carry's
     leaves; plus a replay index tying each (step, seat) to its boundary record (owner lines and requests) in
@@ -1637,9 +1644,19 @@ def persist_unit(unit, observer_rows):
     if _PERSIST['dir'] is None:
         return None
     arrays, index, carried = {}, [], set()
+    if terminal is not None:
+        # The terminal boundary's carry (no decision follows it), for the terminal rows' replay.
+        for i, leaf in enumerate(jax.tree_util.tree_leaves(terminal)):
+            arrays[f'terminal/carry/{i:05d}'] = np.asarray(leaf)
+        index.append(dict(kind='terminal'))
     for item in observer_rows:
         pending = item['pending']
         if pending is None:
+            # A no-row boundary (no D view at this step): its Stage 1 device facts and kind, so the replay sees
+            # every boundary, not only the decided ones.
+            step, seat = int(item['index']), int(item['seat'])
+            arrays[f'{step}/{seat}/no_row'] = np.asarray(json.dumps(item.get('dev'), sort_keys=True, default=str))
+            index.append(dict(step=step, seat=seat, kind='no_row', boundary=dict(case=item.get('case'), step=step)))
             continue
         step, seat = int(item['index']), int(item['seat'])
         view = pending['observations'][seat]
@@ -2649,7 +2666,8 @@ def main(argv=None):
                         games_out.write(json.dumps(game_record(f'pair:{pair}', pair_row, worker.observer, dict(
                             pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
                             band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
-                        shard = persist_unit(f'pair:{pair}', worker.observer.rows)
+                        shard = persist_unit(f'pair:{pair}', worker.observer.rows,
+                                             terminal=_terminal_carry(worker))
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=f'pair:{pair}', **shard), sort_keys=True) + '\n')
                             replay_out.flush()
@@ -2740,7 +2758,8 @@ def main(argv=None):
                         games_out.write(json.dumps(game_record(case_row['case'], case_row, worker.observer, dict(
                             scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
                             teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
-                        shard = persist_unit(case_row['case'], worker.observer.rows)
+                        shard = persist_unit(case_row['case'], worker.observer.rows,
+                                             terminal=_terminal_carry(worker))
                         if shard is not None:
                             replay_out.write(json.dumps(dict(unit=case_row['case'], **shard), sort_keys=True) + '\n')
                             replay_out.flush()
