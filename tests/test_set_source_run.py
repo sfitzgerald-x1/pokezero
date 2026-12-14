@@ -94,8 +94,14 @@ class ContractAdversaryTests(unittest.TestCase):
                 return protocol.load_factory('/unit/a.npz', catalog=None, contract=contract, expected_archive_sha256='a' * 64,
                                              expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
                                              expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+        from pokezero.live_protocol_actor import ActorContract
+        good = lambda: ActorContract.for_set_source(DEC)
         return {'identity': lambda c: c.identity(), 'namespace': lambda c: c.namespace,
-                'require_set_source_fields': lambda c: c.require_set_source_fields(), 'load_factory': load_factory}
+                'require_set_source_fields': lambda c: c.require_set_source_fields(), 'load_factory': load_factory,
+                '== (left)': lambda c: c == good(), '== (right)': lambda c: good() == c,
+                '!= (left)': lambda c: c != good(), '!= (right)': lambda c: good() != c,
+                'hash': lambda c: hash(c), 'dictionary key': lambda c: {good(): 'registered'}.get(c),
+                'set membership': lambda c: c in {good()}}
 
     def malformed(self):
         from collections import UserString
@@ -137,6 +143,20 @@ class ContractAdversaryTests(unittest.TestCase):
         champion = ActorContract.champion()
         self.assertNotIn('set_source', champion.identity())
         self.assertEqual(champion.namespace, ActorContract.champion().namespace)
+
+    def test_intact_contracts_compare_and_hash_as_the_generated_dataclass_did(self):
+        import dataclasses
+        from pokezero.live_protocol_actor import ActorContract
+        declared, again = ActorContract.for_set_source(DEC), ActorContract.for_set_source(DEC)
+        champion = ActorContract.champion()
+        self.assertTrue(declared == again and not declared != again)
+        self.assertEqual(hash(declared), hash(again))
+        self.assertEqual({declared: 'registered'}.get(again), 'registered')
+        self.assertTrue(declared != champion and not declared == champion)
+        self.assertEqual(champion, ActorContract.champion())
+        values = lambda c: tuple(getattr(c, f.name) for f in dataclasses.fields(c))
+        self.assertEqual(hash(champion), hash(values(champion)))
+        self.assertIs(champion.__eq__(object()), NotImplemented)
 
 
 class ContractTests(unittest.TestCase):
