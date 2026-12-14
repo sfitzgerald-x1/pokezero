@@ -839,6 +839,7 @@ class EntryVerificationTests(_Counted):
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'the plan is its bytes'):
             self.evaluate(plan_bytes=_loaded())
         other = _plan_bytes(bank_e=self.plan_bank, max_requests=CAP + 1)
+        self.match = self.dir / 'match-other'   # each admission failure stops its own match for a person
         with self.assertRaises(evaluation_plan.EvaluationPlanError):   # not the plan the request binds
             self.evaluate(plan_bytes=other, plan_sha=hashlib.sha256(other).hexdigest())
 
