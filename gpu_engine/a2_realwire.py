@@ -99,6 +99,7 @@ class Game:
         self.consumed = [0, 0]
         self.chunks = [[], []]
         self.rows, self.anchor_rows, self.boundaries, self.facts = [], [], [], []
+        self.snapshots = []
         self.w_refusal_rows = []
         self.problems = []
         from .a2_python_view import ColumnLedger
@@ -235,6 +236,9 @@ class Game:
                     and (r.get('side'), r.get('physical')) in fainted):
                 r['convention'] = reg.CONVENTION_FAINTED_HELD
         self.anchor_rows.extend(rows)
+        # The simulator truth the anchors read at this boundary, kept whole so W, P and the anchors can re-run on CPU.
+        self.snapshots.append(dict(schema='pokezero.a2.realwire_snapshot.v1', case=self.case, step=int(step),
+                                   battle=battle, boundary_requests=sim_requests))
         self.boundaries.append(dict(R.to_jsonable(b._replace(battle=None, facts=None)), schema=R.SCHEMA_BOUNDARY,
                                     battle_sha256=_sha(battle)))
         self.facts.append(dict(schema='pokezero.a2.boundary_facts.v1', source=reg.SOURCE, case=self.case, step=step,
@@ -444,6 +448,7 @@ def main(argv=None):
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=False)
     (out / 'journals').mkdir()
+    (out / 'snapshots').mkdir()
     started = time.monotonic()
     recipe = load_recipe(a.recipe)
     with np.load(a.pool, allow_pickle=False) as archive:
@@ -610,6 +615,9 @@ def main(argv=None):
                 ledger.rows[key] = dict(value)
         with gzip.open(out / 'journals' / f'{game.case.replace(":", "_")}.json.gz', 'xt') as f:
             f.write(json.dumps(game.journal(), sort_keys=True))
+        with gzip.open(out / 'snapshots' / f'{game.case.replace(":", "_")}.jsonl.gz', 'xt') as f:
+            for row in game.snapshots:
+                f.write(R.canonical_line(row))
         header['games'].append(i)
         refusals = record.get('refusals') or []
         print(json.dumps(dict(game=i, case=game.case, status=record['status'], steps=record.get('request_steps'),
