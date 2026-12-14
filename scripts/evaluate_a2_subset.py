@@ -415,8 +415,14 @@ def check_refusals_and_parity(run, v, expected_w=None):
             v.fail(run.name, 'refusals', f'{k}: {r["class"]}')
         if clean and r['class'] == 'OWNERSHIP_DIFF':v.fail(run.name, 'ownership', f'{k}: {r.get("diffs")}')
         if r['class'] == 'COMPARED':
-            if 'unregistered_writers' not in r:raise Refuse(f'{run.name}: {k}: a compared row lacks unregistered_writers')
-            if r['unregistered_writers']:v.fail(run.name, 'unregistered_writers', f'{k}: {canonical(r["unregistered_writers"])[:300]}')
+            uw = r.get('unregistered_writers')
+            if uw is None:
+                if run.meta['kind'] != 'nseat':v.fail(run.name, 'unregistered_writers', f'{k}: unregistered_writers missing')
+            elif not isinstance(uw, dict) or not all(isinstance(x, list) for x in uw.values()):
+                raise Refuse(f'{run.name}: {k}: unregistered_writers must be {{reader: [[token, kind, column], ...]}}')
+            else:
+                for reader, cells in sorted(uw.items()):
+                    if cells:v.fail(run.name, 'unregistered_writers', f'{k}: reader {reader}: {canonical(cells)[:300]}')
             parity = r['parity']
             if not isinstance(parity, dict):raise Refuse(f'{run.name}: {k}: parity is not an object')
             bad = {fam: d for fam, d in parity.items() if d is not None}

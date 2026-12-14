@@ -46,7 +46,7 @@ def row(source, case, step, seat, cls='COMPARED', **kw):
     r = dict(schema=ev.ROW_SCHEMA, source=source, case=case, step=step, seat=seat, fault=None, source_tree='t',
              **{'class': cls}, sim_requested=True, sim_wait=False, sim_force_switch=False, sim_kind='active',
              sim_legal=['move:rest'], dev_row=True, dev_kind=3, dev_legal=['move:rest'], parity={'numeric': None},
-             unregistered_writers=[])
+             unregistered_writers={'D': [], 'W': []})
     r.update(kw);return r
 
 
@@ -664,8 +664,9 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_unregistered_writers_fail(self):
         self.assert_fails('unregistered_writers', lambda fx: fx.runs['clean']['rows'][0].update(
-            unregistered_writers=[['D', 7, 'numeric', 101]]))
-        self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].pop('unregistered_writers'), 'unregistered_writers')
+            unregistered_writers={'D': [], 'W': [[7, 'numeric', 101]]}))
+        self.assert_fails('unregistered_writers', lambda fx: fx.runs['clean']['rows'][0].pop('unregistered_writers'))
+        self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].update(unregistered_writers=[]), 'unregistered_writers')
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')
