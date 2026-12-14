@@ -152,13 +152,16 @@ _TYPE_MESSAGES = {'v6_name': 'block name ' + ASCII_REFUSAL, 'v6_version': 'block
 DECLARATION_REFUSAL = 'declaration changed after construction'
 
 
-def _record_store():
+def _record_store(id_of=id, finalize=weakref.finalize):
     """The private backing store of both record types: ``id(record) -> (weak reference to the record, its fields)``,
     the fields an immutable tuple (of exact primitives, or of descriptor records for a declaration). Written once, by a
     record's validating constructor; an entry is returned only while its weak reference still resolves to the very
     record asked about, so a reused id never fetches another record's fields; cleanup removes an entry only if it
-    still holds the same weak reference. Kept in this closure; changing it deliberately is out of scope, as is
-    rebinding a module global."""
+    still holds the same weak reference. Cleanup runs when a record is collected and never at interpreter exit
+    (``atexit`` is off), so a live record stays readable while other exit handlers run. Kept in this closure; changing
+    it deliberately is out of scope, as is rebinding a module global. ``id_of`` and ``finalize`` are parameters only
+    so that a test can force an id to be reused and defer a cleanup; the module's store uses ``id`` and
+    ``weakref.finalize``."""
     entries = {}
 
     def discard(key, ref):
@@ -167,16 +170,17 @@ def _record_store():
             del entries[key]
 
     def register(record, fields):
-        key = id(record)
+        key = id_of(record)
         held = entries.get(key)
         if held is not None and held[0]() is not None:
             raise ValueError('a record is registered once, by its constructor')
         ref = weakref.ref(record)
         entries[key] = (ref, fields)
-        weakref.finalize(record, discard, key, ref)
+        cleanup = finalize(record, discard, key, ref)
+        cleanup.atexit = False
 
     def fetch(record):
-        held = entries.get(id(record))
+        held = entries.get(id_of(record))
         if held is None or held[0]() is not record:
             return None
         return held[1]
