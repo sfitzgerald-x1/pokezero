@@ -367,6 +367,8 @@ class RealDecemberSourceTests(unittest.TestCase):
     """The December source on real data: its device law tables and the recorded wire fold's prior are the lineage's K1
     prior, and the April default prior refuses for it."""
 
+    refused = DeclaredDeviceSourceTests.refused   # the same by-name refusal witness
+
     @classmethod
     def setUpClass(cls):
         from gpu_engine import public_belief

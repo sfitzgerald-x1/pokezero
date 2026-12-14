@@ -1861,7 +1861,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the guard must refuse the v6 value with its own refusal before the code after it reads the schema version of the v6 observation given as the v4 observation; with the guard accepting, that read raises AttributeError',
     ),
     evidence.Approval(
-        commitment='36ded1c63f8202272362198a458a0a144ab27c8b6ddf31d6b219a471223190e4',
+        commitment='ab5af67d61ad37ef86b28b8ba7b207293437e722f88f8b615d69b4a3993beba8',
         site='gpu_engine/v5_model.py:load',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
@@ -1870,7 +1870,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
     ),
     evidence.Approval(
-        commitment='454c19c13287176993df93b214edbea7a798c05dc70f84daf029f87404a8fa50',
+        commitment='d2d94d4d1829b6dd437a327a233d1c09e79051cef9414f77d5a89086cc1f2669',
         site='gpu_engine/v5_live_protocol.py:load_factory',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',

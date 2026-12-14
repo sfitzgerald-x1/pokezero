@@ -513,7 +513,10 @@ class CheckoutTests(unittest.TestCase):
         runtime = dict(self.runtime, mechanics_revision=self.head)
         inputs = NS(runtime=runtime, vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}),
                     plan=NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=self.head))
-        with mock.patch('pokezero.randbat.load_gen3_randbat_source_cached',
+        # (the mechanics-only pairing is unsupported by registry policy, tested on its own; here it only routes the
+        # device preparation through the verified checkout)
+        with mock.patch('pokezero.mechanics_revision.require_supported'), \
+                mock.patch('pokezero.randbat.load_gen3_randbat_source_cached',
                         return_value=NS(metadata=NS(source_hash=self.contract.champion().belief_set_source_hash))), \
                 mock.patch('pokezero.dex.load_showdown_dex_cached', side_effect=AssertionError('path-cached dex read')), \
                 mock.patch('gpu_engine.public_belief.compile_source', return_value='COMPILED'), \
@@ -523,7 +526,8 @@ class CheckoutTests(unittest.TestCase):
         self.assertIsNot(seen['dex'], checkout.dex)
         self.assertEqual(B.dex_sha256(seen['dex']), checkout.dex_sha256)
         checkout.dex.type_chart['fire']['water'] = 2
-        with mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=AssertionError('compiled')):
+        with mock.patch('pokezero.mechanics_revision.require_supported'), \
+                mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=AssertionError('compiled')):
             with self.assertRaises(B.DeclaredBindingError):
                 worker.prepare_device_runtime(inputs, checkout=checkout)
 
@@ -535,7 +539,8 @@ class CheckoutTests(unittest.TestCase):
         inputs = NS(runtime=dict(self.runtime, showdown=show, mechanics_revision=self.head),
                     vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}),
                     plan=NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=self.head))
-        with mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', side_effect=AssertionError('source read')), \
+        with mock.patch('pokezero.mechanics_revision.require_supported'), \
+                mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', side_effect=AssertionError('source read')), \
                 mock.patch('gpu_engine.v4_encoder.compile_encoder', side_effect=AssertionError('compiled')):
             with self.assertRaises(B.DeclaredBindingError) as caught:
                 worker.prepare_device_runtime(inputs, checkout=checkout)
@@ -998,17 +1003,20 @@ class RefusedRouteTests(unittest.TestCase):
     def test_the_endpoint_refuses_a_declared_arm_from_any_side(self):
         from pokezero import v5_endpoint as ep
         record = set_source.LINEAGES[DEC]
-        april = NS(label_vocabulary=NS(sha256='b' * 64))
+        april = NS(label_vocabulary=NS(sha256='b' * 64), category_vocabulary_sha256='c' * 64)
         cases = (('declaration', dict(set_source=DEC), {}, april),
                  ('declaration commitment', dict(v5_calc_sha256='a' * 64), {}, april),
                  ('runtime set source', {}, dict(set_source=dict(name=DEC, root='/unit')), april),
                  ('runtime mechanics', {}, dict(mechanics_revision=REV), april),
-                 ('lineage labels', {}, {}, NS(label_vocabulary=NS(sha256=record.label_vocabulary_sha256))))
+                 ('lineage labels', {}, {}, NS(label_vocabulary=NS(sha256=record.label_vocabulary_sha256),
+                                               category_vocabulary_sha256='c' * 64)),
+                 ('a lineage category binding', {}, {}, NS(label_vocabulary=NS(sha256='b' * 64),
+                                                           category_vocabulary_sha256=record.category_vocabulary_binding)))
         for label, declaration, runtime, model in cases:
             with self.subTest(side=label), _registered(REV):
                 with self.assertRaises(ValueError) as caught:
                     ep._refuse_declared_arm(declaration, runtime, model, {})
-                self.assertEqual(str(caught.exception), ep.DECLARED_REFUSED)
+                self.assertTrue(str(caught.exception).startswith(ep.DECLARED_REFUSED), str(caught.exception))
         ep._refuse_declared_arm({}, {}, april, {})   # undeclared on every side: unchanged
         # The archive side: the arm archive's own metadata, parsed by _protocol from the bytes it hashed (the endpoint
         # tests exercise it through _protocol, run_endpoint and the CLI).

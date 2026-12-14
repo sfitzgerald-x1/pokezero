@@ -558,7 +558,7 @@ class DeviceRuntimeTests(unittest.TestCase):
             with self.subTest(keys=sorted(header)):
                 pool = NS(metadata=lambda header=header: dict(compiled_tree=dict(sha256='d' * 64), **header))
                 with (mock.patch.object(w, 'verify_mechanics_checkout', side_effect=_past('checkout verified')),
-                      mock.patch.object(w, 'declared_tables', side_effect=_past('declared tables built')),
+                      mock.patch.object(w, 'declared_tables', return_value=None),   # undeclared: no declared tables
                       mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=source),
                       mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
                       mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
@@ -1390,7 +1390,7 @@ class MechanicsTrainerTests(unittest.TestCase):
             for revision in (None, REV):
                 out = Path(directory) / f'{revision}.npz'
                 v2.export_actor(paths[revision], out, expected_self_moves=True, expected_set_source=DEC,
-                                expected_mechanics_revision=revision)
+                                expected_mechanics_revision=revision, expected_set_posterior_law=None)
                 with np.load(out) as archive:
                     metadata = json.loads(archive['metadata_json'].tobytes())
                 with self.subTest(exported=revision):
@@ -1409,9 +1409,15 @@ class MechanicsServingTests(unittest.TestCase):
                 mock.patch('subprocess.check_output', side_effect=_past('Node run on the checkout')), \
                 mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=DEC), \
                 mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=REV), \
-                mock.patch('pokezero.category_vocab.CategoryVocabulary', side_effect=_past('vocabulary built')):
+                mock.patch('pokezero.category_vocab.CategoryVocabulary', side_effect=_past('vocabulary built')), \
+                contextlib.ExitStack() as stack:
+            # a run that declares exactly what the runtime does, and an archive that declares exactly what the
+            # archive-reading stand-ins above return: the refusal under test is the checkout's
+            for patch in EvaluatorBindingTests.agreeing(
+                    EvaluatorBindingTests.declaration(runtime, protocol), (DEC, REV)):
+                stack.enter_context(patch)
             with self.assertRaises(ValueError) as caught:
-                evaluation._factory(protocol, NS(archive_path='/unit/a.npz'))
+                evaluation._factory(protocol, EvaluatorBindingTests.request())
         return str(caught.exception)
 
     def test_the_evaluator_refuses_a_runtime_on_another_revision_than_the_archive(self):

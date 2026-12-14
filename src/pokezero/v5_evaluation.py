@@ -556,12 +556,10 @@ def _hex64(value):
 
 
 def _archive_metadata(path):
-    """An actor archive's metadata, parsed from its bytes (the caller binds the archive's digest)."""
-    import numpy as np
-    with np.load(path,allow_pickle=False) as archive:
-        metadata=json.loads(archive['metadata_json'].tobytes())
-    if type(metadata) is not dict:raise ValueError('evaluation: an actor archive\'s metadata is a JSON object')
-    return metadata
+    """An actor archive's metadata, parsed from its bytes, read once here (the caller binds the archive's digest). A file
+    that is not an archive carries no declarations any reader can find (declared_refusal.archive_metadata)."""
+    from .declared_refusal import archive_metadata
+    return archive_metadata(Path(path).read_bytes(),context='evaluation archive')
 
 
 def _run_agreement(declaration,protocol,runtime,archive_path):
@@ -579,7 +577,6 @@ def _run_agreement(declaration,protocol,runtime,archive_path):
     from . import v5_calc_model as v5_layer
     from .declared_binding import calculator_commitment
     if type(declaration) is not dict:raise ValueError('evaluation: the run declaration is a JSON object')
-    metadata=_archive_metadata(archive_path)
     run_source=declared_source.read_declaration(declaration,context='run declaration')[0]
     run_mechanics=declared_mechanics.read_declaration(declaration,context='run declaration')
     run_calc=declaration.get(CALC_KEY)
@@ -589,14 +586,19 @@ def _run_agreement(declaration,protocol,runtime,archive_path):
     if run_law!=(None,None) and run_law!=law_flag.run_declaration(run_law[0],run_source):
         raise ValueError('evaluation: the run declaration\'s set_posterior_law hash is not the law over its own set '
                          'source\'s inputs')
+    # The run against the runtime and the protocol first; then the archive, read only after those agree.
+    for key,expected,side,recorded in (
+            ('set source',run_source,'runtime',declared_source.runtime_declaration(runtime)[0]),
+            ('mechanics revision',run_mechanics,'runtime',declared_mechanics.read_declaration(runtime,context='runtime')),
+            ('calculator commitment',run_calc,'protocol',_calculator_commitment(protocol,runtime))):
+        if recorded!=expected:
+            raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its {side} carries {recorded!r}')
+    metadata=_archive_metadata(archive_path)
     layer=metadata.get(v5_layer.METADATA_KEY)
     sides=(
-        ('set source',run_source,(('runtime',declared_source.runtime_declaration(runtime)[0]),
-            ('archive',declared_source.read_declaration(metadata,context='v5 archive')[0]))),
-        ('mechanics revision',run_mechanics,(('runtime',declared_mechanics.read_declaration(runtime,context='runtime')),
-            ('archive',declared_mechanics.read_declaration(metadata,context='v5 archive')))),
-        ('calculator commitment',run_calc,(('protocol',_calculator_commitment(protocol,runtime)),
-            ('archive',None if layer is None else calculator_commitment(layer)))),
+        ('set source',run_source,(('archive',declared_source.read_declaration(metadata,context='v5 archive')[0]),)),
+        ('mechanics revision',run_mechanics,(('archive',declared_mechanics.read_declaration(metadata,context='v5 archive')),)),
+        ('calculator commitment',run_calc,(('archive',None if layer is None else calculator_commitment(layer)),)),
         ('set-posterior law',run_law,(('archive',law_flag.read_declaration(metadata,context='v5 archive')),)))
     for key,expected,others in sides:
         for side,recorded in others:
@@ -768,7 +770,9 @@ def _check_request(request,protocol,reference,expected_run_sha256):
     # protocol's and the archive's (bound by its digest above) EVERY time, in both directions: a runtime, protocol or
     # archive that declares under an undeclared run refuses as surely as the reverse. Undeclared on every side, the
     # comparisons are all of None with None.
-    _run_agreement(declaration,protocol,Artifact(**protocol['runtime']).document(),request.archive_path)
+    # (a protocol that names no runtime has none to declare anything: the run is compared with an empty runtime)
+    runtime=Artifact(**protocol['runtime']).document() if 'runtime' in protocol else {}
+    _run_agreement(declaration,protocol,runtime,request.archive_path)
 
 
 def _check_request_binding(request, model_sha256, protocol_sha256, expected_run_sha256, *, declaration=None):
