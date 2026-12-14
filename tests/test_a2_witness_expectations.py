@@ -93,13 +93,9 @@ class A2WitnessExpectationTest(unittest.TestCase):
                 last_step = len(scenario['script'])
                 seen = set()
                 for fact in doc['facts']:
-                    base = {'step', 'seat_observer', 'side', 'physical', 'family', 'field', 'value', 'citation'}
-                    self.assertTrue(base <= set(fact) <= base | {'possession_public'}, fact)
-                    if 'possession_public' in fact:
-                        # truth and public knowledge disagree because of the protocol line order
-                        self.assertEqual(fact['field'], 'item.possession')
-                        self.assertEqual(fact['possession_public'], 'undetermined_wire_order')
-                        self.assertIn('Line order:', fact['citation'])
+                    # no exclusion markers: every authored cell is expected exactly
+                    self.assertEqual(set(fact), {'step', 'seat_observer', 'side', 'physical', 'family', 'field', 'value',
+                                                 'citation'}, fact)
                     self.assertIn(fact['family'], FIELDS, fact)
                     self.assertIn(fact['field'], FIELDS[fact['family']], fact)
                     self.assertIs(type(fact['step']), int)
