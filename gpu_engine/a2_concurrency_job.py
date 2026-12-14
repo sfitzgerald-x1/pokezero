@@ -28,8 +28,17 @@ SRC = Path(__file__).resolve().parents[1]
 FAILURES = []
 
 
+_ATTEMPT = {}
+
+
 def out_dir():
-    return Path(os.environ.get('V2_OUT', '.'))
+    """This attempt's own folder under the job's output (a resubmitted job reuses V2_OUT; the runner refuses an
+    existing output folder, so every attempt writes under attempt-<UTC start>)."""
+    if 'dir' not in _ATTEMPT:
+        base_dir = Path(os.environ.get('V2_OUT', '.'))
+        _ATTEMPT['dir'] = base_dir / ('attempt-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()))
+        _ATTEMPT['dir'].mkdir(parents=True, exist_ok=False)
+    return _ATTEMPT['dir']
 
 
 def record(name, value):
