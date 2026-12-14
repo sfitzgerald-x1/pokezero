@@ -1,0 +1,16 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "a2_belief_strike",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_pin", "value": {"active": true, "lanes": [0, 2]}, "citation": "data/mods/gen3/scripts.ts:51-136; sim/battle.ts:2387-2395; data/mods/gen3/items.ts:249-258; data/moves.ts:18533-18545"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "visible_pin", "value": {"active": true, "lanes": [0, 2]}, "citation": "data/mods/gen3/scripts.ts:51-136; sim/battle.ts:2387-2395; data/mods/gen3/items.ts:249-258; data/moves.ts:18533-18545"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_conflicts", "value": 1, "citation": "data/mods/gen3/scripts.ts:51-136; sim/battle.ts:2387-2395; data/mods/gen3/items.ts:249-258; data/moves.ts:18533-18545"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_hard", "value": [0, 1, 2], "citation": "data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "visible_hard", "value": [0, 1, 2], "citation": "data/mods/gen3/scripts.ts:188; sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_effective", "value": [0, 2], "citation": "data/mods/gen3/scripts.ts:51-136; sim/battle.ts:2387-2395; data/mods/gen3/items.ts:249-258; data/moves.ts:18533-18545"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "law_posterior", "value": {"token": 23, "support": [0, 1, 2], "weights": {"0": 0.3999998857114054, "1": 0.2000002285771892, "2": 0.3999998857114054}, "prior": {"64": 0.3333333432674408, "65": 0.3333333432674408, "66": 0.3333333432674408}, "prior_valid_count": 3, "support_count": 3, "reason": 0, "conflict": 0}, "citation": "data/mods/gen3/scripts.ts:51-136; sim/battle.ts:2387-2395; data/mods/gen3/items.ts:249-258; data/moves.ts:18533-18545"}
+ ]
+}

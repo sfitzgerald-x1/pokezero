@@ -4,36 +4,24 @@
  "registry": "gpu_engine/effect_probe_device.py FIELDS",
  "verdict": "FAIL",
  "summary": {
-  "files": 54,
-  "valid_files": 54,
-  "facts": 1250,
+  "files": 59,
+  "valid_files": 59,
+  "facts": 1422,
   "registry_fields": 72,
-  "independent": 64,
-  "with_authored_fact": 59,
-  "controls": 30,
-  "controls_detected": 30,
+  "independent": 70,
+  "with_authored_fact": 65,
+  "controls": 36,
+  "controls_detected": 36,
   "citations_resolved": true
  },
  "gaps": {
   "no_independent_expectation": [
-   "belief_conflicts",
-   "belief_hard",
-   "belief_pin",
    "sleep_clause_holder",
-   "sleep_clause_victims",
-   "truant_skip_flip",
-   "visible_hard",
-   "visible_pin"
+   "sleep_clause_victims"
   ],
   "reasons": {
-   "belief_conflicts": "catalog-derived conflict ledger (as belief_hard)",
-   "belief_hard": "catalog-derived candidate mask: its expectation needs the registered set catalog, not simulator behaviour; needs a ruling (a catalog anchor over the revealed facts, or parity only)",
-   "belief_pin": "catalog-derived pin (as belief_hard)",
    "sleep_clause_holder": "sleep family (pre-start set): expected from its authored sleep-clause facts",
-   "sleep_clause_victims": "sleep family (pre-start set): expected from its authored sleep-clause facts",
-   "truant_skip_flip": "reader staging flag with no public event of its own; needs a ruling",
-   "visible_hard": "catalog-derived candidate mask (as belief_hard)",
-   "visible_pin": "catalog-derived pin (as belief_hard)"
+   "sleep_clause_victims": "sleep family (pre-start set): expected from its authored sleep-clause facts"
   },
   "anchor_only_no_authored_fact": [
    "moves",
@@ -207,6 +195,42 @@
    "detail": "6 value disagreement(s), first at step 3 species"
   },
   {
+   "family": "belief",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 0 law_posterior"
+  },
+  {
+   "family": "belief",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "2 value disagreement(s), first at step 1 present"
+  },
+  {
+   "family": "belief",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "4 value disagreement(s), first at step 1 species"
+  },
+  {
+   "family": "truant",
+   "control": "anchor_extraction",
+   "detected": true,
+   "detail": "8 value disagreement(s), first at step 2 truant_loaf"
+  },
+  {
+   "family": "truant",
+   "control": "identity_physical_swap",
+   "detected": true,
+   "detail": "6 value disagreement(s), first at step 2 active_slot"
+  },
+  {
+   "family": "truant",
+   "control": "identity_seat_swap",
+   "detected": true,
+   "detail": "4 value disagreement(s), first at step 2 species"
+  },
+  {
    "family": "transform",
    "control": "anchor_extraction",
    "detected": true,
@@ -225,12 +249,39 @@
    "detail": "4 value disagreement(s), first at step 3 species"
   }
  ],
+ "control_files": [
+  {
+   "control": "a2_belief_strike.pin_disjoint.a2_control.json",
+   "max_ulps": 0.0
+  },
+  {
+   "control": "a2_belief_strike.pin_disjoint.a2_control.json",
+   "differing_fields": [
+    "belief_conflicts"
+   ]
+  },
+  {
+   "control": "a2_belief_strike.wrong_weight.a2_control.json",
+   "max_ulps": 8947833.19377783
+  },
+  {
+   "control": "a2_belief_strike.wrong_weight.a2_control.json",
+   "differing_fields": [
+    "law_posterior"
+   ]
+  }
+ ],
  "cases_by_family": {
   "attract": [
    "attract_move/cant=0",
    "attract_move/cant=1",
    "attract_recipient_baton/base",
    "attract_source_baton/base"
+  ],
+  "belief": [
+   "a2_belief_hard_only/base",
+   "a2_belief_strike/base",
+   "a2_belief_variants/base"
   ],
   "encore": [
    "pin_encore_slower_shuckle/dur=0,dmg=0",
@@ -244,6 +295,11 @@
    "transform_encore_next_turn/base"
   ],
   "field": [
+   "a2_belief_hard_only/base",
+   "a2_belief_strike/base",
+   "a2_belief_variants/base",
+   "a2_truant_after_upkeep/base",
+   "a2_truant_before_upkeep/base",
    "attract_move/cant=0",
    "attract_move/cant=1",
    "attract_recipient_baton/base",
@@ -345,6 +401,8 @@
    "transform_switch/base"
   ],
   "truant": [
+   "a2_truant_after_upkeep/base",
+   "a2_truant_before_upkeep/base",
    "pin_n11_truant_first_trace/base",
    "pin_n11_truant_repeat_voluntary/base",
    "pin_n11_truant_slaking_switch/base",
@@ -651,6 +709,56 @@
      "families": [
       "field"
      ]
+    },
+    {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_strike/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_variants/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_before_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
     }
    ],
    "anchors": [],
@@ -927,6 +1035,56 @@
      "families": [
       "field"
      ]
+    },
+    {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_strike/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_variants/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_before_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
     }
    ],
    "anchors": [
@@ -1058,6 +1216,16 @@
      "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
      "steps": [
       2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      1
      ],
      "families": [
       "field"
@@ -1586,6 +1754,26 @@
      "families": [
       "herb"
      ]
+    },
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "a2_truant_before_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "steps": [
+      3
+     ],
+     "families": [
+      "truant"
+     ]
     }
    ],
    "anchors": [],
@@ -1943,43 +2131,228 @@
   },
   "belief_hard": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_strike/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_variants/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "catalog-derived candidate mask: its expectation needs the registered set catalog, not simulator behaviour; needs a ruling (a catalog anchor over the revealed facts, or parity only)"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "visible_hard": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_strike/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_variants/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "catalog-derived candidate mask (as belief_hard)"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "belief_pin": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_strike/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_variants/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "catalog-derived pin (as belief_hard)"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "visible_pin": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_strike/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_variants/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "catalog-derived pin (as belief_hard)"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "belief_conflicts": {
    "scope": "mon",
-   "authored": [],
+   "authored": [
+    {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_strike/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_variants/base",
+     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "catalog-derived conflict ledger (as belief_hard)"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "turns_active": {
    "scope": "active",
@@ -2420,6 +2793,26 @@
      "steps": [
       3,
       4
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_before_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "steps": [
+      1
      ],
      "families": [
       "field"
@@ -3829,6 +4222,32 @@
      "families": [
       "truant"
      ]
+    },
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      2,
+      3,
+      4,
+      5
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "a2_truant_before_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "families": [
+      "truant"
+     ]
     }
    ],
    "anchors": [],
@@ -3890,11 +4309,35 @@
   },
   "truant_skip_flip": {
    "scope": "side",
-   "authored": [],
+   "authored": [
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      2,
+      3
+     ],
+     "families": [
+      "truant"
+     ]
+    },
+    {
+     "case": "a2_truant_before_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "truant"
+     ]
+    }
+   ],
    "anchors": [],
-   "sources": [],
-   "independent": false,
-   "gap_reason": "reader staging flag with no public event of its own; needs a ruling"
+   "sources": [
+    "authored fact"
+   ],
+   "independent": true
   },
   "items_removed_credit": {
    "scope": "side",
@@ -4520,6 +4963,27 @@
       0,
       1,
       2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_after_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "steps": [
+      1,
+      2
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_truant_before_upkeep/base",
+     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "steps": [
+      1
      ],
      "families": [
       "field"

@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UNIVERSE = ROOT / 'gpu_engine/a2_registration/a2_belief_universe.json'
 WITNESS_DIR = ROOT / 'gpu_engine/a2_witnesses'
 BELIEF_FIELDS = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
-                 'law_posterior')
+                 'law_posterior', 'belief_candidates_python')
 # Registered law constants (src/pokezero/set_posterior_law.py), restated.
 Q = 65536
 FLOOR = 20 * Q
@@ -277,6 +277,7 @@ def evaluate(sd, cat, keys, scenario, assignment):
             belief_hard=hard, visible_hard=hard,
             belief_pin={'active': pin is not None, 'lanes': pin}, visible_pin={'active': pin is not None, 'lanes': pin},
             belief_conflicts=conflicts, belief_effective=effective,
+            belief_candidates_python=[f'probe-{sp}-{i}' for i in hard],
             law_posterior=dict(token=TAIL_TOKEN0 + slot, support=support, weights={str(i): weights[i] for i in support},
                                prior={str(64 + i): prior for i in range(len(variants))},
                                prior_valid_count=len(variants), support_count=len(support), reason=reason,

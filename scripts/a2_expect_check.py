@@ -43,6 +43,7 @@ import ast
 import copy
 import itertools
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -61,11 +62,11 @@ FAMILIES = (
     'pp', 'item', 'sleep', 'seat',
     # the remaining directed families
     'encore', 'weather', 'forecast', 'spikes', 'order', 'pursuit', 'truant', 'attract', 'transform', 'herb',
-    'field', 'tendency',
+    'field', 'tendency', 'belief',
 )
 # Authored fields outside the FIELDS registry: the effective belief set and the law-3 posterior-tail token of an
 # opponent slot (both mon-scoped, read from the reader records' belief facts).
-EXTRA_FIELDS = {'belief_effective': 'mon', 'law_posterior': 'mon'}
+EXTRA_FIELDS = {'belief_effective': 'mon', 'law_posterior': 'mon', 'belief_candidates_python': 'mon'}
 COLUMN_NAME = re.compile(r'^(NUMERIC|CATEGORY)_[A-Z0-9_]+$')
 CITATION_REF = re.compile(r'^(?P<path>(sim|data)/[A-Za-z0-9_./-]+\.ts):(?P<start>[1-9][0-9]*)(-(?P<end>[1-9][0-9]*))?$')
 BOOST_KEYS = ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion')
@@ -99,6 +100,8 @@ VALUE_CONVENTIONS = {
     'belief_pin': ('pin', '{"active": bool, "lanes": lanes or null}: the standing damage-evidence set'),
     'visible_pin': ('pin', 'the visible copy of belief_pin; equal to it at a request boundary'),
     'belief_conflicts': ('int', 'disjoint incoming pins plus materialisation conflicts'),
+    'belief_candidates_python': ('strlist', 'the Python ledger\'s surviving source-bound variant identities '
+                                            '(probe-<species>-<lane>) for the same hard mask'),
     'law_posterior': ('law', '{"token", "support", "weights": {lane: w}, "prior": {64+lane: p}, "prior_valid_count", '
                              '"support_count", "reason", "conflict"}; unlisted lanes are 0'),
     'post_upkeep': ('bool', "the boundary lies between the turn's |upkeep| line and the next |turn| line"),
@@ -209,6 +212,12 @@ CONTROLS = (
     dict(family='attract', case='gpu_engine/effect_probes/attract_source_baton.a2_expect.json',
          anchor=dict(field='volatiles', op='map', table={(): ('attract',)}, why='relation kept after the source left'),
          physical=dict(side=1, a=0, b=1), seat=True),
+    dict(family='belief', case='gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json',
+         anchor=dict(field='law_posterior', op='prior_shared', why='common-mode literal prior corruption (D and W)'),
+         physical=dict(side=1, a=0, b=1), seat=True),
+    dict(family='truant', case='gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json',
+         anchor=dict(field='truant_loaf', op='not', why='the after-upkeep flip not suppressed'),
+         physical=dict(side=0, a=0, b=1), seat=True),
     dict(family='transform', case='gpu_engine/effect_probes/transform_switch.a2_expect.json',
          anchor=dict(field='transformed', op='not', why='copy kept across the switch-out'),
          physical=dict(side=0, a=0, b=1), seat=True),
@@ -439,6 +448,14 @@ def corrupt(facts, control):
                     v = [x + control['by'] if i == control['key'] else x for i, x in enumerate(v)]
                 else:
                     v = v + control['by']
+            elif control['op'] == 'prior_shared':
+                # the common-mode literal-prior corruption: first positive weight x2, last x1/2, renormalised
+                w = dict(v['weights'])
+                lanes = sorted((l for l in w if w[l] > 0), key=int)
+                w[lanes[0]] *= 2
+                w[lanes[-1]] *= 0.5
+                z = sum(w.values())
+                v = dict(v, weights={l: x / z for l, x in w.items()})
             elif control['op'] == 'not':
                 v = not v
             elif control['op'] == 'map':
@@ -510,6 +527,50 @@ def coverage(docs, fields):
     return table, gaps
 
 
+def f32_ulp(x):
+    x = abs(float(x))
+    if x == 0:
+        return 2.0 ** -149
+    return 2.0 ** (math.floor(math.log2(x)) - 23)
+
+
+def check_controls_files(root=ROOT):
+    """Each <scenario>.<name>.a2_control.json is an isolated negative control: every fact's coordinate must have a
+    clean expectation, and the control must differ from it (a wrong-weight control by at least 2^10 float32 ulps on
+    some support lane; a disjoint-pin control only in belief_conflicts, by +1). Returns (rows, errors)."""
+    rows, errors = [], []
+    for d in EXPECT_DIRS:
+        for path in sorted((root / d).glob('*.a2_control.json')):
+            doc = json.loads(path.read_text())
+            name = path.name[:-len('.a2_control.json')]
+            scenario, kind = name.split('.', 1)[0], name.split('.')[-1]
+            clean_path = path.with_name(f'{scenario}.a2_expect.json')
+            if not clean_path.exists():
+                errors.append(f'{path.name}: no clean expectation {clean_path.name}')
+                continue
+            clean = {fact_key(f): f['value'] for f in json.loads(clean_path.read_text())['facts']}
+            diffs = []
+            for f in doc['facts']:
+                k = fact_key(f)
+                if k not in clean:
+                    errors.append(f'{path.name}: {k} has no clean expectation')
+                    continue
+                if _freeze(clean[k]) != _freeze(f['value']):
+                    diffs.append(f['field'])
+                if f['field'] == 'law_posterior':
+                    cw, bw = clean[k]['weights'], f['value']['weights']
+                    gap = max(abs(cw[l] - bw.get(l, 0.0)) / f32_ulp(cw[l]) for l in cw)
+                    rows.append(dict(control=path.name, max_ulps=gap))
+                    if kind == 'wrong_weight' and gap < 2 ** 10:
+                        errors.append(f'{path.name}: differs by only {gap:.1f} float32 ulps')
+            if kind == 'pin_disjoint' and diffs != ['belief_conflicts']:
+                errors.append(f'{path.name}: must differ only in belief_conflicts, differs in {diffs}')
+            if not diffs:
+                errors.append(f'{path.name}: identical to the clean expectation')
+            rows.append(dict(control=path.name, differing_fields=diffs))
+    return rows, errors
+
+
 def discover(root=ROOT):
     files = []
     for d in EXPECT_DIRS:
@@ -536,6 +597,8 @@ def main(argv=None):
         except CheckError as exc:
             errors.append(str(exc))
     docs_by_path = dict(docs)
+    control_files, control_errors = check_controls_files()
+    errors += control_errors
     controls = run_controls(docs_by_path)
     table, gaps = coverage(docs, fields)
     undetected = [c for c in controls if not c[2]]
@@ -554,6 +617,7 @@ def main(argv=None):
                      citations_resolved=args.source is not None),
         gaps=gaps,
         controls=[dict(family=f, control=k, detected=d, detail=x) for f, k, d, x in controls],
+        control_files=control_files,
         cases_by_family={k: sorted(v) for k, v in sorted(families.items())},
         fields=table, errors=errors)
     args.out.write_text(json.dumps(out, indent=1, sort_keys=False) + '\n')
