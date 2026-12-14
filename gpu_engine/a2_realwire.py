@@ -395,6 +395,7 @@ def main(argv=None):
                    '(default: the set-source root)')
     p.add_argument('--binding-label', default=None, help="appended to run.json source_binding.status, e.g. 'DECLARED (trial)'")
     p.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='recorded in run.json notes')
+    p.add_argument('--node-sha256', default=None, help='the registered sha256 of the Node binary for this architecture')
     p.add_argument('--manifest', default=None, help='the frozen readout manifest (a2_manifest JSON) the anchors read')
     p.add_argument('--capabilities-tree', default=None,
                    help='the source tree entry to read from a manifest keyed by tree (its `trees` map)')
@@ -418,6 +419,28 @@ def main(argv=None):
     revision = checkout_simulator_revision(a.showdown_root)
     if revision != reg.SHOWDOWN_REVISION:
         raise SystemExit(f'refused: the simulator root is at {revision}, not {reg.SHOWDOWN_REVISION}')
+    # Node identity (ruled): one Node, by absolute path, at exactly NODE_VERSION, for the server and every simulator
+    # call; its digest must be the registered one for this architecture when one is given.
+    import platform
+    import subprocess
+    node_identity = dict(path=a.node, absolute=os.path.isabs(a.node), machine=platform.machine())
+    try:
+        node_identity['sha256'] = hashlib.sha256(Path(a.node).read_bytes()).hexdigest()
+        node_identity['version'] = subprocess.run([a.node, '--version'], capture_output=True, text=True,
+                                                  timeout=60).stdout.strip()
+    except OSError as error:
+        node_identity['error'] = str(error)
+    node_problems = []
+    if not node_identity['absolute']:
+        node_problems.append('Node is not selected by absolute path')
+    if node_identity.get('version') != reg.NODE_VERSION:
+        node_problems.append(f"Node version {node_identity.get('version')!r}, not {reg.NODE_VERSION}")
+    if a.node_sha256 and node_identity.get('sha256') != a.node_sha256:
+        node_problems.append('Node digest differs from the registered one')
+    node_identity.update(expected_sha256=a.node_sha256, problems=node_problems)
+    if node_problems and not a.diagnostic:
+        print('REFUSE_NODE_IDENTITY ' + json.dumps(node_identity), file=sys.stderr)
+        return 5
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=False)
     (out / 'journals').mkdir()
@@ -530,7 +553,7 @@ def main(argv=None):
                                            p_reader='a2_python_view.PythonOwner (live PythonBackend)',
                                            set_source_root=readers.recipe.get('set_source_root'),
                                            mechanics_root=a.showdown_root),
-                  showdown_revision=revision, format_id=reg.FORMAT_ID, recipe=recipe,
+                  showdown_revision=revision, format_id=reg.FORMAT_ID, recipe=recipe, node=node_identity,
                   belief_set_source_hash=readers.contract.belief_set_source_hash,
                   contract_showdown_revision=getattr(readers.contract, 'showdown_revision', None),
                   catalog_simulator_revision=readers.catalog.moves.device.pressure_rule.simulator_revision,

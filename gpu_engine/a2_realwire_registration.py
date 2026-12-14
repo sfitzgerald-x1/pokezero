@@ -69,6 +69,7 @@ REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED')
 # The recipe's set source: the search-table pin sets-24c80eef (lineage randbat-24c80eef-1). Both readers must be bound
 # to it; any other source (the April champion source, or the default-rules source read from the December root) fails B.
 SET_SOURCE_PIN = 'sets-24c80eef'
+NODE_VERSION = 'v22.22.2'      # the one Node for the server and the simulator, selected by absolute path (ruled)
 SET_SOURCE_HASH = 'c77b19b6990ed2e5'
 # A ruled observation convention awaiting registration: a fainted member's sleep columns and status token hold their
 # pre-faint value in every reader. Anchor failures on a fainted member's sleep cells are reported under this name, as
