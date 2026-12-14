@@ -318,7 +318,9 @@ class OwnMoveHistory:
                     continue
                 if move == "struggle" or caller in _CALLER_MOVES | {"sleeptalk", "lockedmove"}:
                     continue
-                if caller is not None:
+                # A Pursuit that hits a switching foe prints `|move|..|Pursuit|..|[from] Pursuit`: it is the Pokemon's own
+                # Pursuit use, paying 1 PP plus Pressure's extra like any declared move.
+                if caller is not None and not (caller == "pursuit" and move == "pursuit"):
                     ledger[identity] = "OWN_PP_MOVE_COST_UNAVAILABLE"
                     continue
                 if active.get(owner) != identity or move not in value:

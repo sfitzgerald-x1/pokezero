@@ -138,7 +138,8 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
                     value['sleeptalk']=max(0,value['sleeptalk']-1)
                 continue
             if move=='struggle' or caller in _CALLER_MOVES|{'sleeptalk','lockedmove'}:continue
-            if caller is not None:
+            # A Pursuit hitting a switching foe (`[from] Pursuit`) is the Pokemon's own paid Pursuit use, Pressure included.
+            if caller is not None and not (caller=='pursuit' and move=='pursuit'):
                 ledger[identity]='OWN_PP_MOVE_COST_UNAVAILABLE';continue
             if active.get(owner)!=identity or move not in value:
                 ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
