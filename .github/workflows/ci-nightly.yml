@@ -173,6 +173,7 @@ jobs:
           tests.test_websocket_owning_maybe_trapped
           tests.test_v5_model_loss
           tests.test_v5_model_types
+          tests.test_python_law_not_threaded
           tests.test_v5_training
           tests.test_v5_training_diagnostics
           tests.test_v5_worker

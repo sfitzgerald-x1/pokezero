@@ -4453,6 +4453,27 @@ def _wish_turns_remaining(replay: ShowdownReplayState, slot: str) -> int:
     return remaining if 1 <= remaining <= 2 else 0
 
 
+PYTHON_LAW_NOT_THREADED = "REFUSE_PYTHON_BACKEND_LAW_NOT_THREADED"
+
+
+class PythonLawNotThreaded(ValueError):
+    """The Python encoder under a declared set-posterior law. No Python caller hands the encoder the law's rows
+    (``set_posterior_law_rows`` of build_player_state), so a Python observation under the law summarises the opponent
+    belief tokens from candidate lists instead of the law's support: it is not the observation the served checkpoint
+    reads. Refused by name wherever such an observation could reach a forward pass. This refusal is lifted ONLY by a
+    change that threads the law into the Python reader AND passes the observation-parity leg with the Python view fully
+    gated; nothing else may remove it."""
+
+
+def require_python_law_threaded(law: Any, *, context: str, reference_only: bool = False) -> None:
+    """Refuse (PythonLawNotThreaded) a Python observation under a declared set-posterior law, except on the named
+    reference-only route (a comparison's reference view, whose product never reaches an actor)."""
+    if law is not None and reference_only is not True:
+        raise PythonLawNotThreaded(
+            f"{PYTHON_LAW_NOT_THREADED}: {context}: set-posterior law {law!r} is declared, but the Python reader does "
+            f"not thread the law (its observation would not be the one the checkpoint reads)")
+
+
 def observation_from_player_state(
     state: PlayerRelativeBattleState,
     *,
@@ -4460,6 +4481,7 @@ def observation_from_player_state(
     spec: ObservationSpec = DEFAULT_REPLAY_OBSERVATION_SPEC,
     dex: "ShowdownDex | None" = None,
     feature_masks: ObservationFeatureMasks = DEFAULT_OBSERVATION_FEATURE_MASKS,
+    law_reference_only: bool = False,
 ) -> PokeZeroObservationV0:
     """Encode normalized replay state into fixed-shape observation rows.
 
@@ -4481,6 +4503,9 @@ def observation_from_player_state(
     legacy writer rows into a grouped public layout (docs/observation_v3_spec.md). Anything else
     refuses loudly here rather than encoding an undeclared hybrid.
     """
+    # Every Python observation passes here, so the law refusal sits here (see PythonLawNotThreaded).
+    require_python_law_threaded(getattr(feature_masks, "set_posterior_law", None), context="Python observation encode",
+                                reference_only=law_reference_only)
     if spec.schema_version not in REPLAY_OBSERVATION_SPECS_BY_SCHEMA:
         supported = ", ".join(repr(version) for version in REPLAY_OBSERVATION_SPECS_BY_SCHEMA)
         raise ValueError(

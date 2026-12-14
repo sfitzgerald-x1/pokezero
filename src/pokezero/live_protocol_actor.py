@@ -600,6 +600,29 @@ class PythonBackend(OwnedProvider):
         _require(self.env._process is None and self.env._battle_token is None, 'unexpected simulator ownership')
 
 
+
+class PythonReferenceBackend(PythonBackend):
+    """A comparison's REFERENCE-ONLY Python view: the production PythonBackend, whose env may encode under a declared
+    set-posterior law (showdown.PythonLawNotThreaded) because its product never reaches a forward pass. Every actor
+    refuses it by exact type (LiveProtocolActor.begin_game), so it cannot serve; it exists only for the observation-
+    parity comparison, where the Python view under the law is compared, not served."""
+    def __init__(self, contract, *, config, battle_id, owner, stream_id):
+        super().__init__(contract, config=config, battle_id=battle_id, owner=owner, stream_id=stream_id)
+        self.env._law_reference_only = True
+
+
+def require_servable_backend(contract, backend, *, context):
+    """The backend an actor is about to serve with: never the reference-only Python view, and never a Python backend
+    under a declared set-posterior law (showdown.PythonLawNotThreaded: lifted only by threading the law into the
+    Python reader and passing the observation-parity leg with the Python view fully gated)."""
+    from .showdown import PYTHON_LAW_NOT_THREADED, PythonLawNotThreaded, require_python_law_threaded
+    if type(backend) is PythonReferenceBackend:
+        raise PythonLawNotThreaded(f'{PYTHON_LAW_NOT_THREADED}: {context}: a reference-only Python view cannot serve '
+                                   f'an actor')
+    if isinstance(backend, PythonBackend):
+        ActorContract.require_set_source_fields(contract)
+        require_python_law_threaded(object.__getattribute__(contract, 'set_posterior_law'), context=context)
+
 class JaxBackend(OwnedProvider):
     """Public fold, own requests, and explicit non-feature terminal lifecycle."""
     def __init__(self, contract, *, catalog, battle_id, owner, stream_id, compiled_functions=None):
@@ -767,6 +790,7 @@ class LiveProtocolActor:
         self.status = 'ACTIVE'
         try:
             self._backend = self.backend_factory(self.contract,battle_id=battle_id,owner=owner,stream_id=stream_id)
+            require_servable_backend(self.contract, self._backend, context='LiveProtocolActor')
             self._policy = self.policy_factory(self.contract)
             _require(isinstance(self._backend,OwnedProvider) and isinstance(self._policy,RawPolicy),
                      'owned backend and common raw policy required')
