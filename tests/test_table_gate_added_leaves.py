@@ -66,7 +66,9 @@ def _sprint_registry():
 
 def setUpModule():
     _assert_registry_identities_restored()
-    unittest.addModuleCleanup(_assert_registry_identities_restored)      # runs last: after the patch below is stopped
+    unittest.addModuleCleanup(_assert_registry_identities_restored)      # runs last: the module's own objects are back
+    true_originals = dict(_ORIGINAL_REGISTRY_OBJECTS)
+    unittest.addModuleCleanup(_ORIGINAL_REGISTRY_OBJECTS.update, true_originals)   # runs after the patch is stopped
     values = _sprint_registry()
     with mock.patch.multiple(G, **values):
         added = G.validate_added_leaves(MappingProxyType({p: G.make_added_leaf(p, s, d, f)
@@ -79,7 +81,10 @@ def setUpModule():
     patcher = mock.patch.multiple(G, ADDED_LEAVES=added, SNAPSHOT_SCHEMAS=schemas, TRUSTED_HISTORICAL_FIXTURES=fixtures,
                                   **values)
     patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
+    unittest.addModuleCleanup(patcher.stop)                              # runs first
+    # Within the module the substituted registry is the one each test must leave in place (the tests' own restoration
+    # checks compare against these objects); the cleanups above restore and check the module's own registry.
+    _ORIGINAL_REGISTRY_OBJECTS.update({attr: getattr(G, attr) for attr in _REGISTRY_ATTRS})
 
 
 def tearDownModule():
