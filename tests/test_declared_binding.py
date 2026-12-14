@@ -403,6 +403,34 @@ class CheckoutTests(unittest.TestCase):
                 B.checked_node(checkout)
         self.assertIn('declared Node executable changed since the checkout was verified', str(caught.exception))
 
+    def test_a_dex_frozen_as_the_serving_catalog_freezes_it_has_the_same_digest(self):
+        # v4_encoder.compile_encoder freezes the catalog's dex into MappingProxyType fields; the serving issuer hashes the
+        # unfrozen dex at issue and the frozen catalog.dex at every check, so both must have one digest (and a
+        # mappingproxy cannot be copied, so the digest never copies).
+        import dataclasses as dc
+        from types import MappingProxyType
+        from pokezero import declared_binding as B
+        from pokezero.dex import MoveInfo, ShowdownDex, SpeciesInfo
+        move = MoveInfo(id='flamethrower', name='Flamethrower', type='Fire', category='Special', gen3_category='Special',
+                        base_power=95, accuracy=1.0, priority=0, recoil=False, drain=False, heal=False, status='brn',
+                        boosts={'spa': 0}, target='normal', selfdestruct=False, effect_chance=10, pp=24)
+        mon = SpeciesInfo(id='charizard', name='Charizard', types=('Fire', 'Flying'), base_stats={'hp': 78, 'spe': 100},
+                          weight_kg=90.5)
+        dex = ShowdownDex(moves={'flamethrower': move}, species={'charizard': mon},
+                          type_chart={'Fire': {'Water': 1, 'Grass': 2}})
+        frozen = ShowdownDex(   # exactly as compile_encoder freezes it
+            MappingProxyType({k: dc.replace(v, boosts=MappingProxyType(dict(v.boosts))) for k, v in dex.moves.items()}),
+            MappingProxyType({k: dc.replace(v, base_stats=MappingProxyType(dict(v.base_stats)))
+                              for k, v in dex.species.items()}),
+            MappingProxyType({k: MappingProxyType(dict(v)) for k, v in dex.type_chart.items()}))
+        legacy = hashlib.sha256(json.dumps(dc.asdict(dex), sort_keys=True, separators=(',', ':'),
+                                           default=repr).encode()).hexdigest()
+        self.assertEqual(B.dex_sha256(dex), legacy)          # the unfrozen digest is unchanged
+        self.assertEqual(B.dex_sha256(frozen), legacy)       # and the frozen dex has the same one
+        changed = ShowdownDex(frozen.moves, frozen.species,
+                              MappingProxyType({'Fire': MappingProxyType({'Water': 1, 'Grass': 1})}))
+        self.assertNotEqual(B.dex_sha256(changed), legacy)
+
     def test_the_compiled_tree_is_hashed_by_the_declared_node(self):
         # The executable of every compiled-tree hash, as the verifier hands it to subprocess (an assertion witness; the
         # real-subprocess witness is DeclaredNodeTests).

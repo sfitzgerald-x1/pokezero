@@ -511,6 +511,17 @@ class PlanAndRuntimeTests(unittest.TestCase):
             w._prepare_runtime(dict(self.runtime, set_source=dict(name=DEC, root='/unit/december')), {}, expected_pool_sha256='p' * 64)
 
 
+def _frozen_as_compile_encoder_freezes(dex):
+    """``dex`` frozen exactly as v4_encoder.compile_encoder freezes the serving catalog's dex."""
+    from dataclasses import replace
+    from types import MappingProxyType
+    from pokezero.dex import ShowdownDex
+    return ShowdownDex(
+        MappingProxyType({k: replace(v, boosts=MappingProxyType(dict(v.boosts))) for k, v in dex.moves.items()}),
+        MappingProxyType({k: replace(v, base_stats=MappingProxyType(dict(v.base_stats))) for k, v in dex.species.items()}),
+        MappingProxyType({k: MappingProxyType(dict(v)) for k, v in dex.type_chart.items()}))
+
+
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class DeviceRuntimeTests(unittest.TestCase):
     def inputs(self, *, plan_source=DEC, runtime_source=DEC):
@@ -696,9 +707,10 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(take_declaration(set_source.write_declaration({}, DEC), contract=declared, catalog=good),
                          (declared, good))
 
-    def issue(self, contract, **change):
+    def issue(self, contract, *, real_dex=None, **change):
         """compile_declared_catalog with its inputs stubbed to pass (each stub is named for what it stands in for); any
-        keyword in ``change`` replaces one input. Returns the issued catalog."""
+        keyword in ``change`` replaces one input. Returns the issued catalog. ``real_dex``: a real ShowdownDex as the
+        verifier's copy, hashed by the real dex_sha256, and the catalog's dex frozen as compile_encoder freezes it."""
         from gpu_engine import v5_live_protocol as protocol
         record = set_source.LINEAGES[DEC]
         Source = type('Gen3RandbatSource', (), {})
@@ -708,10 +720,14 @@ class ArchiveTests(unittest.TestCase):
         inputs = dict(checkout=NS(revision=contract.showdown_revision, dex='OBJECT_DEX'), source=source,
                       vocabulary=Vocabulary(), checkpoint_sha256='b' * 64)
         inputs.update(change)
-        issued = NS(dex='VERIFIED_DEX', source=NS(source_hash=record.source_hash))
+        verified = 'VERIFIED_DEX' if real_dex is None else real_dex
+        issued = NS(dex=verified if real_dex is None else _frozen_as_compile_encoder_freezes(real_dex),
+                    source=NS(source_hash=record.source_hash))
+        digest = (mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex))
+                  if real_dex is None else contextlib.nullcontext())
         with mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
-                mock.patch('pokezero.declared_binding.checked_dex', return_value='VERIFIED_DEX'), \
-                mock.patch('pokezero.declared_binding.dex_sha256', side_effect=lambda dex: 'h:' + str(dex)), \
+                mock.patch('pokezero.declared_binding.checked_dex', return_value=verified), \
+                digest, \
                 mock.patch('pokezero.randbat.Gen3RandbatSource', Source), \
                 mock.patch('pokezero.category_vocab.CategoryVocabulary', Vocabulary), \
                 mock.patch('pokezero.live_protocol_actor._vocab_sha', return_value=contract.category_vocab_sha256), \
@@ -722,8 +738,34 @@ class ArchiveTests(unittest.TestCase):
                 mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=issued) as compile_encoder:
             catalog = protocol.compile_declared_catalog(contract, **inputs)
         # compiled with the verifier's own copy of the dex (checked_dex), never the checkout object's field
-        self.assertEqual(compile_encoder.call_args.args[1], 'VERIFIED_DEX')
+        self.assertIs(compile_encoder.call_args.args[1], verified)
         return catalog
+
+    def test_a_catalog_whose_dex_compile_encoder_froze_is_served(self):
+        # Through load_factory with the REAL dex digest: the issuer hashed the verifier's unfrozen copy, and the catalog's
+        # dex is frozen (MappingProxyType) by compile_encoder; it is served, and a changed frozen dex is refused.
+        from gpu_engine import v5_live_protocol as protocol
+        from pokezero.dex import ShowdownDex
+        from pokezero.live_protocol_actor import ActorContract
+        contract = ActorContract.for_set_source(DEC)
+        catalog = self.issue(contract, real_dex=ShowdownDex(moves={}, species={},
+                                                             type_chart={'Fire': {'Water': 1, 'Grass': 2}}))
+
+        def load():
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})), \
+                    mock.patch('pokezero.declared_binding.check_checkout', side_effect=lambda c, **_: c), \
+                    mock.patch.object(protocol, 'take_declaration', side_effect=_past('declaration taken')):
+                protocol.load_factory('/unit/a.npz', catalog=catalog, contract=contract, expected_archive_sha256='a' * 64,
+                                      expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                                      expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC)
+        with self.assertRaises(AssertionError) as reached:   # served: it reaches take_declaration
+            load()
+        self.assertIn('declaration taken', str(reached.exception))
+        object.__setattr__(catalog, 'dex', _frozen_as_compile_encoder_freezes(
+            ShowdownDex(moves={}, species={}, type_chart={'Fire': {'Water': 1, 'Grass': 1}})))
+        with self.assertRaises(ValueError) as caught:
+            load()
+        self.assertIn("the declared catalog's dex was changed after it was issued", str(caught.exception))
 
     def test_a_declared_contract_is_served_only_on_a_catalog_the_module_issued_for_it(self):
         from gpu_engine import v5_live_protocol as protocol

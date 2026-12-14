@@ -26,6 +26,7 @@ Undeclared runs never reach this module: their routes keep their original checks
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 import dataclasses
 from dataclasses import dataclass
 import hashlib
@@ -60,8 +61,22 @@ def dex_sha256(dex: Any) -> str:
     from .dex import ShowdownDex
     if type(dex) is not ShowdownDex:
         raise _refuse(f'declared binding: a dex is exactly a ShowdownDex, not {type(dex).__name__}')
-    return hashlib.sha256(json.dumps(dataclasses.asdict(dex), sort_keys=True, separators=(',', ':'),
+    return hashlib.sha256(json.dumps(_canonical(dex), sort_keys=True, separators=(',', ':'),
                                      default=repr).encode()).hexdigest()
+
+
+def _canonical(value: Any) -> Any:
+    """``value`` as plain JSON-able data, read field by field and never copied: a dataclass as the dict of its fields, any
+    Mapping (a serving catalog's frozen ``MappingProxyType`` included) as a dict, a list or tuple as a list. So a dex and
+    the same dex frozen by ``v4_encoder.compile_encoder`` have ONE digest, and it is the digest ``dataclasses.asdict``
+    gave for an unfrozen dex (which cannot copy a mappingproxy)."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {field.name: _canonical(getattr(value, field.name)) for field in dataclasses.fields(value)}
+    if isinstance(value, Mapping):
+        return {key: _canonical(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(item) for item in value]
+    return value
 
 
 @dataclass(frozen=True, eq=False)
