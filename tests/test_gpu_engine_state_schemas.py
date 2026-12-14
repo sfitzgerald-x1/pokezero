@@ -132,6 +132,17 @@ class TableGateSnapshotTests(unittest.TestCase):
         Other = namedtuple('Other', 'hp mist_turns')        # not on the list: hashed even at zero
         self.assertNotEqual(table_gate._digest(Other(old.hp, np.zeros((1, 2), np.int32))), table_gate._digest(old))
 
+    def test_the_fixture_digest_skips_only_all_zero_added_leaves(self):
+        from collections import namedtuple
+        from gpu_engine import table_gate
+        Old = namedtuple('Old', 'hp');New = namedtuple('New', 'hp reflect_turns');Other = namedtuple('Other', 'hp mist_turns')
+        snap = lambda state: table_gate.Snapshot(np.zeros(1, np.int32), np.zeros((1, 2), bool), [state], [Old(np.ones(1, np.int32))])
+        hp = np.array([[3, 4]], np.int32)
+        base = table_gate.snapshot_digest(snap(Old(hp)))
+        self.assertEqual(table_gate.snapshot_digest(snap(New(hp, np.zeros((1, 2), np.int32)))), base)
+        self.assertNotEqual(table_gate.snapshot_digest(snap(New(hp, np.array([[1, 0]], np.int32)))), base)
+        self.assertNotEqual(table_gate.snapshot_digest(snap(Other(hp, np.zeros((1, 2), np.int32)))), base)
+
 
 if __name__ == '__main__':
     unittest.main()

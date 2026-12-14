@@ -650,10 +650,12 @@ def recording_digest(recording):
 def snapshot_digest(snap):
     """A digest of a stored fixture's states (steps, decision masks, engine states and tracker carries), every byte of
     them: these are arrays READ from the fixture file, the same bytes on every machine, not output computed here (the
-    tracker carries hold float beliefs, which _digest would skip)."""
+    tracker carries hold float beliefs, which _digest would skip). As in _digest, a leaf on ADDED_LEAVES is skipped while
+    it is all zero: a fixture recorded before it existed loads it as zeros and digests as it did then."""
     h = hashlib.sha256()
-    for leaf in jax.tree.leaves((snap.steps, snap.requested, snap.states, snap.publics)):
+    for path, leaf in jax.tree_util.tree_flatten_with_path((snap.steps, snap.requested, snap.states, snap.publics))[0]:
         a = np.ascontiguousarray(np.asarray(leaf))
+        if _added_leaf(path) and not a.any():continue
         h.update(str((a.shape, a.dtype.str)).encode())
         h.update(a.tobytes())
     return h.hexdigest()

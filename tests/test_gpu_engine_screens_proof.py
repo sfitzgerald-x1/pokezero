@@ -342,8 +342,17 @@ class ObservationExtensionTests(unittest.TestCase):
     def test_nothing_that_builds_checks_or_trains_on_v5_reads_the_block(self):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
+        import ast
+
+        def imports_block(path):
+            # An import of the module, not a mention (gpu_engine/v6_fact_sources.py names it in its docstring).
+            for node in ast.walk(ast.parse(path.read_text(errors='ignore'))):
+                if isinstance(node, ast.Import) and any(a.name.endswith('observation_ext_screens') for a in node.names):return True
+                if isinstance(node, ast.ImportFrom) and ((node.module or '').endswith('observation_ext_screens')
+                        or any(a.name == 'observation_ext_screens' for a in node.names)):return True
+            return False
         readers = sorted(str(p.relative_to(root)) for d in ('src', 'gpu_engine', 'scripts') for p in (root / d).rglob('*.py')
-                         if p.name != 'observation_ext_screens.py' and 'observation_ext_screens' in p.read_text(errors='ignore'))
+                         if p.name != 'observation_ext_screens.py' and imports_block(p))
         self.assertEqual(readers, ['gpu_engine/screens_proof.py'])
         from pokezero import v5_contract
         from gpu_engine import observation_ext_screens as ext
