@@ -9,7 +9,7 @@ usage: evaluate_a2_subset.py --run DIR [--run DIR ...] --bridge-rows ROWS.jsonl 
 Each --run DIR holds one run of the runner on one tree, with one fault or none:
   run.json        {"schema": RUN_SCHEMA, "name": str, "kind": "clean"|"fault"|"overlay"|"nseat"|"companion",
                    "fault": null|name, "family": null|"pp"|"item"|"sleep"|"seat", "witnesses": [case, ...],
-                   "source_tree": sha}
+                   "source_tree": sha, "prior": "k1"|"literal"}  (literal only on witness-only runs)
   rows.jsonl      pokezero.observation_parity_row.v1, one per (source, case, step, seat)
   pairs.jsonl     pokezero.a2.pair.v1, one per bridge pair in the run
   anchors.jsonl   pokezero.a2.anchor.v1, one per anchored, excluded or classified cell
@@ -72,6 +72,11 @@ ANCHOR_STATUS = ('ok', 'fail', 'excluded') + CLASSIFIED
 # simulator-truth comparison only.
 EXCLUSION_REASONS = {'S-PP': ('copied_slot',), 'S-ITEM': ('undetermined_possession',), 'S-SLEEP': ()}
 SEAT_CASE = 'pin_n28_spikes_ko_suspended_request'
+# Knock Off -> Trick and White Herb + Trick witnesses: possession is never excluded there (marked-but-holding and both
+# transfer directions included); a reader that disagrees with the truth fails.
+ITEM_TRANSFER_PREFIXES = ('pin_n4_knockoff_trick', 'wh_trick', 'trick_knocked', 'a2_item_')
+# The literal prior is accepted on witness-only runs; a run with bridge (slice) rows must use the K1 prior.
+PRIORS = ('k1', 'literal')
 
 ROW_FIELDS = ('schema', 'source', 'case', 'step', 'seat', 'class', 'sim_requested', 'sim_wait', 'sim_force_switch',
               'sim_kind', 'sim_legal', 'dev_row', 'dev_kind', 'dev_legal', 'parity')
@@ -198,13 +203,14 @@ class Run:
     def __init__(self, directory, with_boundaries):
         d = Path(directory);self.dir = d
         self.meta = read_json(d / 'run.json', RUN_SCHEMA)
-        for f in ('name', 'kind', 'fault', 'family', 'witnesses', 'source_tree'):
+        for f in ('name', 'kind', 'fault', 'family', 'witnesses', 'source_tree', 'prior'):
             if f not in self.meta:raise Refuse(f'{d}/run.json: missing {f}')
         if self.meta['kind'] not in KINDS:raise Refuse(f'{d}/run.json: kind {self.meta["kind"]!r}')
         if self.meta['family'] is not None and self.meta['family'] not in FAMILIES:
             raise Refuse(f'{d}/run.json: family {self.meta["family"]!r}')
         if self.meta['kind'] in ('fault', 'overlay', 'nseat') and not self.meta['witnesses']:
             raise Refuse(f'{d}/run.json: a control declares its witnesses')
+        if self.meta['prior'] not in PRIORS:raise Refuse(f'{d}/run.json: prior {self.meta["prior"]!r}')
         self.name = self.meta['name']
         self.rows = read_jsonl(jsonl_path(d, 'rows'), ROW_SCHEMA, ROW_FIELDS)
         self.pairs = read_jsonl(jsonl_path(d, 'pairs'), PAIR_SCHEMA, PAIR_FIELDS)
@@ -212,6 +218,8 @@ class Run:
         self.facts = read_jsonl(jsonl_path(d, 'facts'), FACTS_SCHEMA, ('source', 'case', 'step', 'facts'))
         self.boundaries_path = jsonl_path(d, 'boundaries')
         if with_boundaries and not self.boundaries_path.is_file():raise Refuse(f'missing {self.boundaries_path}')
+        if self.meta['prior'] != 'k1' and any(r['source'] == 'bridge' for r in self.rows):
+            raise Refuse(f'{self.name}: a run with slice or bridge pairs must use the K1 prior, not {self.meta["prior"]!r}')
         for r in self.rows:
             if r['class'] not in CLASSES:raise Refuse(f'{self.name}: unknown class {r["class"]!r}')
             if r['seat'] not in (0, 1) or type(r['step']) is not int or r['step'] < 0:
@@ -323,6 +331,9 @@ def check_anchors(run, v):
     for a in run.anchors:
         where = f'{a["case"]} step {a["step"]} {a["anchor"]} {a["key"]}'
         if a['status'] == 'fail' and clean:v.fail(run.name, 'anchors', where)
+        if (a['status'] == 'excluded' and a['anchor'] == 'S-ITEM.possession'
+                and a['case'].split('/')[0].startswith(ITEM_TRANSFER_PREFIXES)):
+            v.fail(run.name, 'anchors', f'{where}: possession may not be excluded on an item-transfer witness')
         if a['status'] == 'excluded':
             allowed = EXCLUSION_REASONS[a['anchor'].split('.')[0]]
             if a['reason'] not in allowed:v.fail(run.name, 'anchors', f'{where}: exclusion reason {a["reason"]!r}')
@@ -437,16 +448,6 @@ def check_authored(run, expects, collector, capabilities, v):
                 got = collector.get(case, {}).get(str(step), {}).get(str(obs_seat), {}).get(field)
                 if got != fact['value']:v.fail(run.name, 'authored', f'{where}: collector {got!r}, expected {fact["value"]!r}')
             elif field in SIM_FIELD:
-                if field == 'item.possession' and 'possession_public' in fact:
-                    # Simulator truth and the public line order disagree: the anchor cell must be the registered
-                    # undetermined-possession exclusion; the public item facts of the cell are compared as usual.
-                    if fact['possession_public'] != 'undetermined_wire_order' or 'Line order:' not in fact['citation']:
-                        raise Refuse(f'{where}: possession_public needs undetermined_wire_order and the cited line order')
-                    cells = [a for a in run.anchors if a['case'] == case and a['step'] == step and a['side'] == fact['side']
-                             and a['physical'] == fact['physical'] and a['anchor'] == 'S-ITEM.possession']
-                    if not cells or any(a['status'] != 'excluded' or a['reason'] != 'undetermined_possession' for a in cells):
-                        v.fail(run.name, 'authored', f'{where}: wire-order possession is not the registered exclusion')
-                    v.count('authored.facts');continue
                 hits = [a for a in run.anchors if a['case'] == case and a['step'] == step and a['side'] == fact['side']
                         and a['physical'] == fact['physical'] and a['anchor'] == SIM_FIELD[field]
                         and isinstance(a['expected'], dict) and field in a['expected']]
@@ -567,6 +568,8 @@ def evaluate(args):
                 for k in ('step', 'seat_observer', 'side', 'physical', 'family', 'field', 'value', 'citation'):
                     if k not in fact:raise Refuse(f'{f}: a fact lacks {k}')
                 if not fact['citation']:raise Refuse(f'{f}: a fact has no citation')
+                if 'possession_public' in fact:
+                    raise Refuse(f'{f}: possession_public is withdrawn; possession is compared against the truth')
             expects.append(e)
     if not expects:raise Refuse('no expect files')
     collector = read_json(args.collector) if args.collector else None

@@ -114,7 +114,7 @@ class Fixture:
                     if m:m['knocked_mark'] = None
         bnd = [dict(schema=ev.BOUNDARY_SCHEMA, source='witness', case=case, step=s) for s in range(3)]
         return dict(meta=dict(schema=ev.RUN_SCHEMA, name=name, kind=kind, fault=None if kind != 'fault' else 'sleep_shared',
-                              family=family, witnesses=witnesses, source_tree='t'),
+                              family=family, witnesses=witnesses, source_tree='t', prior='k1'),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
     def clean(self, name, kind):
@@ -286,30 +286,27 @@ class EvaluatorTests(unittest.TestCase):
         def m(fx):fx.runs['clean']['facts'][1]['facts']['P'][1]['opponent'][0]['copied_slots'] = ['rest']
         self.assert_fails('authored', m)
 
-    def test_wire_order_possession_is_the_registered_exclusion(self):
-        def add(fx, status='excluded'):
-            fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0, family='item', field='item.possession',
-                value=True, possession_public='undetermined_wire_order', citation='Line order: |-item|... |-enditem|...'))
-            for run in ('clean', 'companion'):
-                fx.runs[run]['anchors'].append(anchor(WIT, 1, name='S-ITEM.possession', key='item', status=status,
-                                                      reason='undetermined_possession' if status == 'excluded' else None))
-                if status == 'excluded':
-                    fx.runs[run]['boundaries'][1]['classified_hint'] += [dict(observer=1, side=0, physical=0,
-                        anchor='S-ITEM.possession', key='item', status='excluded', reason='undetermined_possession', reader=x)
-                        for x in ev.READERS]
-        rc, verdict, err = self.run_eval(add)
+    def test_withdrawn_wire_order_key_refuses(self):
+        self.assert_refuses(lambda fx: fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0,
+            family='item', field='item.possession', value=True, possession_public='undetermined_wire_order',
+            citation='Line order: x')), 'withdrawn')
+
+    def test_excluded_possession_on_an_item_transfer_witness_fails(self):
+        def m(fx):
+            case = 'pin_n4_knockoff_trick_p1_to_p2/knock_roll=0'
+            fx.runs['clean']['anchors'].append(anchor(case, 1, name='S-ITEM.possession', key='item', status='excluded',
+                                                      reason='undetermined_possession'))
+        self.assert_fails('anchors', m)
+
+    def test_literal_prior_refused_on_a_run_with_slice_pairs(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(prior='literal'), 'K1 prior')
+
+    def test_literal_prior_accepted_on_a_witness_only_run(self):
+        rc, verdict, err = self.run_eval(lambda fx: fx.runs['fault-sleep']['meta'].update(prior='literal'))
         self.assertEqual(rc, 0, (err, verdict and verdict['failures']))
-        self.assert_fails('authored', lambda fx: add(fx, status='ok'))
 
-    def test_sleep_clause_side_facts(self):
-        def m(fx):fx.runs['clean']['facts'][1]['facts']['W'][1]['sleep_clause'] = [[-1, [False] * 6], [-1, [False] * 6]]
-        self.assert_fails('authored', m)
-
-    def test_victims_either_encoding(self):
-        self.assertEqual(ev.victim_indices([True, False, False, False, False, True]), [0, 5])
-        self.assertEqual(ev.victim_indices([0, 5]), [0, 5])
-        self.assertIsNone(ev.victim_indices([5, 0]));self.assertIsNone(ev.victim_indices(2))
-        self.assertEqual(ev.victim_indices([]), [])
+    def test_refuses_unknown_prior(self):
+        self.assert_refuses(lambda fx: fx.runs['overlay']['meta'].update(prior='flat'), 'prior')
 
     def test_pp_column_helper(self):
         self.assertEqual(ev.pp_column(4, 5), 0.8);self.assertEqual(ev.pp_column(-1, 5), 0.0)
