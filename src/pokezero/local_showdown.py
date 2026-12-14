@@ -681,13 +681,6 @@ def _owned_vocabulary(vocabulary: Any):
     return CategoryVocabulary(tuple(vocabulary.tokens), vocabulary.oov_buckets, dict(vocabulary.aliases))
 
 
-def _always_pressure_species(source: Any) -> frozenset:
-    """The species whose every set in ``source`` has Pressure (the rule of the engine stack's
-    ``own_moves.pressure_species``, which replaces own_moves' module constant)."""
-    return frozenset(normalize_id(key) for key, universe in source.universes.items()
-                     if universe.variants and all(normalize_id(v.ability or '') == 'pressure' for v in universe.variants))
-
-
 def _belief_source_of(config: Any):
     """The belief set source an env of ``config`` reads, or None when the config disables it. For a DeclaredSourceConfig,
     an owned copy of its carried source, rebuilt from the checked content (a derived class is refused, never read as
@@ -930,10 +923,9 @@ class LocalShowdownEnv:
         its own category vocabulary's three identities and live lookup), the source this env reads (its owned copy, still
         bound to the belief engine, its content re-checked against the lineage by exact types, hash and recomputed
         payload digest), its mechanics (the very verified checkout it was built with, its own copy of that checkout's dex
-        against the verifier's digest, and the engine stack's simulator revision where it is set), and own_moves'
-        always-Pressure species against that source. Refuses by name (``set_source.SetSourceError``). Only declared envs
-        call this."""
-        from . import own_moves
+        against the verifier's digest, and the engine stack's simulator revision where it is set). The own-move reader takes
+        its Pressure species from this source itself (own_moves.pressure_species). Refuses by name
+        (``set_source.SetSourceError``). Only declared envs call this."""
         from .set_source import SetSourceError
         record = _check_declared_carrier(self.config)
         refusal = f"declared set source '{record.pin}'"
@@ -949,10 +941,6 @@ class LocalShowdownEnv:
         if '_simulator_revision' in vars(self) and vars(self)['_simulator_revision'] != revision:
             raise SetSourceError(f"{refusal}: the env replays simulator revision {vars(self)['_simulator_revision']!r}, "
                                  f"not its verified mechanics checkout's {revision}")
-        expected, used = _always_pressure_species(source), own_moves.PRESSURE_SPECIES
-        if type(used) is not frozenset or used != expected:
-            raise SetSourceError(f"{refusal}: own_moves' always-Pressure species {sorted(used)} are not the declared "
-                                 f"source's {sorted(expected)}")
 
     def _checked_declared_dex(self):
         """A declared env's mechanics dex at its use: the config still carries the very verified checkout this env was

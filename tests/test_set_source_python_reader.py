@@ -638,17 +638,17 @@ class DeclaredSourceReaderTests(unittest.TestCase):
         self.assertEqual(public, _always_pressure(december))
         self.assertEqual(own_moves.switch_in_ability('Aerodactyl, L80'), '')
 
-    def test_own_moves_always_pressure_species_must_be_the_declared_sources(self):
+    def test_own_moves_always_pressure_species_are_the_declared_sources(self):
+        # own_moves keeps no Pressure constant: the declared reader's own-move history takes the always-Pressure species
+        # from the declared source it reads (own_moves.pressure_species), so there is no constant left to compare.
         from pokezero import own_moves
-        held = own_moves.PRESSURE_SPECIES
+        self.assertFalse(hasattr(own_moves, 'PRESSURE_SPECIES'))
         backend = _backend(self.contract, self.config())
-        for label, changed in (('one species short', held - {'absol'}), ('Aerodactyl added', held | {'aerodactyl'})):
-            with self.subTest(constant=label), mock.patch.object(own_moves, 'PRESSURE_SPECIES', changed):
-                with self.assertRaisesRegex(SetSourceError, "own_moves' always-Pressure species .* are not the declared "
-                                            "source's"):
-                    _backend(self.contract, self.config())
-                with self.assertRaisesRegex(SetSourceError, "own_moves' always-Pressure species"):
-                    backend.ingest(_lines())
+        species = own_moves.pressure_species(backend.env._belief_set_source)
+        self.assertIs(type(species), frozenset)
+        self.assertIn('absol', species)
+        self.assertNotIn('aerodactyl', species)
+        backend.ingest(_lines())
 
     # (d) ------------------------------------------------------------------------------------------------------------
     def test_an_undeclared_env_still_refuses_a_december_contract(self):
