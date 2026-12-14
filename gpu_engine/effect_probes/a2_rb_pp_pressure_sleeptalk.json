@@ -381,5 +381,16 @@
   "item_knocked",
   "destiny_bond",
   "effect"
- ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "CALLER_SLEEPTALK_FOE_CALL",
+   "context": "pressure"
+  }
+ ],
+ "a2_semantic_keys": [],
+ "a2_status": {
+  "legality": "pending",
+  "simulator_exact": "pending"
+ }
 }
