@@ -774,12 +774,17 @@ class WiringTests(unittest.TestCase):
     def test_the_live_executor_is_the_live_servers(self):
         """constructor_worlds.live_executor: device_public_teacher.make_executor on the given (or compiled) tables with the device teacher and
         batched joint steps, as scripts/depthn_live_server.build has always built it."""
-        from gpu_engine import constructor_worlds as cw, device_public_teacher as teacher
-        made = []
-        with patch.object(teacher, 'make_executor', lambda *a, **k: made.append((a, k)) or 'executor'), patch.object(cw, 'engine_tables', lambda m, c: (('E', m), ('O', c))):
-            self.assertEqual((cw.live_executor('meta', 'cat', tables=('e', 'o')), cw.live_executor('meta', 'cat')), ('executor', 'executor'))
+        from gpu_engine import constructor_worlds as cw, device_public_teacher as teacher, mechanics_guard as guard
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        meta = dict(source_commit_label=ENGINE_MECHANICS_REVISION)
+        made, admitted = [], []
+        with patch.object(teacher, 'make_executor', lambda *a, **k: made.append((a, k)) or 'executor'), \
+                patch.object(cw, 'engine_tables', lambda m, c: (('E', m), ('O', c))), \
+                patch.object(guard, 'require_admitted_tables', lambda e, o, **k: admitted.append((e, o))):
+            self.assertEqual((cw.live_executor(meta, 'cat', tables=('e', 'o')), cw.live_executor(meta, 'cat')), ('executor', 'executor'))
         flags = dict(enable_device_teacher=True, batch_joint=True)
-        self.assertEqual(made, [(('e', 'o'), flags), ((('E', 'meta'), ('O', 'cat')), flags)])
+        self.assertEqual(admitted, [('e', 'o')])
+        self.assertEqual(made, [(('e', 'o'), flags), ((('E', meta), ('O', 'cat')), flags)])
 
     def test_fail_closed(self):
         with self.assertRaisesRegex(SystemExit, 'build refused selected roots'):self.run_roots(refuse_build=True)
