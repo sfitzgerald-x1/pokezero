@@ -73,7 +73,7 @@ class Fixture:
         o['anchors'] = [anchor(PPW, 1, name='S-PP.effective', status='fail', d=9, w=9, p=9, expected=8)]
         self.runs['overlay'] = o
         s = self.witness_run('nseat', 'nseat', 'seat', [SEAT], case=SEAT)
-        s['rows'][2] = row('witness', SEAT, 1, 0, cls='OWNERSHIP_DIFF', diffs=['dev_row'])
+        s['rows'][2] = row('witness', SEAT, 1, 0, cls='OWNERSHIP_DIFF', diffs=['dev_row', 'dev_kind'])
         self.runs['nseat'] = s
         self.expect = dict(schema=ev.EXPECT_SCHEMA, scenario='a2_slp_x', case_id='base', simulator='24c80eef',
                            authored_by='hand-authored from simulator source',
@@ -97,6 +97,7 @@ class Fixture:
                                        field='sleep_clause_victims', value=[False] * 6, citation='data/rulesets.ts')])
         # P keeps no knocked-off mark: its item.knocked cell is NOT_REPRESENTED.
         self.universe = None
+        self.nseat_rows = [dict(step=1, seat=0, diffs=['dev_kind', 'dev_row'])]
         self.plan_sections = ev.REQUIRED_PLAN_SECTIONS
         self.capabilities = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': True},
                                          'P': {'knocked_mark': False}}}
@@ -160,10 +161,13 @@ class Fixture:
         (e / 'a2_witnesses' / 'a2_slp_x.a2_expect.json').write_text(json.dumps(self.expect))
         (self.root / 'app.py').write_text(APPLICABILITY)
         (self.root / 'caps.json').write_text(json.dumps(self.capabilities))
+        (self.root / 'nseat.json').write_text(json.dumps({'schema': 'pokezero.a2.nseat_expected.v1',
+                                                          'rows': self.nseat_rows}))
         (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
         return ['--bridge-rows', str(self.root / 'bridge.jsonl'), '--slice-pairs', ','.join(map(str, SLICE)),
                 '--expect-dir', str(e), '--applicability', str(self.root / 'app.py'),
-                '--capabilities', str(self.root / 'caps.json'), '--plan', str(self.root / 'plan.md')] + [x for d in dirs for x in ('--run', d)]
+                '--capabilities', str(self.root / 'caps.json'), '--plan', str(self.root / 'plan.md'),
+                '--nseat-expected', str(self.root / 'nseat.json')] + [x for d in dirs for x in ('--run', d)]
 
 
 class EvaluatorTests(unittest.TestCase):
@@ -527,6 +531,10 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_overlay_without_companion_fails(self):
         self.assert_fails('controls', lambda fx: fx.runs.pop('companion'))
+
+    def test_seat_control_must_match_the_frozen_differences_exactly(self):
+        self.assert_fails('controls', lambda fx: setattr(fx, 'nseat_rows', [dict(step=1, seat=0, diffs=['dev_row'])]))
+        self.assert_fails('controls', lambda fx: fx.nseat_rows.append(dict(step=1, seat=1, diffs=['opponent_mask'])))
 
     def test_seat_control_without_diff_fails(self):
         self.assert_fails('controls', lambda fx: fx.runs['nseat']['rows'][2].update({'class': 'COMPARED'}))

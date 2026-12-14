@@ -755,7 +755,7 @@ def _family_values(run, family):
     return agree, disagree
 
 
-def check_controls(runs, v):
+def check_controls(runs, v, nseat=None):
     by_kind = {}
     for r in runs:by_kind.setdefault(r.meta['kind'], []).append(r)
     for run in by_kind.get('fault', []):
@@ -775,8 +775,13 @@ def check_controls(runs, v):
             v.count(f'control.{run.name}.{reader}', len(fails))
         if not by_kind.get('companion'):v.fail(run.name, 'controls', 'the overlay has no clean companion run')
     for run in by_kind.get('nseat', []):
-        diffs = [k for k, r in run.by_key.items() if k[0] == 'witness' and scenario_of(k[1]) == SEAT_CASE and r['class'] == 'OWNERSHIP_DIFF']
-        if not diffs:v.fail(run.name, 'controls', 'no ownership diff on the suspended-seat case')
+        # The historical negative (the pre-fix tree): DETECTED means exactly the frozen differing Stage 1 fields.
+        if nseat is None:raise Refuse(f'{run.name}: the seat control needs --nseat-expected')
+        got = sorted([k[2], k[3], sorted(r.get('diffs') or [])] for k, r in run.by_key.items()
+                     if k[0] == 'witness' and scenario_of(k[1]) == SEAT_CASE and r['class'] == 'OWNERSHIP_DIFF')
+        want = sorted([e['step'], e['seat'], sorted(e['diffs'])] for e in nseat['rows'])
+        if got != want:v.fail(run.name, 'controls', f'seat control: ownership diffs {got}, expected exactly {want}')
+        else:v.counts['control.nseat'] = 'DETECTED'
     if not by_kind.get('clean'):raise Refuse('no clean run')
 
 
@@ -837,6 +842,13 @@ def evaluate(args):
         recomputed = mod.p_setsource_cells(read_json(args.manifest))
         if set(recomputed) != frozen_cells:
             raise Refuse('the frozen p_setsource_cells differs from a2_manifest.p_setsource_cells(manifest)')
+    nseat = None
+    if args.nseat_expected:
+        nseat = read_json(args.nseat_expected, 'pokezero.a2.nseat_expected.v1')
+        rows = nseat.get('rows')
+        if (not isinstance(rows, list) or not rows or not all(isinstance(e, dict) and type(e.get('step')) is int
+                and e.get('seat') in (0, 1) and isinstance(e.get('diffs'), list) and e['diffs'] for e in rows)):
+            raise Refuse('--nseat-expected: rows of {step, seat, diffs} required')
     plan = Path(args.plan)
     if not plan.is_file():raise Refuse(f'missing {plan}')
     headers = [line.lstrip('#').strip() for line in plan.read_text().splitlines() if line.startswith('#')]
@@ -872,7 +884,7 @@ def evaluate(args):
             if not any(f['check'] == 'authored' for f in probe.failures):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
         if module is not None:check_unanchored(run, module, capabilities, v)
-    check_controls(runs, v)
+    check_controls(runs, v, nseat)
     if expected_w is not None:check_admitted_positives(runs, expected_w, v)
     if module is None:v.fail('-', 'classified', 'the classified-cell enumeration was not run (--applicability)')
     digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -897,6 +909,7 @@ def main(argv=None):
     ap.add_argument('--p-setsource-cells', help='a2_p_setsource_cells.json, the frozen P/W skipped cells')
     ap.add_argument('--manifest-module', help='gpu_engine/a2_manifest.py, loaded by path')
     ap.add_argument('--manifest', help='a2_manifest.json')
+    ap.add_argument('--nseat-expected', help='the seat control\'s frozen expected ownership differences on the pre-fix tree')
     ap.add_argument('--plan', required=True, help='an archived frozen copy of the acceptance plan (registration/); it must hold '
                     'every section the evaluator relies on, and its sha256 gates the authored law_posterior tolerance')
     ap.add_argument('--belief-universe', help='a2_belief_universe.json: the exact witness universe of the belief facts')
