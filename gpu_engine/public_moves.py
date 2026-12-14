@@ -267,7 +267,7 @@ def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: publ
                 transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True) -> MoveUpdate:
     """Apply source reveal/charge rules with public context supplied by its consumers.
 
-    The ledger follows the replay rules bound in tables.rules (compile_moves' simulator_revision): the registry's
+    The ledger follows the replay rules bound in tables.rules (compile_moves' revision argument): the registry's
     pressure_extra_pp, read here at trace time; anything but a registry compiled record refuses. Each value traces
     exactly its own body below, so the compiled program for one revision never carries the other's charge.
     """

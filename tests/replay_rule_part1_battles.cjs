@@ -21,7 +21,7 @@ const SCENARIOS = {
       mon('Blissey', 'Natural Cure', ['Splash']), mon('Wobbuffet', 'Shadow Tag', ['Splash']),
       mon('Lapras', 'Water Absorb', ['Splash']), mon('Lanturn', 'Volt Absorb', ['Splash'])],
     p2: [mon('Dusclops', 'Pressure', ['Spore', 'Roar', 'Splash'])],
-    turns: [['move 2', 'move 1'], ['move 1', 'move 2'], ['switch 2', 'move 3']],
+    turns: [['move 2', 'move 1'], ['move 1', 'move 2'], ['switch Snorlax', 'move 3']],
   },
   // The target (p2 Jolteon) moves first, then p1 Clefable's Encore starts: the target had already acted.
   encore_target_acted: {

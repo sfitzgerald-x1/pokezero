@@ -144,7 +144,9 @@ class UnprotectedOverwriteMutant(unittest.TestCase):
             suite.addTest(case)
         result = unittest.TestResult()
         suite.run(result)
-        self.assertEqual(len(result.failures) + len(result.errors), 2, 'the mutant passed a recorded check')
+        failed = {getattr(test, 'test_case', test)._testMethodName for test, _ in result.failures + result.errors}
+        self.assertEqual(failed, {'test_the_real_transform_pp_while_transformed_again_and_after_the_switch',
+                                  'test_the_real_transform_pp_restored_at_the_faint'}, 'the mutant passed a recorded check')
 
 
 if __name__ == '__main__':
