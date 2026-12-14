@@ -378,6 +378,15 @@
  ],
  "a2_guard_keys": [],
  "a2_semantic_keys": [
-  "BELIEF_MASKS_PINS_TAIL_CONFLICTS"
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "law-3 tail: three fitting lanes weighted by unequal K1 priors (support, weights, prior lanes, lane placement); disjoint-pin and dropped-prior controls at this boundary",
+   "firing_step": 1
+  },
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "H5 narrows the hard mask to one lane while the pin stays [2, 3, 4]",
+   "firing_step": 2
+  }
  ]
 }

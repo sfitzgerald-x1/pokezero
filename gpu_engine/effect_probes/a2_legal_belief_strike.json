@@ -378,6 +378,15 @@
  ],
  "a2_guard_keys": [],
  "a2_semantic_keys": [
-  "BELIEF_MASKS_PINS_TAIL_CONFLICTS"
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "hard mask and visible copy keep all lanes on a shared reveal; active multi-variant pin [1, 2] from one strike",
+   "firing_step": 1
+  },
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "H5: a second freely selected move drops the Choice Band lane from the hard mask",
+   "firing_step": 2
+  }
  ]
 }

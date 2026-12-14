@@ -382,6 +382,15 @@
  ],
  "a2_guard_keys": [],
  "a2_semantic_keys": [
-  "BELIEF_MASKS_PINS_TAIL_CONFLICTS"
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "active singleton pin from a Choice Band strike",
+   "firing_step": 1
+  },
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "item non-proc: no Salac activation at the pinch excludes the Salac lane",
+   "firing_step": 3
+  }
  ]
 }

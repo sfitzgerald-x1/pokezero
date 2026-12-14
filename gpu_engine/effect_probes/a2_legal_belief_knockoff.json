@@ -374,6 +374,10 @@
  ],
  "a2_guard_keys": [],
  "a2_semantic_keys": [
-  "BELIEF_MASKS_PINS_TAIL_CONFLICTS"
+  {
+   "id": "BELIEF_MASKS_PINS_TAIL_CONFLICTS",
+   "obligation": "H3b: Knock Off names the original item; singleton hard mask with the pin inactive (inactive singleton-hard control)",
+   "firing_step": 1
+  }
  ]
 }
