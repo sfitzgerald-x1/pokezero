@@ -1,6 +1,7 @@
 """The in-engine evaluator's declared path (gpu_engine.v2_engine_eval_runner, evaluate_declared): routing in both
-directions, expectations compared binding by binding, table reuse only on every binding plus the encoder masks (T1),
-no batch across two worlds (T2), and immutable numbered match attempts.
+directions, expectations compared binding by binding, table reuse only on every binding plus the encoder masks, no
+batch across two worlds, the registered bank and its panel slice, plan admission of one roster match, terminal
+evidence checked against the schedule, and immutable numbered match attempts.
 
 No real archive, checkpoint or device run is used. The world is the registered December rule set (pokezero.rulesets)
 and its set-source lineage. Its mechanics revision is not declarable on this tree yet, so tests register it, and a
@@ -8,6 +9,7 @@ stand-in revision with no rule set, by patching ``mechanics_revision.DECLARABLE`
 and rule-set tests do; the checkout's git state is stubbed at that revision."""
 
 import ast
+import hashlib
 from dataclasses import replace
 import inspect
 import json
@@ -36,6 +38,24 @@ CALC = 'e' * 64
 BLOCK = dict(bootstrap_draws=200, bootstrap_generator='python_random.Random', bootstrap_seed=7, cap=0.0,
              cluster_score='mean_of_two_seats', interval='percentile_bootstrap_whole_cluster', interval_level=.9,
              interval_order_indices=[10, 189], loss=0.0, natural_draw=.5, win=1.0)
+
+
+CAP = 250
+
+
+def _plan(**engine_overrides):
+    """A plan document with one max-damage panel and one earlier-milestone panel (synthetic values)."""
+    panels = [dict(id='P-MAX', opponent_kind='max_damage', opponent_declared_games=None, first_declared_games=1000,
+                   last_declared_games=10000, step=1000, cluster_start=100, cluster_stop=102),
+              dict(id='P-ANCHOR', opponent_kind='run_milestone', opponent_declared_games=5000,
+                   first_declared_games=6000, last_declared_games=10000, step=1000, cluster_start=100,
+                   cluster_stop=104)]
+    engine = dict(panels=panels, max_requests=CAP, scorer=BLOCK)
+    engine.update(engine_overrides)
+    return dict(in_engine=engine, bank_e=dict(bank_sha256='b' * 64))
+
+
+PLAN_ARGS = dict(plan_document=_plan(), panel_id='P-MAX', bank_sha256='b' * 64)
 
 
 def _registered(*revisions):
@@ -303,7 +323,7 @@ class RoutingTests(unittest.TestCase):
         with mock.patch.object(deferred, 'read_owned_milestone', return_value=request), \
                 mock.patch.object(deferred, 'read_evaluation_declaration', return_value={'model': {}}):
             with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'evaluated by the original panels'):
-                runner.evaluate_declared(ref, ref, self.dir / 'match', expectations=_expectations(),
+                runner.evaluate_declared(ref, ref, self.dir / 'match', expectations=_expectations(), **PLAN_ARGS,
                                          source_sha='c' * 40, batch_size=1, owner='unit')
 
     def test_a_declared_run_or_archive_is_refused_by_the_original_panels(self):
@@ -336,7 +356,7 @@ class RoutingTests(unittest.TestCase):
         ref = NS(sha256='a' * 64)
         with mock.patch.object(deferred, 'read_owned_milestone', return_value=NS(run_directory=run)):
             with self.assertRaisesRegex(ValueError, 'outside the immutable training root'):
-                runner.evaluate_declared(ref, ref, run / 'evaluation', expectations=_expectations(),
+                runner.evaluate_declared(ref, ref, run / 'evaluation', expectations=_expectations(), **PLAN_ARGS,
                                          source_sha='c' * 40, batch_size=1, owner='unit')
         self.assertEqual(list(run.iterdir()), [])
 
@@ -351,7 +371,7 @@ class RoutingTests(unittest.TestCase):
                     mock.patch.object(deferred, 'read_owned_milestone', side_effect=[candidate, anchor]):
                 with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'earlier milestone of the same run'):
                     runner.evaluate_declared(NS(sha256='a' * 64), NS(sha256='a' * 64), self.dir / 'match',
-                                             expectations=_expectations(), source_sha='c' * 40, batch_size=1,
+                                             expectations=_expectations(), **PLAN_ARGS, source_sha='c' * 40, batch_size=1,
                                              owner='unit', opponent=NS(sha256='d' * 64))
 
     def test_the_declared_path_reads_no_champion(self):
@@ -375,33 +395,127 @@ class RoutingTests(unittest.TestCase):
                 self.assertFalse({'_prepare', '_candidate', 'PANEL_PAIRS'} & names)
 
 
-class BankTests(unittest.TestCase):
-    """A declared match's bank is bound to its build: its header names the declared set source's own generator."""
+def _bank(clusters=4, cluster_start=100, address_start=5000, seed_base=900, **header):
+    """A synthetic registered bank (bytes) and the plan block registering it, built for the December set source."""
+    generator = set_source.set_generator(DEC)
+    starts = [dict(offset=k, seed=seed_base + cluster_start + k, teams=dict(p1=f'team-{2 * k}', p2=f'team-{2 * k + 1}'))
+              for k in range(clusters)]
+    document = dict(builder=dict(path='tools/unit-builder', sha256='c' * 64),
+                    root_identity=dict(executed_sha256=generator['executed_sha256'],
+                                       source_hash=set_source.lineage(DEC).source_hash, dist_tree=TREE),
+                    seed_domain=generator['seed_domain'], cluster_start=cluster_start,
+                    cluster_stop=cluster_start + clusters, address_start=address_start,
+                    address_stop=address_start + 2 * clusters, battle_seed_base=seed_base, starts=starts)
+    document.update(header)
+    blob = json.dumps(document).encode()
+    plan = dict(bank_sha256=hashlib.sha256(blob).hexdigest(), battle_seed_base=seed_base, builder='tools/unit-builder',
+                builder_sha256='c' * 64, cluster_start=cluster_start, cluster_stop=cluster_start + clusters,
+                constructor_address_start=address_start, constructor_address_stop=address_start + 2 * clusters,
+                generator_executed_sha256=generator['executed_sha256'], seat_rule=runner.SEAT_RULE,
+                seed_domain=generator['seed_domain'], teams_per_cluster=2)
+    return blob, plan, document
 
-    def test_only_a_bank_drawn_by_the_declared_generator_is_played(self):
-        starts = [dict(offset=0, seed=7, teams={'p1': 'a', 'p2': 'b'})]
+
+class BankTests(unittest.TestCase):
+    """The registered bank: its original bytes, its existing header checked against independent values, and the
+    panel's own slice of it."""
+
+    def setUp(self):
+        registered = _registered(REV)
+        registered.start()
+        self.addCleanup(registered.stop)
+
+    def slice(self, blob, plan, *, sha=None, start=100, stop=104, tree=TREE):
+        return runner._bank_slice(blob, bank_sha256=plan['bank_sha256'] if sha is None else sha, plan_bank=plan,
+                                  set_source=DEC, ruleset_tree=tree, panel_start=start, panel_stop=stop)
+
+    def test_the_panel_slice_is_the_plan_cluster_range(self):
+        blob, plan, document = _bank()
+        rows, first, addresses = self.slice(blob, plan)
+        self.assertEqual((len(rows), first, addresses), (4, 100, (5000, 5007)))
+        rows, first, addresses = self.slice(blob, plan, start=101, stop=103)
+        self.assertEqual((len(rows), first, addresses), (2, 101, (5002, 5005)))
+        self.assertEqual([r['offset'] for r in rows], [0, 1])   # local rows, global first cluster
+        self.assertEqual([r['seed'] for r in rows], [1001, 1002])
+        self.assertEqual(rows[0]['teams'], document['starts'][1]['teams'])
+        cells = runner.schedule(rows)
+        self.assertEqual(len(cells), 4)   # two games per cluster
+
+    def test_a_bank_that_is_not_the_registered_bytes_is_refused(self):
+        blob, plan, _ = _bank()
+        for label, data, sha in (('other bytes', blob + b' ', None), ('another registered digest', blob, 'f' * 64),
+                                 ('a decoded document', json.loads(blob), None), ('no digest', blob, 'x')):
+            with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError,
+                                                                   'not the registered bank'):
+                self.slice(data, plan, sha=sha)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'does not register this bank'):
+            self.slice(blob, dict(plan, bank_sha256='f' * 64), sha=plan['bank_sha256'])
+
+    def test_each_header_value_is_checked_against_an_independent_value(self):
         generator = set_source.set_generator(DEC)
-        good = dict(set_generator=generator, set_generator_sha256=set_source.set_generator_sha256(generator),
-                    starts=starts)
-        with _registered(REV):
-            expected = runner._expected(_expectations())
-            self.assertIs(runner._declared_bank(good, expected), starts)
-            other = dict(generator, executed_sha256='0' * 64)
-            refused = {
-                'a bare list of starts': starts,
-                'no generator header': dict(starts=starts),
-                'another generator': dict(good, set_generator=other,
-                                          set_generator_sha256=set_source.set_generator_sha256(other)),
-                'a digest that is not its object\'s': dict(good, set_generator_sha256='0' * 64),
-                'no starts list': {k: v for k, v in good.items() if k != 'starts'},
-            }
-            for label, document in refused.items():
-                with self.subTest(label=label), self.assertRaises(ValueError):
-                    runner._declared_bank(document, expected)
+        for label, header in {
+                'another builder': dict(builder=dict(path='tools/other', sha256='c' * 64)),
+                'another builder digest': dict(builder=dict(path='tools/unit-builder', sha256='d' * 64)),
+                'another generator': dict(root_identity=dict(executed_sha256='0' * 64, dist_tree=TREE,
+                                                             source_hash=set_source.lineage(DEC).source_hash)),
+                'another source': dict(root_identity=dict(executed_sha256=generator['executed_sha256'],
+                                                          source_hash='0' * 64, dist_tree=TREE)),
+                'another tree': dict(root_identity=dict(executed_sha256=generator['executed_sha256'],
+                                                        source_hash=set_source.lineage(DEC).source_hash,
+                                                        dist_tree='0' * 64)),
+                'another seed domain': dict(seed_domain='other-domain'),
+                'another address range': dict(address_start=5002),
+                'another seed base': dict(battle_seed_base=901),
+                'no root identity': dict(root_identity=None),
+        }.items():
+            blob, plan, _ = _bank(**header)
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                self.slice(blob, plan)
+        blob, plan, _ = _bank()
+        with self.assertRaises(runner.DeclaredEvaluationError):   # the plan's own generator must be the pin's
+            self.slice(blob, dict(plan, generator_executed_sha256='0' * 64))
+        with self.assertRaises(runner.DeclaredEvaluationError):   # the header's tree must be the rule set's
+            self.slice(blob, plan, tree='0' * 64)
+
+    def test_every_start_is_the_registered_start_of_its_cluster(self):
+        _, _, document = _bank()
+        for label, change in {'a skipped offset': lambda s: s[2].update(offset=3),
+                              'a seed off the base': lambda s: s[1].update(seed=s[1]['seed'] + 1),
+                              'a bool seed': lambda s: s[0].update(seed=True),
+                              'a missing seat': lambda s: s[0]['teams'].pop('p2'),
+                              'an empty team': lambda s: s[0]['teams'].update(p1=''),
+                              'an extra field': lambda s: s[0].update(note=1),
+                              'a missing start': lambda s: s.pop()}.items():
+            starts = json.loads(json.dumps(document['starts']))
+            change(starts)
+            blob, plan, _ = _bank(starts=starts)
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                self.slice(blob, plan)
+
+    def test_the_plan_block_and_panel_range_are_exact(self):
+        blob, plan, _ = _bank()
+        for label, changed in {'a bool cluster start': dict(plan, cluster_start=True),
+                               'three teams per cluster': dict(plan, teams_per_cluster=3),
+                               'another seat rule': dict(plan, seat_rule='other'),
+                               'a short address range': dict(plan, constructor_address_stop=5007),
+                               'a missing key': {k: v for k, v in plan.items() if k != 'seed_domain'}}.items():
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                self.slice(blob, changed)
+        for start, stop in ((99, 102), (100, 105), (102, 102), (True, 102)):
+            with self.subTest(range=(start, stop)), self.assertRaisesRegex(runner.DeclaredEvaluationError,
+                                                                           'not inside the bank'):
+                self.slice(blob, plan, start=start, stop=stop)
+
+    def test_a_repeated_member_or_non_finite_number_is_refused(self):
+        blob, plan, _ = _bank()
+        for label, data in (('a repeated member', blob[:-1] + b', "seed_domain": "x"}'),
+                            ('a non-finite number', blob[:-1] + b', "extra": NaN}')):
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                self.slice(data, dict(plan, bank_sha256=hashlib.sha256(data).hexdigest()))
 
 
 class TableReuseTests(_Checkouts):
-    """T1: tables compiled in one world are never reused in another, even with equal encoder masks."""
+    """Tables compiled in one world are never reused in another, even with equal encoder masks."""
 
     def test_mask_equal_world_different_tables_are_compiled_fresh(self):
         world_a, world_b = self.world('a'), self.world('b')
@@ -452,7 +566,7 @@ class TableReuseTests(_Checkouts):
 
 
 class MixedPairTests(_Checkouts):
-    """T2: make_batch runs only once both sides are verified to carry the match's world."""
+    """make_batch runs only once both sides are verified to carry the match's world."""
 
     def sides(self, world_label, contract_label=None):
         world = self.world(world_label)
@@ -500,32 +614,130 @@ class MixedPairTests(_Checkouts):
         self.assertEqual((side.world, side.choose, side.tables), (runner._canon(world.identity), 'choose', None))
 
 
+class PlanAdmissionTests(unittest.TestCase):
+    """One roster match of the plan: a unique panel, a milestone on its schedule, and its registered opponent."""
+
+    def test_a_roster_match_gives_its_panel_cap_scorer_and_bank(self):
+        plan = _plan()
+        panel, cap, block, bank = runner._plan_match(plan, 'P-MAX', 3000, None)
+        self.assertEqual((panel['id'], cap, block, bank), ('P-MAX', CAP, BLOCK, plan['bank_e']))
+        panel, *_ = runner._plan_match(plan, 'P-ANCHOR', 6000, 5000)
+        self.assertEqual((panel['cluster_start'], panel['cluster_stop']), (100, 104))
+
+    def test_anything_off_the_roster_is_refused(self):
+        plan = _plan()
+        duplicate = _plan(panels=_plan()['in_engine']['panels'] * 2)
+        for label, args, message in (
+                ('an unknown panel', (plan, 'P-OTHER', 3000, None), 'no unique panel'),
+                ('a duplicated panel', (duplicate, 'P-MAX', 3000, None), 'no unique panel'),
+                ('a milestone off the step', (plan, 'P-MAX', 3500, None), 'not on the panel schedule'),
+                ('a milestone before the panel', (plan, 'P-ANCHOR', 5000, 5000), 'not on the panel schedule'),
+                ('a milestone after the panel', (plan, 'P-MAX', 11000, None), 'not on the panel schedule'),
+                ('a bool milestone', (plan, 'P-MAX', True, None), 'no in-engine panels'),
+                ('an anchor against max damage', (plan, 'P-MAX', 3000, 2000), 'registered opponent'),
+                ('max damage on an anchor panel', (plan, 'P-ANCHOR', 6000, None), 'registered opponent'),
+                ('a wrong-age anchor', (plan, 'P-ANCHOR', 7000, 4000), 'registered opponent'),
+                ('a same-age anchor', (plan, 'P-ANCHOR', 6000, 6000), 'registered opponent'),
+                ('a later anchor', (plan, 'P-ANCHOR', 6000, 7000), 'registered opponent'),
+                ('a bool cap', (_plan(max_requests=True), 'P-MAX', 3000, None), 'request cap'),
+                ('a zero cap', (_plan(max_requests=0), 'P-MAX', 3000, None), 'request cap'),
+                ('no plan', (None, 'P-MAX', 3000, None), 'no in-engine panels')):
+            with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError, message):
+                runner._plan_match(*args)
+
+
+class LawPriorTests(unittest.TestCase):
+    def test_a_registered_law_prior_for_the_runs_source_is_refused_before_any_load(self):
+        from gpu_engine import engine_device_belief
+        source_hash = set_source.lineage(DEC).source_hash
+        with mock.patch.dict(engine_device_belief._LAW_PRIORS, {source_hash: object()}):
+            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'law-prior override'):
+                runner._refuse_law_prior_override(source_hash)
+            from pokezero import v5_deferred_evaluation as deferred
+            with mock.patch.object(deferred, 'read_owned_milestone', side_effect=AssertionError('read')), \
+                    _registered(REV), self.assertRaisesRegex(runner.DeclaredEvaluationError, 'law-prior override'):
+                runner.evaluate_declared(NS(sha256='a' * 64), NS(sha256='a' * 64), '/unused',
+                                         expectations=_expectations(), **PLAN_ARGS, source_sha='c' * 40,
+                                         batch_size=1, owner='unit')
+        with mock.patch.dict(engine_device_belief._LAW_PRIORS, {'0' * 64: object()}):
+            runner._refuse_law_prior_override(source_hash)   # another source's synthetic prior is not this run's
+
+
+def _rows(clusters=2, seed=100):
+    return [dict(offset=k, seed=seed + k, teams=dict(p1='a', p2='b')) for k in range(clusters)]
+
+
+def _games(cells, first=10, winner=0, requests=3):
+    return [dict(cluster=first + c.offset, seat=c.seat, status='COMPLETE', winner=winner, seed=c.seed,
+                 requests=requests) for c in cells]
+
+
+class TerminalEvidenceTests(unittest.TestCase):
+    """Each terminal is checked against its scheduled cell before anything is scored."""
+
+    def setUp(self):
+        self.cells = runner.schedule(_rows())
+
+    def test_valid_terminals_score(self):
+        games = _games(self.cells)
+        games[1] = dict(games[1], status='CAPPED', winner=None, requests=CAP)
+        result = runner._score(games, self.cells, 10, CAP, BLOCK)
+        self.assertEqual((result['games'], result['caps'], result['clusters'], result['total']), (4, 1, 2, 4))
+
+    def test_terminals_that_are_not_their_cells_are_refused(self):
+        good = _games(self.cells)
+        for label, change in {'another seed': dict(seed=999), 'another seat': dict(seat=1),
+                              'another cluster': dict(cluster=11), 'a bool seed': dict(seed=True),
+                              'a bool request count': dict(requests=True), 'no requests': dict(requests=0),
+                              'requests over the cap': dict(requests=CAP + 1),
+                              'a cap below the cap': dict(status='CAPPED', winner=None, requests=CAP - 1),
+                              'a cap with a winner': dict(status='CAPPED', winner=0, requests=CAP)}.items():
+            games = [dict(good[0], **change)] + good[1:]
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                runner._score(games, self.cells, 10, CAP, BLOCK)
+        for label, games in (('a missing terminal', good[:-1]), ('an extra terminal', good + good[:1]),
+                             ('an extra field', [dict(good[0], note=1)] + good[1:]),
+                             ('a refused game', [dict(good[0], status='REFUSED')] + good[1:])):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                runner._score(games, self.cells, 10, CAP, BLOCK)
+        for cap in (True, 0, 2.5):
+            with self.subTest(cap=cap), self.assertRaises(ValueError):
+                runner._score(good, self.cells, 10, cap, BLOCK)
+
+
 class AttemptTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.match = Path(temp.name).resolve() / 'match'
         self.identity = dict(dispatch_sha256='a' * 64, config='unit')
+        self.cells = runner.schedule(_rows())
+        self.world = dict(ruleset_sha256='1' * 64)
 
-    def games(self, winner=0):
-        return [dict(cluster=c, seat=s, status='COMPLETE', winner=winner, seed=c, requests=3)
-                for c in (10, 11) for s in (0, 1)]
+    def receipt(self, attempt, games=None, **overrides):
+        games = _games(self.cells) if games is None else games
+        receipt = dict(schema=runner.DECLARED_RECEIPT_SCHEMA, identity=self.identity,
+                       attempt=dict(number=attempt.number, owner=attempt.owner), clusters=[10, 12], scorer=BLOCK,
+                       games=games, result=runner._score(games, self.cells, 10, CAP, BLOCK), max_requests=CAP,
+                       declared_games=3000, candidate=dict(path='unit'), opponent=dict(kind='max_damage'),
+                       world=self.world, wall_seconds=1.0, gpu_seconds=1.0)
+        receipt.update(overrides)
+        return receipt
 
-    def receipt(self, attempt, games=None):
-        games = self.games() if games is None else games
-        return dict(schema=runner.DECLARED_RECEIPT_SCHEMA, identity=self.identity,
-                    attempt=dict(number=attempt.number, owner=attempt.owner), clusters=[10, 12], scorer=BLOCK,
-                    games=games, result=runner._score(games, range(10, 12), BLOCK))
+    def scored(self, identity=None, **overrides):
+        values = dict(cells=self.cells, first_cluster=10, cap=CAP, block=BLOCK, world=self.world)
+        values.update(overrides)
+        return runner.scored_attempt(self.match, self.identity if identity is None else identity, **values)
 
     def test_a_complete_attempt_is_immutable_scored_and_never_rerun(self):
         attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
         self.assertEqual((attempt.number, attempt.path.name), (1, 'attempt-0001'))
         self.assertTrue((self.match / runner.OWNER_FILE).exists())
-        self.assertIsNone(runner.scored_attempt(self.match, self.identity))
+        self.assertIsNone(self.scored())
         runner.finish_attempt(attempt, self.receipt(attempt))
         self.assertFalse((self.match / runner.OWNER_FILE).exists())
         self.assertEqual(stat.S_IMODE(os.stat(attempt.path / 'receipt.json').st_mode), 0o444)
-        self.assertEqual(runner.scored_attempt(self.match, self.identity)['attempt'], dict(number=1, owner='job-1'))
+        self.assertEqual(self.scored()['attempt'], dict(number=1, owner='job-1'))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'never rerun after a complete'):
             runner.begin_attempt(self.match, self.identity, owner='job-2')
         self.assertFalse((self.match / runner.OWNER_FILE).exists())
@@ -547,10 +759,10 @@ class AttemptTests(unittest.TestCase):
         self.assertEqual((marker['attempt'], marker['next_attempt']), (1, 2))
         self.assertEqual(json.loads((second.path / 'start.json').read_bytes())['reclaimed_from'], 'job-1')
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'no longer owned'):
-            runner.finish_attempt(first, self.receipt(first, self.games(winner=1)))   # the old job wakes up late
+            runner.finish_attempt(first, self.receipt(first, _games(self.cells, winner=1)))   # the old job, late
         runner.finish_attempt(second, self.receipt(second))
-        scored = runner.scored_attempt(self.match, self.identity)
-        self.assertEqual((scored['attempt']['number'], scored['games']), (2, self.games()))
+        scored = self.scored()
+        self.assertEqual((scored['attempt']['number'], scored['games']), (2, _games(self.cells)))
         self.assertFalse((first.path / 'receipt.json').exists())
 
     def test_reclaiming_needs_an_owner(self):
@@ -562,33 +774,69 @@ class AttemptTests(unittest.TestCase):
             with self.subTest(owner=owner), self.assertRaises(runner.DeclaredEvaluationError):
                 runner.begin_attempt(self.match, self.identity, owner=owner)
 
-    def test_a_failed_attempt_ends_the_match(self):
+    def test_a_failed_attempt_ends_the_match_and_no_later_receipt_is_admitted(self):
         attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
         runner.fail_attempt(attempt, ValueError('engine refused seed 5'))
         failure = json.loads((attempt.path / 'failure.json').read_bytes())
         self.assertEqual((failure['error'], failure['message']), ('ValueError', 'engine refused seed 5'))
-        self.assertIsNone(runner.scored_attempt(self.match, self.identity))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 failed'):
+            self.scored()
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 is failed'):
             runner.begin_attempt(self.match, self.identity, owner='job-2')
+        # a later complete attempt written beside the failure is still refused
+        later = self.match / 'attempt-0002'
+        later.mkdir()
+        runner._write_once(later / 'start.json', dict(identity=self.identity, owner='job-2'))
+        runner._write_once(later / 'receipt.json', self.receipt(runner.Attempt(self.match, later, 2, 'job-2')))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'attempt 1 failed'):
+            self.scored()
 
     def test_an_attempt_of_another_identity_is_refused(self):
         attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
         runner.finish_attempt(attempt, self.receipt(attempt))
         other = dict(self.identity, config='other')
-        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'different evaluator or milestone'):
-            runner.scored_attempt(self.match, other)
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not a receipt of this expected match'):
+            self.scored(other)
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'different evaluator or milestone'):
             runner.begin_attempt(self.match, other, owner='job-2')
+
+    def rewrite(self, attempt, receipt):
+        path = attempt.path / 'receipt.json'
+        path.chmod(0o644)
+        path.write_text(json.dumps(receipt))
 
     def test_a_receipt_must_rescore_from_its_terminals(self):
         attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
         receipt = self.receipt(attempt)
         runner.finish_attempt(attempt, receipt)
-        path = attempt.path / 'receipt.json'
-        path.chmod(0o644)
-        path.write_text(json.dumps(dict(receipt, games=[dict(g, winner=g['seat']) for g in receipt['games']])))
+        self.rewrite(attempt, dict(receipt, games=[dict(g, winner=g['seat']) for g in receipt['games']]))
         with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'does not re-score'):
-            runner.scored_attempt(self.match, self.identity)
+            self.scored()
+
+    def test_a_receipt_is_readmitted_only_against_the_expected_match(self):
+        attempt = runner.begin_attempt(self.match, self.identity, owner='job-1')
+        receipt = self.receipt(attempt)
+        runner.finish_attempt(attempt, receipt)
+        two_games = _games(self.cells)[:2]
+        for label, changed, expected in (
+                ('a two-game receipt for a two-cluster match', dict(receipt, games=two_games, clusters=[10, 11]), {}),
+                ('its own smaller cluster range', dict(receipt, clusters=[10, 11]), {}),
+                ('another cap', dict(receipt, max_requests=CAP + 1), {}),
+                ('a bool cap', receipt, dict(cap=True)),
+                ('another scorer', dict(receipt, scorer=dict(BLOCK, bootstrap_seed=8)), {}),
+                ('another world', dict(receipt, world=dict(ruleset_sha256='2' * 64)), {}),
+                ('no world', {k: v for k, v in receipt.items() if k != 'world'}, {}),
+                ('no candidate snapshot', {k: v for k, v in receipt.items() if k != 'candidate'}, {}),
+                ('no opponent', {k: v for k, v in receipt.items() if k != 'opponent'}, {}),
+                ('another attempt owner', dict(receipt, attempt=dict(number=1, owner='job-9')), {}),
+                ('an extra field', dict(receipt, note=1), {}),
+                ('a longer expected schedule', receipt, dict(cells=runner.schedule(_rows(3)))),
+                ('another seed schedule', receipt, dict(cells=runner.schedule(_rows(seed=200))))):
+            self.rewrite(attempt, changed)
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                self.scored(**expected)
+        self.rewrite(attempt, receipt)
+        self.assertEqual(self.scored()['result'], receipt['result'])
 
     def test_attempts_are_numbered_consecutively(self):
         self.match.mkdir()

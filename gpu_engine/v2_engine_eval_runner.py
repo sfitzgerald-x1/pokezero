@@ -276,7 +276,7 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
 # - each match keeps immutable numbered attempts under one exclusive owner file (begin_attempt).
 
 DECLARED_CONFIG_SCHEMA = 'pokezero.v2.engine_eval.declared_inputs.v1'
-DECLARED_CONFIG_KEYS = ('bank', 'cluster_start', 'constructor_metadata', 'max_requests', 'runtime', 'schema', 'scorer')
+DECLARED_CONFIG_KEYS = ('bank', 'constructor_metadata', 'runtime', 'schema')
 DECLARED_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.declared_receipt.v1'
 ATTEMPT_SCHEMA = 'pokezero.v2.engine_eval.attempt.v1'
 OWNER_FILE = 'owner.json'
@@ -646,16 +646,100 @@ def _declared_actor(request, world, cache, *, role):
     return _Side(_canon(world.identity), choose, params, model_config, contract, tables, asdict(request.snapshot))
 
 
-def _declared_bank(document, expected):
-    """The ordered starts of a declared match's bank, once its header shows it was drawn by the declared set source's
-    own generator (set_source.check_bank_generator: the registered ``set_generator`` object and its digest). A bare
-    list of starts, the original panels' format, carries no generator and is refused."""
+SEAT_RULE = 'p1_address_start_plus_2k_p2_plus_1'   # the k-th cluster's teams are addresses start+2k and start+2k+1
+_BANK_PLAN_KEYS = ('bank_sha256', 'battle_seed_base', 'builder', 'builder_sha256', 'cluster_start', 'cluster_stop',
+                   'constructor_address_start', 'constructor_address_stop', 'generator_executed_sha256', 'seat_rule',
+                   'seed_domain', 'teams_per_cluster')
+
+
+def _strict_json(blob, *, context):
+    """JSON with no repeated member and no non-finite number."""
+    def pairs(items):
+        keys = [key for key, _ in items]
+        if len(set(keys)) != len(keys):
+            raise DeclaredEvaluationError(f'{context}: a JSON object repeats a member')
+        return dict(items)
+
+    def constant(name):
+        raise DeclaredEvaluationError(f'{context}: a JSON number is not finite')
+
+    try:
+        return json.loads(blob, object_pairs_hook=pairs, parse_constant=constant)
+    except (ValueError, UnicodeDecodeError) as error:
+        if isinstance(error, DeclaredEvaluationError):
+            raise
+        raise DeclaredEvaluationError(f'{context}: not JSON') from None
+
+
+def _bank_slice(blob, *, bank_sha256, plan_bank, set_source, ruleset_tree, panel_start, panel_stop):
+    """(local rows, first cluster, first and last team address) of one panel's slice of a registered bank.
+
+    The bank's original bytes must hash to the caller's registered ``bank_sha256`` (also the plan's). Its existing header
+    is checked against independent values, never against itself: the builder path and digest against the plan; the
+    executed generator digest against the plan and the set source's registered pin; the source hash against the
+    lineage; the compiled simulator tree against the rule set; the seed domain against the set source; the cluster,
+    address and battle-seed ranges against the plan, with two teams per cluster by ``SEAT_RULE``. Every start is
+    checked in order (offset k, seed = battle-seed base + cluster, exactly two non-empty packed teams). The slice is
+    the panel's own cluster range; its rows are re-indexed locally while the returned first cluster keeps the global
+    cluster identities."""
     from pokezero import set_source as declared_source
-    if type(document) is not dict or type(document.get('starts')) is not list:
-        raise DeclaredEvaluationError('declared bank: a document with a set_generator header and a starts list is '
-                                      'required')
-    declared_source.check_bank_generator(document, expected['set_source'], context='declared bank')
-    return document['starts']
+    context = 'declared bank'
+    if type(blob) is not bytes or not _hex(bank_sha256) or hashlib.sha256(blob).hexdigest() != bank_sha256:
+        raise DeclaredEvaluationError(f'{context}: the bank bytes are not the registered bank')
+    if (type(plan_bank) is not dict or not set(_BANK_PLAN_KEYS) <= set(plan_bank)
+            or type(plan_bank['bank_sha256']) is not str or plan_bank['bank_sha256'] != bank_sha256):
+        raise DeclaredEvaluationError(f'{context}: the plan does not register this bank')
+    p = {key: plan_bank[key] for key in _BANK_PLAN_KEYS}
+    ints = ('battle_seed_base', 'cluster_start', 'cluster_stop', 'constructor_address_start', 'constructor_address_stop',
+            'teams_per_cluster')
+    if not all(type(p[key]) is int and p[key] >= 0 for key in ints) or not all(
+            type(p[key]) is str for key in set(_BANK_PLAN_KEYS) - set(ints)):
+        raise DeclaredEvaluationError(f'{context}: the plan bank block is not exactly typed')
+    clusters = p['cluster_stop'] - p['cluster_start']
+    if (clusters <= 0 or p['seat_rule'] != SEAT_RULE or p['teams_per_cluster'] != 2
+            or p['constructor_address_stop'] - p['constructor_address_start'] != 2 * clusters):
+        raise DeclaredEvaluationError(f'{context}: the plan bank block is not two teams per cluster by the seat rule')
+    if not (type(panel_start) is int and type(panel_stop) is int
+            and p['cluster_start'] <= panel_start < panel_stop <= p['cluster_stop']):
+        raise DeclaredEvaluationError(f'{context}: the panel clusters are not inside the bank')
+    generator = declared_source.set_generator(set_source)
+    lineage = declared_source.lineage(set_source)
+    document = _strict_json(blob, context=context)
+    if type(document) is not dict:
+        raise DeclaredEvaluationError(f'{context}: the bank is a JSON object with a header and its starts')
+    builder, root, starts = document.get('builder'), document.get('root_identity'), document.get('starts')
+    if type(builder) is not dict or type(root) is not dict or type(starts) is not list:
+        raise DeclaredEvaluationError(f'{context}: the bank header lacks its builder, root identity or starts')
+    _require_equal([
+        ('bank builder', 'path', builder.get('path'), p['builder']),
+        ('bank builder', 'sha256', builder.get('sha256'), p['builder_sha256']),
+        ('bank root identity', 'executed generator', root.get('executed_sha256'), p['generator_executed_sha256']),
+        ('bank root identity', 'executed generator', root.get('executed_sha256'), generator['executed_sha256']),
+        ('bank root identity', 'source hash', root.get('source_hash'), lineage.source_hash),
+        ('bank root identity', 'compiled tree', root.get('dist_tree'), ruleset_tree),
+        ('bank', 'seed domain', document.get('seed_domain'), p['seed_domain']),
+        ('bank', 'seed domain', document.get('seed_domain'), generator['seed_domain']),
+        ('bank', 'cluster start', document.get('cluster_start'), p['cluster_start']),
+        ('bank', 'cluster stop', document.get('cluster_stop'), p['cluster_stop']),
+        ('bank', 'address start', document.get('address_start'), p['constructor_address_start']),
+        ('bank', 'address stop', document.get('address_stop'), p['constructor_address_stop']),
+        ('bank', 'battle seed base', document.get('battle_seed_base'), p['battle_seed_base']),
+        ('bank', 'start count', len(starts), clusters),
+    ])
+    for k, row in enumerate(starts):
+        teams = row.get('teams') if type(row) is dict else None
+        if (type(row) is not dict or set(row) != {'offset', 'seed', 'teams'} or type(row['offset']) is not int
+                or row['offset'] != k or type(row['seed']) is not int
+                or row['seed'] != p['battle_seed_base'] + p['cluster_start'] + k
+                or type(teams) is not dict or set(teams) != set(SEATS)
+                or not all(type(team) is str and team for team in teams.values())):
+            raise DeclaredEvaluationError(f'{context}: start {k} is not the registered start of cluster '
+                                          f'{p["cluster_start"] + k}')
+    first, last = panel_start - p['cluster_start'], panel_stop - p['cluster_start']
+    rows = [dict(offset=i, seed=starts[first + i]['seed'], teams=dict(starts[first + i]['teams']))
+            for i in range(last - first)]
+    addresses = (p['constructor_address_start'] + 2 * first, p['constructor_address_start'] + 2 * (last - 1) + 1)
+    return rows, panel_start, addresses
 
 
 def _max_damage_side(world):
@@ -822,53 +906,130 @@ def fail_attempt(attempt, error):
     _release(attempt)
 
 
-def _score(games, clusters, block):
+def _score(games, cells, first_cluster, cap, block):
+    """The match result, after every terminal is checked against its scheduled cell: the k-th terminal is the k-th
+    cell's cluster, seat and seed, with exact int fields, 1 <= requests <= cap, a capped game exactly at the cap with
+    no winner, a complete game with winner 0, 1 or 2. Any other terminal invalidates the match."""
     from . import eval_scorer as scorer
-    played = [scorer.Game(g['cluster'], g['seat'], g['status'], g['winner']) for g in games]
-    result = scorer.summary(scorer.cluster_scores(played, clusters), scorer.ScorerSpec.from_plan(block))
+    if (type(games) is not list or len(games) != len(cells) or type(first_cluster) is not int
+            or type(cap) is not int or cap <= 0):
+        raise DeclaredEvaluationError('declared match: the terminals do not cover the schedule')
+    keys = {'cluster', 'seat', 'status', 'winner', 'seed', 'requests'}
+    played = []
+    for game, cell in zip(games, cells):
+        expected = (first_cluster + cell.offset, cell.seat, cell.seed)
+        if (type(game) is not dict or set(game) != keys
+                or not all(type(game[k]) is int for k in ('cluster', 'seat', 'seed', 'requests'))
+                or (game['cluster'], game['seat'], game['seed']) != expected
+                or not 1 <= game['requests'] <= cap or type(game['status']) is not str
+                or (game['status'] == 'CAPPED' and (game['requests'] != cap or game['winner'] is not None))):
+            raise DeclaredEvaluationError(f'declared match: the terminal of cluster {expected[0]} seat {expected[1]} '
+                                          f'is not valid evidence for its scheduled cell')
+        played.append(scorer.Game(game['cluster'], game['seat'], game['status'], game['winner']))
+    clusters = sorted({first_cluster + cell.offset for cell in cells})
+    result = scorer.summary(scorer.cluster_totals(played, clusters), scorer.ScorerSpec.from_plan(block))
     return dict(result, caps=scorer.caps(played), games=len(played))
 
 
-def scored_attempt(match_dir, identity):
-    """The first complete attempt's receipt after it re-verifies (its identity, its attempt record, and its result
-    re-scored from its terminal evidence), or None when no attempt is complete."""
+_RECEIPT_KEYS = ('attempt', 'candidate', 'clusters', 'declared_games', 'games', 'gpu_seconds', 'identity', 'max_requests',
+                 'opponent', 'result', 'schema', 'scorer', 'wall_seconds', 'world')
+
+
+def scored_attempt(match_dir, identity, *, cells, first_cluster, cap, block, world=None):
+    """The match's completed receipt, re-admitted as evidence against the EXPECTED match the caller reconstructed (its
+    schedule, cap and scorer), never against the receipt's own: the attempt chain is only interrupted attempts before
+    one complete last attempt (a failed attempt ends the match), the receipt carries every field with its identity,
+    cap, scorer, clusters and (when given) world equal to the expected ones, and its result re-scores from its
+    terminals checked cell by cell. None when no attempt is complete."""
     match_dir = Path(match_dir)
     if not match_dir.is_dir():
         return None
-    for number, path in _attempts(match_dir):
-        if _attempt_state(path) != 'complete':
-            continue
-        receipt, start = _read(path / 'receipt.json'), _read(path / 'start.json')
-        clusters = receipt.get('clusters') if type(receipt) is dict else None
-        if (type(start) is not dict or type(clusters) is not list or len(clusters) != 2
-                or not all(type(c) is int for c in clusters) or type(receipt.get('games')) is not list
-                or not all(type(g) is dict for g in receipt['games'])):
-            raise DeclaredEvaluationError(f'{path.name}: the attempt record or receipt is malformed')
-        if (receipt.get('schema') != DECLARED_RECEIPT_SCHEMA or receipt.get('identity') != identity
-                or start['identity'] != identity or receipt.get('attempt') != dict(number=number, owner=start['owner'])):
-            raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
-        if _score(receipt['games'], range(*clusters), receipt.get('scorer')) != receipt.get('result'):
-            raise DeclaredEvaluationError(f'{path.name}: its result does not re-score from its terminal evidence')
-        return receipt
-    return None
+    attempts = _attempts(match_dir)
+    states = [_attempt_state(path) for _, path in attempts]
+    if 'failed' in states:
+        raise DeclaredEvaluationError(f'match {match_dir.name}: attempt {states.index("failed") + 1} failed; a failed '
+                                      f'match is never reused or rerun')
+    if 'complete' not in states:
+        return None
+    number = states.index('complete') + 1
+    if number != len(states) or any(state != 'interrupted' for state in states[:-1]):
+        raise DeclaredEvaluationError(f'match {match_dir.name}: the attempt chain is not interrupted attempts before '
+                                      f'one complete last attempt')
+    path = attempts[-1][1]
+    receipt, start = _read(path / 'receipt.json'), _read(path / 'start.json')
+    clusters = [first_cluster, first_cluster + len({cell.offset for cell in cells})]
+    if (type(receipt) is not dict or set(receipt) != set(_RECEIPT_KEYS) or type(start) is not dict
+            or receipt['schema'] != DECLARED_RECEIPT_SCHEMA or receipt['identity'] != identity
+            or start.get('identity') != identity or receipt['attempt'] != dict(number=number, owner=start.get('owner'))
+            or receipt['max_requests'] != cap or type(receipt['max_requests']) is not int
+            or receipt['scorer'] != block or receipt['clusters'] != clusters
+            or (world is not None and receipt['world'] != world)):
+        raise DeclaredEvaluationError(f'{path.name}: is not a receipt of this expected match')
+    if _score(receipt['games'], cells, first_cluster, cap, block) != receipt['result']:
+        raise DeclaredEvaluationError(f'{path.name}: its result does not re-score from its terminal evidence')
+    return receipt
 
 
-def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_sha, batch_size, owner, opponent=None,
-                      bindings=None, reclaim=None, progress=None):
-    """One declared match: the candidate milestone ``dispatch`` against max damage (``opponent`` None) or an earlier
-    milestone of the same run (``opponent``, its dispatch), on the config's bank, scored by the plan's scorer.
+def _plan_match(plan_document, panel_id, declared_games, opponent_games):
+    """(panel, cap, scorer block, bank block) of one roster match of the plan: exactly one in-engine panel with this
+    id, the milestone on its schedule, and the opponent its kind and milestone name. Interim: the verified plan
+    reader's handle replaces the plain document."""
+    engine = plan_document.get('in_engine') if type(plan_document) is dict else None
+    panels = engine.get('panels') if type(engine) is dict else None
+    if type(panels) is not list or type(panel_id) is not str or type(declared_games) is not int:
+        raise DeclaredEvaluationError('declared evaluation: the plan has no in-engine panels to select from')
+    matches = [panel for panel in panels if type(panel) is dict and panel.get('id') == panel_id]
+    if len(matches) != 1:
+        raise DeclaredEvaluationError('declared evaluation: the plan has no unique panel of that id')
+    panel = matches[0]
+    first, last, step = panel.get('first_declared_games'), panel.get('last_declared_games'), panel.get('step')
+    if (not all(type(v) is int for v in (first, last, step)) or step <= 0
+            or not first <= declared_games <= last or (declared_games - first) % step):
+        raise DeclaredEvaluationError('declared evaluation: the milestone is not on the panel schedule')
+    kind, games = panel.get('opponent_kind'), panel.get('opponent_declared_games')
+    if not ((kind == 'max_damage' and games is None and opponent_games is None)
+            or (kind == 'run_milestone' and type(games) is int and opponent_games == games)):
+        raise DeclaredEvaluationError('declared evaluation: the opponent is not the panel\'s registered opponent')
+    if type(panel.get('cluster_start')) is not int or type(panel.get('cluster_stop')) is not int:
+        raise DeclaredEvaluationError('declared evaluation: the panel cluster range is not exactly typed')
+    cap = engine.get('max_requests')
+    if type(cap) is not int or cap <= 0:
+        raise DeclaredEvaluationError('declared evaluation: the plan request cap is not a positive int')
+    return panel, cap, engine.get('scorer'), plan_document.get('bank_e')
 
-    ``bindings`` (name -> sha256) are the caller's authority digests recorded with the match identity. The match writes
-    only under ``match_dir``, never under the training run."""
+
+def _refuse_law_prior_override(source_hash):
+    """Refuse before any model load while the process holds a registered law-prior override for the run's source: the
+    device law tables must come from the registered prior of the verified source, never from process state."""
+    from . import engine_device_belief
+    if source_hash in engine_device_belief._LAW_PRIORS:
+        raise DeclaredEvaluationError('declared evaluation: this process holds a registered law-prior override for the '
+                                      'run\'s belief source; the declared route never uses one')
+
+
+def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_document, panel_id, bank_sha256,
+                      source_sha, batch_size, owner, opponent=None, bindings=None, reclaim=None, progress=None):
+    """One declared roster match: the candidate milestone ``dispatch`` on panel ``panel_id`` of the plan, against max
+    damage (``opponent`` None) or the panel's registered earlier milestone of the same run (``opponent``, its
+    dispatch), on the panel's slice of the registered bank (``bank_sha256``, from the caller's registration), capped
+    and scored as the plan states.
+
+    INTERIM: ``plan_document`` is the plan as a plain document until the verified plan reader's handle replaces it;
+    the attempt protocol here is not yet mutually exclusive. ``bindings`` (name -> sha256) are the caller's authority
+    digests recorded with the match identity. The match writes only under ``match_dir``, never under the training
+    run."""
     import jax
-    from pokezero import v5_deferred_evaluation as deferred
+    from pokezero import set_source as declared_source, v5_deferred_evaluation as deferred
     start = time.perf_counter()
     expected = _expected(expectations)   # read and checked once; everything below reads this dict
+    _refuse_law_prior_override(declared_source.lineage(expected['set_source']).source_hash)
     if bindings is not None and type(bindings) is not dict:
         raise DeclaredEvaluationError('declared evaluation: bindings map names to sha256 hex strs')
     bindings = {} if bindings is None else dict(bindings)
     if not all(type(k) is str and _hex(v) for k, v in bindings.items()):
         raise DeclaredEvaluationError('declared evaluation: bindings map names to sha256 hex strs')
+    if type(batch_size) is not int or not 0 < batch_size <= 1 << 16:
+        raise DeclaredEvaluationError('declared evaluation: the batch size is a positive bounded int')
     request = deferred.read_owned_milestone(dispatch)
     match_dir = Path(match_dir).resolve()
     if match_dir.is_relative_to(request.run_directory):
@@ -878,42 +1039,45 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_s
                                != (request.run_directory, request.declaration_sha256)
                                or anchor.declared_games >= request.declared_games):
         raise DeclaredEvaluationError('declared evaluation: an anchor is an earlier milestone of the same run')
-    identity = dict(dispatch_sha256=dispatch.sha256, opponent_dispatch_sha256=None if opponent is None else
-                    opponent.sha256, config_sha256=config_ref.sha256, engine_source_sha=source_sha, precision='float32',
-                    batch_size=batch_size, expectations=dict(expected), bindings=bindings)
-    if receipt := scored_attempt(match_dir, identity):
-        return receipt
     declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
     if _declarations(declaration, context='run declaration') == (None, None):
         raise DeclaredEvaluationError('an undeclared run is evaluated by the original panels, never by evaluate_declared')
-    if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
-        raise ValueError('the panel runner requires one GPU')
+    panel, cap, block, plan_bank = _plan_match(plan_document, panel_id, request.declared_games,
+                                               None if anchor is None else anchor.declared_games)
+    from .eval_scorer import ScorerSpec
+    ScorerSpec.from_plan(block)   # refuse a malformed scorer before anything is built
     config = config_ref.document()
     if type(config) is not dict or set(config) != set(DECLARED_CONFIG_KEYS) or config['schema'] != DECLARED_CONFIG_SCHEMA:
         raise DeclaredEvaluationError(f'declared evaluation: the config carries exactly {list(DECLARED_CONFIG_KEYS)}')
-    cap, first = config['max_requests'], config['cluster_start']
-    if type(cap) is not int or cap <= 0 or type(first) is not int or first < 0:
-        raise DeclaredEvaluationError('declared evaluation: a positive int request cap and an int first cluster')
-    from .eval_scorer import ScorerSpec
-    ScorerSpec.from_plan(config['scorer'])   # refuse a malformed scorer before anything is built
+    bank, first, _ = _bank_slice(Path(_artifact(config['bank']).path).read_bytes(), bank_sha256=bank_sha256,
+                                 plan_bank=plan_bank, set_source=expected['set_source'],
+                                 ruleset_tree=expected['compiled_tree_sha256'], panel_start=panel['cluster_start'],
+                                 panel_stop=panel['cluster_stop'])
+    cells = schedule(bank)
+    identity = dict(dispatch_sha256=dispatch.sha256, opponent_dispatch_sha256=None if opponent is None else
+                    opponent.sha256, config_sha256=config_ref.sha256, bank_sha256=bank_sha256, panel=panel_id,
+                    engine_source_sha=source_sha, precision='float32', batch_size=batch_size,
+                    expectations=dict(expected), bindings=bindings)
+    if receipt := scored_attempt(match_dir, identity, cells=cells, first_cluster=first, cap=cap, block=block):
+        deferred.require_live_milestone(request)
+        if anchor is not None:
+            deferred.require_live_milestone(anchor)
+        return receipt
+    if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
+        raise ValueError('the panel runner requires one GPU')
     world = _declared_prepare(config, expected, declaration)
     cache = _TableCache(_compile_declared_tables)
     candidate = _declared_actor(request, world, cache, role='candidate')
     rival = _max_damage_side(world) if anchor is None else _declared_actor(anchor, world, cache, role='anchor')
     execute = _declared_batch(world, candidate, rival, max_requests=cap)
-    bank = _declared_bank(_artifact(config['bank']).document(), expected)
-    cells = schedule(bank)
-    clusters = (first, first + len(bank))
     arrays, gender_policy = _decode(bank, metadata=world.metadata, show=world.show)
     attempt = begin_attempt(match_dir, identity, owner=owner, reclaim=reclaim)
     try:
         outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch_size,
                          progress=progress)
-        if [(t.seed, t.seat) for t in outcomes] != [(c.seed, c.seat) for c in cells]:
-            raise DeclaredEvaluationError('declared match: terminals do not follow the schedule')
         games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
                       winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
-        result = _score(games, range(*clusters), config['scorer'])
+        result = _score(games, cells, first, cap, block)
         deferred.require_live_milestone(request)
         if anchor is not None:
             deferred.require_live_milestone(anchor)
@@ -922,7 +1086,7 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_s
                        attempt=dict(number=attempt.number, owner=owner), declared_games=request.declared_games,
                        candidate=candidate.snapshot, opponent=dict(kind='max_damage') if anchor is None else dict(
                            kind='run_milestone', declared_games=anchor.declared_games, snapshot=rival.snapshot),
-                       world=world.identity, max_requests=cap, clusters=list(clusters), scorer=config['scorer'],
+                       world=world.identity, max_requests=cap, clusters=[first, first + len(bank)], scorer=block,
                        games=games, result=result, wall_seconds=elapsed, gpu_seconds=elapsed)
     except Exception as error:
         fail_attempt(attempt, error)
