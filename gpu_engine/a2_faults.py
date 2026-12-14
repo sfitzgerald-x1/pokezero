@@ -227,7 +227,9 @@ def _prior_shared(found):
 
 
 def _pin_disjoint(found):
-    return []   # the injection is the explicit hook below; no reader is patched
+    global PIN_DISJOINT_AT
+    PIN_DISJOINT_AT = _pin_at()
+    return []   # the injection is the explicit hook (pre_tick); no reader is patched
 
 
 def disjoint_incoming(pin, pool):
@@ -260,6 +262,39 @@ def inject_disjoint_candidates(engine, key, variants):
     disjoint = [v for v in variants if variant_identity(v) not in standing]
     if not disjoint:raise FaultRefused(f'inject_disjoint_candidates: every variant of {key!r} lies inside the pin')
     return engine.narrow_candidate_variants(key, disjoint, reason='a2 disjoint-pin control')
+
+
+# The named boundary of the disjoint-pin control: {"case": "<dir>/<scenario>/<case_id>", "step": int, "side": 0|1,
+# "physical": 0..5} (the holder), set from the environment variable A2_PIN_DISJOINT_AT (JSON) at install time.
+PIN_DISJOINT_AT = None
+
+
+def pre_tick(role, case, step, value, *, get_belief=None, put_belief=None):
+    """The runner's pre-tick carry hook: called on the host before each D tick (role 'D', the collector carry) and each
+    W view (role 'W0'/'W1', the owner fold state). With pin_disjoint installed it applies the disjoint incoming pin
+    at the named boundary only, on every role alike; otherwise it returns None (unchanged).
+
+    The runner supplies the addressing: get_belief(value, role, side, physical) -> (BeliefState of that one holder, its
+    source pool bits) and put_belief(value, role, side, physical, state) -> value with that holder's pin, pin_active and
+    conflicts replaced. Nothing else of the carry is touched."""
+    if 'pin_disjoint' not in _INSTALLED or PIN_DISJOINT_AT is None:return None
+    at = PIN_DISJOINT_AT
+    if case != at['case'] or step != at['step']:return None
+    if get_belief is None or put_belief is None:raise FaultRefused('pre_tick: the runner must pass get_belief and put_belief')
+    state, pool = get_belief(value, role, at['side'], at['physical'])
+    return put_belief(value, role, at['side'], at['physical'], inject_disjoint_pin(state, pool))
+
+
+def _pin_at():
+    import json
+    import os
+    text = os.environ.get('A2_PIN_DISJOINT_AT')
+    if not text:raise FaultRefused('pin_disjoint: A2_PIN_DISJOINT_AT (the named boundary) is not set')
+    at = json.loads(text)
+    if (not isinstance(at, dict) or set(at) != {'case', 'step', 'side', 'physical'} or not isinstance(at['case'], str)
+            or type(at['step']) is not int or at['side'] not in (0, 1) or at['physical'] not in range(6)):
+        raise FaultRefused(f'pin_disjoint: malformed A2_PIN_DISJOINT_AT {text!r}')
+    return at
 
 
 def _false(original):
@@ -295,6 +330,7 @@ def install(name):
     for owner, attr, value in patches:setattr(owner, attr, value)
     names = [] if not patches else [found[r][3] for r in found] + [f'{m}.{p}' for m, p in ALSO_PATCHED.get(name, ())]
     record = _record(name, sorted(names))
+    if name == 'pin_disjoint':record['at'] = dict(PIN_DISJOINT_AT)
     _INSTALLED[name] = record
     return dict(record)
 

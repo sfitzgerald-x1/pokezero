@@ -57,8 +57,8 @@ class StaticTests(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
 class InstallTests(unittest.TestCase):
-    def run_py(self, code):
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / 'src')]), JAX_PLATFORMS='cpu')
+    def run_py(self, code, **extra):
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / 'src')]), JAX_PLATFORMS='cpu', **extra)
         p = subprocess.run([sys.executable, '-B', '-c', code], capture_output=True, text=True, env=env, timeout=600)
         return p.returncode, p.stdout, p.stderr
 
@@ -127,6 +127,43 @@ except f.FaultRefused as e:
 ''')
         self.assertEqual(rc, 0, err);self.assertTrue(out.startswith('REFUSED'), out);self.assertIn('_LAW_LOGP', out)
 
+    AT = json.dumps({'case': 'a2_witnesses/a2_belief_strike/base', 'step': 2, 'side': 1, 'physical': 0})
+
+    def test_pin_disjoint_needs_its_named_boundary(self):
+        rc, out, err = self.run_py('''
+from gpu_engine import a2_faults as f
+try:
+    f.install('pin_disjoint'); print('installed')
+except f.FaultRefused as e:
+    print('REFUSED', e)
+''')
+        self.assertEqual(rc, 0, err);self.assertIn('A2_PIN_DISJOINT_AT', out)
+
+    def test_pre_tick_injects_only_at_the_named_boundary(self):
+        rc, out, err = self.run_py('''
+import json
+import jax.numpy as jnp
+from gpu_engine import a2_faults as f
+class St:
+    def __init__(s, **k):s.__dict__.update(k)
+    def _replace(s, **k):return St(**{**s.__dict__, **k})
+carry = {'b': St(pin=jnp.array([[1, 0]], jnp.uint32), pin_active=jnp.array([True]), conflicts=jnp.array([0], jnp.int32))}
+calls = []
+def get(value, role, side, physical):calls.append([role, side, physical]);return value['b'], jnp.array([[3, 0]], jnp.uint32)
+def put(value, role, side, physical, state):return {**value, 'b': state}
+assert f.pre_tick('D', 'a2_witnesses/a2_belief_strike/base', 2, carry, get_belief=get, put_belief=put) is None
+rec = f.install('pin_disjoint')
+miss = f.pre_tick('D', 'a2_witnesses/a2_belief_strike/base', 1, carry, get_belief=get, put_belief=put)
+hit = f.pre_tick('W1', 'a2_witnesses/a2_belief_strike/base', 2, carry, get_belief=get, put_belief=put)
+print(json.dumps(dict(at=rec['at'], miss=miss, calls=calls, pin=hit['b'].pin.tolist(), conflicts=hit['b'].conflicts.tolist(),
+                      untouched=carry['b'].conflicts.tolist())))
+''', A2_PIN_DISJOINT_AT=self.AT)
+        self.assertEqual(rc, 0, err)
+        r = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(r['at'], json.loads(self.AT));self.assertIsNone(r['miss'])
+        self.assertEqual(r['calls'], [['W1', 1, 0]]);self.assertEqual(r['pin'], [[1, 0]])
+        self.assertEqual(r['conflicts'], [1]);self.assertEqual(r['untouched'], [0])
+
     def test_disjoint_pin_injection_preserves_the_pin_and_counts_one_conflict(self):
         rc, out, err = self.run_py('''
 import json
@@ -150,7 +187,7 @@ except f.FaultRefused:
     bad = 'refused'
 print(json.dumps(dict(armed=armed, rec=rec, pin=after.pin.tolist(), active=after.pin_active.tolist(),
                       conflicts=after.conflicts.tolist(), incoming=f.disjoint_incoming(pin, pool).tolist(), bad=bad)))
-''')
+''', A2_PIN_DISJOINT_AT=self.AT)
         self.assertEqual(rc, 0, err)
         r = json.loads(out.strip().splitlines()[-1])
         self.assertEqual(r['armed'], 'refused');self.assertEqual(r['rec']['patched'], [])
@@ -179,7 +216,7 @@ except f.FaultRefused:
     nopin = 'refused'
 print(json.dumps(dict(armed=armed, changed=changed, same=engine._variant_pins == before,
                       conflicts=dict(engine.variant_pin_conflicts), nopin=nopin)))
-''')
+''', A2_PIN_DISJOINT_AT=self.AT)
         self.assertEqual(rc, 0, err)
         r = json.loads(out.strip().splitlines()[-1])
         self.assertEqual(r, dict(armed='refused', changed=False, same=True, conflicts={'k': 1}, nopin='refused'))

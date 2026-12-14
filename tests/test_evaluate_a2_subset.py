@@ -175,10 +175,11 @@ class EvaluatorTests(unittest.TestCase):
     def setUpClass(cls):
         # Synthetic predicates stand in for the registered file; the binding itself is tested separately.
         cls._prefix = ev.REGISTERED_APPLICABILITY_SHA256_PREFIX;ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = ''
+        cls._dup = ev.REGISTERED_DUP_SPECIES_SHA256;ev.REGISTERED_DUP_SPECIES_SHA256 = ''
 
     @classmethod
     def tearDownClass(cls):
-        ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix
+        ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix;ev.REGISTERED_DUP_SPECIES_SHA256 = cls._dup
 
     def test_refuses_unregistered_applicability(self):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = self._prefix
@@ -463,6 +464,13 @@ class EvaluatorTests(unittest.TestCase):
     def test_admitted_positive_must_run_clean(self):
         rc, v = self.run_extra(lambda fx: self.refuse_from(fx), self.expected([dict(self.EVENT, admitted_positive='a2_witnesses/nowhere/base')]))
         self.assertIn('w_refusals', self.checks(v))
+
+    def test_refuses_an_unfrozen_dup_species_file(self):
+        ev.REGISTERED_DUP_SPECIES_SHA256 = self._dup
+        try:
+            rc, _ = self.run_extra(lambda fx: None, self.expected([self.EVENT]));self.assertEqual(rc, 2)
+        finally:
+            ev.REGISTERED_DUP_SPECIES_SHA256 = ''
 
     def test_refuses_malformed_expected_event(self):
         rc, _ = self.run_extra(lambda fx: None, self.expected([{'case': WIT}]));self.assertEqual(rc, 2)

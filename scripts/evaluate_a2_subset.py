@@ -70,6 +70,8 @@ READERS = ('D', 'W', 'P')
 CLASSES = ('COMPARED', 'OWNERSHIP_DIFF', 'W_REFUSED', 'P_REFUSED', 'D_ERROR',
            'POST_DIVERGENCE', 'GAME_IDENTITY_REFUSED', 'NOT_REQUESTED_BOTH', 'TERMINAL_BOUNDARY')
 REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED', 'D_ERROR', 'GAME_IDENTITY_REFUSED')
+# The frozen duplicate-species expectation (gpu_engine/a2_registration/a2_expected_dup_species.json); any other refuses.
+REGISTERED_DUP_SPECIES_SHA256 = '3b99f23d011f90144f57b885780a3aff5e586ae9d0d29f528d359649d9bc8670'
 CELL_ROLES = ('field', 'own', 'opponent', 'actions', 'stats')
 CELL_KINDS = ('numeric', 'categorical')
 KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion')
@@ -854,6 +856,9 @@ def evaluate(args):
     collector = read_json(args.collector) if args.collector else None
     expected_w = None
     if args.expected_dup_species:
+        got = hashlib.sha256(Path(args.expected_dup_species).read_bytes()).hexdigest()
+        if REGISTERED_DUP_SPECIES_SHA256 and got != REGISTERED_DUP_SPECIES_SHA256:
+            raise Refuse(f'--expected-dup-species sha256 {got[:8]} is not the frozen {REGISTERED_DUP_SPECIES_SHA256[:8]}')
         expected_w = read_json(args.expected_dup_species)
         events = expected_w.get('events') if isinstance(expected_w, dict) else None
         if not isinstance(events, list):raise Refuse('expected duplicate-species refusals: an events list required')
