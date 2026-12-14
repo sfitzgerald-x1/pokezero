@@ -82,8 +82,11 @@ class Game:
         self.case = reg.case_id(i)
         self.law_on = readers.recipe['set_posterior_law'] is not None
         self.env = OwningShowdownEnv(LocalShowdownConfig(showdown_root=showdown, node_binary=node))
-        self.w = [readers.factory.game(owner_side=s, stream_id=1 + 2 * i + s, battle_id=f'{self.case}:p{s + 1}')
+        # W through the live owning actor's own backend (live_protocol_actor.JaxBackend.ingest): it segments the
+        # channel at every request and consumes |win|/|tie| as terminal lifecycle controls.
+        self.w = [readers.factory.backend_game(owner_side=s, stream_id=1 + 2 * i + s, battle_id=f'{self.case}:p{s + 1}')
                   for s in (0, 1)]
+        self.base_moves = ({}, {})       # per seat: {physical: move ids}, from the first request listing each Pokemon
         self.p = [PythonOwner(readers, s, self.case) for s in (0, 1)]
         self.tracker = a2_anchors.AnchorTracker(self.case, None, capabilities=capabilities, source=reg.SOURCE,
                                                 source_tree=source_tree)
@@ -105,8 +108,7 @@ class Game:
         return out
 
     def _feed(self, s, lines, step):
-        from .observation_parity_gate import feed_owner
-        w_ref = feed_owner(self.w[s], list(lines))
+        w_ref = self.w[s].feed(list(lines))
         from .a2_python_view import PRefused
         p_ref = None
         try:
@@ -148,6 +150,7 @@ class Game:
                 self.problems.append(dict(step=step, seat=s, problem='the stream request differs from the server '
                                           'boundary request', stream=_sha(stream_request), server=_sha(server_request)))
             requests.append(None if terminal else stream_request)
+            a2_facts.first_request_moves(self.base_moves[s], stream_request, s, physical)
             requested, wait, forced, kind = R.sim_seat(None if terminal else stream_request)
             row = dict(schema=R.SCHEMA_ROW, source=reg.SOURCE, case=self.case, step=step, seat=s,
                        turn=int(battle.get('turn') or 0), sim_requested=requested, sim_wait=wait,
@@ -188,12 +191,14 @@ class Game:
                                         lambda t, r=stream_request: request_species(r, t)
                                         if 0 <= t < len(r['side']['pokemon']) else f'?{t}')
                 facts_w.append(a2_facts.facts_W(state, w_arrays, s, physical, rd.catalog,
-                                                item_held_written=self.law_on, legal=legal))
+                                                item_held_written=self.law_on, legal=legal,
+                                                request=stream_request, base_moves=self.base_moves[s]))
             elif terminal and row['w_refusal'] is None:
-                # a2_facts.facts_W (a2-runner 0a4f6248) reads the view's species tokens even for carry facts, so a
-                # terminal boundary (no request, no view) cannot give W carry facts: W is absent there, by reason.
-                facts_w.append(a2_facts.facts_W(None, None, s, physical, rd.catalog, item_held_written=self.law_on,
-                                                refusal=dict(reason='TERMINAL_NO_VIEW', first_step=step)))
+                # the final carry after the last owner lines (no request, no view: carry facts, no model columns),
+                # read with the last request seen
+                state = jax.device_get(self.w[s].adapter.state)
+                facts_w.append(a2_facts.facts_W(state, None, s, physical, rd.catalog, item_held_written=self.law_on,
+                                                request=stream_request, base_moves=self.base_moves[s]))
             else:
                 facts_w.append(a2_facts.facts_W(None, None, s, physical, rd.catalog, item_held_written=self.law_on,
                                                 refusal=row['w_refusal'] or dict(reason='NO_VIEW', first_step=step)))
@@ -202,7 +207,7 @@ class Game:
                                         lambda t, r=stream_request: request_species(r, t)
                                         if 0 <= t < len(r['side']['pokemon']) else f'?{t}')
                 facts_p.append(facts_P(self.p[s], p_view, physical, rd.catalog, item_held_written=self.law_on,
-                                       legal=legal))
+                                       legal=legal, request=stream_request, base_moves=self.base_moves[s]))
             else:
                 facts_p.append(facts_P(self.p[s], None, physical, rd.catalog, item_held_written=self.law_on,
                                        refusal=row['p_refusal'] or dict(reason='NO_VIEW', first_step=step)))
@@ -266,18 +271,17 @@ class Game:
                 ok, rec = reg.lifecycle_check(
                     list(self.env.owner_transcripts[s]), list(battle.get('log', ())),
                     w_prefix_sha256=self.w[s].prefix.hexdigest(),
-                    w_terminal_line=getattr(self.w[s], 'terminal_line', None),
-                    w_held_line=getattr(self.w[s].adapter.host, 'deferred_activation', None) is not None,
+                    w_terminal_line=self.w[s].terminal_line,
+                    w_held_line=bool(self.w[s].backend.held_public_line),
                     w_refusal=self.w[s].refusal, p_history=list(self.p[s].history), p_refusal=self.p[s].refusal)
                 lifecycle['p%d' % (s + 1)] = dict(rec, ok=ok)
             record['lifecycle'] = lifecycle
-            # No adaptation: every owner line except the terminal control (and the '|' after it) reached W's fold.
+            # No adaptation: every owner line reached W's owning backend (which consumes win/tie itself as a control).
             removed = {}
             for s in (0, 1):
                 lines = list(self.env.owner_transcripts[s])
-                k = next((n for n, x in enumerate(lines) if reg._is_terminal(x)), len(lines))
                 want = {}
-                for x in lines[:k]:
+                for x in lines:
                     pieces = x.split('|', 2)
                     kind = pieces[1] if len(pieces) > 1 else 'MALFORMED_LINE'
                     want[kind] = want.get(kind, 0) + 1
@@ -427,6 +431,12 @@ def main(argv=None):
                        else 'none (K1 unbuildable under the default source)'),
                   provisional=bool(a.provisional), source_tree=source_tree,
                   source_binding=binding, reader_masks=json.loads(json.dumps(reader_masks, default=str)),
+                  reader_construction=dict(binding=getattr(readers, 'source_binding', None),
+                                           constructors=getattr(readers, 'constructors', None),
+                                           w_reader='device_protocol_reference.Factory.backend_game (live JaxBackend)',
+                                           p_reader='a2_python_view.PythonOwner (live PythonBackend)',
+                                           set_source_root=readers.recipe.get('set_source_root'),
+                                           mechanics_root=a.showdown_root),
                   showdown_revision=revision, format_id=reg.FORMAT_ID, recipe=recipe,
                   belief_set_source_hash=readers.contract.belief_set_source_hash,
                   contract_showdown_revision=getattr(readers.contract, 'showdown_revision', None),

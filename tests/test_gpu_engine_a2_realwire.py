@@ -31,7 +31,7 @@ def _owner_lines(terminal='|win|PokeZero p1'):
 def _lifecycle(lines, **over):
     k = next(i for i, x in enumerate(lines) if reg._is_terminal(x))
     prefix = hashlib.sha256()
-    for x in lines[:k]:
+    for x in lines:
         prefix.update((x + '\n').encode())
     args = dict(w_prefix_sha256=prefix.hexdigest(), w_terminal_line=lines[k], w_held_line=False, w_refusal=None,
                 p_history=[x for x in lines if not x.startswith('|request|')] + ['|request|{"side":{}}'],

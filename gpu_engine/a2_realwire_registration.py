@@ -241,8 +241,10 @@ def lifecycle_check(owner_lines, server_log, *, w_prefix_sha256, w_terminal_line
 
     - the owner's stream ends with exactly one canonical terminal line (`|win|<name>` or `|tie`), followed by nothing
       but '|' lines, and it equals the server log's terminal line;
-    - W consumed exactly that line as its lifecycle control (w_terminal_line), never as a fold input, and its fold
-      prefix equals sha256 over every other owner line before it (no lost final carry, nothing after it);
+    - W's owning backend (live_protocol_actor.JaxBackend.ingest, which feeds the segment before a terminal line to the
+      fold and then consumes the line as a control) received every owner line in order: its journal prefix equals
+      sha256 over the whole owner stream (nothing withheld, so no lost final carry), and it consumed exactly that line
+      as its lifecycle control (w_terminal_line), never as a fold input;
     - no held public line was pending at the control (w_held_line False: no pending transaction), no W refusal;
     - P read the whole owner stream, the terminal line included, with no refusal (requests enter P only through its
       request port, so P's history is every non-request owner line plus the requests it viewed)."""
@@ -265,12 +267,12 @@ def lifecycle_check(owner_lines, server_log, *, w_prefix_sha256, w_terminal_line
         if w_terminal_line != line:
             problems.append(f'W consumed {w_terminal_line!r} as its terminal control, not {line!r}')
         prefix = hashlib.sha256()
-        for x in owner_lines[:k]:
+        for x in owner_lines:
             prefix.update((x + '\n').encode())
         record['expected_w_prefix_sha256'] = prefix.hexdigest()
         record['w_prefix_sha256'] = w_prefix_sha256
         if w_prefix_sha256 != prefix.hexdigest():
-            problems.append('W fold prefix differs from every owner line before the terminal control (lost carry)')
+            problems.append('W did not receive exactly the owner stream (a lost or added line, so a lost carry)')
         nonrequest = [x for x in owner_lines if not x.startswith('|request|')]
         p_public = [x for x in p_history if not x.startswith('|request|')]
         if p_public != nonrequest:
