@@ -140,9 +140,13 @@ def main():
     begun = time.monotonic()
     left = lambda: hard_end - (time.monotonic() - begun) - 300
     import jax
+    os.environ.setdefault('POKEZERO_TRACE_MEMO', '1')
     env_record = dict(jax=jax.__version__, backend=jax.default_backend(), devices=[str(d) for d in jax.devices()],
                       node=node, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), qualifying=False,
-                      note='development rate measurement; no number here is a parity result')
+                      note='development rate measurement; no number here is a parity result',
+                      program='the A2 runner program: the qualified collector tick under the forced actor, compiled through '
+                              'RefillCollector.compile (trace memo) at lanes=1, chunk_steps=1; not the trainer\'s '
+                              'production-shape program (lanes 2048, chunk 8, telemetry, calculator layer)')
     record('environment.json', env_record)
     pre, passed = preflight(root, node)
     record('preflight.json', pre)
@@ -191,7 +195,7 @@ def main():
         gate = run([sys.executable, '-B', '-c', code, str(pool), str(sim_root), node, str(gate_rows)],
                    timeout=max(60, left()), cwd=SRC)
         rates['bridge_gate'] = dict(code=gate['code'], err=gate['err'][-1500:])
-        b_recipe = recipe(out / 'recipe_bridge.json', vocab, sha, 3, development_source='from-root')
+        b_recipe = recipe(out / 'recipe_bridge.json', vocab, sha, 3, set_source_root=str(sim_root))
         b1 = out / 'bridge_compiled'
         r = runner(['--pool', str(pool), '--showdown-root', str(sim_root), '--node', node, '--recipe', str(b_recipe),
                     '--execution', 'compiled', '--bridge-rows', str(gate_rows), '--pairs', BRIDGE_PAIRS,
