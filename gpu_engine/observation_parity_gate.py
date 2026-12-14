@@ -287,7 +287,21 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     bindings = rollout.Bindings(model_config.category_vocabulary_sha256, labels_vocab, source_sha, FORCED_ARCHIVES,
                                 learner_mask(recipe) if any(learner_mask(recipe)) else (True, False), 'a4' * 32)
     # The owning backend checks its contract against the catalog; a witness catalog is over its literal source.
-    backend_contract = contract if source is real else replace(contract, belief_set_source_hash=catalog.source.source_hash)
+    import pokezero.live_protocol_actor as live_actor
+    backend_contract = contract if source is real else replace(
+        contract, belief_set_source_hash=catalog.source.source_hash,
+        category_vocab_sha256=live_actor._vocab_sha(catalog.vocabulary), categorical_vocab_size=catalog.vocabulary.size)
+    differing = [name for name, ok in (
+        ('checkpoint_sha256', catalog.checkpoint_sha256 == backend_contract.checkpoint_sha256),
+        ('belief_set_source_hash', catalog.source.source_hash == backend_contract.belief_set_source_hash),
+        ('category_vocab_sha256', live_actor._vocab_sha(catalog.vocabulary) == backend_contract.category_vocab_sha256),
+        ('categorical_vocab_size', catalog.vocabulary.size == backend_contract.categorical_vocab_size),
+        ('feature_masks', live_actor._mask_values(catalog.masks) == backend_contract.feature_masks),
+        ('self_moves', bool(getattr(catalog.masks, 'self_moves', False)) == backend_contract.self_moves),
+        ('set_posterior_law', getattr(catalog.masks, 'set_posterior_law', None) == backend_contract.set_posterior_law))
+        if not ok]
+    if differing:
+        raise ValueError(f'owning backend contract differs from the catalog in {differing}')
     factory = Factory(catalog, adapter, law_prior=law_prior, contract=backend_contract)
     factory.functions.require_catalog(catalog)
     masks = dict(catalog.masks.__dict__)
