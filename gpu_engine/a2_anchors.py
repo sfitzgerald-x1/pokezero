@@ -504,7 +504,7 @@ class AnchorTracker:
         mv = b.requests[observer]['active'][0]['moves'][lane]
         values, refused = {}, []
         for r in cell['readers']:
-            pf = b.facts[r][observer]
+            pf = (b.facts or {}).get(r, (None, None))[observer]
             if pf is None or pf.refusal is not None:
                 refused.append(r)
                 continue
