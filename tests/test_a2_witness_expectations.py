@@ -29,7 +29,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCENARIO_DIRS = ('effect_probes', 'pin_gate_scenarios')
+SCENARIO_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses/guard')
 # expectation files live outside the scenario directories (the effect probe loads every *.json in those)
 EXPECT_ROOT = ROOT / 'gpu_engine' / 'a2_expect'
 DIRS = tuple(EXPECT_ROOT / d for d in SCENARIO_DIRS)
@@ -196,6 +196,36 @@ class A2RandbatLegalWitnessTest(unittest.TestCase):
                             revealed_moves=member['moves'], revealed_ability=member['ability'],
                             revealed_item=member['item']) if v.level == member['level'] and len(member['moves']) == 4]
                         self.assertIn(doc['randbat_variants'][side][index], matches)
+
+
+class A2GuardWitnessTest(unittest.TestCase):
+    """Directed scenarios converted from the source-guard fixtures: each names its branch and the step its PP effect shows at."""
+
+    def test_guard_scenarios_carry_branch_and_step(self):
+        paths = sorted((ROOT / 'gpu_engine' / 'a2_witnesses' / 'guard').glob('*.json'))
+        if not paths:
+            self.skipTest('no converted guard scenarios yet')
+        for path in paths:
+            with self.subTest(path=path.name):
+                scenario = json.loads(path.read_text())
+                guard = scenario.get('guard')
+                self.assertIsInstance(guard, dict)
+                self.assertEqual(set(guard), {'branch', 'context', 'fires_at_step', 'member', 'move'})
+                self.assertIn(guard['context'], ('pressure', 'plain', '-'))
+                suffix = {'pressure': '_PRESSURE', 'plain': '_PLAIN'}.get(guard['context'])
+                if suffix:
+                    self.assertTrue(path.stem.endswith(suffix), 'the file suffix must agree with the context')
+                else:
+                    self.assertFalse(path.stem.endswith(('_PRESSURE', '_PLAIN')))
+                self.assertIsInstance(guard['fires_at_step'], int)
+                self.assertTrue(1 <= guard['fires_at_step'] <= len(scenario['script']))
+                member = guard['member']
+                self.assertTrue(member is None or (set(member) == {'side', 'physical'}
+                                                   and member['side'] in (0, 1) and 0 <= member['physical'] <= 5))
+                self.assertTrue(guard['move'] is None or isinstance(guard['move'], str))
+                self.assertFalse((ROOT / 'gpu_engine' / 'a2_witnesses' / path.name).exists(), 'name collides with a2_witnesses/')
+                for team in scenario['teams']:
+                    self.assertEqual(len({m['species'] for m in team}), len(team), 'species repeat on one side')
 
 
 if __name__ == '__main__':
