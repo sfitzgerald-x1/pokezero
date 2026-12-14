@@ -1873,6 +1873,12 @@ class SaveAndResumeAuthorityTests(unittest.TestCase):
                                run_declaration=(DEC, None, None, None))
         self.assertIn("checkpoint save: the run declaration ('sets-24c80eef', None, None, None) is not the one this "
                       'runtime was created or restored with', str(caught.exception))
+        # ...and a runtime created without one that is given a calculator afterwards writes none either
+        added = self.run.runtime()
+        added.v5_calc, added.v5_calc_tables = self.run.layer, self.run.tables
+        with self.assertRaises(ValueError) as caught:
+            v2.save_checkpoint(self.run.root / 'added.pt', added, run_declaration=(DEC, None, None, None))
+        self.assertIn('the run commits no calculator, but the checkpoint carries one', str(caught.exception))
 
     def test_a_stripped_checkpoint_is_refused_at_resume(self):
         from pokezero import v2_trainer as v2
