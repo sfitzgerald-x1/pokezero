@@ -1,68 +1,93 @@
-"""Run an explicit unittest selection and require real, unskipped execution.
+"""Run an explicit unittest selection and require real, unskipped execution, with Torch's global settings unchanged.
 
-Each selector runs as its own top-level suite, so its class and module teardown finish before the next selector
-starts. When Torch is installed, the runner also requires every selector to leave Torch's process-global settings
-(thread count, deterministic-algorithms mode, the mkldnn backend flag and the default dtype) as it found them: a
-module that changes them for its own tests must restore them, or a later module in the same process runs under them.
+Each selector is loaded and run on its own, with its own result, so unittest's module and class fixture bookkeeping
+starts fresh for it: its module and class set-up run before its tests, and its class and module teardown after them,
+each exactly once, whatever ran before it. The selectors' counts are added up. The run fails on any failure, error,
+unexpected success or skip, when a selector selects no tests, or when nothing ran.
+
+When Torch is installed, its process-global settings (``TORCH_SETTINGS``) are read before a selector is LOADED and
+after its last teardown: a module that changes them when it is imported (directly, through an import, or in a
+``load_tests`` hook), in its fixtures or in its tests is charged to the selector that loaded it. A selector that leaves
+any of them changed fails the run and is named with the settings it changed.
 """
 import sys
 import unittest
+from typing import NamedTuple
+
+TORCH_SETTINGS = ('threads', 'interop_threads', 'deterministic_algorithms', 'deterministic_warn_only', 'mkldnn',
+                  'default_dtype', 'float32_matmul_precision')
 
 
 def torch_global_state():
-    """Torch's process-global settings that change numerics for later tests, or None without Torch."""
+    """Torch's process-global settings that change numerics for later tests (``TORCH_SETTINGS``), or None without
+    Torch."""
     try:
         import torch
     except ImportError:
         return None
     return {
-        "threads": torch.get_num_threads(),
-        "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
-        "deterministic_warn_only": torch.is_deterministic_algorithms_warn_only_enabled(),
-        "mkldnn": torch.backends.mkldnn.enabled,
-        "default_dtype": str(torch.get_default_dtype()),
+        'threads': torch.get_num_threads(),
+        'interop_threads': torch.get_num_interop_threads(),
+        'deterministic_algorithms': torch.are_deterministic_algorithms_enabled(),
+        'deterministic_warn_only': torch.is_deterministic_algorithms_warn_only_enabled(),
+        'mkldnn': torch.backends.mkldnn.enabled,
+        'default_dtype': str(torch.get_default_dtype()),
+        'float32_matmul_precision': torch.get_float32_matmul_precision(),
     }
 
 
-class _SelectorSuite(unittest.TestSuite):
-    """The selected suites in order, each run as a top-level suite, with Torch's global settings compared around it."""
-
-    def __init__(self, named, snapshot):
-        super().__init__([suite for _, suite in named])
-        self.named, self.snapshot, self.leaks = named, snapshot, []
-
-    def run(self, result, debug=False):
-        for name, suite in self.named:
-            if result.shouldStop:
-                break
-            before = self.snapshot()
-            # Each selector suite runs as a top-level suite (this run() does not mark the result as entered), so
-            # unittest tears down its last class and module before the comparison below.
-            suite.run(result)
-            after = self.snapshot()
-            if before != after:
-                self.leaks.append((name, {key: (before[key], after[key]) for key in before if before[key] != after[key]}))
-        return result
+class SelectorOutcome(NamedTuple):
+    """One selector's own result: its counts and the settings it left changed (setting -> (before, after))."""
+    name: str
+    tests_run: int
+    failures: int
+    errors: int
+    skipped: int
+    expected_failures: int
+    unexpected_successes: int
+    changed: dict
 
 
-def run_selected(names, snapshot=torch_global_state):
+def run_selection(names, snapshot=torch_global_state, stream=None):
+    """Load and run each selector in turn on its own result; return one ``SelectorOutcome`` per selector. Raises
+    ValueError for an empty selection or a selector that selects no tests (the selectors before it have run)."""
     if not names:
         raise ValueError("At least one test selector is required")
-
     loader = unittest.TestLoader()
-    named = []
+    outcomes = []
     for name in names:
+        before = snapshot()
         selected = loader.loadTestsFromName(name)
         if not selected.countTestCases():
             raise ValueError(f"No tests found for {name}")
-        named.append((name, unittest.TestSuite([selected])))
+        # A fresh runner and result per selector: unittest's fixture state (the previous class and module, whether a
+        # class or module set-up failed) lives on the result, so nothing carries over from the selector before.
+        result = unittest.TextTestRunner(stream=stream, verbosity=2).run(selected)
+        after = snapshot()
+        changed = {} if before is None else {key: (before[key], after[key]) for key in before if before[key] != after[key]}
+        outcomes.append(SelectorOutcome(name, result.testsRun, len(result.failures), len(result.errors),
+                                        len(result.skipped), len(result.expectedFailures),
+                                        len(result.unexpectedSuccesses), changed))
+    return tuple(outcomes)
 
-    suite = _SelectorSuite(named, snapshot)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    for name, changed in suite.leaks:
-        details = ", ".join(f"{key} {old!r} -> {new!r}" for key, (old, new) in changed.items())
-        print(f"TORCH GLOBAL STATE LEAK: {name} left {details}", file=sys.stderr)
-    return int(not result.wasSuccessful() or bool(result.skipped) or result.testsRun == 0 or bool(suite.leaks))
+
+def failed(outcomes):
+    """Whether the selection fails the strict contract."""
+    return (sum(o.tests_run for o in outcomes) == 0
+            or any(o.failures or o.errors or o.skipped or o.unexpected_successes or o.changed for o in outcomes))
+
+
+def run_selected(names, snapshot=torch_global_state):
+    outcomes = run_selection(names, snapshot)
+    for outcome in outcomes:
+        if outcome.changed:
+            details = ", ".join(f"{key} {old!r} -> {new!r}" for key, (old, new) in outcome.changed.items())
+            print(f"TORCH GLOBAL STATE LEAK: {outcome.name} left {details}", file=sys.stderr)
+    totals = {field: sum(getattr(o, field) for o in outcomes)
+              for field in ('tests_run', 'failures', 'errors', 'skipped', 'expected_failures', 'unexpected_successes')}
+    print("SELECTION: " + f"{len(outcomes)} selectors, " + ", ".join(f"{key}={value}" for key, value in totals.items()),
+          file=sys.stderr)
+    return int(failed(outcomes))
 
 
 if __name__ == "__main__":

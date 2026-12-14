@@ -127,10 +127,11 @@ def listing(directory):
     return sorted(p.name for p in Path(directory).iterdir())
 
 
-from _torch_state import torch_state_fixtures
+from _torch_state import torch_state_module_setup
 
-# Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
-setUpModule, tearDownModule = torch_state_fixtures()
+# Restores Torch's thread count, deterministic mode, mkldnn flag and default dtype after this module, and refuses a
+# changed inter-op thread count or float32 matmul precision (see _torch_state).
+setUpModule = torch_state_module_setup()
 
 
 class FrozenSourceTests(unittest.TestCase):
