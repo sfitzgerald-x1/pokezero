@@ -447,5 +447,9 @@
    "id": "SOLARBEAM_CHARGE_RELEASE",
    "firing_step": 4
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 2026-12-14T21:35:54Z (tree 1d67e14f4644), checker f8076ba1",
+  "simulator_exact": "held receipt 2026-12-14T21:35:54Z (tree 1d67e14f4644)"
+ }
 }
