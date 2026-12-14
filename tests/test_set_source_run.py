@@ -1758,6 +1758,41 @@ class RunAgreementTests(unittest.TestCase):
         self.refused(f"the run declares calculator commitment None, but its archive carries '{self.CALC}'",
                      archive=dict(v5_calc={'layer': 'unit'}))
 
+    def test_hostile_str_likes_are_refused_by_type_before_any_comparison(self):
+        """A str subclass whose ==, != and hash raise, standing in for each declared value of the run and the runtime:
+        every one is refused by the module's own error (a ValueError), never by the hostile comparison's."""
+        from pokezero import mechanics_revision, posterior_law_flag as law
+
+        class Hostile(str):
+            def __eq__(self, other):
+                raise RuntimeError('compared')
+
+            def __ne__(self, other):
+                raise RuntimeError('compared')
+
+            def __hash__(self):
+                raise RuntimeError('hashed')
+
+        version, digest = law.run_declaration(3)
+        with _registered(REV):
+            cases = {
+                'run set source': dict(run={'set_source': Hostile(DEC),
+                                            'set_source_sha256': set_source.LINEAGES[DEC].sha256}),
+                'run lineage digest': dict(run={'set_source': DEC,
+                                                'set_source_sha256': Hostile(set_source.LINEAGES[DEC].sha256)}),
+                'run mechanics revision': dict(run={'mechanics_revision': Hostile(REV)}),
+                'run calculator commitment': dict(run={'v5_calc_sha256': Hostile(self.CALC)}),
+                'run law hash': dict(run={'set_posterior_law': version, 'set_posterior_law_sha256': Hostile(digest)}),
+                'runtime set source': dict(runtime=dict(set_source=dict(name=Hostile(DEC), root='/unit/december'))),
+                'runtime mechanics revision': dict(runtime=dict(mechanics_revision=Hostile(REV))),
+                'protocol calculator commitment': dict(runtime=dict(set_source=dict(name=DEC, root='/unit/december')),
+                                                       protocol=dict(v5_calc_sha256=Hostile(self.CALC))),
+            }
+            for label, sides in cases.items():
+                with self.subTest(value=label):
+                    with self.assertRaises(ValueError):
+                        self.check(**sides)
+
     def test_the_law_is_the_runs_recomputed_and_the_archive_must_carry_it(self):
         from pokezero import posterior_law_flag as law
         run = law.write_declaration({}, *law.run_declaration(3))
