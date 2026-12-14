@@ -44,16 +44,35 @@ class EvalFoldTests(unittest.TestCase):
         import jax
         import jax.numpy as jnp
         import numpy as np
-        from gpu_engine import v2_engine_evaluation_device as device
+        from gpu_engine import engine_device_observation, mechanics_guard, transition, v2_engine_evaluation_device as device
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, set_source
 
         class State(NamedTuple):
             done: object
             winner: object
 
+        class EngStub(NamedTuple):
+            tag: int
+
+        class ObsStub(NamedTuple):
+            belief: int
+
         seats = jnp.array([0, 1])
         state = State(jnp.zeros(2, bool), seats)
-        tables_a = SimpleNamespace(belief=3)
-        tables_b = SimpleNamespace(belief=1)
+        eng_stub = EngStub(1)
+        tables_a = ObsStub(3)
+        tables_b = ObsStub(1)
+        dec_meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
+        set_source.write_declaration(dec_meta, 'sets-24c80eef')
+        mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        dec_cat = SimpleNamespace(source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash))
+        with (patch.object(transition, 'tables_from_metadata', return_value=eng_stub),
+              patch.object(engine_device_observation, 'compile_tables', side_effect=[tables_a, tables_b])):
+            eng_stub, tables_a = mechanics_guard.compile_admitted_tables(
+                dec_meta, dec_cat, declared=ENGINE_MECHANICS_REVISION, context='test_eval_folds')
+            tables_b = mechanics_guard.compile_admitted_observation_tables(
+                dec_meta, dec_cat, engine_tables=eng_stub, declared=ENGINE_MECHANICS_REVISION, context='test_eval_folds')
         own, foe, steps = [], [], []
         chance = object()
 
@@ -89,7 +108,7 @@ class EvalFoldTests(unittest.TestCase):
                     (device.v5_model, 'forward', lambda *args, **kw: output)):
                 stack.enter_context(patch.object(mod, name, impl))
             draw = stack.enter_context(patch.object(device.transition, 'sample_chance_inputs', return_value=chance))
-            play = device.make_batch(None, tables_a, None, opponent, opponent_tables=tables_b, max_requests=3)
+            play = device.make_batch(eng_stub, tables_a, None, opponent, opponent_tables=tables_b, max_requests=3)
             status, _, requests = play(state, seats, seats, jnp.ones(2, bool), None, None)
 
         np.testing.assert_array_equal(requests, [3, 3])

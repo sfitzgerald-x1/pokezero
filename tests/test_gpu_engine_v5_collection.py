@@ -74,7 +74,8 @@ class V5CollectionTests(unittest.TestCase):
             actor_meta)))
         actor=c.load_actor(prepared,'/synthetic-only',expected_archive_sha256='a'*64,
             expected_checkpoint_sha256='b'*64,expected_category_vocabulary_sha256=self.f.adapter.model_config.category_vocabulary_sha256,
-            expected_label_vocabulary_sha256=self.f.adapter.model_config.label_vocabulary.sha256,enable_v5=True)
+            expected_label_vocabulary_sha256=self.f.adapter.model_config.label_vocabulary.sha256,enable_v5=True,
+            expected_set_source='sets-24c80eef')
         self.assertEqual(load.call_args.kwargs['expected_archive_sha256'],'a'*64)
         from pokezero.v5_contract import HiddenSet
         truth=tuple(((HiddenSet('snorlax',(0,)),)+(None,)*5,(HiddenSet('absol',(0,)),)+(None,)*5) for _ in range(batch))

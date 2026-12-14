@@ -86,7 +86,9 @@ class ArchiveDeclarationTests(unittest.TestCase):
         from pokezero.checkpoint_self_moves import archive_self_moves
         from gpu_engine import private_self_moves as declarations,v5_collection,v5_model,champion_evaluator
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        record=dict(catalog=SimpleNamespace(masks=SimpleNamespace(self_moves=False)))
+        record=dict(catalog=SimpleNamespace(
+            source=SimpleNamespace(source_hash=set_source.lineage('sets-24c80eef').source_hash),
+            masks=SimpleNamespace(self_moves=False)))
         for value in (None,0,1,'','false',[],{}):
             metadata=dict(self_moves=value)
             set_source.write_declaration(metadata,'sets-24c80eef')
