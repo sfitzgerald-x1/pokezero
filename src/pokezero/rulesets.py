@@ -12,15 +12,17 @@ is (``set_source.LINEAGES``, the run's plan) and is reached through ``declared_b
 reads; they are never part of a rule set's identity.
 
 - ``of(None, None)`` is the April (champion) rule set: an undeclared run plays in it.
-- One pair, one name. A name is never reinterpreted: a new rule-set name needs a DISTINCT pair, and a record's
-  canonical bytes are pinned here (``_PINNED_SHA256``) and refused if they change.
-- Lookups select only from the module's literal records (``_RECORDS``), checked on every call against the pinned
-  digests and against the record class's own layout. ``RULESETS`` is a read-only view built from them for reading and
-  documentation; no lookup reads it, so changing it changes nothing.
+- One pair, one name. A name is never reinterpreted: a new rule-set name needs a DISTINCT pair. Each literal record
+  is checked against the digest of its canonical bytes stored beside it (``_PINNED_SHA256``). That is a consistency
+  check inside this module, not an independent trust anchor.
+- Lookups select only from the module's literal records (``_RECORDS``), checked on every call against those digests
+  and against the record class's own layout, and return a fresh record whose every named field resolves to exactly its
+  slot. ``RULESETS`` is a read-only view built from them for reading and documentation; no lookup reads it.
 - A record whose mechanics revision is not yet declarable (``mechanics_revision.DECLARABLE``) stays registered, and
   ``get`` and ``of`` refuse it, naming it, until the revision is registered; no change here is needed then.
-- A consumer that freezes a run compares the complete canonical record (``identity()`` or ``sha256``) with an
-  independently pinned value, not only the declaration pair.
+- A consumer that freezes a run hashes the complete canonical value of the record's slots with its own code and
+  compares it with its own external pin (docs/rulesets.md). It never treats the record's ``sha256`` as an independent
+  oracle, and it never compares only the declaration pair.
 - Nothing on an existing undeclared route reads this module (a test scans the tree for importers).
 """
 from __future__ import annotations
@@ -76,6 +78,8 @@ class RuleSet(NamedTuple):
 # A record is intact only while the class still has exactly these, so no field can be shadowed or deleted.
 _FIELDS = tuple(RuleSet._fields)
 _CLASS_LAYOUT = tuple(vars(RuleSet).items())
+_PROPERTY_ACCESSORS = tuple((key, value.fget, value.fset, value.fdel) for key, value in _CLASS_LAYOUT
+                            if type(value) is property)
 _CLASS_MRO = (RuleSet, tuple, object)
 
 # THE RECORDS: literal tuples of primitives, in field order. Lookups select only from these.
@@ -122,20 +126,37 @@ def _repository_path(value: Any) -> bool:
 _LAZY_CLASS_ATTRIBUTES = frozenset({'__annotations__', '__annotate__', '__annotate_func__', '__annotations_cache__'})
 
 
-def _layout_intact(cls: type, layout: tuple, mro: tuple) -> bool:
-    """``cls`` still has exactly the attributes (by identity) and bases it was created with: nothing shadowed, added,
-    deleted or rebased."""
+def _layout_intact(cls: type, layout: tuple, mro: tuple, accessors: tuple = ()) -> bool:
+    """``cls`` still has exactly the attributes (by identity) and bases it was created with, and each property still has
+    its original accessor functions (``sha256``'s getter included): nothing shadowed, added, deleted, rebased or
+    re-initialised."""
     if type(cls) is not type or len(cls.__mro__) != len(mro) or any(a is not b for a, b in zip(cls.__mro__, mro)):
         return False
     current = dict(vars(cls))
     if any(type(key) is not str for key in current):
         return False
     return (all(key in current and current[key] is value for key, value in layout if key not in _LAZY_CLASS_ATTRIBUTES)
-            and set(current) - _LAZY_CLASS_ATTRIBUTES == {key for key, _ in layout} - _LAZY_CLASS_ATTRIBUTES)
+            and set(current) - _LAZY_CLASS_ATTRIBUTES == {key for key, _ in layout} - _LAZY_CLASS_ATTRIBUTES
+            and all(type(current[key]) is property and current[key].fget is fget and current[key].fset is fset
+                    and current[key].fdel is fdel for key, fget, fset, fdel in accessors))
+
+
+def _same(resolved: Any, slot: Any) -> bool:
+    """``resolved`` is exactly ``slot``: the same object, or the same exact type and value (never loose equality:
+    True is not 1, 1.0 is not 1)."""
+    return resolved is slot or (type(resolved) is type(slot) and resolved == slot)
+
+
+def _fields_resolve_to_slots(record: Any, fields: tuple, slots: tuple) -> bool:
+    """Every named field, read the way a consumer reads it (``getattr``), is exactly its validated slot."""
+    try:
+        return all(_same(getattr(record, field), slot) for field, slot in zip(fields, slots))
+    except Exception:   # noqa: BLE001 - whatever a resolved attribute does, the record is refused
+        return False
 
 
 def _class_intact() -> bool:
-    return _layout_intact(RuleSet, _CLASS_LAYOUT, _CLASS_MRO)
+    return _layout_intact(RuleSet, _CLASS_LAYOUT, _CLASS_MRO, _PROPERTY_ACCESSORS)
 
 
 def _values_ok(values: Any) -> bool:
@@ -155,11 +176,15 @@ def _slots(record: Any) -> tuple:
 
 def _require_intact(record: Any) -> tuple:
     """The validator checklist, in order: the class's own layout, the exact class, the exact length before any slot is
-    read, then every slot's type and value. Returns the slots, the only values a caller reads."""
+    read, every slot's type and value, then every named field resolving to exactly its slot. Returns the slots, the only
+    values a caller reads."""
     if (not _class_intact() or type(record) is not RuleSet or tuple.__len__(record) != len(_FIELDS)
             or not _values_ok(_slots(record))):
         raise _refuse('rule set: the record is not an intact rule-set record')
-    return _slots(record)
+    slots = _slots(record)
+    if not _fields_resolve_to_slots(record, _FIELDS, slots):
+        raise _refuse('rule set: a named field of the record does not resolve to its value')
+    return slots
 
 
 def _identity(record: Any) -> dict[str, Any]:
@@ -210,8 +235,11 @@ def _snapshot() -> tuple:
 
 
 def _record(values: tuple) -> RuleSet:
-    """A fresh record built from checked slots (never through the class's constructor)."""
-    return tuple.__new__(RuleSet, values)
+    """A fresh record built from checked slots (never through the class's constructor), checked as a consumer reads it:
+    every named field must resolve to exactly its slot."""
+    record = tuple.__new__(RuleSet, values)
+    _require_intact(record)
+    return record
 
 
 def _admitted(values: tuple) -> RuleSet:

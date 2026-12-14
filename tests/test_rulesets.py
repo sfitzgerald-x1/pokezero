@@ -1,8 +1,7 @@
 """Rule sets (pokezero.rulesets) and their opponent facts (pokezero.ruleset_opponents).
 
 Oracles independent of the modules under test:
-- Each record's canonical bytes and sha256 are written out here: the December rule set and its Foul Play record were
-  pinned before the modules existed; the April bytes are spelled out from its values.
+- Each record's canonical bytes and sha256 are written out here, specified independently of the modules.
 - The April record's compiled simulator tree is the one the repository's own simulator certification records for the
   champion's Showdown revision (gpu_engine/move_proofs), read here from that file.
 - The December mechanics revision is registered for a test the way the declared-binding tests register a stand-in
@@ -303,7 +302,7 @@ class ClassShadowingTests(RefusalAssertions):
     def tearDown(self):
         self.assert_every_lookup_pinned('after the patch is undone')
 
-    def test_the_reviewers_attacks(self):
+    def test_shadowed_team_builder_and_opponent_size_are_refused(self):
         with mock.patch.object(RuleSet, 'team_builder', 'other.cjs'):
             self.assert_every_lookup_refused('RuleSet.team_builder shadowed')
             self.assert_refused('identity', lambda: _view_record(APRIL).identity())
@@ -599,6 +598,157 @@ class MalformedRecordTests(RefusalAssertions):
             self.assert_refused(f'inherited sha256 <- {label}', lambda: record.sha256)
             self.assert_refused(f'inherited hash <- {label}', lambda: hash(record))
             self.assert_refused(f'dictionary lookup <- {label}', lambda: {good: 'registered'}.get(record))
+
+
+def _pin(fields, values, schema):
+    return hashlib.sha256(_canonical(dict(zip(fields, values), schema=schema))).hexdigest()
+
+
+def _exactly(resolved, slot):
+    return resolved is slot or (type(resolved) is type(slot) and resolved == slot)
+
+
+class ResolvedFieldTests(RefusalAssertions):
+    """Every named field, read as a consumer reads it, must resolve to exactly its slot: at every lookup and in every
+    record method. Checked here with the class-layout check switched off, so this check alone is exercised."""
+    def tearDown(self):
+        self.assert_every_lookup_pinned('after the test')
+
+    # A substitute per field that compares loosely equal to the slot where possible (True == 1, 87194.0 == 87194, a
+    # str-like == its str), and another value otherwise.
+    def substitutes(self, record_class, view):
+        out = {}
+        for field in record_class._fields:
+            slot = tuple.__getitem__(view, record_class._fields.index(field))
+            if type(slot) is str:
+                out[field] = (UserString(slot), RULESET_SUBSTITUTES.get(field) or OPPONENT_SUBSTITUTES.get(field))
+            elif type(slot) is int:
+                out[field] = (True if slot == 1 else float(slot), slot + 1)
+            else:
+                out[field] = ('x',)
+        return out
+
+    def test_a_field_resolving_to_anything_but_its_slot_is_refused(self):
+        for record_class, view, error in ((RuleSet, _view_record(DEC), RuleSetError),
+                                          (OpponentWorld, ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY], RuleSetOpponentError)):
+            for field, values in self.substitutes(record_class, view).items():
+                for value in values:
+                    label = f'{record_class.__name__}.{field} -> {type(value).__name__}'
+                    with mock.patch.object(rulesets, '_layout_intact', return_value=True), \
+                            mock.patch.object(record_class, field, value):
+                        with _registered(DEC_REV):
+                            self.assert_refused(f'{label}: opponent_world', lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                                error=RuleSetOpponentError)
+                            if record_class is RuleSet:
+                                for lookup in ('get April', 'get December', 'of April', 'of December'):
+                                    self.assert_refused(f'{label}: {lookup}', self.every_lookup()[lookup])
+                        for method, call in (('identity', lambda r: r.identity()), ('sha256', lambda r: r.sha256),
+                                             ('hash', hash), ('==', lambda r: r == r)):
+                            self.assert_refused(f'{label}: {method}', lambda: call(view), error=error)
+
+    def test_a_stale_attribute_cache_never_yields_a_field_that_differs_from_its_slot(self):
+        """Prime the class attribute cache with a shadowing value, then restore the class dictionary behind it. On some
+        interpreters the cache stays stale; whatever the interpreter does, a lookup either refuses or returns a record
+        whose every resolved field is exactly its slot and whose slots are the pinned bytes."""
+        cases = [(RuleSet, _view_record(APRIL), field, RULESET_SUBSTITUTES[field]) for field in RuleSet._fields]
+        cases += [(OpponentWorld, ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY], field, OPPONENT_SUBSTITUTES[field])
+                  for field in OpponentWorld._fields]
+        lookups = (('of April', lambda: rulesets.of(None, None), RuleSet, APRIL_BYTES, RuleSetError),
+                   ('opponent_world', lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY), OpponentWorld, FOULPLAY_BYTES,
+                    RuleSetOpponentError))
+        for record_class, primer, field, value in cases:
+            descriptor = vars(record_class)[field]
+            (backing,) = gc.get_referents(vars(record_class))
+            try:
+                setattr(record_class, field, value)
+                getattr(primer, field)
+                backing[field] = descriptor
+                with _registered(DEC_REV):
+                    for name, lookup, kind, expected, error in lookups:
+                        with self.subTest(case=f'{record_class.__name__}.{field}: {name}'):
+                            try:
+                                record = lookup()
+                            except error:
+                                continue
+                            slots = tuple.__getitem__(record, slice(None))
+                            self.assertTrue(all(_exactly(getattr(record, f), s) for f, s in zip(kind._fields, slots)))
+                            schema = 'pokezero.ruleset.v1' if kind is RuleSet else 'pokezero.ruleset_opponent.v2'
+                            self.assertEqual(_canonical(dict(zip(kind._fields, slots), schema=schema)), expected)
+            finally:
+                setattr(record_class, field, descriptor)   # also renews the attribute cache
+
+    def test_a_re_initialised_digest_property_is_refused(self):
+        for record_class, lookup, error in ((RuleSet, lambda: rulesets.get(APRIL), RuleSetError),
+                                            (OpponentWorld, lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                             RuleSetOpponentError)):
+            prop = vars(record_class)['sha256']
+            original = prop.fget
+            try:
+                prop.__init__(lambda self: 'not the digest')
+            except (TypeError, AttributeError):
+                continue   # this interpreter does not allow it: nothing to refuse
+            try:
+                with _registered(DEC_REV):
+                    self.assert_refused(f'{record_class.__name__}: lookup', lookup, error=error)
+            finally:
+                prop.__init__(original)
+            self.assertIs(vars(record_class)['sha256'].fget, original)
+
+
+class BoundTests(RefusalAssertions):
+    """Opponent integers are bounded before they are compared, formatted or serialised; the module's own error always."""
+    OUT_OF_BOUNDS = {'10**5000': 10 ** 5000, '-10**5000': -10 ** 5000, '0': 0, '-1': -1}
+
+    def test_an_out_of_bounds_revision_is_refused_by_lookup(self):
+        cases = dict(self.OUT_OF_BOUNDS, **{'MAX_REVISION + 1': ruleset_opponents.MAX_REVISION + 1})
+        with _registered(DEC_REV):
+            for label, revision in cases.items():
+                self.assert_refused(label, lambda: ruleset_opponents.opponent_world(DEC, 'foulplay', revision),
+                                    error=RuleSetOpponentError)
+            self.assert_refused('MAX_REVISION (no record)',
+                                lambda: ruleset_opponents.opponent_world(DEC, 'foulplay', ruleset_opponents.MAX_REVISION),
+                                error=RuleSetOpponentError, text=f'revision {ruleset_opponents.MAX_REVISION}')
+
+    def test_an_out_of_bounds_record_field_is_refused_by_every_method_and_lookup(self):
+        good = ruleset_opponents.OPPONENT_WORLDS[FOULPLAY_KEY]
+        cases = {f'revision {k}': good._replace(revision=v) for k, v in self.OUT_OF_BOUNDS.items()}
+        cases.update({f'size {k}': good._replace(set_prediction_file_bytes=v) for k, v in self.OUT_OF_BOUNDS.items()})
+        cases['revision MAX_REVISION + 1'] = good._replace(revision=ruleset_opponents.MAX_REVISION + 1)
+        cases['size MAX_FILE_BYTES + 1'] = good._replace(set_prediction_file_bytes=ruleset_opponents.MAX_FILE_BYTES + 1)
+        for label, record in cases.items():
+            for method, call in (('identity', lambda r: r.identity()), ('sha256', lambda r: r.sha256), ('hash', hash),
+                                 ('==', lambda r: r == good), ('!=', lambda r: r != good)):
+                self.assert_refused(f'{label}: {method}', lambda: call(record), error=RuleSetOpponentError)
+            with mock.patch.object(ruleset_opponents, '_RECORDS', (tuple(record),)), _registered(DEC_REV):
+                self.assert_refused(f'{label}: opponent_world', lambda: ruleset_opponents.opponent_world(*FOULPLAY_KEY),
+                                    error=RuleSetOpponentError)
+        for label, record in (('revision MAX_REVISION', good._replace(revision=ruleset_opponents.MAX_REVISION)),
+                              ('size MAX_FILE_BYTES', good._replace(set_prediction_file_bytes=ruleset_opponents.MAX_FILE_BYTES))):
+            with self.subTest(case=label):
+                self.assertEqual(len(record.sha256), 64)   # in bounds: an ordinary record
+
+
+class PairUniquenessTests(RefusalAssertions):
+    """The one-pair-one-name guard itself, with every record correctly pinned (no earlier check refuses)."""
+    def tearDown(self):
+        self.assert_every_lookup_pinned('after the patch is undone')
+
+    def refused_with_pins(self, label, records):
+        pins = tuple((values[0], _pin(RuleSet._fields, values, 'pokezero.ruleset.v1')) for values in records)
+        with mock.patch.object(rulesets, '_RECORDS', records), mock.patch.object(rulesets, '_PINNED_SHA256', pins):
+            for lookup in ('get April', 'of April'):
+                self.assert_refused(f'{label}: {lookup}', self.every_lookup()[lookup],
+                                    text='one record per name and per (set_source, mechanics_revision) pair')
+
+    def test_a_second_correctly_pinned_name_for_a_registered_pair_is_refused(self):
+        april, december = rulesets._RECORDS
+        self.refused_with_pins("a second name for December's pair", (april, december, ('gen3rb-2026-13',) + december[1:]))
+        self.refused_with_pins("a second name for April's pair", (april, december, ('gen3rb-2026-05',) + april[1:]))
+
+    def test_the_same_name_with_another_pair_is_refused(self):
+        april, december = rulesets._RECORDS
+        other = december[:3] + (OTHER_REV,) + december[4:]
+        self.refused_with_pins('December named twice, on two pairs', (april, december, other))
 
 
 class AdversaryTests(unittest.TestCase):

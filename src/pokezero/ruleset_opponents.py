@@ -8,7 +8,10 @@ Each record is keyed by (rule-set name, opponent, revision). For Foul Play it bi
 opponent reads, by sha256 and size. A key is never reinterpreted: corrected opponent facts are a NEW revision under the
 same rule set (the rule set's own pair and name are unchanged), and a consumer names the revision it uses; there is no
 "latest" default. As in ``rulesets``, lookups select only from the literal records (``_RECORDS``), checked on every call
-against their pinned digests; ``OPPONENT_WORLDS`` is a read-only view that no lookup reads.
+against the digests stored beside them (a consistency check, not an independent anchor), and return a fresh record whose
+named fields resolve to exactly its slots; ``OPPONENT_WORLDS`` is a read-only view that no lookup reads. Integers are
+bounded (``MAX_REVISION``, ``MAX_FILE_BYTES``) before they are compared, formatted or serialised. A freeze hashes the
+record's slots itself, as for rule sets.
 """
 from __future__ import annotations
 
@@ -58,6 +61,11 @@ class OpponentWorld(NamedTuple):
 
 _FIELDS = tuple(OpponentWorld._fields)
 _CLASS_LAYOUT = tuple(vars(OpponentWorld).items())
+_PROPERTY_ACCESSORS = tuple((key, value.fget, value.fset, value.fdel) for key, value in _CLASS_LAYOUT
+                            if type(value) is property)
+# Bounds checked before any comparison, formatting or serialisation of an int.
+MAX_REVISION = 10 ** 6
+MAX_FILE_BYTES = 2 ** 40
 _CLASS_MRO = (OpponentWorld, tuple, object)
 
 # THE RECORDS, in field order, and each one's pinned sha256 of its canonical JSON (same order).
@@ -75,18 +83,19 @@ def _canonical(value: Any) -> bytes:
 
 def _class_intact() -> bool:
     from .rulesets import _layout_intact
-    return _layout_intact(OpponentWorld, _CLASS_LAYOUT, _CLASS_MRO)
+    return _layout_intact(OpponentWorld, _CLASS_LAYOUT, _CLASS_MRO, _PROPERTY_ACCESSORS)
 
 
 def _values_ok(values: Any) -> bool:
     """A record's slots: exact length and types; a known opponent; a rule-set name by the rule-set grammar; a revision
-    that is an int of at least 1 (not a bool); a full sha256; a positive size."""
+    that is an int from 1 to MAX_REVISION (not a bool); a full sha256; a size from 1 to MAX_FILE_BYTES."""
     from .rulesets import _hex, _name
     if type(values) is not tuple or len(values) != len(_FIELDS):
         return False
     opponent, ruleset, revision, sha, size = values
     return (type(opponent) is str and any(opponent == known for known in OPPONENTS) and _name(ruleset)
-            and type(revision) is int and revision >= 1 and _hex(sha, 64) and type(size) is int and size > 0)
+            and type(revision) is int and 1 <= revision <= MAX_REVISION and _hex(sha, 64)
+            and type(size) is int and 1 <= size <= MAX_FILE_BYTES)
 
 
 def _slots(record: Any) -> tuple:
@@ -97,7 +106,18 @@ def _require_intact(record: Any) -> tuple:
     if (not _class_intact() or type(record) is not OpponentWorld or tuple.__len__(record) != len(_FIELDS)
             or not _values_ok(_slots(record))):
         raise _refuse('rule-set opponent: the record is not an intact opponent record')
-    return _slots(record)
+    from .rulesets import _fields_resolve_to_slots
+    slots = _slots(record)
+    if not _fields_resolve_to_slots(record, _FIELDS, slots):
+        raise _refuse('rule-set opponent: a named field of the record does not resolve to its value')
+    return slots
+
+
+def _record(values: tuple) -> OpponentWorld:
+    """A fresh record built from checked slots, checked as a consumer reads it."""
+    record = tuple.__new__(OpponentWorld, values)
+    _require_intact(record)
+    return record
 
 
 def _identity(record: Any) -> dict[str, Any]:
@@ -147,20 +167,22 @@ def _snapshot() -> tuple:
 
 # A read-only view of the records by (rule set, opponent, revision), for reading and documentation. No lookup reads it.
 OPPONENT_WORLDS: Mapping[tuple, OpponentWorld] = MappingProxyType(
-    {_key(values): tuple.__new__(OpponentWorld, values) for values in _snapshot()})
+    {_key(values): _record(values) for values in _snapshot()})
 
 
 def opponent_world(ruleset: Any, opponent: Any, revision: Any) -> OpponentWorld:
     """Revision ``revision`` of ``opponent``'s facts in rule set ``ruleset``. Each argument is exactly a str (or, for the
     revision, an int), checked before anything else reads it; the rule set must be usable (``rulesets.get``)."""
     from . import rulesets
-    if type(ruleset) is not str or type(opponent) is not str or type(revision) is not int:
-        raise _refuse('rule-set opponent: the rule set and the opponent are exactly a str, the revision exactly an int')
+    if (type(ruleset) is not str or type(opponent) is not str or type(revision) is not int
+            or not 1 <= revision <= MAX_REVISION):
+        raise _refuse(f'rule-set opponent: the rule set and the opponent are exactly a str, the revision exactly an int '
+                      f'from 1 to {MAX_REVISION}')
     try:
         rulesets.get(ruleset)
     except rulesets.RuleSetError as error:
         raise _refuse(f'rule-set opponent: {error}') from None
     for values in _snapshot():
         if _key(values) == (ruleset, opponent, revision):
-            return tuple.__new__(OpponentWorld, values)
+            return _record(values)
     raise _refuse(f"rule-set opponent: rule set '{ruleset}' has no record for opponent {opponent!r} revision {revision}")

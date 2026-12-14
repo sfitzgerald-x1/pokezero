@@ -27,17 +27,19 @@ Opponent facts (below) are never part of a rule set's identity.
 
 `RuleSet.identity()` is the record's canonical value: every field, read from the record's own slots, plus
 `schema: pokezero.ruleset.v1`. `sha256` is the digest of its canonical JSON. Every method first checks the record (exact
-class and length, exact field types, every value well formed) and the record class's own layout, so a field shadowed or
-added on the class is refused rather than read.
+class and length, exact field types, every value well formed), the record class's own layout (its attributes and its
+properties' original accessors), and that every named field, read as a consumer reads it, is exactly its slot (same
+object, or same exact type and value). A field shadowed or added on the class is refused rather than read.
 
 ## One pair, one name; a name is never reinterpreted
 
 - Each name has exactly one record, and each (`set_source`, `mechanics_revision`) pair has exactly one name. A new
   rule-set name therefore needs a DISTINCT pair. A pair cannot be renamed or given a second record.
-- Each record's canonical bytes are pinned in the module by their sha256. A record whose bytes differ from its pin is
-  refused, so a name can never come to mean other values.
-- Lookups select only from the module's literal records, checked against those pins on every call, and return a fresh
-  record built from the checked values. `rulesets.RULESETS` is a read-only view of the same records for reading and
+- Each literal record is checked against the sha256 of its canonical bytes, stored beside it in the module. A record
+  whose bytes differ is refused. This is a consistency check inside the module, not an independent trust anchor: the
+  independent check is the freeze's (below).
+- Lookups select only from the module's literal records, checked against those digests on every call, and return a
+  fresh record built from the checked values, whose named fields are checked to resolve to exactly those values. `rulesets.RULESETS` is a read-only view of the same records for reading and
   documentation. No lookup reads it, so replacing or altering it changes nothing a lookup returns.
 
 ## Attaching a rule set to a run
@@ -56,9 +58,24 @@ There is no rule-set key in any declaration, plan, checkpoint or archive, and no
 An evaluator reads the pair from the archive (`v5_live_protocol.archive_set_source` and `archive_mechanics_revision`),
 asks `of` for its rule set, and builds the world through `effective_binding` and `for_set_source` as before.
 
-**Freezing.** A consumer that freezes a run against a rule set compares the COMPLETE canonical record (`identity()` or
-`sha256`) with an independently pinned value, not only the declaration pair. The run's declared pair must equal the
-record's.
+**Freezing.** A consumer that freezes a run against a rule set compares the COMPLETE canonical record, not only the
+declaration pair, with a pin it holds itself (an externally registered file or digest). It computes the hash with its
+own code from the record's slots, and never takes the record's `sha256` (or its own module's stored digests) as an
+independent oracle. For example:
+
+```python
+import hashlib, json
+
+FIELDS = ('name', 'format', 'set_source', 'mechanics_revision', 'simulator_compiled_tree_sha256', 'team_builder')
+values = tuple(tuple.__getitem__(record, index) for index in range(len(FIELDS)))   # the slots, not the attributes
+canonical = json.dumps(dict(zip(FIELDS, values), schema='pokezero.ruleset.v1'),
+                       sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()
+if type(record) is not RuleSet or tuple.__len__(record) != len(FIELDS) or hashlib.sha256(canonical).hexdigest() != PIN:
+    raise ...   # refuse the freeze
+```
+
+The run's declared pair must also equal the record's. Opponent records are frozen the same way, with their own fields
+and schema `pokezero.ruleset_opponent.v2`.
 
 Only new evaluation code reads this module. No existing route (training, the engine, the ladder, the undeclared
 evaluators) imports it, so every undeclared route behaves exactly as before. A test scans the tree for importers and
@@ -82,7 +99,9 @@ Foul Play it binds the set-prediction file the opponent reads, by sha256 and siz
 - `opponent_world(ruleset, opponent, revision)` follows the rule set (it refuses whatever `rulesets.get` refuses). It
   refuses a key with no record. There is no "latest" default: a consumer names the revision it uses.
 - Corrected opponent facts are a NEW revision under the same rule set. The rule set's pair and name are unchanged.
-- Records are pinned by their canonical bytes like rule sets (`schema: pokezero.ruleset_opponent.v2`).
+- Records are checked against their canonical bytes' digests like rule sets (`schema: pokezero.ruleset_opponent.v2`).
+  The revision is an int from 1 to 1,000,000 and the file size an int from 1 to 2**40, checked before any int is
+  compared, formatted or serialised.
   `ruleset_opponents.OPPONENT_WORLDS` is a read-only view that no lookup reads.
 - A rule set may have no opponent record (April has none). `rulesets` never reads this module, and training, the
   engine and the ladder never import it.
