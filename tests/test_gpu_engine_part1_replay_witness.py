@@ -98,7 +98,7 @@ def sleep_talk_battles(revision):
         lines = channel(battle['log'], 'p1')
         called = [l for l in lines if l.startswith('|move|p1a: Snorlax|') and 'Sleep Talk' in l.split('|', 5)[-1]
                   and '[from]' in l]
-        dragged = any(l.startswith('|drag|p1a: Chansey') for l in lines)
+        dragged = any(l.startswith('|drag|p1a: ') for l in lines)
         requests = battle['requests']['p1']
         if len(called) != 1 or not dragged or len(requests) < 4:
             continue
@@ -134,7 +134,7 @@ class SleepTalkPressureWitness(unittest.TestCase):
             bound = world_revision(revision)
             for battle, move, truth in self.cases(revision):
                 with self.subTest(revision=revision[:8], move=move):
-                    lines = history(battle, 'p1', 2)        # through the request after the drag (Chansey active)
+                    lines = history(battle, 'p1', 2)        # through the request after the drag (the dragged-in member active)
                     current = json.loads(lines[-1][len('|request|'):])
                     species = pressure_species(bound_source(revision))
                     rows = {s.ident: s for s in own_move_states(lines, current, maximum_pp=MAX_PP.get,
