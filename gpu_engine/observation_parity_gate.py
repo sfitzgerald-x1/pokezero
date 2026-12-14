@@ -1184,6 +1184,7 @@ def _tensor_digest(arrays):
 
 
 _TIMING = {'out': None}
+_MANIFEST = {'m': None}   # the loaded readout manifest (--manifest), for the unregistered-writer check
 
 
 def _timing(record):
@@ -1262,6 +1263,17 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         if w is not None and w[1] is not None:
             row['w_refusal'] = dict(kind=w[1].get('kind'), reason=refusal_reason(w[1].get('reason')),
                                     first_step=observer.w_first_step[seat], detail=w[1])
+        if _MANIFEST['m'] is not None:
+            # The bridge's REJECT check: non-zero cells a reader is not registered to write (frozen manifest).
+            found = {}
+            if dev is not None and item['pending'] is not None:
+                d_view_ = item['pending']['observations'][seat]
+                found['D'] = _MANIFEST['m'].violations('D', np.asarray(d_view_['numeric_features']).tolist(),
+                                                       np.asarray(d_view_['categorical_ids']).tolist())
+            if w is not None and w[0] is not None:
+                found['W'] = _MANIFEST['m'].violations('W', np.asarray(w[0]['numeric_features']).tolist(),
+                                                       np.asarray(w[0]['categorical_ids']).tolist())
+            row['unregistered_writers'] = {k: [list(x) for x in v] for k, v in found.items()}
         if cls == 'COMPARED' and dev is not None and w is not None and w[0] is not None:
             d_view_ = item['pending']['observations'][seat]
             diffs_dw, n = first_diffs(d_view_, w[0])
@@ -1818,6 +1830,7 @@ def main(argv=None):
     if a.manifest:
         from . import a2_manifest
         manifest = a2_manifest.load(a.manifest)
+        _MANIFEST['m'] = manifest
 
     def tracker_hooks(case):
         """The anchor trackers of one case, in a fixed order: the simulator-truth anchors (PP, item, sleep) and the
