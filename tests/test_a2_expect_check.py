@@ -61,7 +61,8 @@ class AuthoredFiles(unittest.TestCase):
 
     def test_no_expectation_sits_in_the_effect_probe_scenario_directory(self):
         # effect_probe.py loads every JSON file in gpu_engine/effect_probes as a scenario
-        stray = [p.name for p in (ROOT / 'gpu_engine/effect_probes').glob('*.a2_*.json')]
+        stray = [p.name for d in ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses')
+                 for p in (ROOT / 'gpu_engine' / d).glob('*.a2_*.json')]
         self.assertEqual(stray, [])
         self.assertTrue(all(json.loads(p.read_text()).get('schema') == 'pokezero.effect_probe.scenario.v1'
                             for p in (ROOT / 'gpu_engine/effect_probes').glob('*.json')))

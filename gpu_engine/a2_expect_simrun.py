@@ -31,7 +31,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECT_DIRS = ('gpu_engine/a2_expect/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
+EXPECT_DIRS = ('gpu_engine/a2_expect/effect_probes', 'gpu_engine/a2_expect/pin_gate_scenarios',
+               'gpu_engine/a2_expect/a2_witnesses')
 EXPECT_HOME = ROOT / 'gpu_engine/a2_expect'
 
 

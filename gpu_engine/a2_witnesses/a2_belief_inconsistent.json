@@ -1,0 +1,165 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_belief_inconsistent",
+ "note": "A2 belief witness, inconsistent-reveal fallback: the universe DECLARES Starmie's variants (a2_belief_universe.json, declared_variants) without the played set, so the played Starmie's Confuse Ray (turn 1) is an off-source reveal: the hard mask empties, the summary falls back to the pool (INCONSISTENT_REVEALS), no conflict.",
+ "teams": [
+  [
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   },
+   {
+    "species": "Jolteon",
+    "level": 75,
+    "ability": "Volt Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "reflect",
+     "thunderbolt",
+     "toxic"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Starmie",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "surf",
+     "thunderbolt",
+     "recover",
+     "confuseray"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   },
+   {
+    "species": "Slowbro",
+    "level": 75,
+    "ability": "Oblivious",
+    "item": "Lum Berry",
+    "moves": [
+     "surf",
+     "psychic",
+     "calmmind",
+     "rest"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 4"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ }
+}

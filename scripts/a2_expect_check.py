@@ -2,9 +2,9 @@
 """Check the hand-authored December witness expectations and write the registry coverage table (stdlib only).
 
 Inputs are the authored expectation files `<scenario>[.<case_id>].a2_expect.json` (schema pokezero.a2.expect.v1) that
-sit beside their witness scenarios (gpu_engine/pin_gate_scenarios, gpu_engine/a2_witnesses), or, for scenarios in
-gpu_engine/effect_probes, under gpu_engine/a2_expect/effect_probes (effect_probe.py loads every JSON file in
-gpu_engine/effect_probes as a scenario, so no expectation may sit there). Each fact is one
+live under gpu_engine/a2_expect/<dir>/ for the scenarios of gpu_engine/<dir>/ (effect_probes, pin_gate_scenarios,
+a2_witnesses); no expectation may sit in a scenario directory (effect_probe.py loads every JSON file in
+gpu_engine/effect_probes as a scenario, and the runners refuse one found there). Each fact is one
 expected public value at one request boundary:
 
     {step, seat_observer, side, physical, family, field, value, citation}
@@ -55,10 +55,11 @@ SCHEMA = 'pokezero.a2.expect.v1'
 COVERAGE_SCHEMA = 'pokezero.a2.registry_coverage.v1'
 SIMULATOR = '24c80eef'
 SCENARIO_SCHEMA = 'pokezero.effect_probe.scenario.v1'
-EXPECT_DIRS = ('gpu_engine/a2_expect/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
+EXPECT_DIRS = ('gpu_engine/a2_expect/effect_probes', 'gpu_engine/a2_expect/pin_gate_scenarios',
+               'gpu_engine/a2_expect/a2_witnesses')
 # Expectations for the scenarios of a directory effect_probe.py scans as scenarios live under gpu_engine/a2_expect/<dir>.
 EXPECT_HOME = 'gpu_engine/a2_expect'
-FORBIDDEN_EXPECT_DIRS = ('gpu_engine/effect_probes',)
+FORBIDDEN_EXPECT_DIRS = ('gpu_engine/effect_probes', 'gpu_engine/pin_gate_scenarios', 'gpu_engine/a2_witnesses')
 FIELDS_SOURCE = 'gpu_engine/effect_probe_device.py'
 KEYS = ('schema', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by')
 FACT_KEYS = ('step', 'seat_observer', 'side', 'physical', 'family', 'field', 'value', 'citation')
@@ -217,10 +218,10 @@ CONTROLS = (
     dict(family='attract', case='gpu_engine/a2_expect/effect_probes/attract_source_baton.a2_expect.json',
          anchor=dict(field='volatiles', op='map', table={(): ('attract',)}, why='relation kept after the source left'),
          physical=dict(side=1, a=0, b=1), seat=True),
-    dict(family='belief', case='gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json',
+    dict(family='belief', case='gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json',
          anchor=dict(field='law_posterior', op='prior_shared', why='common-mode literal prior corruption (D and W)'),
          physical=dict(side=1, a=0, b=1), seat=True),
-    dict(family='truant', case='gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json',
+    dict(family='truant', case='gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json',
          anchor=dict(field='truant_loaf', op='not', why='the after-upkeep flip not suppressed'),
          physical=dict(side=0, a=0, b=1), seat=True),
     dict(family='transform', case='gpu_engine/a2_expect/effect_probes/transform_switch.a2_expect.json',
@@ -410,6 +411,13 @@ def validate_file(path, scopes, source=None, cache=None):
             if key in seen and seen[key] != fact['value']:
                 raise CheckError(f'{where}: conflicting values at {key}: {seen[key]!r} and {fact["value"]!r}')
             seen[key] = fact['value']
+        # the visible copies refresh at the observation boundary: at every boundary with a raw belief fact the visible
+        # copy must be authored and EQUAL to it (the timing check, extension 4 items 4 and 5)
+        for (step, obs, side, phys, field), value in list(seen.items()):
+            twin = {'belief_hard': 'visible_hard', 'belief_pin': 'visible_pin'}.get(field)
+            if twin and seen.get((step, obs, side, phys, twin), object()) != value:
+                raise CheckError(f'step {step} observer {obs} side {side} physical {phys}: {twin} must be authored and '
+                                 f'equal {field} at every boundary')
     except CheckError as exc:
         raise CheckError(f'{path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}: {exc}') from None
     return doc

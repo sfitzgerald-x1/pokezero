@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UNIVERSE = ROOT / 'gpu_engine/a2_registration/a2_belief_universe.json'
 WITNESS_DIR = ROOT / 'gpu_engine/a2_witnesses'
 BELIEF_FIELDS = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
-                 'law_posterior', 'belief_candidates_python')
+                 'law_posterior', 'belief_candidates_python', 'NUMERIC_UNCERTAINTY')
 # Registered law constants (src/pokezero/set_posterior_law.py), restated.
 Q = 65536
 FLOOR = 20 * Q
@@ -66,6 +66,9 @@ def catalog(sd, universe):
             for s in team:
                 rows.setdefault(toid(s['species']), set()).add(
                     (tuple(s['moves']), s['ability'] or '', s['item'] or '', int(s['level'])))
+    # a declared species list REPLACES that species' authored sets (the inconsistent-reveal witness)
+    for sp, variants in universe.get('declared_variants', {}).items():
+        rows[sp] = {(tuple(v['moves']), v['ability'], v['item'], int(v['level'])) for v in variants}
     return {k: sorted(v) for k, v in rows.items()}
 
 
@@ -105,53 +108,93 @@ def strikes_of(lines, names, side, phys):
     return out
 
 
+PINCH_BERRIES = ('salacberry', 'petayaberry', 'liechiberry')
+
+
 def reveals(lines, names, side, phys):
-    """(moves, abilities, items, levels, intimidate_absent) revealed about one Pokemon on one channel."""
+    """The hard evidence about one Pokemon on one observer's channel up to a boundary, as a dict:
+    moves (freely selected or not, untagged move lines), abilities, original item (the first item named while the
+    holder's assignment is unmutated: a Leftovers heal, an item end, or Knock Off's -enditem), levels, intimidate
+    absence, choice_ruled_out (two different freely selected moves in one stay, frozen once mutated) and
+    pinch_berry_ruled_out (shown HP at or below 1/4 at the boundary with no berry activation)."""
     probe = prober(names)
-    moves, abilities, items, levels = set(), set(), set(), set()
-    entered, intimidated = False, False
+    ev = dict(moves=set(), abilities=set(), original=None, levels=set(), no_intimidate=False, choice_ruled_out=False,
+              pinch_berry_ruled_out=False)
+    entered = intimidated = mutated = False
+    stay_moves, hp, berry_used = set(), None, False
     for line in lines:
         parts = line.split('|')
         if len(parts) < 3:
             continue
         kind = parts[1]
         who = probe.ident(parts[2]) if parts[2].startswith('p') else None
-        if kind in ('switch', 'drag') and who == (side, phys):
+        mine = who == (side, phys)
+        tags = parts[3:]
+        if kind in ('switch', 'drag') and mine:
             m = re.search(r', L(\d+)', parts[3])
-            levels.add(int(m.group(1)) if m else 100)
-            entered, intimidated = True, False
-        if kind == 'move' and who == (side, phys):
-            moves.add(base.toid(parts[3]))
-        if kind == '-ability' and who == (side, phys):
-            abilities.add(base.toid(parts[3]))
+            ev['levels'].add(int(m.group(1)) if m else 100)
+            entered, intimidated, stay_moves = True, False, set()
+            hp = parts[4] if len(parts) > 4 else hp
+        elif kind in ('switch', 'drag') and who and who[0] == side:
+            stay_moves = set()
+        if kind == 'move' and mine:
+            mv = base.toid(parts[3])
+            ev['moves'].add(mv)
+            called = any(t.startswith('[from]') for t in parts[4:])
+            if not called and not mutated:
+                stay_moves.add(mv)
+                if len(stay_moves) >= 2:
+                    ev['choice_ruled_out'] = True
+        if kind == '-ability' and mine:
+            ev['abilities'].add(base.toid(parts[3]))
             if base.toid(parts[3]) == 'intimidate':
                 intimidated = True
-        for t in parts[3:]:
-            if t.startswith('[from] item: ') and who == (side, phys):
-                items.add(base.toid(t[len('[from] item: '):]))
+        if kind in ('-damage', '-heal', '-sethp') and mine and len(parts) > 3:
+            hp = parts[3]
+        item_named = None
+        if mine:
+            for t in tags:
+                if t.startswith('[from] item: '):
+                    item_named = base.toid(t[len('[from] item: '):])
+            if kind in ('-item', '-enditem'):
+                if any('[from] move: Trick' in t for t in tags):
+                    mutated = True
+                elif kind == '-enditem':
+                    item_named = base.toid(parts[3])
+                    if base.toid(parts[3]) in PINCH_BERRIES + ('lumberry',):
+                        berry_used = True
+        for t in tags:
             if t.startswith('[from] ability: ') and kind != '-ability':
                 of = [x for x in parts if x.startswith('[of] ')]
                 tgt = probe.ident(of[0][5:]) if of else who
                 if tgt == (side, phys):
-                    abilities.add(base.toid(t[len('[from] ability: '):]))
-        if kind in ('-item', '-enditem') and who == (side, phys):
-            items.add(base.toid(parts[3]))
-    return moves, abilities, items, levels, entered and not intimidated
+                    ev['abilities'].add(base.toid(t[len('[from] ability: '):]))
+        if item_named and not mutated and ev['original'] is None:
+            ev['original'] = item_named
+    ev['no_intimidate'] = entered and not intimidated
+    if hp and not hp.startswith('0') and not berry_used:
+        a, b = hp.split()[0].split('/')
+        if int(a) * 4 <= int(b):
+            ev['pinch_berry_ruled_out'] = True
+    return ev
 
 
-def hard_mask(variants, rv):
-    moves, abilities, items, levels, no_intimidate = rv
+def hard_mask(variants, ev):
     keep = []
     for i, (vm, va, vi, vl) in enumerate(variants):
-        if not moves <= set(vm):
+        if not ev['moves'] <= set(vm):
             continue
-        if abilities and toid(va) not in abilities:
+        if ev['abilities'] and toid(va) not in ev['abilities']:
             continue
-        if items and toid(vi) not in items:
+        if ev['original'] is not None and toid(vi) != ev['original']:
             continue
-        if levels and vl not in levels:
+        if ev['levels'] and vl not in ev['levels']:
             continue
-        if no_intimidate and toid(va) == 'intimidate':
+        if ev['no_intimidate'] and toid(va) == 'intimidate':
+            continue
+        if ev['choice_ruled_out'] and toid(vi) == 'choiceband':
+            continue
+        if ev['pinch_berry_ruled_out'] and toid(vi) in PINCH_BERRIES:
             continue
         keep.append(i)
     return keep
@@ -226,8 +269,10 @@ def evaluate(sd, cat, keys, scenario, assignment):
             continue
         hard = hard_mask(variants, reveals(lines, names, side, phys))
         reason = 0
-        if not hard:
-            hard, reason = list(range(len(variants))), 2
+        pool = list(range(len(variants)))
+        base_set = hard
+        if not hard:                                  # INCONSISTENT_REVEALS: raw hard stays empty, the summary uses the pool
+            base_set, reason = pool, 2
         pin, conflicts, evidence = None, 0, []
         for s in range(step):
             prev = strikes_of(case['boundaries'][s]['channels'][obs], names, side, phys)
@@ -257,19 +302,19 @@ def evaluate(sd, cat, keys, scenario, assignment):
                             pin = inter
                         else:
                             conflicts += 1
-                support_now = [i for i in hard if all(c[i] > 0 for c in evidence)]
+                support_now = [i for i in base_set if all(c[i] > 0 for c in evidence)]
                 if len(support_now) > 1:                  # a single-variant support refuses the strike
                     evidence.append(rec['counts'])
-        effective = hard
+        effective = base_set
         if pin is not None:
-            inter = [i for i in hard if i in pin]
+            inter = [i for i in base_set if i in pin]
             if inter:
                 effective = inter
             else:
                 conflicts += 1
-        support = [i for i in hard if all(c[i] > 0 for c in evidence)]
+        support = [i for i in base_set if all(c[i] > 0 for c in evidence)]
         if not support:
-            support, reason = list(range(len(variants))), 2
+            support, reason = pool, 2
         scores = {i: sum(LOG_Q[c[i]] for c in evidence) for i in support} if reason == 0 else {}
         weights = law_weights(support, scores) if reason == 0 else {i: 1 / len(support) for i in support}
         prior = f32(1 / len(variants))
@@ -278,6 +323,7 @@ def evaluate(sd, cat, keys, scenario, assignment):
             belief_pin={'active': pin is not None, 'lanes': pin}, visible_pin={'active': pin is not None, 'lanes': pin},
             belief_conflicts=conflicts, belief_effective=effective,
             belief_candidates_python=[f'probe-{sp}-{i}' for i in hard],
+            NUMERIC_UNCERTAINTY=1 if reason == 2 else None,
             law_posterior=dict(token=TAIL_TOKEN0 + slot, support=support, weights={str(i): weights[i] for i in support},
                                prior={str(64 + i): prior for i in range(len(variants))},
                                prior_valid_count=len(variants), support_count=len(support), reason=reason,
@@ -311,7 +357,7 @@ def main(argv=None):
     results, counts = [], dict(MATCH=0, DIFF=0)
     for name in universe['scenarios']:
         scenario = json.loads((WITNESS_DIR / f'{name}.json').read_text())
-        path = WITNESS_DIR / f'{name}.a2_expect.json'
+        path = ROOT / 'gpu_engine/a2_expect/a2_witnesses' / f'{name}.a2_expect.json'
         doc = json.loads(path.read_text()) if path.exists() else dict(case_id='base', facts=[])
         authored = [f for f in doc['facts'] if f['field'] in BELIEF_FIELDS]
         keys = {(f['step'], f['seat_observer'], f['side'], f['physical']) for f in authored}

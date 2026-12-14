@@ -1,16 +1,233 @@
 {
  "schema": "pokezero.a2.belief_universe.v1",
- "note": "The catalog universe of the A2 extension-4 belief expectations: a witness run whose literal belief source is built from exactly these scenarios' authored sets. Each species' variants are its distinct (moves, ability, item, level) tuples in sorted order; a variant's index in that order is its lane (0..63). The belief facts in these scenarios' a2_expect files hold only for this universe.",
- "scenarios": ["a2_belief_strike", "a2_belief_hard_only", "a2_belief_variants"],
+ "note": "The catalog universe of the A2 extension-4 belief expectations: a witness run whose literal belief source is built from exactly these scenarios' authored sets. Each species' variants are its distinct (moves, ability, item, level) tuples in sorted order; a variant's index in that order is its lane (0..63). The belief facts in these scenarios' a2_expect files hold only for this universe. declared_variants REPLACES a species' authored sets with the listed ones (the played Starmie set is deliberately absent, for the inconsistent-reveal witness).",
+ "scenarios": [
+  "a2_belief_strike",
+  "a2_belief_hard_only",
+  "a2_belief_variants",
+  "a2_belief_h5",
+  "a2_belief_h3b",
+  "a2_belief_salac",
+  "a2_belief_inconsistent"
+ ],
  "species": {
   "vaporeon": [
-   {"lane": 0, "moves": ["surf", "icebeam", "acidarmor", "protect"], "ability": "Water Absorb", "item": "Leftovers", "level": 75},
-   {"lane": 1, "moves": ["surf", "icebeam", "acidarmor", "protect"], "ability": "Water Absorb", "item": "Mystic Water", "level": 75},
-   {"lane": 2, "moves": ["surf", "icebeam", "rest", "sleeptalk"], "ability": "Water Absorb", "item": "Leftovers", "level": 75}
+   {
+    "lane": 0,
+    "moves": [
+     "surf",
+     "icebeam",
+     "acidarmor",
+     "protect"
+    ],
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "lane": 1,
+    "moves": [
+     "surf",
+     "icebeam",
+     "acidarmor",
+     "protect"
+    ],
+    "ability": "Water Absorb",
+    "item": "Mystic Water",
+    "level": 75
+   },
+   {
+    "lane": 2,
+    "moves": [
+     "surf",
+     "icebeam",
+     "rest",
+     "sleeptalk"
+    ],
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "level": 75
+   }
   ],
   "arbok": [
-   {"lane": 0, "moves": ["sludgebomb", "earthquake", "rest", "sleeptalk"], "ability": "Intimidate", "item": "Leftovers", "level": 75},
-   {"lane": 1, "moves": ["sludgebomb", "earthquake", "rest", "sleeptalk"], "ability": "Shed Skin", "item": "Leftovers", "level": 75}
+   {
+    "lane": 0,
+    "moves": [
+     "sludgebomb",
+     "earthquake",
+     "rest",
+     "sleeptalk"
+    ],
+    "ability": "Intimidate",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "lane": 1,
+    "moves": [
+     "sludgebomb",
+     "earthquake",
+     "rest",
+     "sleeptalk"
+    ],
+    "ability": "Shed Skin",
+    "item": "Leftovers",
+    "level": 75
+   }
+  ],
+  "jolteon": [
+   {
+    "lane": 0,
+    "moves": [
+     "agility",
+     "reflect",
+     "thunderbolt",
+     "batonpass"
+    ],
+    "ability": "Volt Absorb",
+    "item": "Choice Band",
+    "level": 75
+   },
+   {
+    "lane": 1,
+    "moves": [
+     "agility",
+     "reflect",
+     "thunderbolt",
+     "batonpass"
+    ],
+    "ability": "Volt Absorb",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "lane": 2,
+    "moves": [
+     "agility",
+     "reflect",
+     "thunderbolt",
+     "toxic"
+    ],
+    "ability": "Volt Absorb",
+    "item": "Leftovers",
+    "level": 75
+   }
+  ],
+  "slowbro": [
+   {
+    "lane": 0,
+    "moves": [
+     "surf",
+     "psychic",
+     "calmmind",
+     "rest"
+    ],
+    "ability": "Oblivious",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "lane": 1,
+    "moves": [
+     "surf",
+     "psychic",
+     "calmmind",
+     "rest"
+    ],
+    "ability": "Oblivious",
+    "item": "Lum Berry",
+    "level": 75
+   }
+  ],
+  "electrode": [
+   {
+    "lane": 0,
+    "moves": [
+     "thunderbolt",
+     "screech",
+     "protect",
+     "explosion"
+    ],
+    "ability": "Soundproof",
+    "item": "",
+    "level": 75
+   },
+   {
+    "lane": 1,
+    "moves": [
+     "thunderbolt",
+     "screech",
+     "protect",
+     "explosion"
+    ],
+    "ability": "Soundproof",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "lane": 2,
+    "moves": [
+     "thunderbolt",
+     "screech",
+     "protect",
+     "explosion"
+    ],
+    "ability": "Soundproof",
+    "item": "Salac Berry",
+    "level": 75
+   }
+  ],
+  "starmie": [
+   {
+    "lane": 0,
+    "moves": [
+     "icebeam",
+     "psychic",
+     "recover",
+     "rapidspin"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "lane": 1,
+    "moves": [
+     "icebeam",
+     "psychic",
+     "recover",
+     "thunderwave"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 75
+   }
+  ]
+ },
+ "declared_variants": {
+  "starmie": [
+   {
+    "moves": [
+     "icebeam",
+     "psychic",
+     "recover",
+     "rapidspin"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 75
+   },
+   {
+    "moves": [
+     "icebeam",
+     "psychic",
+     "recover",
+     "thunderwave"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 75
+   }
   ]
  }
 }

@@ -1,0 +1,25 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "a2_belief_h3b",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_hard", "value": [0, 1], "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "visible_hard", "value": [0, 1], "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_candidates_python", "value": ["probe-slowbro-0", "probe-slowbro-1"], "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_conflicts", "value": 0, "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_hard", "value": [0], "citation": "data/mods/gen4/moves.ts:718-735; data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "visible_hard", "value": [0], "citation": "data/mods/gen4/moves.ts:718-735; data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_candidates_python", "value": ["probe-slowbro-0"], "citation": "data/mods/gen4/moves.ts:718-735; data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_conflicts", "value": 0, "citation": "data/mods/gen4/moves.ts:718-735; data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "sableye", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "sableye", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "slowbro", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "slowbro", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}

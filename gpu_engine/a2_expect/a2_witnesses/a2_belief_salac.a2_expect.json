@@ -1,0 +1,30 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "scenario": "a2_belief_salac",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "facts": [
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_hard", "value": [0, 1, 2], "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "visible_hard", "value": [0, 1, 2], "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_candidates_python", "value": ["probe-electrode-0", "probe-electrode-1", "probe-electrode-2"], "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 0, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_conflicts", "value": 0, "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_hard", "value": [0, 1, 2], "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "visible_hard", "value": [0, 1, 2], "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_candidates_python", "value": ["probe-electrode-0", "probe-electrode-1", "probe-electrode-2"], "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/mods/gen3/scripts.ts:188"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_conflicts", "value": 0, "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/mods/gen3/scripts.ts:188"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_hard", "value": [0, 1], "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/items.ts:5512-5535; data/mods/gen3/items.ts:307-315; sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "visible_hard", "value": [0, 1], "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/items.ts:5512-5535; data/mods/gen3/items.ts:307-315; sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_candidates_python", "value": ["probe-electrode-0", "probe-electrode-1"], "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/items.ts:5512-5535; data/mods/gen3/items.ts:307-315; sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "belief", "field": "belief_conflicts", "value": 0, "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103; data/items.ts:5512-5535; data/mods/gen3/items.ts:307-315; sim/battle-actions.ts:186-192"},
+  {"step": 2, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "hp_percent", "value": 24, "citation": "data/moves.ts:15995-16000; sim/battle.ts:2387-2395; sim/pokemon.ts:2098-2103"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "species", "value": "blissey", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 0, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "electrode", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 0, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "species", "value": "electrode", "citation": "sim/battle-actions.ts:186-192; sim/pokemon.ts:557-570"},
+  {"step": 1, "seat_observer": 1, "side": 1, "physical": 0, "family": "field", "field": "present", "value": true, "citation": "sim/battle-actions.ts:186-192"}
+ ]
+}

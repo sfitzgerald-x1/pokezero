@@ -4,9 +4,9 @@
  "registry": "gpu_engine/effect_probe_device.py FIELDS",
  "verdict": "FAIL",
  "summary": {
-  "files": 59,
-  "valid_files": 59,
-  "facts": 1422,
+  "files": 63,
+  "valid_files": 63,
+  "facts": 1516,
   "registry_fields": 72,
   "independent": 70,
   "with_authored_fact": 65,
@@ -279,7 +279,11 @@
    "attract_source_baton/base"
   ],
   "belief": [
+   "a2_belief_h3b/base",
+   "a2_belief_h5/base",
    "a2_belief_hard_only/base",
+   "a2_belief_inconsistent/base",
+   "a2_belief_salac/base",
    "a2_belief_strike/base",
    "a2_belief_variants/base"
   ],
@@ -295,7 +299,11 @@
    "transform_encore_next_turn/base"
   ],
   "field": [
+   "a2_belief_h3b/base",
+   "a2_belief_h5/base",
    "a2_belief_hard_only/base",
+   "a2_belief_inconsistent/base",
+   "a2_belief_salac/base",
    "a2_belief_strike/base",
    "a2_belief_variants/base",
    "a2_truant_after_upkeep/base",
@@ -692,7 +700,7 @@
     },
     {
      "case": "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -702,7 +710,7 @@
     },
     {
      "case": "pin_whiteherb_intimidate_lead/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -711,8 +719,28 @@
      ]
     },
     {
+     "case": "a2_belief_h3b/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h3b.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_h5/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h5.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
      "case": "a2_belief_hard_only/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_hard_only.a2_expect.json",
      "steps": [
       2
      ],
@@ -721,8 +749,28 @@
      ]
     },
     {
+     "case": "a2_belief_inconsistent/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_salac/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
      "case": "a2_belief_strike/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       1
      ],
@@ -732,7 +780,7 @@
     },
     {
      "case": "a2_belief_variants/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
       1
      ],
@@ -742,7 +790,7 @@
     },
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       2
      ],
@@ -752,7 +800,7 @@
     },
     {
      "case": "a2_truant_before_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
      "steps": [
       1
      ],
@@ -1018,7 +1066,7 @@
     },
     {
      "case": "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
      "steps": [
       1
      ],
@@ -1028,7 +1076,7 @@
     },
     {
      "case": "pin_whiteherb_intimidate_lead/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -1037,8 +1085,28 @@
      ]
     },
     {
+     "case": "a2_belief_h3b/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h3b.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_h5/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h5.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
      "case": "a2_belief_hard_only/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_hard_only.a2_expect.json",
      "steps": [
       2
      ],
@@ -1047,8 +1115,28 @@
      ]
     },
     {
+     "case": "a2_belief_inconsistent/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
+     "case": "a2_belief_salac/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
+     "steps": [
+      1
+     ],
+     "families": [
+      "field"
+     ]
+    },
+    {
      "case": "a2_belief_strike/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       1
      ],
@@ -1058,7 +1146,7 @@
     },
     {
      "case": "a2_belief_variants/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
       1
      ],
@@ -1068,7 +1156,7 @@
     },
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       2
      ],
@@ -1078,7 +1166,7 @@
     },
     {
      "case": "a2_truant_before_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
      "steps": [
       1
      ],
@@ -1101,7 +1189,7 @@
    "authored": [
     {
      "case": "pin_whiteherb_intimidate_lead/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -1203,7 +1291,7 @@
     },
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -1213,7 +1301,7 @@
     },
     {
      "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -1223,7 +1311,7 @@
     },
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       1
      ],
@@ -1259,6 +1347,16 @@
      ],
      "families": [
       "spikes"
+     ]
+    },
+    {
+     "case": "a2_belief_salac/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
+     "steps": [
+      2
+     ],
+     "families": [
+      "field"
      ]
     }
    ],
@@ -1374,7 +1472,7 @@
     },
     {
      "case": "pin_whiteherb_intimidate_lead/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -1449,7 +1547,7 @@
     },
     {
      "case": "pin_whiteherb_intimidate_lead/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -1727,7 +1825,7 @@
     },
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -1737,7 +1835,7 @@
     },
     {
      "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
      "steps": [
       3
      ],
@@ -1747,7 +1845,7 @@
     },
     {
      "case": "pin_whiteherb_intimidate_lead/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -1757,7 +1855,7 @@
     },
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       3
      ],
@@ -1767,7 +1865,7 @@
     },
     {
      "case": "a2_truant_before_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
      "steps": [
       3
      ],
@@ -1819,7 +1917,7 @@
     },
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -2133,8 +2231,54 @@
    "scope": "mon",
    "authored": [
     {
+     "case": "a2_belief_h3b/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h3b.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_h5/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h5.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_hard_only/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_inconsistent/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_salac/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2146,7 +2290,7 @@
     },
     {
      "case": "a2_belief_strike/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2158,7 +2302,7 @@
     },
     {
      "case": "a2_belief_variants/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
       0,
       1
@@ -2178,8 +2322,54 @@
    "scope": "mon",
    "authored": [
     {
+     "case": "a2_belief_h3b/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h3b.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_h5/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h5.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_hard_only/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_inconsistent/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_salac/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2191,7 +2381,7 @@
     },
     {
      "case": "a2_belief_strike/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2203,7 +2393,7 @@
     },
     {
      "case": "a2_belief_variants/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
       0,
       1
@@ -2223,8 +2413,8 @@
    "scope": "mon",
    "authored": [
     {
-     "case": "a2_belief_hard_only/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "case": "a2_belief_h5/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h5.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2235,8 +2425,31 @@
      ]
     },
     {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_inconsistent/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_strike/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2248,7 +2461,7 @@
     },
     {
      "case": "a2_belief_variants/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
       0,
       1
@@ -2268,8 +2481,8 @@
    "scope": "mon",
    "authored": [
     {
-     "case": "a2_belief_hard_only/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "case": "a2_belief_h5/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h5.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2280,8 +2493,31 @@
      ]
     },
     {
+     "case": "a2_belief_hard_only/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_inconsistent/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_strike/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2293,7 +2529,7 @@
     },
     {
      "case": "a2_belief_variants/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
       0,
       1
@@ -2313,8 +2549,54 @@
    "scope": "mon",
    "authored": [
     {
+     "case": "a2_belief_h3b/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h3b.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_h5/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_h5.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
      "case": "a2_belief_hard_only/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_hard_only.a2_expect.json",
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_inconsistent/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_inconsistent.a2_expect.json",
+     "steps": [
+      0,
+      1
+     ],
+     "families": [
+      "belief"
+     ]
+    },
+    {
+     "case": "a2_belief_salac/base",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_salac.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2326,7 +2608,7 @@
     },
     {
      "case": "a2_belief_strike/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_strike.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_strike.a2_expect.json",
      "steps": [
       0,
       1,
@@ -2338,7 +2620,7 @@
     },
     {
      "case": "a2_belief_variants/base",
-     "file": "gpu_engine/a2_witnesses/a2_belief_variants.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_belief_variants.a2_expect.json",
      "steps": [
       0,
       1
@@ -2800,7 +3082,7 @@
     },
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       2
      ],
@@ -2810,7 +3092,7 @@
     },
     {
      "case": "a2_truant_before_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
      "steps": [
       1
      ],
@@ -2905,7 +3187,7 @@
     },
     {
      "case": "pin_whiteherb_intimidate_lead/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_whiteherb_intimidate_lead.dmg=0.a2_expect.json",
      "steps": [
       0
      ],
@@ -3111,7 +3393,7 @@
     },
     {
      "case": "pin_encore_slower_shuckle/dur=0,dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3123,7 +3405,7 @@
     },
     {
      "case": "pin_encore_slower_shuckle/dur=3,dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3402,7 +3684,7 @@
     },
     {
      "case": "pin_encore_slower_shuckle/dur=0,dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3414,7 +3696,7 @@
     },
     {
      "case": "pin_encore_slower_shuckle/dur=3,dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
      "steps": [
       2,
       3,
@@ -3720,7 +4002,7 @@
     },
     {
      "case": "pin_encore_slower_shuckle/dur=0,dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_encore_slower_shuckle.dur=0,dmg=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -3730,7 +4012,7 @@
     },
     {
      "case": "pin_encore_slower_shuckle/dur=3,dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_encore_slower_shuckle.dur=3,dmg=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -3740,7 +4022,7 @@
     },
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       3
      ],
@@ -4158,7 +4440,7 @@
     },
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -4215,7 +4497,7 @@
     },
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       3
      ],
@@ -4225,7 +4507,7 @@
     },
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       2,
       3,
@@ -4238,7 +4520,7 @@
     },
     {
      "case": "a2_truant_before_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
      "steps": [
       1,
       2,
@@ -4292,7 +4574,7 @@
     },
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       2
      ],
@@ -4312,7 +4594,7 @@
    "authored": [
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       2,
       3
@@ -4323,7 +4605,7 @@
     },
     {
      "case": "a2_truant_before_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
      "steps": [
       1,
       2
@@ -4365,7 +4647,7 @@
    "authored": [
     {
      "case": "pin_n16_inert_wish_and_expiry_tie/move_tie=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_n16_inert_wish_and_expiry_tie.move_tie=0.a2_expect.json",
      "steps": [
       0,
       1
@@ -4600,7 +4882,7 @@
     },
     {
      "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
      "steps": [
       3
      ],
@@ -4655,7 +4937,7 @@
     },
     {
      "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
      "steps": [
       1,
       3
@@ -4802,7 +5084,7 @@
     },
     {
      "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
      "steps": [
       3
      ],
@@ -4938,7 +5220,7 @@
     },
     {
      "case": "pin_weather_df_drizzle_vs_drought/dmg0=0,dmg1=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_weather_df_drizzle_vs_drought.dmg0=0,dmg1=0.a2_expect.json",
      "steps": [
       3
      ],
@@ -4958,7 +5240,7 @@
    "authored": [
     {
      "case": "pin_trace_truant_forced_stay/dmg=0",
-     "file": "gpu_engine/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
+     "file": "gpu_engine/a2_expect/pin_gate_scenarios/pin_trace_truant_forced_stay.dmg=0.a2_expect.json",
      "steps": [
       0,
       1,
@@ -4970,7 +5252,7 @@
     },
     {
      "case": "a2_truant_after_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_after_upkeep.a2_expect.json",
      "steps": [
       1,
       2
@@ -4981,7 +5263,7 @@
     },
     {
      "case": "a2_truant_before_upkeep/base",
-     "file": "gpu_engine/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
+     "file": "gpu_engine/a2_expect/a2_witnesses/a2_truant_before_upkeep.a2_expect.json",
      "steps": [
       1
      ],

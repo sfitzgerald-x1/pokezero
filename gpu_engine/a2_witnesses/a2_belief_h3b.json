@@ -1,0 +1,165 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_belief_h3b",
+ "note": "A2 belief witness, law-3 H3b: Sableye's Knock Off removes Slowbro's Leftovers on turn 1; the -enditem names the holder's own (unmutated) item, so only the Leftovers variants survive.",
+ "teams": [
+  [
+   {
+    "species": "Sableye",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "",
+    "moves": [
+     "knockoff",
+     "splash",
+     "protect",
+     "shadowball"
+    ]
+   },
+   {
+    "species": "Blissey",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Slowbro",
+    "level": 75,
+    "ability": "Oblivious",
+    "item": "Leftovers",
+    "moves": [
+     "surf",
+     "psychic",
+     "calmmind",
+     "rest"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   },
+   {
+    "species": "Snorlax",
+    "level": 75,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 3"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ }
+}

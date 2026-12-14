@@ -1,0 +1,169 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_belief_salac",
+ "note": "A2 belief witness, item non-proc exclusion: an item-less Electrode is Seismic Tossed by an L82 Blissey on turns 1 and 2 (214 -> 132 -> 50 HP, shown 24%); no Salac Berry activates at the pinch, so the Salac variants are excluded. The Salac and Leftovers variants sit on benches here and in a2_belief_inconsistent.",
+ "teams": [
+  [
+   {
+    "species": "Blissey",
+    "level": 82,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "seismictoss",
+     "splash",
+     "softboiled",
+     "protect"
+    ]
+   },
+   {
+    "species": "Electrode",
+    "level": 75,
+    "ability": "Soundproof",
+    "item": "Salac Berry",
+    "moves": [
+     "thunderbolt",
+     "screech",
+     "protect",
+     "explosion"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   }
+  ],
+  [
+   {
+    "species": "Electrode",
+    "level": 75,
+    "ability": "Soundproof",
+    "item": "",
+    "moves": [
+     "thunderbolt",
+     "screech",
+     "protect",
+     "explosion"
+    ]
+   },
+   {
+    "species": "Skarmory",
+    "level": 75,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ]
+   },
+   {
+    "species": "Swampert",
+    "level": 75,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Metagross",
+    "level": 75,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ]
+   },
+   {
+    "species": "Celebi",
+    "level": 75,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "splash",
+     "protect",
+     "psychic",
+     "recover"
+    ]
+   },
+   {
+    "species": "Electrode",
+    "level": 75,
+    "ability": "Soundproof",
+    "item": "Leftovers",
+    "moves": [
+     "thunderbolt",
+     "screech",
+     "protect",
+     "explosion"
+    ]
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ }
+}
