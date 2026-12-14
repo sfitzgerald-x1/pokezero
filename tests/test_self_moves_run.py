@@ -262,7 +262,10 @@ class ServingEndpointTests(unittest.TestCase):
                       mock.patch('pokezero.v5_worker._source'), mock.patch('pokezero.v5_worker._probe'),
                       mock.patch.object(evaluation.subprocess, 'check_output', return_value=json.dumps({'sha256': 'd' * 64})),
                       mock.patch('pokezero.randbat.load_gen3_randbat_source_cached', return_value=f.source),
-                      mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex)):
+                      mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=f.catalog.dex),
+                      # The inert '/unit/showdown' root has no checkout: name the revision its HEAD would carry.
+                      mock.patch('gpu_engine.public_moves.checkout_simulator_revision',
+                                 return_value='f76228a1354b5d0f307ca2d16101294ad3a2308b')):
                     factory = evaluation._factory(protocol, request)
                 self.assertIs(factory.contract.self_moves, want)
                 self.assertIs(factory.catalog.masks.self_moves, want)

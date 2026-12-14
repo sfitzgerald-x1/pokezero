@@ -21,7 +21,6 @@ from pokezero.belief import (_CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _SIMULA
                              _called_move_source)
 from pokezero.category_vocab import normalize_category_value
 from pokezero.dex import normalize_id
-from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION
 from pokezero import showdown as reference
 
 from . import public_belief, public_mon_state
@@ -41,6 +40,9 @@ CAPACITY = 32
 # Only these two revisions are registered. Gen 3 Pressure + Sleep Talk differs between them: from 24c80eef
 # (upstream #12220 / 9b5c760fc; data/mods/gen3/scripts.ts:198-210) a foe-targeted move called by Sleep Talk
 # against Pressure deducts +1 extra PP from Sleep Talk; at f76228a1 it deducts nothing from Sleep Talk.
+# The first is pokezero.live_protocol_actor.CHAMPION_SHOWDOWN_REVISION, written out so this device module does not
+# import the actor runtime; a test binds the two.
+CHAMPION_SHOWDOWN_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 REGISTERED_SIMULATOR_REVISIONS = (CHAMPION_SHOWDOWN_REVISION, ENGINE_MECHANICS_REVISION)
 # Revision -> whether a pressured Sleep Talk callee charges Sleep Talk +1 PP: the Python ledger's own rule table
 # (pokezero.belief._SIMULATOR_RULES), so the host and device ledgers cannot disagree. Read only through

@@ -137,12 +137,17 @@ class PublicPpSimulatorRevisionTests(unittest.TestCase):
             pass
         forged_rules = [None, (APRIL,), Forged((APRIL,)), tuple.__new__(self.p.PressureLedgerRule, (APRIL, True)),
                         tuple.__new__(self.p.PressureLedgerRule, ('0' * 40,)), tuple.__new__(self.p.PressureLedgerRule, ())]
-        for rule in forged_rules:
-            with self.subTest(rule=rule):
+        for index, rule in enumerate(forged_rules):
+            with self.subTest(forged=index):
                 with self.assertRaises(ValueError) as caught:
                     self.p.record_move(state, beliefs, mons, tables._replace(pressure_rule=rule), self.host.device,
                         side=0, slot=0, encounter=1, move_id=self.catalogs[APRIL].move_id("sleeptalk"))
                 self.assertEqual(type(caught.exception).__name__, 'UnregisteredSimulatorRevision')
+
+    def test_registered_champion_revision_is_the_actor_contracts(self):
+        self.assertIs(type(self.p.CHAMPION_SHOWDOWN_REVISION), str)
+        self.assertEqual(self.p.CHAMPION_SHOWDOWN_REVISION, CHAMPION_SHOWDOWN_REVISION)
+        self.assertEqual(self.p.REGISTERED_SIMULATOR_REVISIONS, (APRIL, DECEMBER))
 
     def test_rule_record_is_immutable(self):
         rule = self.catalogs[APRIL].device.pressure_rule
