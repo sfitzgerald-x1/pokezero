@@ -17,7 +17,8 @@ import jax.numpy as jnp
 from . import encoder_numeric as en
 import numpy as np
 
-from pokezero.belief import _CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _called_move_source
+from pokezero.belief import (_CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _SIMULATOR_RULES, SimulatorRevisionError,
+                             _called_move_source)
 from pokezero.category_vocab import normalize_category_value
 from pokezero.dex import normalize_id
 from pokezero.live_protocol_actor import CHAMPION_SHOWDOWN_REVISION
@@ -41,12 +42,16 @@ CAPACITY = 32
 # (upstream #12220 / 9b5c760fc; data/mods/gen3/scripts.ts:198-210) a foe-targeted move called by Sleep Talk
 # against Pressure deducts +1 extra PP from Sleep Talk; at f76228a1 it deducts nothing from Sleep Talk.
 REGISTERED_SIMULATOR_REVISIONS = (CHAMPION_SHOWDOWN_REVISION, ENGINE_MECHANICS_REVISION)
-# Revision -> whether a pressured Sleep Talk callee charges Sleep Talk +1 PP. Read only through
+# Revision -> whether a pressured Sleep Talk callee charges Sleep Talk +1 PP: the Python ledger's own rule table
+# (pokezero.belief._SIMULATOR_RULES), so the host and device ledgers cannot disagree. Read only through
 # sleep_talk_caller_extra, which re-derives the answer from the revision at every use.
-_SLEEP_TALK_CALLER_EXTRA = MappingProxyType({CHAMPION_SHOWDOWN_REVISION: False, ENGINE_MECHANICS_REVISION: True})
+_SLEEP_TALK_CALLER_EXTRA = MappingProxyType({rules.revision: rules.sleep_talk_pressure_charges_caller
+                                             for rules in _SIMULATOR_RULES})
+if tuple(_SLEEP_TALK_CALLER_EXTRA) != REGISTERED_SIMULATOR_REVISIONS:
+    raise ImportError('the device PP ledger and the Python ledger register different simulator revisions')
 
 
-class UnregisteredSimulatorRevision(ValueError):
+class UnregisteredSimulatorRevision(SimulatorRevisionError):
     """A missing or unregistered simulator revision; the public PP ledger has no default rule."""
 
     def __init__(self, revision):

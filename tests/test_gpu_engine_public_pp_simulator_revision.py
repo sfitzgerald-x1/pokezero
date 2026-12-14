@@ -207,6 +207,45 @@ class EncoderSimulatorRevisionTests(unittest.TestCase):
         self.assertIn(repr(APRIL), str(caught.exception))
         self.assertIn("device belief tables mirror the engine's December world", str(caught.exception))
 
+    def test_recorded_adapter_derives_its_revision_from_the_catalog(self):
+        from pokezero.recorded_encoder_runner import JaxRecordedAdapter
+        for revision in (APRIL, DECEMBER):
+            with self.subTest(revision=revision):
+                adapter = JaxRecordedAdapter(self.compile(simulator_revision=revision), owner_side=0)
+                self.assertIs(type(adapter.simulator_revision), str)
+                self.assertEqual(adapter.simulator_revision, revision)
+        with self.assertRaises(TypeError):
+            JaxRecordedAdapter(self.compile(simulator_revision=APRIL), owner_side=0, simulator_revision=DECEMBER)
+
+    def test_live_backend_refuses_a_catalog_bound_to_another_revision(self):
+        import jax
+        from dataclasses import replace
+        from pokezero.live_protocol_actor import ActorContract, JaxBackend, _mask_values, _vocab_sha
+        catalogs = {revision: self.compile(simulator_revision=revision) for revision in (APRIL, DECEMBER)}
+        april = catalogs[APRIL]
+        contract = replace(ActorContract.champion(), checkpoint_sha256=april.checkpoint_sha256,
+                           belief_set_source_hash=april.source.source_hash,
+                           category_vocab_sha256=_vocab_sha(april.vocabulary),
+                           categorical_vocab_size=april.vocabulary.size, feature_masks=_mask_values(april.masks))
+        self.assertEqual(contract.showdown_revision, APRIL)
+        with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+            with self.assertRaises(ValueError) as caught:
+                JaxBackend(contract, catalog=catalogs[DECEMBER], battle_id='revision-mismatch', owner='p1', stream_id=1)
+            self.assertEqual(type(caught.exception).__name__, 'SimulatorRevisionMismatch')
+            self.assertIn(repr(DECEMBER), str(caught.exception))
+            backend = JaxBackend(contract, catalog=april, battle_id='revision-match', owner='p1', stream_id=1)
+            self.assertEqual(backend.adapter.simulator_revision, APRIL)
+
+    def test_device_and_python_ledgers_register_the_same_rules(self):
+        from pokezero import belief
+        from gpu_engine import public_moves
+        self.assertEqual(public_moves.REGISTERED_SIMULATOR_REVISIONS, belief.REGISTERED_SIMULATOR_REVISIONS)
+        self.assertEqual(public_moves.REGISTERED_SIMULATOR_REVISIONS, (APRIL, DECEMBER))
+        for rules in belief._SIMULATOR_RULES:
+            self.assertIs(public_moves.sleep_talk_caller_extra(public_moves.pressure_ledger_rule(rules.revision)),
+                          rules.sleep_talk_pressure_charges_caller)
+        self.assertTrue(issubclass(public_moves.UnregisteredSimulatorRevision, belief.SimulatorRevisionError))
+
 
 if __name__ == "__main__":
     unittest.main()

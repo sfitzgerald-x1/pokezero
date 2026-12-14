@@ -456,9 +456,12 @@ class JaxBackend(OwnedProvider):
         _require(owner in ('p1','p2'), 'absolute owning side required')
         self.catalog, self.owner = catalog, owner
         self._bound_owner, self._compiled_functions = owner, compiled_functions
+        # The catalog's move ledger replays the contract's checkout: refuse a catalog bound to another revision.
+        from gpu_engine.public_moves import require_simulator_revision
+        require_simulator_revision(catalog.moves.device.pressure_rule, contract.showdown_revision,
+                                   world="the actor contract's Showdown checkout")
         self.adapter = JaxRecordedAdapter(catalog, owner_side=int(owner[1])-1,
-                                         compiled_functions=compiled_functions,
-                                         simulator_revision=contract.showdown_revision)
+                                         compiled_functions=compiled_functions)
         _require(not self.adapter.jax.config.jax_enable_x64
             and self.adapter.jax.config.jax_default_matmul_precision == 'highest', 'JAX precision differs')
         self.adapter.reset(stream_id=stream_id, battle_id=battle_id)
