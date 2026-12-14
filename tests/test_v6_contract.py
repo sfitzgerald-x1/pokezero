@@ -1870,7 +1870,7 @@ GUARD_APPROVALS = evidence.Approvals((
         reason='the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
     ),
     evidence.Approval(
-        commitment='d2d94d4d1829b6dd437a327a233d1c09e79051cef9414f77d5a89086cc1f2669',
+        commitment='ba3ccee11effda1a13c03dacf8235062a772619ca6bc9e45e105ffd82a734eab',
         site='gpu_engine/v5_live_protocol.py:load_factory',
         guard='',
         test='tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor',
