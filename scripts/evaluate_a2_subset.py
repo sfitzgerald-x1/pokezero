@@ -1661,6 +1661,11 @@ def check_revealed_move_pp(run, v):
 
 
 def check_hazard_activation(runs, v):
+    """Activation counts per run and reader, and the Levitate requirement (reviewer item 2): hazard_activation.
+    discriminating = {decisions, dw_differences}, the counted decisions with Spikes > 0 on the counted side and a seen,
+    live, non-Flying member with TRUE, publicly unrevealed Levitate. Reported per run and in total; every run's D-vs-W
+    differences there must be 0; the qualifying witness runs need at least one such decision in total."""
+    total, qualifying_total, qualifying_witness = 0, 0, False
     for run in runs:
         compared = sum(1 for r in run.rows if r['class'] == 'COMPARED')
         if not compared or run.meta['kind'] in HISTORICAL_KINDS:continue
@@ -1675,6 +1680,18 @@ def check_hazard_activation(runs, v):
             if x['nonzero_117'] > x['compared'] or x['nonzero_118'] > x['compared']:
                 v.fail(run.name, 'hazard_activation', f'{reader}: more non-zero than compared')
             for k in ('compared', 'nonzero_117', 'nonzero_118'):v.counts[f'hazard.{run.name}.{reader}.{k}'] = x[k]
+        disc = h.get('discriminating')
+        if not isinstance(disc, dict) or not all(type(disc.get(k)) is int and disc[k] >= 0 for k in ('decisions', 'dw_differences')):
+            v.fail(run.name, 'hazard_activation', 'no discriminating {decisions, dw_differences} block');continue
+        v.counts[f'hazard.{run.name}.discriminating_decisions'] = disc['decisions']
+        v.counts[f'hazard.{run.name}.discriminating_dw_differences'] = disc['dw_differences']
+        if disc['dw_differences']:v.fail(run.name, 'hazard_activation', f'{disc["dw_differences"]} D-vs-W difference(s) on discriminating decisions')
+        total += disc['decisions']
+        if run.meta.get('qualifying') is True and any(k[0] == 'witness' for k in run.by_key):
+            qualifying_witness = True;qualifying_total += disc['decisions']
+    v.counts['hazard.discriminating_decisions_total'] = total
+    if qualifying_witness and qualifying_total < 1:
+        v.fail('-', 'hazard_activation', 'no hazard-discriminating decision across the qualifying witness runs (directed source a2_rb_coverage_opponent_2)')
 
 
 # The witnessed verdict binds to an EXTERNALLY registered roster (first_game 0, 40,000 games, the exact band and unique

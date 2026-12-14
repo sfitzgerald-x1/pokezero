@@ -235,7 +235,8 @@ class Fixture:
             # Every counted decision reports hazard activation; every boundary's revealed opponent move has its anchor.
             n = sum(1 for x in r['rows'] if x['class'] == 'COMPARED')
             if n and 'hazard_activation' not in r['meta'] and getattr(self, 'hazard_default', True):
-                r['meta']['hazard_activation'] = {x: dict(compared=n, nonzero_117=0, nonzero_118=0) for x in ('D', 'W', 'P')}
+                r['meta']['hazard_activation'] = dict({x: dict(compared=n, nonzero_117=0, nonzero_118=0) for x in ('D', 'W', 'P')},
+                                                      discriminating=dict(decisions=1, dw_differences=0))
             have = {(a['case'], a['step']) for a in r['anchors'] if a['anchor'] == 'S-PP.effective' and a['observer'] == 1 and a['side'] == 0}
             for f in r['facts']:
                 if (f['case'], f['step']) not in have and getattr(self, 'revealed_default', True):
@@ -1315,8 +1316,22 @@ class EvaluatorTests(unittest.TestCase):
         rc, v, err = self.run_eval(lambda fx: None)
         self.assertEqual(rc, 0, err);self.assertIn('hazard.clean.W.nonzero_117', v['counts'])
         self.assert_fails('hazard_activation', lambda fx: fx.runs['clean']['meta'].update(hazard_activation={'D': {}}))
-        def short(fx):fx.runs['clean']['meta']['hazard_activation'] = {x: dict(compared=1, nonzero_117=0, nonzero_118=0) for x in 'DWP'}
+        def short(fx):fx.runs['clean']['meta']['hazard_activation'] = dict({x: dict(compared=1, nonzero_117=0, nonzero_118=0) for x in 'DWP'},
+                                                                         discriminating=dict(decisions=1, dw_differences=0))
         self.assert_fails('hazard_activation', short)
+        self.assertIn('hazard.discriminating_decisions_total', v['counts'])
+        def differs(fx):
+            fx.write_hook = None
+            n = sum(1 for x in fx.runs['clean']['rows'] if x['class'] == 'COMPARED')
+            fx.runs['clean']['meta']['hazard_activation'] = dict({x: dict(compared=n, nonzero_117=0, nonzero_118=0) for x in 'DWP'},
+                                                                discriminating=dict(decisions=2, dw_differences=1))
+        self.assert_fails('hazard_activation', differs)
+        def none_qualifying(fx):
+            n = sum(1 for x in fx.runs['clean']['rows'] if x['class'] == 'COMPARED')
+            fx.runs['clean']['meta'].update(qualifying=True, hazard_activation=dict(
+                {x: dict(compared=n, nonzero_117=0, nonzero_118=0) for x in 'DWP'}, discriminating=dict(decisions=0, dw_differences=0)))
+        rc, v2, err = self.run_eval(none_qualifying)
+        self.assertIn('no hazard-discriminating decision', json.dumps(v2 and v2['failures']) + err)
 
     def test_qualifying_bridge_replays_exactly_the_roster_subset(self):
         def q(fx):fx.runs['clean']['meta']['qualifying'] = True
