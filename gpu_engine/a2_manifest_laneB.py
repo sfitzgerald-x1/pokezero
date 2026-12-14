@@ -138,8 +138,14 @@ def witness(*refs, default='0', note=None):
     return out
 
 
-def zero(text, cites=()):
-    return {'zero': text, 'cite': list(cites)}
+SOURCE_HASH = 'c77b19b6990ed2e5'   # the recipe's bound source; source-bound zeros bind only on runs over it
+
+
+def zero(text, cites=(), source_hash=None):
+    out = {'zero': text, 'cite': list(cites)}
+    if source_hash:
+        out['source_hash'] = source_hash
+    return out
 
 
 def unreachable(text, cites=()):
@@ -402,12 +408,14 @@ def opponent_numeric(column, recipe, reader):
                 writers = writers + {'D': D_LAW, 'W': W_LAW, 'P': P_LAW_W}[reader]
                 src = src + {'D': SRC_D_LAW, 'W': SRC_W_LAW, 'P': SRC_P_LAW}[reader]
             table = dict(PP_INDEX_REAL) if reader == 'P' else {**PP_INDEX_REAL, **PP_INDEX}
-            if recipe != 'sm_law3':
-                table.update({k: v for k, v in PP_INDEX_REAL_HARD.items() if k not in table})
+            table.update({k: v for k, v in PP_INDEX_REAL_HARD.items() if k not in table})
             if i in table:
                 ev = witness(table[i])
+                if recipe == 'sm_law3' and i in PP_INDEX_REAL_HARD and table[i] == PP_INDEX_REAL_HARD[i]:
+                    ev['provisional'] = ('position derived under the hard support; law 3 accepted provisionally for '
+                                         'planning; final coverage cites the observed write (run, case, step, reader)')
             elif i >= 13:
-                return dict(family='opp_pp', writers=[], evidence=zero(BUCKET_ZERO('move', 13, i), BUCKET_ZERO_CITES), set_source=[])
+                return dict(family='opp_pp', writers=[], evidence=zero(BUCKET_ZERO('move', 13, i), BUCKET_ZERO_CITES, SOURCE_HASH), set_source=[])
             elif i > PP_REACH:
                 return dict(family='opp_pp', writers=[], evidence=zero(
                     f'boundary kind: PP bucket index > max reveal position {PP_REACH} in sets-24c80eef - a PP or PP-valid '
@@ -417,7 +425,7 @@ def opponent_numeric(column, recipe, reader):
                     f'largest such rank over the bound source is {PP_REACH} (gpu_engine/a2_source_buckets.py at 6cece103, '
                     'held run a2b/20261214T165656Z; e.g. arcanine toxic, poliwrath substitute). As for index >= 13, a '
                     'reveal outside the species\' variants (Transform copies, called moves) is excluded by the same ruling',
-                    BUCKET_ZERO_CITES), set_source=[])
+                    BUCKET_ZERO_CITES, SOURCE_HASH), set_source=[])
             else:
                 ev = outstanding(f'{"P" if reader == "P" else "D/W"}: no directed witness reveals an opponent move at '
                                  f'bucket position {i} under this recipe (the position is the move\'s lexical rank in the '
@@ -554,7 +562,7 @@ def opponent_categorical(column, recipe, reader):
         bound = {'ABILITY': 2, 'ITEM': 5, 'MOVE': 13}[kind.split('_')[1]]
         real = (kind, i) in CAT_BELIEF_REAL
         if i >= bound:
-            return dict(family='opp_belief_categories', writers=[], evidence=zero(BUCKET_ZERO(fact, bound, i), BUCKET_ZERO_CITES),
+            return dict(family='opp_belief_categories', writers=[], evidence=zero(BUCKET_ZERO(fact, bound, i), BUCKET_ZERO_CITES, SOURCE_HASH),
                         set_source=[])
         if reader == 'P':
             ev = witness(CAT_BELIEF_REAL[(kind, i)]) if real else outstanding(
@@ -591,7 +599,7 @@ def beyond_width(lane, writers):
     return zero(f'boundary kind: lane index >= W_src - lane {lane} is at or beyond the variant width W_src = '
                 f'{SOURCE_WIDTH["value"]} of the recipe\'s bound source ({SOURCE_WIDTH["identity"]}); every reader pads '
                 f'lanes past the width with 0 and no species row can reach them. Width read: {SOURCE_WIDTH["evidence"]}',
-                [c(W_V5, '73-79'), c(W_V5, '82-86'), c(D_ENC, '155-165'), c(D_BEL, '391-392')] + writers)
+                [c(W_V5, '73-79'), c(W_V5, '82-86'), c(D_ENC, '155-165'), c(D_BEL, '391-392')] + writers, SOURCE_HASH)
 
 
 def tail_numeric(column, recipe, reader):
@@ -837,6 +845,8 @@ def main():
                    evidence=r['evidence'], family=r['family'], names=r['names'])
         if r.get('note'):
             row['note'] = r['note']
+        if r['evidence'].get('source_hash'):
+            row['source_hash'] = r['evidence']['source_hash']
         if r['kind'] in ('numeric', 'categorical'):
             inventory.append(row)
         else:
@@ -870,6 +880,8 @@ def main():
                      'delegated (opponent F5/F6 rows owned by the sibling inventory) or outstanding',
             change='a cell is exercised when it moves off its writer default (numeric != default, categorical id != 0), including the step-0 first view',
             witness_source='D/W: every directed witness runs with a literal source built from its own sets; P set-source cells need real-source runs',
+            activation='witness refs name the planned activation; final coverage cites the observed write (run, case, step, reader) where the cell is non-default, checked by the evaluator. Rows marked provisional rest on a hard-support derivation',
+            source_bound_zero='zero rows carrying source_hash bind only on runs whose bound source has that hash (real-source runs); literal-universe witnesses use their own limits or are exempt',
             set_source_reads='structural reads of the bound set source by this reader in this cell (path:line); [] = none'),
         source_width=dict(SOURCE_WIDTH) or None,
         witness_refs={ref: dict(where=v[0], observer=v[1], fact=v[2]) for ref, v in REFS.items()},
