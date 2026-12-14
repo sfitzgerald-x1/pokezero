@@ -4,7 +4,8 @@
  "scenarios": [
   "a2_legal_belief_strike",
   "a2_legal_belief_knockoff",
-  "a2_legal_belief_salac"
+  "a2_legal_belief_salac",
+  "a2_legal_belief_tail"
  ],
  "scenario_dir": "legal",
  "legal_catalog": "a2_belief_legal_catalog.json",
