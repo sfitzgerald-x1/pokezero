@@ -1,6 +1,6 @@
 """Sprint acceptance gate: exact-match random play + directed scenarios + Grudge census at target.
 
-Measures the thirteen April -> December (24c80eef) class (i) mechanics causes (covering all
+Measures the fifteen April -> December (24c80eef) class (i) mechanics causes (covering all
 fourteen documented entries; phazing raw-reset-Speed tie is counted as a sub-count of
 equal_speed_switch_in, not as a separate cause that can mismatch) from Showdown's own protocol,
 serialized battle state, and chance audit — never from engine code:
@@ -131,6 +131,11 @@ def _active_mon(battle: dict, side: int) -> dict | None:
         return None
     mons = sides[side].get('pokemon') or ()
     return mons[0] if mons else None
+
+
+def _has_volatile(battle: dict, side: int, name: str) -> bool:
+    mon = _active_mon(battle, side)
+    return bool(mon) and name in (mon.get('volatiles') or {})
 
 
 def _find_mon_by_species(battle: dict, side: int, species_id: str) -> dict | None:
@@ -276,6 +281,8 @@ def new_game_tracker_state() -> dict:
         truant_desync_this_step=False,
         truant_desync_followup=False,
         last_step_phazing_drag_ties=0,
+        attract_hazard_ko=None,
+        attract_hazard_ko_followup=False,
     )
 
 
@@ -289,7 +296,7 @@ def detect_step_triggers(
     *,
     pre_requests: dict | None = None,
 ) -> dict:
-    """Detect all thirteen causes on one Turn > 0 request step strictly from Showdown outputs."""
+    """Detect all fifteen causes on one Turn > 0 request step strictly from Showdown outputs."""
     triggers = empty_trigger_counts()
     order_counts = empty_order_counts()
     role_counts: dict[str, int] = {}
@@ -305,6 +312,13 @@ def detect_step_triggers(
     game_state['truant_desync_followup'] = had_truant_desync_prev
     game_state['truant_desync_this_step'] = False
     game_state['last_step_phazing_drag_ties'] = 0
+    # Infatuation through an entrant's Spikes KO: the previous step's KO, awaiting this step's replacement.
+    pending_attract_ko = game_state.get('attract_hazard_ko')
+    game_state['attract_hazard_ko'] = None
+    game_state['attract_hazard_ko_followup'] = pending_attract_ko is not None
+    attract_ko_counted = False
+    last_drag_side: int | None = None
+    replaced_sides: set[int] = set()
 
     # Sync pre-step active species, grudge volatiles, and Truant two-state desync from Showdown's pre_battle state.
     current_species: dict[int, str] = {}
@@ -378,6 +392,10 @@ def detect_step_triggers(
                 game_state['grudge_active'][side] = False
                 pre_truant_desync[side] = False
                 last_switch_side = side
+                if tag == 'drag':
+                    last_drag_side = side
+                elif tag == 'switch':
+                    replaced_sides.add(side)
                 if tag == 'switch' and not seen_move:
                     pre_move_switches.append((side, spec))
                 # Cause 7B: switch-in item strip of a knocked-off Pokemon holding an item.
@@ -420,6 +438,17 @@ def detect_step_triggers(
                     triggers['spikes_ko_simultaneous_replacement'] += 1
                     counted_spikes_ko_this_step = True
                     game_state['pending_spikes_ko_runswitch'] = True
+            # Infatuation surviving an entrant's Spikes KO (24c80eef sim/battle-actions.ts:195-208,226; sim/battle.ts
+            # 2895-2939): the KO is inside switchIn, so no Update runs before the replacement request or the battle's end,
+            # and the opposing active's attract stays although its source has left. Counted when it is still there after
+            # the step (an |-end| would have removed it); a drag's entrant is also counted under its own role.
+            if (target is not None and '0 fnt' in parts[3] and 'spikes' in rest.lower() and not attract_ko_counted
+                    and _has_volatile(post_battle, 1 - target, 'attract')):
+                triggers['attract_survives_entry_hazard_ko'] += 1
+                attract_ko_counted = True
+                game_state['attract_hazard_ko'] = dict(holder=1 - target, side=target)
+                if last_drag_side == target:
+                    role_counts['attract_hazard_ko_drag'] = role_counts.get('attract_hazard_ko_drag', 0) + 1
             if target is not None and '0 fnt' in parts[3] and 'recoil' in rest.lower():
                 if last_move_actor == target:
                     recoil_faint_actor.add(target)
@@ -677,6 +706,12 @@ def detect_step_triggers(
             order_counts['phazing_drag_ties'] += 1
 
     game_state['last_step_phazing_drag_ties'] = order_counts['phazing_drag_ties']
+    # The kept infatuation's source came back as the replacement: the holder is still infatuated after this step's
+    # Update (December keeps it, the source being active again; a third Pokemon's install ends it there).
+    if (pending_attract_ko is not None and pending_attract_ko['side'] in replaced_sides
+            and _has_volatile(pre_battle, pending_attract_ko['holder'], 'attract')
+            and _has_volatile(post_battle, pending_attract_ko['holder'], 'attract')):
+        triggers['attract_hazard_ko_source_returns'] += 1
     return dict(triggers=triggers, order_counts=order_counts, role_counts=role_counts)
 
 
@@ -697,6 +732,14 @@ def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state
         return None
     fields = _diff_field_kinds(row.get('first_divergence'))
 
+    if (last_step_triggers.get('attract_survives_entry_hazard_ko', 0) > 0
+            or last_step_triggers.get('attract_hazard_ko_source_returns', 0) > 0) and (
+        fields & {'attract', 'volatile', 'hp', 'pp'} or not fields
+    ):
+        return ('attract_hazard_ko_source_returns' if last_step_triggers.get('attract_hazard_ko_source_returns', 0) > 0
+                else 'attract_survives_entry_hazard_ko')
+    if game_state.get('attract_hazard_ko_followup') and (fields & {'attract', 'volatile', 'hp', 'pp'}):
+        return 'attract_survives_entry_hazard_ko'
     if last_step_triggers.get('pursuit_destiny_bond_win_check', 0) > 0 and (
         fields & {'active', 'active_party_indices', 'hp', 'fainted', 'winner', 'done', 'weather', 'boosts'} or not fields
     ):

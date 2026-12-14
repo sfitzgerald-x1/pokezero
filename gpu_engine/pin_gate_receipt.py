@@ -324,6 +324,8 @@ CAUSES = (
     CauseSpec('sleep_skipped_time_switch_out', 'Gen 3 sleep skippedTime refund on switch-out'),
     CauseSpec('pursuit_destiny_bond_win_check', 'Pursuit + Destiny Bond KO of Pursuer last Pokemon: bench enters before win check'),
     CauseSpec('truant_two_state', 'Truant two-state volatile check diverging from truantTurn'),
+    CauseSpec('attract_survives_entry_hazard_ko', 'Infatuation survives an entrant Spikes KO inside switchIn (switch, Pursuit or drag): no Update'),
+    CauseSpec('attract_hazard_ko_source_returns', 'Infatuation kept after an entrant Spikes KO, then its source returns as the replacement'),
 )
 CAUSE_IDS = tuple(spec.id for spec in CAUSES)
 CAUSE_LABELS = MappingProxyType({spec.id: spec.label for spec in CAUSES})

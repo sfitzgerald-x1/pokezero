@@ -746,6 +746,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'sleep_skipped_time_switch_out',
             'pursuit_destiny_bond_win_check',
             'truant_two_state',
+            'attract_survives_entry_hazard_ko',
+            'attract_hazard_ko_source_returns',
         )
         self.assertEqual(pgr.CAUSE_IDS, expected_cause_ids)
         self.assertEqual(pgr.REGISTERED_CONSTRUCTOR_RANGE, (3508000000, 3508020000))
@@ -1315,7 +1317,7 @@ class DirectedScenarioSuiteTests(unittest.TestCase):
     def test_directed_scenarios_cover_all_reachable_causes_and_additional_groups(self):
         scenarios = gate.discover_directed_scenarios(gate.DEFAULT_SCENARIO_DIR)
         names = {path.name for path, _ in scenarios}
-        self.assertEqual(len(pgr.CAUSE_IDS), 13)
+        self.assertEqual(len(pgr.CAUSE_IDS), 15)
         self.assertGreaterEqual(len(scenarios), 98)
 
         # Excluded Quick Claw N16 cells must NOT be in the gate scenario directory.
