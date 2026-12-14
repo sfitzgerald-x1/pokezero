@@ -1,0 +1,495 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_legal_y_lock",
+ "note": "Random-battle-legal owner-stream game on the December gen-3 set source: every member of both teams is one exact variant (randbat_variants), species distinct per side, no state edit; chance is the probe's neutral tape. It fires ENCORED/CHOICEBAND (choiceband): our Aipom uses shadowball and faints before its side's next request (firing step 4); ENCORED (-): our Miltank uses bodyslam and faints before its side's next request (firing step 11); ENCORED/TRICK (trick): our Starmie uses icebeam and faints before its side's next request (firing step 17). Each key lists the recorded template's required protocol lines (require), matched on our own channel from the firing step back by span steps. Every expected value comes from the December simulator (see the expectation file).",
+ "teams": [
+  [
+   {
+    "species": "Aipom",
+    "level": 93,
+    "ability": "Pickup",
+    "item": "Choice Band",
+    "moves": [
+     "batonpass",
+     "brickbreak",
+     "return",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Miltank",
+    "level": 77,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "earthquake",
+     "healbell",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Starmie",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "hydropump",
+     "icebeam",
+     "psychic",
+     "recover"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Exeggutor",
+    "level": 83,
+    "ability": "Chlorophyll",
+    "item": "Leftovers",
+    "moves": [
+     "gigadrain",
+     "psychic",
+     "sleeppowder",
+     "stunspore"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "seismictoss",
+     "softboiled",
+     "thunderwave",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swalot",
+    "level": 87,
+    "ability": "Liquid Ooze",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "explosion",
+     "sludgebomb",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Kecleon",
+    "level": 92,
+    "ability": "Color Change",
+    "item": "Choice Band",
+    "moves": [
+     "brickbreak",
+     "return",
+     "thunderwave",
+     "trick"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Sharpedo",
+    "level": 85,
+    "ability": "Rough Skin",
+    "item": "Leftovers",
+    "moves": [
+     "crunch",
+     "hiddenpowerelectric",
+     "hydropump",
+     "icebeam"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 3,
+     "def": 31,
+     "spa": 30,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 1",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "switch 3",
+   ""
+  ],
+  [
+   "move 2",
+   "switch 3"
+  ],
+  [
+   "move 2",
+   "move 4"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "aipom-2-variant-7",
+   "miltank-1-variant-8",
+   "starmie-1-variant-1",
+   "claydol-1-variant-5",
+   "machamp-1-variant-2",
+   "exeggutor-1-variant-4"
+  ],
+  [
+   "blissey-1-variant-5",
+   "swalot-1-variant-4",
+   "kecleon-1-variant-3",
+   "sharpedo-2-variant-2",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "ENCORED/CHOICEBAND",
+   "context": "choiceband",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "shadowball",
+   "require": [
+    "^\\|move\\|p1a:\\ Aipom\\|Shadow\\ Ball\\|",
+    "^\\|turn\\|",
+    "^\\|move\\|p1a:\\ Aipom\\|Shadow\\ Ball\\|",
+    "^\\|faint\\|p1a:\\ Aipom"
+   ],
+   "span": 8
+  },
+  {
+   "branch": "ENCORED",
+   "context": "-",
+   "firing_step": 11,
+   "side": 0,
+   "physical": 1,
+   "move": "bodyslam",
+   "require": [
+    "^\\|move\\|p1a:\\ Miltank\\|Body\\ Slam\\|",
+    "^\\|\\-start\\|p1a:\\ Miltank\\|Encore",
+    "^\\|turn\\|",
+    "^\\|move\\|p1a:\\ Miltank\\|Body\\ Slam\\|",
+    "^\\|faint\\|p1a:\\ Miltank"
+   ],
+   "span": 10
+  },
+  {
+   "branch": "ENCORED/TRICK",
+   "context": "trick",
+   "firing_step": 17,
+   "side": 0,
+   "physical": 2,
+   "move": "icebeam",
+   "require": [
+    "^\\|move\\|p1a:\\ Starmie\\|Ice\\ Beam\\|",
+    "^\\|move\\|p2a:\\ Kecleon\\|Trick\\|",
+    "^\\|turn\\|",
+    "^\\|move\\|p1a:\\ Starmie\\|Ice\\ Beam\\|",
+    "^\\|faint\\|p1a:\\ Starmie"
+   ],
+   "span": 10
+  }
+ ],
+ "a2_semantic_keys": [
+  {
+   "id": "ENCORE_NONPP",
+   "obligation": "Encore elapsed turns and remaining Encore state on the encored own member, from the December simulator",
+   "firing_step": 10
+  }
+ ]
+}

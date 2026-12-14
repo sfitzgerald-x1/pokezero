@@ -1,0 +1,449 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_legal_y_contact",
+ "note": "Random-battle-legal owner-stream game on the December gen-3 set source: every member of both teams is one exact variant (randbat_variants), species distinct per side, no state edit; chance is the probe's neutral tape. It fires INTERRUPT_CONTACT/LIQUIDOOZE (liquidooze): our Exeggutor uses gigadrain and faints before its side's next request (firing step 5); INTERRUPT_CONTACT (-): our Machamp uses crosschop and faints before its side's next request (firing step 12). Each key lists the recorded template's required protocol lines (require), matched on our own channel from the firing step back by span steps. Every expected value comes from the December simulator (see the expectation file).",
+ "teams": [
+  [
+   {
+    "species": "Exeggutor",
+    "level": 83,
+    "ability": "Chlorophyll",
+    "item": "Leftovers",
+    "moves": [
+     "gigadrain",
+     "psychic",
+     "sleeppowder",
+     "stunspore"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Miltank",
+    "level": 77,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "earthquake",
+     "healbell",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Starmie",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "hydropump",
+     "icebeam",
+     "psychic",
+     "recover"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Aipom",
+    "level": 93,
+    "ability": "Pickup",
+    "item": "Choice Band",
+    "moves": [
+     "batonpass",
+     "brickbreak",
+     "return",
+     "shadowball"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "seismictoss",
+     "softboiled",
+     "thunderwave",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swalot",
+    "level": 87,
+    "ability": "Liquid Ooze",
+    "item": "Leftovers",
+    "moves": [
+     "encore",
+     "explosion",
+     "sludgebomb",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Sharpedo",
+    "level": 85,
+    "ability": "Rough Skin",
+    "item": "Leftovers",
+    "moves": [
+     "crunch",
+     "hiddenpowerelectric",
+     "hydropump",
+     "icebeam"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 3,
+     "def": 31,
+     "spa": 30,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Kecleon",
+    "level": 92,
+    "ability": "Color Change",
+    "item": "Choice Band",
+    "moves": [
+     "brickbreak",
+     "return",
+     "thunderwave",
+     "trick"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 4",
+   "move 4"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "switch 2"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 1",
+   "switch 1"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "switch 3"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "exeggutor-1-variant-4",
+   "machamp-1-variant-2",
+   "miltank-1-variant-8",
+   "starmie-1-variant-1",
+   "claydol-1-variant-5",
+   "aipom-2-variant-7"
+  ],
+  [
+   "blissey-1-variant-5",
+   "swalot-1-variant-4",
+   "sharpedo-2-variant-2",
+   "kecleon-1-variant-3",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "INTERRUPT_CONTACT/LIQUIDOOZE",
+   "context": "liquidooze",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "gigadrain",
+   "require": [
+    "^\\|move\\|p1a:\\ Exeggutor\\|Giga\\ Drain\\|",
+    "^\\|\\-damage\\|p1a:\\ Exeggutor\\|0\\ fnt\\|.*Liquid Ooze",
+    "^\\|faint\\|p1a:\\ Exeggutor"
+   ],
+   "span": 0
+  },
+  {
+   "branch": "INTERRUPT_CONTACT",
+   "context": "-",
+   "firing_step": 12,
+   "side": 0,
+   "physical": 1,
+   "move": "crosschop",
+   "require": [
+    "^\\|move\\|p1a:\\ Machamp\\|Cross\\ Chop\\|",
+    "^\\|\\-damage\\|p1a:\\ Machamp\\|0\\ fnt\\|\\[from\\]\\ ability:\\ Rough\\ Skin",
+    "^\\|faint\\|p1a:\\ Machamp"
+   ],
+   "span": 0
+  }
+ ]
+}
