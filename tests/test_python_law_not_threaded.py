@@ -310,10 +310,11 @@ class ServingIgnoresTheCapabilityTests(unittest.TestCase):
 
 
 def _legacy_payload(where, value=3, key=None):
-    from pokezero.neural_policy import TransformerPolicyConfig, neural_policy_schema_version_for_model_config
+    # A legacy-schema payload whose provenance declares a law. Its model config need not be loadable: the refusal reads
+    # the raw provenance before the config is converted at all.
+    from pokezero.neural_policy import NEURAL_POLICY_SCHEMA_VERSION
     from pokezero.posterior_law_flag import KEY
-    config = TransformerPolicyConfig()
-    payload = dict(schema_version=neural_policy_schema_version_for_model_config(config), model_config=config.to_dict(),
+    payload = dict(schema_version=NEURAL_POLICY_SCHEMA_VERSION, model_config=dict(policy_id='authored-law'),
                    training_config={})
     target = payload if where == 'payload' else payload.setdefault(where, {})
     target[key or KEY] = value
@@ -362,8 +363,9 @@ class AprilAgainstMainTests(unittest.TestCase):
         script = ROOT / 'tests' / '_april_encode_digest.py'
         def run(tree):
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(Path(tree) / 'src'), str(Path(tree) / 'tests')]))
-            return subprocess.run([sys.executable, str(script), str(tree)], env=env, check=True, capture_output=True,
-                                  text=True).stdout.strip().splitlines()[-1]
+            done = subprocess.run([sys.executable, str(script), str(tree)], env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, f'{tree}: {done.stderr[-3000:]}')
+            return done.stdout.strip().splitlines()[-1]
         here, there = run(ROOT), run(main)
         self.assertRegex(here, '^[0-9a-f]{64} ')
         self.assertEqual(here, there)
