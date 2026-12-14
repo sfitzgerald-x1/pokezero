@@ -1259,7 +1259,10 @@ def witness_key(group, scenario, case):
 
 
 def is_witness_scenario(path):
-    """A runnable witness: a scenario JSON with teams and a script (other JSON in the directories is skipped)."""
+    """A runnable witness: a scenario JSON with teams and a script (other JSON in the directories is skipped). An
+    expect file inside a scenario directory is refused: expect files live in gpu_engine/a2_expect/<dir>/."""
+    if Path(path).name.endswith('.a2_expect.json'):
+        raise SystemExit(f'refused: expect file {path} sits in a scenario directory (expect files go in gpu_engine/a2_expect/)')
     try:
         document = json.loads(Path(path).read_text())
     except (OSError, ValueError):
