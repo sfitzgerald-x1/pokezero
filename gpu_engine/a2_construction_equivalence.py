@@ -128,7 +128,8 @@ def _pair(factory, unit, seat):
 
 
 def compare_unit(factory, unit, boundaries, removed=None):
-    """Drive both constructions over one unit's persisted boundaries; returns (coordinates, differences)."""
+    """Drive both constructions over one unit's persisted boundaries; returns (coordinates, differences, the
+    backend's terminal line per seat)."""
     from .observation_parity_gate import project_channel
     removed = Counter() if removed is None else removed
     coordinates, differences = [], []
