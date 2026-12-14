@@ -1077,6 +1077,23 @@ def check_token_backward_plan(plan, distribution, matmul_precision):
         raise ValueError('scale token backward requires the compact FP32-highest campaign, width 512 and 512 rows per rank')
 
 
+def check_declared_token_backward(plan, args):
+    """A plan that DECLARES its learner token backward is fixed from its first update: every launch, fresh or resumed,
+    uses exactly that mode with --fixed-token-startup (so the otherwise legal adoption at a committed cut is refused).
+    An undeclared plan is unchanged."""
+    declared = getattr(plan, 'learner_token_backward', None)
+    if declared is None:
+        return
+    if not getattr(plan, 'compact', False):
+        raise ValueError('declared learner token backward requires a compact plan')
+    if not args.learner_token_backward or args.learner_token_backward[0] != declared:
+        raise ValueError(f'the plan declares learner token backward {declared!r}; every launch needs '
+                         f'--learner-token-backward {declared} with --fixed-token-startup')
+    if not args.fixed_token_startup:
+        raise ValueError(f'the plan declares learner token backward {declared!r}, which requires --fixed-token-startup '
+                         'on every launch: fixed from update one')
+
+
 def check_fixed_startup_anchor(args, first):
     if args.fixed_token_startup and first.checkpoint_sha256 != args.learner_token_backward[1]:
         raise ValueError('fixed startup requires the original reference checkpoint SHA-256')
@@ -1264,6 +1281,7 @@ def main(argv=None, *, distribution=None):
     from pokezero import checkpoint_self_moves as encoding
     from gpu_engine.v5_device_backend import RuntimeBackend
     context = prepare(args);plan = context['plan']
+    check_declared_token_backward(plan, args)
     material = context.get('material')
     both_seats = getattr(plan, 'train_both_seats', False)
     initial_train = plan.train
