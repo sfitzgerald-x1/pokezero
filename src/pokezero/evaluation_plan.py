@@ -5,24 +5,37 @@ and each deferred evaluation request carries the same digest. This module reads 
 evaluator asks before it loads any model. It checks IDENTITY and MEMBERSHIP only; whether a plan's values are the
 registered ones is the freeze's job, not this reader's.
 
-- ``load(path, expected_sha256)``: the file's bytes must hash to ``expected_sha256``; strict JSON (a duplicate key, NaN
-  or an infinite number refuses); exactly the plan's top-level keys and its schema.
+- ``load(path, expected_sha256)``: the file's bytes must hash to ``expected_sha256``; strict JSON (a duplicate key, NaN,
+  an infinite number or a surrogate code point refuses); exactly the plan's top-level keys and its schema.
 - ``verify(plan_bytes, request, declaration)``: the plan's digest equals the request's ``protocol_sha256`` and the
-  declaration's ``evaluation.protocol_sha256``, and the request names that declaration by its digest.
-- ``ruleset(plan)``: the plan's rule set (``rulesets.get``), whose pair and simulator tree must equal the plan's world.
+  declaration's ``evaluation.protocol_sha256``; the request names that declaration by its digest; and the public
+  identity fields the plan and the declaration share agree (run id, evaluation interval, set source and mechanics
+  revision).
+- ``ruleset(plan)``: the plan's rule set (``rulesets.get``). Its pair, simulator tree, format and team builder must equal
+  the plan's world and the plan's bank builder.
 - ``panels(plan)``: the in-engine panels and the Foul Play cadence block, as typed values.
 - ``roster_member(plan, panel_id, declared_games)``: whether a match is in the plan's in-engine roster. The roster is
   re-derived from the panel schedules on every call and must equal the embedded one exactly.
+- ``document(plan)``: a fresh copy of the whole plan, parsed again from the verified bytes; nothing accepts it back.
 
-Every function takes the plan as plain JSON data and re-checks all of it on every call (exact JSON types throughout:
-no subclass, no tuple, finite floats, ints within MAX_INT, at most MAX_ROSTER_ROWS derived matches). Nothing returned
-is accepted back by any function here.
+``load`` and ``verify`` return an ``EvaluationPlan``: an opaque, immutable handle to the verified bytes and their digest,
+created only by those two functions. Every other function accepts only such a handle, re-checks it (its class, its
+registration, the bytes' sha256 against the stored digest) and parses the plan again from those bytes, so a plan
+cannot be edited after it was verified. Parsing checks exact JSON types throughout (finite floats, ints within MAX_INT,
+no surrogate code points) and at most MAX_ROSTER_ROWS derived matches. Every value returned is fresh.
+
+Schedules follow the trainer's milestone grid (the positive multiples of the evaluation interval); a named opponent
+milestone is an earlier milestone of the same run on that grid. The Foul Play roster is checked for structure and
+totals only: it does not establish an opponent cadence or how many games are played; the registered plan and its
+private checks do. Request ownership, snapshot and VOID checks (``read_owned_milestone``) stay separate prerequisites.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import math
+import re
+import weakref
 from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, NamedTuple
 
@@ -37,6 +50,9 @@ TOTAL_KEYS = ('foulplay_games', 'foulplay_points', 'in_engine_games', 'in_engine
 # Bounds checked before any int is compared, formatted or serialised, and before a roster is derived.
 MAX_INT = 2 ** 53
 MAX_ROSTER_ROWS = 100_000
+# A declaration is read, never derived from, so its ints are only kept from being huge (they are serialised to hash it).
+_MAX_DECLARATION_INT = 10 ** 300
+_SURROGATE = re.compile('[\ud800-\udfff]')
 
 
 class EvaluationPlanError(ValueError):
@@ -99,21 +115,28 @@ def _parse(data: bytes) -> dict:
     return plan
 
 
-def _plain(value: Any, depth: int = 0) -> bool:
-    """Exactly JSON data: dict with str keys, list, str, int within MAX_INT, finite float, bool or None, by type
-    identity."""
+def _text(value: Any) -> bool:
+    """Exactly a str with no surrogate code point (U+D800 to U+DFFF, as decoded)."""
+    return type(value) is str and _SURROGATE.search(value) is None
+
+
+def _plain(value: Any, depth: int = 0, bound: int = MAX_INT) -> bool:
+    """Exactly JSON data: dict with str keys, list, str, int within ``bound``, finite float, bool or None, by type
+    identity; no key or str holds a surrogate code point."""
     if depth > 64:
         return False
     kind = type(value)
     if kind is dict:
-        return all(type(key) is str and _plain(item, depth + 1) for key, item in value.items())
+        return all(_text(key) and _plain(item, depth + 1, bound) for key, item in value.items())
     if kind is list:
-        return all(_plain(item, depth + 1) for item in value)
+        return all(_plain(item, depth + 1, bound) for item in value)
     if kind is float:
         return math.isfinite(value)
     if kind is int:
-        return -MAX_INT <= value <= MAX_INT
-    return value is None or kind is str or kind is bool
+        return -bound <= value <= bound
+    if kind is str:
+        return _text(value)
+    return value is None or kind is bool
 
 
 def _int(value: Any) -> bool:
@@ -135,9 +158,11 @@ def _hex64(value: Any) -> bool:
 def _run(plan: dict) -> tuple[int, int, int]:
     run = _keys(plan['run'], RUN_KEYS, 'run')
     first, interval, last = run['first_declared_games'], run['interval_games'], run['last_declared_games']
-    if (not all(_int(v) and v > 0 for v in (first, interval, last)) or first > last or (last - first) % interval
-            or type(run['final_is_last_milestone']) is not bool or type(run['run_id']) is not str or not run['run_id']):
-        raise _refuse('evaluation plan: the run schedule is not positive ints on one interval')
+    # The trainer's milestones are the positive multiples of the evaluation interval (v5_run.evaluation_milestones).
+    if (not all(_int(v) and v > 0 for v in (first, interval, last)) or first > last or first % interval or last % interval
+            or type(run['final_is_last_milestone']) is not bool or not _text(run['run_id']) or not run['run_id']):
+        raise _refuse("evaluation plan: the run schedule is not on the trainer's milestone grid (positive multiples of "
+                      "the interval)")
     return first, interval, last
 
 
@@ -153,11 +178,17 @@ def _panels(plan: dict, schedule: tuple[int, int, int]) -> tuple[InEnginePanel, 
         first, last, step, opponent = values.first_declared_games, values.last_declared_games, values.step, values.opponent_declared_games
         if (type(values.id) is not str or not values.id or type(values.opponent_kind) is not str or not values.opponent_kind
                 or not all(_int(v) for v in (first, last, step, values.cluster_start, values.cluster_stop))
-                or not (opponent is None or (_int(opponent) and 0 < opponent < first))
+                or not (opponent is None or _int(opponent))
                 or not 0 <= values.cluster_start < values.cluster_stop or step <= 0 or first > last or (last - first) % step):
             raise _refuse(f'evaluation plan: in_engine.panels[{index}] is not a well-formed panel')
-        if first < first_run or last > last_run or (first - first_run) % interval or step % interval:
+        if first < first_run or last > last_run or first % interval or step % interval:
             raise _refuse(f"evaluation plan: panel {values.id!r}'s schedule is not on the run's milestones")
+        # A named opponent milestone is an EARLIER milestone of the same run, on its grid; a run_milestone panel names one.
+        if opponent is None:
+            if values.opponent_kind == 'run_milestone':
+                raise _refuse(f"evaluation plan: panel {values.id!r}'s opponent is not an earlier milestone of the run")
+        elif not (first_run <= opponent < first and opponent % interval == 0):
+            raise _refuse(f"evaluation plan: panel {values.id!r}'s opponent is not an earlier milestone of the run")
         out.append(values)
     if len({panel.id for panel in out}) != len(out):
         raise _refuse('evaluation plan: two in-engine panels share an id')
@@ -216,7 +247,8 @@ def _checked(plan: Any) -> tuple[dict, tuple[InEnginePanel, ...], list]:
     if sorted(plan) != sorted(TOP_LEVEL):
         raise _refuse(f'evaluation plan: the top-level keys must be exactly {list(TOP_LEVEL)} '
                       f'(unknown {sorted(set(plan) - set(TOP_LEVEL))}, missing {sorted(set(TOP_LEVEL) - set(plan))})')
-    plan = json.loads(json.dumps(plan, allow_nan=False))   # a private copy: the caller's object is not read again
+    # A private copy, parsed back strictly: it cannot silently differ from what was checked (a collapsed key refuses).
+    plan = _parse(json.dumps(plan, allow_nan=False, ensure_ascii=False).encode('utf-8'))
     if plan['schema'] != SCHEMA or not (_int(plan['plan_revision']) and plan['plan_revision'] > 0):
         raise _refuse(f'evaluation plan: the schema must be {SCHEMA} with a positive int plan_revision')
     if any(type(plan[block]) is not dict for block in _OPAQUE_BLOCKS) or type(plan['unresolved']) is not list \
@@ -231,9 +263,82 @@ def _checked(plan: Any) -> tuple[dict, tuple[InEnginePanel, ...], list]:
     return plan, panels, _roster(plan, panels)
 
 
+# ------------------------------------------------------------------------------------------------ the handle
+
+class EvaluationPlan:
+    """A verified plan: an opaque handle to its verified bytes and their digest. Created only by ``load`` and
+    ``verify``; it holds no state of its own (the bytes and digest live in a module-private store keyed by the handle's
+    identity) and cannot be constructed, copied or pickled."""
+    __slots__ = ('__weakref__',)
+
+    def __new__(cls, *args: Any, **kwargs: Any):
+        raise _refuse('evaluation plan: a plan handle is created only by load or verify')
+
+    @property
+    def sha256(self) -> str:
+        return _contents(self)[1]
+
+    def __eq__(self, other: Any) -> bool:
+        mine = _contents(self)[1]
+        return type(other) is EvaluationPlan and mine == _contents(other)[1]
+
+    def __ne__(self, other: Any) -> bool:
+        mine = _contents(self)[1]
+        return not (type(other) is EvaluationPlan and mine == _contents(other)[1])
+
+    def __hash__(self) -> int:
+        return hash(_contents(self)[1])
+
+    def __reduce_ex__(self, protocol: Any):
+        raise _refuse('evaluation plan: a plan handle cannot be copied or pickled; load or verify the bytes again')
+
+    def __copy__(self):
+        raise _refuse('evaluation plan: a plan handle cannot be copied; load or verify the bytes again')
+
+    def __deepcopy__(self, memo: Any):
+        raise _refuse('evaluation plan: a plan handle cannot be copied; load or verify the bytes again')
+
+
+_HANDLE_LAYOUT = tuple(vars(EvaluationPlan).items())
+_HANDLE_MRO = (EvaluationPlan, object)
+_HANDLE_ACCESSORS = tuple((key, value.fget, value.fset, value.fdel) for key, value in _HANDLE_LAYOUT if type(value) is property)
+_STORE: dict = {}   # id(handle) -> (weakref to the handle, verified bytes, their sha256); written once, by _issue only
+
+
+def _issue(data: bytes, digest: str) -> EvaluationPlan:
+    handle = object.__new__(EvaluationPlan)
+    key = id(handle)
+
+    def forget(ref: Any, key: int = key) -> None:
+        entry = _STORE.get(key)
+        if entry is not None and entry[0] is ref:
+            del _STORE[key]
+    _STORE[key] = (weakref.ref(handle, forget), data, digest)
+    return handle
+
+
+def _contents(handle: Any) -> tuple[bytes, str]:
+    """The verified bytes and digest of an intact, registered handle; refused otherwise."""
+    from .rulesets import _layout_intact
+    if not _layout_intact(EvaluationPlan, _HANDLE_LAYOUT, _HANDLE_MRO, _HANDLE_ACCESSORS) or type(handle) is not EvaluationPlan:
+        raise _refuse('evaluation plan: a verified plan handle (from load or verify) is required')
+    entry = _STORE.get(id(handle))
+    if type(entry) is not tuple or len(entry) != 3 or entry[0]() is not handle:
+        raise _refuse('evaluation plan: the plan handle was not issued by load or verify')
+    data, digest = entry[1], entry[2]
+    if type(data) is not bytes or not _hex64(digest) or hashlib.sha256(data).hexdigest() != digest:
+        raise _refuse("evaluation plan: the plan handle's bytes do not hash to its digest")
+    return data, digest
+
+
+def _read(handle: Any) -> tuple[dict, tuple[InEnginePanel, ...], list]:
+    """The plan parsed again from a handle's verified bytes, checked, with its panels and derived roster."""
+    return _checked(_parse(_contents(handle)[0]))
+
+
 # ------------------------------------------------------------------------------------------------ the public reader
 
-def load(path: Any, expected_sha256: Any) -> dict:
+def load(path: Any, expected_sha256: Any) -> EvaluationPlan:
     """The plan at ``path``, whose bytes must hash to ``expected_sha256`` (64 lowercase hex), strictly parsed and
     checked."""
     if not _hex64(expected_sha256):
@@ -243,18 +348,23 @@ def load(path: Any, expected_sha256: Any) -> dict:
     data = Path(path).read_bytes()
     if hashlib.sha256(data).hexdigest() != expected_sha256:
         raise _refuse('evaluation plan: the file does not hash to the expected sha256')
-    return _checked(_parse(data))[0]
+    _checked(_parse(data))
+    return _issue(data, expected_sha256)
 
 
-def verify(plan_bytes: Any, request: Any, declaration: Any) -> dict:
-    """The plan in ``plan_bytes``, after checking that its digest is the one the request and the declaration bind, and
-    that the request names this declaration."""
-    from . import v5_run as run
+def verify(plan_bytes: Any, request: Any, declaration: Any) -> EvaluationPlan:
+    """The plan in ``plan_bytes``, after checking that its digest is the one the request and the declaration bind, that
+    the request names this declaration, and that the plan and the declaration agree, with exact types, on the run id,
+    the evaluation interval and the (set source, mechanics revision) pair (a declaration without them means April's,
+    under the existing declaration contract). The request's milestone ownership, snapshot, checkpoint and VOID checks
+    (``v5_deferred_evaluation.read_owned_milestone``) are separate prerequisites, not made here."""
+    from . import mechanics_revision as declared_mechanics, set_source as declared_source, v5_run as run
     if type(plan_bytes) is not bytes:
         raise _refuse('evaluation plan: the plan is given as its bytes')
     if type(request) is not run.EvaluationRequest:
         raise _refuse('evaluation plan: the request is a deferred evaluation request')
-    if type(declaration) is not dict or not _plain(declaration) or type(declaration.get('evaluation')) is not dict:
+    if (type(declaration) is not dict or not _plain(declaration, bound=_MAX_DECLARATION_INT)
+            or type(declaration.get('evaluation')) is not dict):
         raise _refuse('evaluation plan: the declaration is plain JSON data with an evaluation block')
     digest = hashlib.sha256(plan_bytes).hexdigest()
     protocol, declared = request.protocol_sha256, declaration['evaluation'].get('protocol_sha256')
@@ -264,35 +374,68 @@ def verify(plan_bytes: Any, request: Any, declaration: Any) -> dict:
         raise _refuse("evaluation plan: the plan's digest is not the declaration's evaluation.protocol_sha256")
     if type(request.declaration_sha256) is not str or run._sha(declaration) != request.declaration_sha256:
         raise _refuse('evaluation plan: the request does not name this declaration')
-    return _checked(_parse(plan_bytes))[0]
+    plan = _checked(_parse(plan_bytes))[0]
+    run_block, world = plan['run'], plan['world']
+    if type(declaration.get('run_id')) is not str or declaration['run_id'] != run_block['run_id']:
+        raise _refuse("evaluation plan: the declaration's run_id is not the plan's run.run_id")
+    interval = declaration['evaluation'].get('interval_games')
+    if type(interval) is not int or interval != run_block['interval_games']:
+        raise _refuse("evaluation plan: the declaration's evaluation.interval_games is not the plan's run.interval_games")
+    try:
+        pair = (declared_source.read_declaration(declaration, context='declaration')[0],
+                declared_mechanics.read_declaration(declaration, context='declaration'))
+    except (declared_source.SetSourceError, declared_mechanics.MechanicsRevisionError) as error:
+        raise _refuse(f"evaluation plan: the declaration's pair is not admitted ({error})") from None
+    for key, value in zip(('set_source', 'mechanics_revision'), pair):
+        if type(world[key]) is not type(value) or world[key] != value:
+            raise _refuse(f"evaluation plan: the declaration's {key} is not the plan's world.{key}")
+    return _issue(plan_bytes, digest)
 
 
 def ruleset(plan: Any):
     """The plan's rule set (``rulesets.get(world.ruleset)``). Its pair and compiled simulator tree must equal the plan's
-    world; a world whose mechanics revision is still open (null) does not equal a record that names one."""
+    world (a world whose mechanics revision is still open, null, does not equal a record that names one); its team
+    builder must be the plan's bank builder when the plan names one; a world that states a format or a team builder must
+    state the record's. When the live registry refuses the rule set (for example a mechanics revision not yet
+    declarable), that refusal stands, and the plan's open (null) pair fields are named beside it."""
     from . import rulesets
-    plan = _checked(plan)[0]
+    plan = _read(plan)[0]
     world = plan['world']
     try:
         record = rulesets.get(world['ruleset'])
     except rulesets.RuleSetError as error:
-        raise _refuse(f'evaluation plan: {error}') from None
+        # The live registry decides; the plan's own open (null) identity fields are named beside its refusal.
+        open_fields = [f'world.{key}' for key in ('set_source', 'mechanics_revision') if world[key] is None]
+        note = f'; the plan also leaves {", ".join(open_fields)} open (null)' if open_fields else ''
+        raise _refuse(f'evaluation plan: {error}{note}') from None
     identity = record.identity()
+    name = identity['name']
     for key in ('set_source', 'mechanics_revision', 'simulator_compiled_tree_sha256'):
         if type(world[key]) is not type(identity[key]) or world[key] != identity[key]:
-            raise _refuse(f"evaluation plan: world.{key} is not rule set '{identity['name']}''s")
+            raise _refuse(f"evaluation plan: world.{key} is not rule set '{name}''s")
+    for key in ('format', 'team_builder'):
+        if key in world and (type(world[key]) is not str or world[key] != identity[key]):
+            raise _refuse(f"evaluation plan: world.{key} is not rule set '{name}''s")
+    if 'builder' in plan['bank_e'] and (type(plan['bank_e']['builder']) is not str
+                                        or plan['bank_e']['builder'] != identity['team_builder']):
+        raise _refuse(f"evaluation plan: bank_e.builder is not rule set '{name}''s team builder")
     return record
 
 
 def panels(plan: Any) -> tuple[tuple[InEnginePanel, ...], FoulPlayCadence]:
     """The in-engine panels, in plan order, and the Foul Play cadence block."""
-    plan, in_engine, _ = _checked(plan)
-    return in_engine, _cadence(plan)
+    document, in_engine, _ = _read(plan)
+    return in_engine, _cadence(document)
 
 
 def roster_member(plan: Any, panel_id: Any, declared_games: Any) -> bool:
     """True only when (``panel_id``, ``declared_games``) is a match of the in-engine roster."""
     if type(panel_id) is not str or not _int(declared_games) or not -MAX_INT <= declared_games <= MAX_INT:
         raise _refuse('evaluation plan: a roster query is a str panel id and an int milestone within MAX_INT')
-    _, _, derived = _checked(plan)
+    _, _, derived = _read(plan)
     return any(row[0] == panel_id and row[1] == declared_games for row in derived)
+
+
+def document(plan: Any) -> dict:
+    """A fresh copy of the whole plan, parsed again from the handle's verified bytes. No function accepts it back."""
+    return _read(plan)[0]

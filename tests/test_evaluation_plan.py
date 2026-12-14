@@ -8,6 +8,7 @@ public records of pokezero.rulesets; December is made usable by a stand-in regis
 import copy
 import hashlib
 import json
+import pickle
 import tempfile
 import unittest
 from collections import UserString
@@ -16,12 +17,13 @@ from types import SimpleNamespace
 from unittest import mock
 
 from pokezero import evaluation_plan as ep, mechanics_revision
-from pokezero.evaluation_plan import EvaluationPlanError, FoulPlayCadence, InEnginePanel
+from pokezero.evaluation_plan import EvaluationPlan, EvaluationPlanError, FoulPlayCadence, InEnginePanel
 
 APRIL, DEC = 'gen3rb-2026-04', 'gen3rb-2026-12'
 DEC_SETS, DEC_REV = 'sets-24c80eef', '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 APRIL_TREE = 'd22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01'
 DEC_TREE = '291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059'
+BUILDER = 'gpu_engine/regenerate_packed.cjs'
 
 # The expected in-engine roster of the instance, written out: [panel, milestone, opponent milestone, games].
 ROSTER = ([['P-FIXED', g, None, 10] for g in (1000, 2000, 3000, 4000, 5000, 6000)]
@@ -45,7 +47,7 @@ def plan_instance(world=None):
         'foulplay': {'cadence': 'unit_cadence', 'candidate_rule': None, 'cluster_start': 300, 'cluster_stop': 304},
         'roster': {'in_engine': copy.deepcopy(ROSTER), 'foulplay': [['milestone', 3000, 8], ['milestone', 6000, 8]],
                    'totals': {'in_engine_matches': 9, 'in_engine_games': 78, 'foulplay_points': 2, 'foulplay_games': 16}},
-        'analysis': {}, 'authority': {}, 'bank_e': {}, 'model_bindings': {}, 'preflight': {}, 'receipts': {},
+        'analysis': {}, 'authority': {}, 'bank_e': {'builder': BUILDER}, 'model_bindings': {}, 'preflight': {}, 'receipts': {},
         'unresolved': [],
     }
 
@@ -53,6 +55,20 @@ def plan_instance(world=None):
 def december_world(**changes):
     return dict({'ruleset': DEC, 'set_source': DEC_SETS, 'mechanics_revision': DEC_REV,
                  'simulator_compiled_tree_sha256': DEC_TREE}, **changes)
+
+
+def consistent(plan):
+    """``plan`` with its embedded roster and totals rewritten to agree with its own panels (computed here, the test's
+    own way), so that only the schedule rules can refuse it."""
+    rows = []
+    for panel in plan['in_engine']['panels']:
+        games = panel['first_declared_games']
+        while games <= panel['last_declared_games']:
+            rows.append([panel['id'], games, panel['opponent_declared_games'], 2 * (panel['cluster_stop'] - panel['cluster_start'])])
+            games += panel['step']
+    plan['roster']['in_engine'] = rows
+    plan['roster']['totals'].update(in_engine_matches=len(rows), in_engine_games=sum(row[3] for row in rows))
+    return plan
 
 
 def _bytes(plan):
@@ -64,6 +80,16 @@ def _registered(*revisions):
 
 
 class Refusals(unittest.TestCase):
+    def write(self, data):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(folder) / 'plan.json'
+        path.write_bytes(data)
+        return path
+
+    def handle(self, plan):
+        data = plan if type(plan) is bytes else _bytes(plan)
+        return ep.load(self.write(data), hashlib.sha256(data).hexdigest())
+
     def assert_refused(self, label, call, text=None):
         with self.subTest(case=label):
             try:
@@ -77,24 +103,19 @@ class Refusals(unittest.TestCase):
             self.fail(f'{label}: returned a {type(value).__name__} instead of refusing')
 
     def assert_plan_refused(self, label, plan, text=None):
-        """Every reader refuses the in-memory plan."""
-        for name, call in (('panels', lambda: ep.panels(plan)), ('roster_member', lambda: ep.roster_member(plan, 'P-FIXED', 1000)),
-                           ('ruleset', lambda: ep.ruleset(plan))):
-            self.assert_refused(f'{label}: {name}', call, text)
+        """The plan's bytes, under their own digest, are refused by load."""
+        self.assert_refused(label, lambda: self.handle(plan), text)
 
 
 class LoadTests(Refusals):
-    def write(self, data):
-        folder = self.enterContext(tempfile.TemporaryDirectory())
-        path = Path(folder) / 'plan.json'
-        path.write_bytes(data)
-        return path
-
-    def test_a_consistent_instance_loads(self):
+    def test_a_consistent_instance_loads_into_a_handle(self):
         data = _bytes(plan_instance())
         path = self.write(data)
         for given in (path, str(path)):
-            self.assertEqual(ep.load(given, hashlib.sha256(data).hexdigest()), plan_instance())
+            handle = ep.load(given, hashlib.sha256(data).hexdigest())
+            self.assertIs(type(handle), EvaluationPlan)
+            self.assertEqual(handle.sha256, hashlib.sha256(data).hexdigest())
+            self.assertEqual(ep.document(handle), plan_instance())
 
     def test_bytes_with_another_digest_are_refused(self):
         data = _bytes(plan_instance())
@@ -118,8 +139,7 @@ class LoadTests(Refusals):
                  'a list at the top': b'[]'}
         for label, data in cases.items():
             self.assertNotEqual(data, good, label)
-            path = self.write(data)
-            self.assert_refused(label, lambda: ep.load(path, hashlib.sha256(data).hexdigest()))
+            self.assert_plan_refused(label, data)
 
     def test_unknown_or_missing_top_level_keys_and_another_schema_are_refused(self):
         for label, change in (('an unknown key', lambda p: p.update(extra={})), ('a missing key', lambda p: p.pop('analysis')),
@@ -128,86 +148,229 @@ class LoadTests(Refusals):
                               ('revision 0', lambda p: p.update(plan_revision=0))):
             plan = plan_instance()
             change(plan)
-            data = _bytes(plan)
-            path = self.write(data)
-            self.assert_refused(label, lambda: ep.load(path, hashlib.sha256(data).hexdigest()))
             self.assert_plan_refused(label, plan)
 
 
+class HandleTests(Refusals):
+    """Every reader takes only a handle issued by load or verify and parses the plan again from its verified bytes, so
+    a plan cannot be edited after it was verified."""
+    def test_editing_a_copy_after_verification_changes_nothing_and_a_dict_is_never_admitted(self):
+        handle = self.handle(plan_instance())
+        before = (ep.panels(handle), ep.ruleset(handle).name, ep.roster_member(handle, 'P-FIXED', 1000))
+        edited = ep.document(handle)
+        # An equal-width shifted seed interval, coordinated with its roster; and the opponent rows and totals x4.
+        edited['in_engine']['panels'][0]['cluster_start'] += 399
+        edited['in_engine']['panels'][0]['cluster_stop'] += 399
+        consistent(edited)
+        edited['roster']['foulplay'] *= 4
+        for key in ('foulplay_games', 'foulplay_points'):
+            edited['roster']['totals'][key] *= 4
+        self.assertEqual((ep.panels(handle), ep.ruleset(handle).name, ep.roster_member(handle, 'P-FIXED', 1000)), before)
+        self.assertEqual(ep.document(handle), plan_instance())
+        for name, call in (('panels', lambda p: ep.panels(p)), ('ruleset', lambda p: ep.ruleset(p)),
+                           ('roster_member', lambda p: ep.roster_member(p, 'P-FIXED', 1000)), ('document', lambda p: ep.document(p))):
+            for label, value in (('the edited dict', edited), ('the original dict', plan_instance()), ('None', None),
+                                 ('the bytes', _bytes(plan_instance())), ('a stand-in', SimpleNamespace(sha256=handle.sha256))):
+                self.assert_refused(f'{name} <- {label}', lambda: call(value), 'a verified plan handle')
+
+    def test_the_edited_bytes_do_not_load_under_the_original_digest(self):
+        original = _bytes(plan_instance())
+        edited = plan_instance()
+        edited['in_engine']['panels'][0].update(cluster_start=499, cluster_stop=504)
+        data = _bytes(consistent(edited))
+        self.assert_refused('the shifted plan under the original digest',
+                            lambda: ep.load(self.write(data), hashlib.sha256(original).hexdigest()), 'does not hash')
+
+    def test_a_handle_cannot_be_made_copied_or_pickled(self):
+        handle = self.handle(plan_instance())
+        self.assert_refused('the constructor', lambda: EvaluationPlan())
+        self.assert_refused('an unregistered instance', lambda: ep.panels(object.__new__(EvaluationPlan)), 'not issued')
+        for label, call in (('copy', lambda: copy.copy(handle)), ('deepcopy', lambda: copy.deepcopy(handle)),
+                            ('pickle', lambda: pickle.dumps(handle))):
+            self.assert_refused(label, call)
+        with self.assertRaises(AttributeError):
+            handle.extra = 1
+
+    def test_tampered_bytes_or_digest_in_the_store_are_refused(self):
+        handle = self.handle(plan_instance())
+        ref, data, digest = ep._STORE[id(handle)]
+        try:
+            for label, entry in (('other bytes', (ref, data + b' ', digest)), ('another digest', (ref, data, '0' * 64)),
+                                 ('a bytearray', (ref, bytearray(data), digest)), ('a str digest-like', (ref, data, UserString(digest)))):
+                ep._STORE[id(handle)] = entry
+                self.assert_refused(label, lambda: ep.panels(handle))
+        finally:
+            ep._STORE[id(handle)] = (ref, data, digest)
+        self.assertEqual(ep.panels(handle)[0][0].id, 'P-FIXED')
+
+    def test_a_changed_handle_class_is_refused(self):
+        handle = self.handle(plan_instance())
+        for label, patch in (('sha256 shadowed', mock.patch.object(EvaluationPlan, 'sha256', 'x')),
+                             ('an attribute added', mock.patch.object(EvaluationPlan, 'extra', 1, create=True))):
+            with patch:
+                self.assert_refused(label, lambda: ep.panels(handle))
+
+    def test_handles_of_the_same_bytes_are_equal(self):
+        first, second = self.handle(plan_instance()), self.handle(plan_instance())
+        self.assertIsNot(first, second)
+        self.assertEqual(first, second)
+        self.assertEqual(hash(first), hash(second))
+        self.assertNotEqual(first, self.handle(plan_instance(december_world())))
+        self.assertNotEqual(first, first.sha256)
+
+
 class VerifyTests(Refusals):
-    def request(self, declaration, protocol):
+    def request(self, declaration, protocol, declaration_sha256=None):
         from pokezero import v5_run as run
-        return run.EvaluationRequest(declared_games=1000, declaration_sha256=run._sha(declaration), protocol_sha256=protocol,
-                                     snapshot=None, run_directory=Path('/data/run'), checkpoint_path=Path('/data/run/c.pt'),
-                                     archive_path=Path('/data/run/a.npz'))
+        snapshot = run.Snapshot(iteration=0, checkpoint='train-0001.pt', checkpoint_sha256='1' * 64, archive='actor-0001.npz',
+                                archive_sha256='2' * 64, model_sha256='3' * 64)
+        return run.EvaluationRequest(declared_games=1000, protocol_sha256=protocol, snapshot=snapshot,
+                                     declaration_sha256=declaration_sha256 or run._sha(declaration),
+                                     run_directory=Path('/data/run'), checkpoint_path=Path('/data/run/train-0001.pt'),
+                                     archive_path=Path('/data/run/actor-0001.npz'))
+
+    def declaration(self, digest, **changes):
+        return dict({'schema': 'unit', 'run_id': 'unit-run', 'evaluation': {'protocol_sha256': digest, 'interval_games': 1000}},
+                    **changes)
 
     def setUp(self):
         self.data = _bytes(plan_instance())
         self.digest = hashlib.sha256(self.data).hexdigest()
-        self.declaration = {'evaluation': {'protocol_sha256': self.digest, 'interval_games': 1000}, 'run': 'unit'}
 
     def test_the_plan_bound_by_both_is_verified(self):
-        self.assertEqual(ep.verify(self.data, self.request(self.declaration, self.digest), self.declaration), plan_instance())
+        declaration = self.declaration(self.digest)
+        handle = ep.verify(self.data, self.request(declaration, self.digest), declaration)
+        self.assertEqual((type(handle), handle.sha256), (EvaluationPlan, self.digest))
+        self.assertEqual(ep.document(handle), plan_instance())
 
     def test_any_binding_that_differs_is_refused(self):
         from dataclasses import replace
-        good = self.request(self.declaration, self.digest)
-        other = {'evaluation': {'protocol_sha256': '0' * 64, 'interval_games': 1000}, 'run': 'unit'}
+        declaration = self.declaration(self.digest)
+        good = self.request(declaration, self.digest)
+        other = self.declaration('0' * 64)
         cases = {
-            "the request's protocol": (self.data, replace(good, protocol_sha256='0' * 64), self.declaration,
+            "the request's protocol": (self.data, replace(good, protocol_sha256='0' * 64), declaration,
                                        "not the request's protocol_sha256"),
             "the declaration's protocol": (self.data, self.request(other, self.digest), other,
                                            "not the declaration's evaluation.protocol_sha256"),
             'another declaration than the request names': (self.data, replace(good, declaration_sha256='0' * 64),
-                                                           self.declaration, 'does not name this declaration'),
-            'other plan bytes': (self.data + b' ', good, self.declaration, "not the request's protocol_sha256"),
-            'a str-like request protocol': (self.data, replace(good, protocol_sha256=UserString(self.digest)), self.declaration, None),
-            'a str-like declared protocol': (self.data, good, {'evaluation': {'protocol_sha256': UserString(self.digest)}}, None),
-            'no evaluation block': (self.data, good, {'run': 'unit'}, None),
-            'a request of another type': (self.data, SimpleNamespace(**vars(good)), self.declaration, None),
-            'the plan as text': (self.data.decode(), good, self.declaration, None),
-            'a declaration that is not a dict': (self.data, good, [self.declaration], None)}
-        for label, (data, request, declaration, text) in cases.items():
-            self.assert_refused(label, lambda: ep.verify(data, request, declaration), text)
+                                                           declaration, 'does not name this declaration'),
+            'other plan bytes': (self.data + b' ', good, declaration, "not the request's protocol_sha256"),
+            'a str-like request protocol': (self.data, replace(good, protocol_sha256=UserString(self.digest)), declaration, None),
+            'a str-like declared protocol': (self.data, good, self.declaration(UserString(self.digest)), None),
+            'no evaluation block': (self.data, good, {'run_id': 'unit-run'}, None),
+            'a request of another type': (self.data, SimpleNamespace(**vars(good)), declaration, None),
+            'the plan as text': (self.data.decode(), good, declaration, None),
+            'a declaration that is not a dict': (self.data, good, [declaration], None)}
+        for label, (data, request, declaration_, text) in cases.items():
+            self.assert_refused(label, lambda: ep.verify(data, request, declaration_), text)
+
+    def test_a_declaration_contradicting_the_plans_run_identity_is_refused(self):
+        from pokezero import set_source
+        def contradicting(**changes):
+            declaration = self.declaration(self.digest, **changes)
+            return declaration
+        december_pair = set_source.write_declaration({}, DEC_SETS)
+        cases = {'another run': (contradicting(run_id='other-run'), 'run_id'),
+                 'no run id': ({k: v for k, v in self.declaration(self.digest).items() if k != 'run_id'}, 'run_id'),
+                 'another interval': (contradicting(evaluation={'protocol_sha256': self.digest, 'interval_games': 2000}),
+                                      'interval_games'),
+                 'a bool interval': (contradicting(evaluation={'protocol_sha256': self.digest, 'interval_games': True}),
+                                     'interval_games'),
+                 "December's set source for an April plan": (contradicting(**december_pair), 'set_source')}
+        for label, (declaration, text) in cases.items():
+            # The request names this contradicting declaration by its own correct digest.
+            self.assert_refused(label, lambda: ep.verify(self.data, self.request(declaration, self.digest), declaration), text)
+        with _registered(DEC_REV):
+            declaration = contradicting(**december_pair, mechanics_revision=DEC_REV)
+            self.assert_refused("December's pair for an April plan",
+                                lambda: ep.verify(self.data, self.request(declaration, self.digest), declaration), 'set_source')
+            data = _bytes(plan_instance(december_world()))
+            digest = hashlib.sha256(data).hexdigest()
+            matching = self.declaration(digest, **december_pair, mechanics_revision=DEC_REV)
+            self.assertEqual(ep.verify(data, self.request(matching, digest), matching).sha256, digest)
+            april = self.declaration(digest)
+            self.assert_refused("an April declaration for a December plan",
+                                lambda: ep.verify(data, self.request(april, digest), april), 'set_source')
+
+    def test_a_declaration_holding_surrogates_or_aliasing_keys_is_refused(self):
+        for label, extra in (('a lone surrogate value', {'note': '\ud800'}), ('a lone surrogate key', {'\udfff': 1}),
+                             ('a nested surrogate', {'nested': {'k': ['\ud83d']}}),
+                             ('alias keys', {'nested': {'\ud83d\ude00': 1, '\U0001f600': 2}})):
+            declaration = self.declaration(self.digest, **extra)
+            self.assert_refused(label, lambda: ep.verify(self.data, self.request(declaration, self.digest,
+                                                                                   declaration_sha256='0' * 64), declaration),
+                                'plain JSON data')
+
+
+class SurrogateTests(Refusals):
+    def test_lone_surrogates_in_plan_keys_and_strings_are_refused(self):
+        good = _bytes(plan_instance())
+        for label, data in (('a value', good.replace(b'"note": "unit"', b'"note": "\\ud800"')),
+                            ('a key', good.replace(b'"note": "unit"', b'"\\udfff": "unit"')),
+                            ('a nested list value', good.replace(b'"unresolved": []', b'"unresolved": ["\\ud83d"]')),
+                            ('a reversed pair', good.replace(b'"note": "unit"', b'"note": "\\ude00\\ud83d"'))):
+            self.assertNotEqual(data, good, label)
+            self.assert_plan_refused(label, data)
+
+    def test_a_correctly_escaped_pair_decoding_to_one_character_is_accepted(self):
+        data = _bytes(plan_instance()).replace(b'"note": "unit"', b'"note": "\\ud83d\\ude00"')
+        self.assertEqual(ep.document(self.handle(data))['world']['note'], '\U0001f600')
 
 
 class RuleSetTests(Refusals):
     def test_the_april_world_is_its_rule_set(self):
-        record = ep.ruleset(plan_instance())
+        record = ep.ruleset(self.handle(plan_instance()))
         self.assertEqual((record.name, record.set_source, record.mechanics_revision), (APRIL, None, None))
 
     def test_the_december_world_is_its_rule_set_once_its_revision_is_declarable(self):
         with _registered(DEC_REV):
-            record = ep.ruleset(plan_instance(december_world()))
+            record = ep.ruleset(self.handle(plan_instance(december_world())))
             self.assertEqual(record.sha256, '7bcd4519f40ff51e5f33ddc066e51526c146bdd8d9aecb791e933cd6d6c26d28')
         with _registered():
-            self.assert_refused('December, not declarable', lambda: ep.ruleset(plan_instance(december_world())),
-                                f"rule set '{DEC}'")
+            self.assert_refused('December, not declarable', lambda: ep.ruleset(self.handle(plan_instance(december_world()))),
+                                f"rule set '{DEC}' is registered but not usable")
 
-    def test_a_world_that_differs_from_its_rule_set_is_refused(self):
-        cases = {'an open mechanics revision': december_world(mechanics_revision=None),
-                 'another set source': december_world(set_source=None),
-                 'another simulator tree': december_world(simulator_compiled_tree_sha256=APRIL_TREE),
-                 "April's name on December's pair": december_world(ruleset=APRIL),
-                 'an unknown rule set': december_world(ruleset='gen3rb-2027-01')}
+    def test_an_open_revision_is_named_beside_the_live_registrys_refusal(self):
+        handle = self.handle(plan_instance(december_world(mechanics_revision=None)))
+        with _registered():
+            self.assert_refused('live registry, open revision', lambda: ep.ruleset(handle), "registered but not usable")
+            self.assert_refused('the open field named', lambda: ep.ruleset(handle), 'world.mechanics_revision open (null)')
         with _registered(DEC_REV):
-            for label, world in cases.items():
-                self.assert_refused(label, lambda: ep.ruleset(plan_instance(world)))
-            self.assert_refused('the open revision, by field',
-                                lambda: ep.ruleset(plan_instance(december_world(mechanics_revision=None))),
-                                'world.mechanics_revision')
+            self.assert_refused('registered, open revision', lambda: ep.ruleset(handle), 'world.mechanics_revision is not')
+
+    def test_a_world_or_bank_that_differs_from_its_rule_set_is_refused(self):
+        def bank(builder):
+            plan = plan_instance(december_world())
+            plan['bank_e']['builder'] = builder
+            return plan
+        cases = {'another set source': plan_instance(december_world(set_source=None)),
+                 'another simulator tree': plan_instance(december_world(simulator_compiled_tree_sha256=APRIL_TREE)),
+                 "April's name on December's pair": plan_instance(december_world(ruleset=APRIL)),
+                 'an unknown rule set': plan_instance(december_world(ruleset='gen3rb-2027-01')),
+                 'another format': plan_instance(december_world(format='gen3ou')),
+                 'another world team builder': plan_instance(december_world(team_builder='gpu_engine/other.cjs')),
+                 'another bank builder': bank('gpu_engine/other.cjs'), 'a non-str bank builder': bank(1)}
+        with _registered(DEC_REV):
+            for label, plan in cases.items():
+                self.assert_refused(label, lambda: ep.ruleset(self.handle(plan)))
+            agreeing = plan_instance(december_world(format='gen3randombattle', team_builder=BUILDER))
+            self.assertEqual(ep.ruleset(self.handle(agreeing)).name, DEC)
+            no_builder = plan_instance(december_world())
+            no_builder['bank_e'] = {}
+            self.assertEqual(ep.ruleset(self.handle(no_builder)).name, DEC)
         self.assert_plan_refused('a world without a pair', plan_instance({'ruleset': APRIL}))
 
 
 class PanelTests(Refusals):
     def test_the_panels_and_the_cadence_are_typed(self):
-        in_engine, cadence = ep.panels(plan_instance())
+        in_engine, cadence = ep.panels(self.handle(plan_instance()))
         self.assertEqual(in_engine, (InEnginePanel('P-FIXED', 'fixed_policy', None, 1000, 6000, 1000, 100, 105),
                                      InEnginePanel('P-ANCHOR', 'run_milestone', 1000, 2000, 6000, 2000, 200, 203)))
         self.assertEqual(cadence, FoulPlayCadence('unit_cadence', None, 300, 304, None))
         plan = plan_instance()
         plan['foulplay'].update(candidate_rule={'count': 2, 'panel': 'P-ANCHOR'}, quarter_cluster_stop=302)
-        self.assertEqual(ep.panels(plan)[1], FoulPlayCadence('unit_cadence', '{"count":2,"panel":"P-ANCHOR"}', 300, 304, 302))
+        self.assertEqual(ep.panels(self.handle(plan))[1], FoulPlayCadence('unit_cadence', '{"count":2,"panel":"P-ANCHOR"}', 300, 304, 302))
 
     def test_a_malformed_panel_is_refused(self):
         def edit(index, **changes):
@@ -217,10 +380,7 @@ class PanelTests(Refusals):
         cases = {'a bool step': edit(0, step=True), 'step 0': edit(0, step=0), 'a float cluster': edit(0, cluster_start=100.0),
                  'an empty cluster range': edit(0, cluster_stop=100), 'last before first': edit(0, last_declared_games=500),
                  'a schedule off its step': edit(0, last_declared_games=5500),
-                 'a schedule off the run': edit(0, first_declared_games=1500, last_declared_games=5500),
-                 'beyond the run': edit(0, last_declared_games=7000), 'a step off the interval': edit(1, step=1500),
-                 'an opponent not before the panel': edit(1, opponent_declared_games=2000),
-                 'an empty id': edit(0, id=''), 'an extra key': edit(0, extra=1)}
+                 'beyond the run': edit(0, last_declared_games=7000), 'an empty id': edit(0, id=''), 'an extra key': edit(0, extra=1)}
         duplicate = plan_instance()
         duplicate['in_engine']['panels'][1]['id'] = 'P-FIXED'
         cases['two panels with one id'] = duplicate
@@ -232,6 +392,33 @@ class PanelTests(Refusals):
         cases['no panels'] = no_panels
         for label, plan in cases.items():
             self.assert_plan_refused(label, plan)
+
+    def test_schedules_off_the_trainers_milestone_grid_are_refused_with_consistent_rows(self):
+        def run_offset():
+            plan = plan_instance()
+            plan['run'].update(first_declared_games=1500, last_declared_games=6500)
+            for panel in plan['in_engine']['panels']:
+                panel.update(first_declared_games=panel['first_declared_games'] + 500,
+                             last_declared_games=panel['last_declared_games'] + 500)
+            plan['in_engine']['panels'][1]['opponent_declared_games'] = 1500
+            return consistent(plan)
+
+        def panel(index, **changes):
+            plan = plan_instance()
+            plan['in_engine']['panels'][index].update(changes)
+            return consistent(plan)
+        cases = {'a run grid offset from the interval': (run_offset(), "trainer's milestone grid"),
+                 'a panel off the grid': (panel(0, first_declared_games=1500, last_declared_games=5500), "schedule is not on"),
+                 'a step off the interval': (panel(1, step=1500, last_declared_games=5000), None)}
+        for label, (plan, text) in cases.items():
+            self.assert_plan_refused(label, plan, text)
+        anchors = {'an anchor off the grid': 1500, 'no anchor': None, 'the panel start': 2000, 'after the panel start': 4000,
+                   'zero': 0, 'negative': -1000, 'before the run': 500}
+        for label, anchor in anchors.items():
+            self.assert_plan_refused(label, panel(1, opponent_declared_games=anchor), 'not an earlier milestone of the run')
+        self.assert_plan_refused('a fixed opponent naming an off-grid milestone', panel(0, opponent_declared_games=500),
+                                 'not an earlier milestone of the run')
+        self.assertEqual(ep.panels(self.handle(panel(1, opponent_declared_games=1000)))[0][1].opponent_declared_games, 1000)
 
     def test_a_malformed_cadence_block_is_refused(self):
         for label, changes in (('no cadence', {'cadence': ''}), ('a list rule', {'candidate_rule': []}),
@@ -247,25 +434,25 @@ class PanelTests(Refusals):
 
 class RosterTests(Refusals):
     def test_every_rostered_match_is_a_member(self):
-        plan = plan_instance()
+        handle = self.handle(plan_instance())
         for panel, games, _, _ in ROSTER:
             with self.subTest(panel=panel, games=games):
-                self.assertIs(ep.roster_member(plan, panel, games), True)
+                self.assertIs(ep.roster_member(handle, panel, games), True)
 
     def test_a_match_off_the_roster_is_not_a_member(self):
-        plan = plan_instance()
+        handle = self.handle(plan_instance())
         for label, (panel, games) in {'a milestone off the anchor step': ('P-ANCHOR', 3000),
                                       'before the anchor panel starts': ('P-ANCHOR', 1000),
                                       'beyond the run': ('P-FIXED', 7000), 'between milestones': ('P-FIXED', 1500),
                                       'an unknown panel': ('P-OTHER', 1000), 'the Foul Play roster': ('milestone', 3000)}.items():
             with self.subTest(case=label):
-                self.assertIs(ep.roster_member(plan, panel, games), False)
+                self.assertIs(ep.roster_member(handle, panel, games), False)
 
     def test_a_malformed_query_is_refused(self):
-        plan = plan_instance()
+        handle = self.handle(plan_instance())
         for label, (panel, games) in {'a bool milestone': ('P-FIXED', True), 'a float milestone': ('P-FIXED', 1000.0),
                                       'a str-like panel': (UserString('P-FIXED'), 1000), 'a str milestone': ('P-FIXED', '1000')}.items():
-            self.assert_refused(label, lambda: ep.roster_member(plan, panel, games))
+            self.assert_refused(label, lambda: ep.roster_member(handle, panel, games))
 
     def test_an_embedded_roster_that_is_not_the_derived_one_is_refused(self):
         def edit(change):
@@ -287,58 +474,32 @@ class RosterTests(Refusals):
                  'an extra roster key': edit(lambda r: r.update(extra=[]))}
         for label, plan in cases.items():
             self.assert_plan_refused(label, plan)
-        self.assert_refused('membership of a removed row', lambda: ep.roster_member(cases['a row removed'], 'P-ANCHOR', 6000),
-                            'not the one its panel schedules derive')
-
-
-class CarrierTests(Refusals):
-    def test_a_plan_that_is_not_plain_json_data_is_refused(self):
-        def edit(change):
-            plan = plan_instance()
-            change(plan)
-            return plan
-        cases = {'a tuple row': edit(lambda p: p['roster']['in_engine'].__setitem__(0, tuple(p['roster']['in_engine'][0]))),
-                 'a str-like key': edit(lambda p: p['analysis'].update({UserString('k'): 1})),
-                 'a str-like value': edit(lambda p: p['run'].update(run_id=UserString('unit-run'))),
-                 'a NaN': edit(lambda p: p['analysis'].update(x=float('nan'))),
-                 'a set': edit(lambda p: p['analysis'].update(x={1})),
-                 'a non-str key': edit(lambda p: p['analysis'].update({1: 1}))}
-        for label, plan in cases.items():
-            self.assert_plan_refused(label, plan)
-        self.assert_plan_refused('a list', [plan_instance()])
-
-    def test_the_callers_object_is_not_read_after_the_check(self):
-        plan = plan_instance()
-        in_engine, _ = ep.panels(plan)
-        plan['in_engine']['panels'][0]['step'] = 7
-        self.assertEqual(in_engine[0].step, 1000)
+        self.assert_plan_refused('a row removed, by reason', cases['a row removed'], 'not the one its panel schedules derive')
 
 
 class BoundTests(Refusals):
     def test_out_of_range_integers_are_refused_before_use(self):
         huge = 10 ** 5000
-        for label, change in (('a huge int in an opaque block', lambda p: p['analysis'].update(x=huge)),
-                              ('a huge negative int', lambda p: p['analysis'].update(x=-huge)),
-                              ('MAX_INT + 1 as a milestone', lambda p: p['run'].update(last_declared_games=ep.MAX_INT + 1)),
-                              ('a huge cluster stop', lambda p: p['in_engine']['panels'][0].update(cluster_stop=huge))):
+        for label, change in (('MAX_INT + 1 in an opaque block', lambda p: p['analysis'].update(x=ep.MAX_INT + 1)),
+                              ('-MAX_INT - 1', lambda p: p['analysis'].update(x=-ep.MAX_INT - 1)),
+                              ('MAX_INT + 1 as a milestone', lambda p: p['run'].update(last_declared_games=ep.MAX_INT + 1))):
             plan = plan_instance()
             change(plan)
             self.assert_plan_refused(label, plan)
+        handle = self.handle(plan_instance())
         for label, games in (('10**5000', huge), ('-10**5000', -huge), ('MAX_INT + 1', ep.MAX_INT + 1)):
-            self.assert_refused(f'a {label} query', lambda: ep.roster_member(plan_instance(), 'P-FIXED', games))
-        self.assertIs(ep.roster_member(plan_instance(), 'P-FIXED', ep.MAX_INT), False)
+            self.assert_refused(f'a {label} query', lambda: ep.roster_member(handle, 'P-FIXED', games))
+        self.assertIs(ep.roster_member(handle, 'P-FIXED', ep.MAX_INT), False)
 
     def test_an_integer_beyond_the_digit_limit_in_the_file_is_refused(self):
         data = _bytes(plan_instance()).replace(b'"win": 1.0', b'"win": 1' + b'0' * 5000)
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'plan.json'
-            path.write_bytes(data)
-            self.assert_refused('a 5001-digit int', lambda: ep.load(path, hashlib.sha256(data).hexdigest()))
+        self.assert_plan_refused('a 5001-digit int', data)
 
     def test_a_schedule_deriving_too_many_matches_is_refused_before_deriving(self):
         plan = plan_instance()
-        plan['run'].update(interval_games=1, last_declared_games=ep.MAX_INT)
+        plan['run'].update(interval_games=1, first_declared_games=1, last_declared_games=ep.MAX_INT)
         plan['in_engine']['panels'][0].update(step=1, last_declared_games=ep.MAX_INT)
+        plan['in_engine']['panels'][1].update(step=1)
         self.assert_plan_refused('a schedule of about 2**53 matches', plan, f'more than {ep.MAX_ROSTER_ROWS} matches')
 
 
@@ -352,8 +513,9 @@ class ReaderBoundaryTests(unittest.TestCase):
                 imported.update(alias.name for alias in node.names)
             elif type(node) is ast.ImportFrom:
                 imported.update(f'{"." * node.level}{node.module or ""}:{alias.name}' for alias in node.names)
-        self.assertEqual(imported, {'hashlib', 'json', 'math', '__future__:annotations', 'pathlib:Path', 'pathlib:PosixPath',
-                                    'pathlib:WindowsPath', 'typing:Any', 'typing:NamedTuple', '.:rulesets', '.:v5_run'})
+        self.assertEqual(imported, {'hashlib', 'json', 'math', 're', 'weakref', '__future__:annotations', 'pathlib:Path',
+                                    'pathlib:PosixPath', 'pathlib:WindowsPath', 'typing:Any', 'typing:NamedTuple',
+                                    '.:rulesets', '.:v5_run', '.:mechanics_revision', '.:set_source', '.rulesets:_layout_intact'})
 
 
 if __name__ == '__main__':
