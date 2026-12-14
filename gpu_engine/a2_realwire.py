@@ -390,6 +390,18 @@ def main(argv=None):
     from .a2_python_view import PythonOwner
     probe = PythonOwner(readers, 0, 'realwire:binding-probe')
     p_hash = None if probe.backend is None else probe.backend.env._belief_set_source.metadata.source_hash
+    # The feature masks each reader is actually built with: W's catalog masks, P's encoder configuration.
+    import dataclasses
+    def _masks(value):
+        if value is None:
+            return None
+        if dataclasses.is_dataclass(value):
+            return {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+        return dict(vars(value))
+    reader_masks = dict(W=_masks(readers.catalog.masks),
+                        P=None if probe.backend is None else _masks(probe.backend.env.config.feature_masks),
+                        contract=dict(readers.contract.encoder_masks(), self_moves=readers.contract.self_moves,
+                                      set_posterior_law=readers.contract.set_posterior_law))
     probe.close()
     binding = dict(pin=reg.SET_SOURCE_PIN, expected=reg.SET_SOURCE_HASH, w_catalog=readers.catalog.source.source_hash,
                    w_contract=readers.contract.belief_set_source_hash, p_ledger=p_hash,
@@ -414,7 +426,7 @@ def main(argv=None):
                   law=(f'set_posterior_law {law}, real-source K1 prior (no literal prior)' if law is not None
                        else 'none (K1 unbuildable under the default source)'),
                   provisional=bool(a.provisional), source_tree=source_tree,
-                  source_binding=binding,
+                  source_binding=binding, reader_masks=json.loads(json.dumps(reader_masks, default=str)),
                   showdown_revision=revision, format_id=reg.FORMAT_ID, recipe=recipe,
                   belief_set_source_hash=readers.contract.belief_set_source_hash,
                   contract_showdown_revision=getattr(readers.contract, 'showdown_revision', None),
