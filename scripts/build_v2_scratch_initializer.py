@@ -80,7 +80,7 @@ def build(*, declaration, declaration_sha256, runtime, runtime_sha256, arm, seed
         raise ValueError('initializer fails the fused start-up configuration checks')
     result = dict(schema=RESULT_SCHEMA, declaration_sha256=declaration_sha256, runtime_sha256=runtime_sha256,
                   arm=arm, seed=seed, shape=dict(zip(('width', 'layers', 'attention_heads', 'expert_width'), shape)),
-                  category_vocab_size=plan.model.categorical_vocab_size,
+                  category_vocab_size=plan.model.category_vocab_size,
                   model_sha256=v5_run._sha(plan.model.metadata()), snapshot=asdict(snapshot),
                   checkpoint_sha256=snapshot.checkpoint_sha256)
     (store.path / 'result.json').write_text(v5_run._json(result) + '\n')

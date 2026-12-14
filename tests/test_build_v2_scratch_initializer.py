@@ -76,7 +76,7 @@ class ScratchInitializerTests(unittest.TestCase):
         result = self.results[0]
         self.assertEqual(result['schema'], self.tool.RESULT_SCHEMA)
         self.assertEqual(result['shape'], dict(width=512, layers=3, attention_heads=8, expert_width=512))
-        self.assertEqual(result['category_vocab_size'], self.recipe.model.categorical_vocab_size)
+        self.assertEqual(result['category_vocab_size'], self.recipe.model.category_vocab_size)
         self.assertEqual(result['model_sha256'], run._sha(self.recipe.model.metadata()))
         self.assertEqual((result['declaration_sha256'], result['runtime_sha256'], result['arm'], result['seed']),
                          (self.declaration['sha256'], self.runtime['sha256'], 'B0', 2_000_000_000))
