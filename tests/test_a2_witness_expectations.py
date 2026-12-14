@@ -157,5 +157,37 @@ class A2WitnessExpectationTest(unittest.TestCase):
                         self.assertTrue(all(1 <= n <= lengths[rel] for n in lines), (rel, lines))
 
 
+RANDBAT_PIN = 'sets-24c80eef'
+RANDBAT_SOURCE_HASH = 'c77b19b6990ed2e5'   # the registered lineage randbat-24c80eef-1 (src/pokezero/set_source.py)
+
+
+class A2RandbatLegalWitnessTest(unittest.TestCase):
+    """Random-battle-legal witnesses: every member is exactly one variant of the recipe's bound set source."""
+
+    def test_members_are_exact_source_variants(self):
+        docs = [json.loads(p.read_text()) for p in expectation_files()]
+        docs = [d for d in docs if 'randbat_variants' in d]
+        if not docs:
+            self.skipTest('no random-battle-legal witnesses')
+        root = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+        if not root or not (Path(root) / 'data' / 'random-battles' / 'gen3' / 'sets.json').exists():
+            self.skipTest('POKEZERO_ENGINE_SHOWDOWN_ROOT does not name the December simulator checkout')
+        from pokezero import set_source
+        self.assertEqual(set_source.lineage(RANDBAT_PIN).source_hash, RANDBAT_SOURCE_HASH)
+        source = set_source.load_source(RANDBAT_PIN, root)
+        self.assertEqual(source.metadata.source_hash, RANDBAT_SOURCE_HASH, 'not the recipe-bound set source')
+        for doc in docs:
+            scenario = json.loads((ROOT / 'gpu_engine' / doc['dir'] / f"{doc['scenario']}.json").read_text())
+            for side, team in enumerate(scenario['teams']):
+                self.assertEqual(len({m['species'] for m in team}), len(team), 'species repeat on one side')
+                for index, member in enumerate(team):
+                    with self.subTest(scenario=doc['scenario'], side=side, index=index):
+                        universe = source.universes[member['species'].lower().replace(' ', '').replace('-', '')]
+                        matches = [v.variant_id for v in universe.filter_variants(
+                            revealed_moves=member['moves'], revealed_ability=member['ability'],
+                            revealed_item=member['item']) if v.level == member['level'] and len(member['moves']) == 4]
+                        self.assertIn(doc['randbat_variants'][side][index], matches)
+
+
 if __name__ == '__main__':
     unittest.main()
