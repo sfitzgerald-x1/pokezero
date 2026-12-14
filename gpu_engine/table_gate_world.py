@@ -782,6 +782,8 @@ def main(argv=None):
             Path(args.json).write_text(json.dumps(dict(report.summary(), corpus=labels), indent=1, sort_keys=True,
                                                   default=str) + '\n')
         return 0 if report.identical else 1
+    if args.command in ('encode', 'record', 'replay'):
+        table_gate.current_job()      # inside a job, refuse a process not on the job's runtime before building anything
     corpus = getattr(args, 'corpus', False) or args.command == 'corpus-plan'
     if args.command in ('encode', 'coverage'):
         unpinned = args.unpinned_fixture is not None
