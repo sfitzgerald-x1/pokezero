@@ -44,7 +44,7 @@ SCHEMA_RUN = 'pokezero.observation_parity_run.v1'
 # registration); until then this runner's own construction is labelled and every run is non-qualifying.
 SOURCE_BINDING = 'MISMATCH'
 # The registered anchor applicability and its plan copy (prefixes as registered; full digests bind once frozen).
-REGISTERED_APPLICABILITY_PREFIX = 'c96def45'
+REGISTERED_APPLICABILITY_PREFIX = '0364a3f8'   # re-registered 19:41Z (plan 070a9b27); supersedes c96def45
 REGISTERED_PLAN_PREFIX = '509b2da1'
 QUALIFYING = False
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
@@ -277,6 +277,30 @@ def game_record(key, unit_row, observer, identity):
 
 
 NODE_CHILDREN = dict(checked=False, record=None)
+# The hazard field cells the reviewer requires on every counted decision (token 0 numeric 117 / 118), with activation.
+HAZARD_CELLS = {'SELF_HAZARD_EXPECTED': 117, 'OPP_HAZARD_EXPECTED': 118}
+HAZARD = dict(compared=0, readers={r: {name: 0 for name in HAZARD_CELLS} for r in ('D', 'W', 'P')},
+              p_compared=0, first_difference=None)
+
+
+def note_hazard(row, views, diffs_dw):
+    """hazard_activation: per compared D/W decision, count non-zero 117/118 per reader and keep the first D/W
+    difference on either cell (first_diffs compares both exactly on every compared row)."""
+    HAZARD['compared'] += 1
+    for reader, view in views.items():
+        if view is None:
+            continue
+        if reader == 'P':
+            HAZARD['p_compared'] += 1
+        numeric = np.asarray(view['numeric_features'])
+        for name, column in HAZARD_CELLS.items():
+            if float(numeric[0, column]) != 0.0:
+                HAZARD['readers'][reader][name] += 1
+    if HAZARD['first_difference'] is None:
+        for d in diffs_dw:
+            if d.get('field') == 'numeric_features' and d.get('token') == 0 and d.get('column') in HAZARD_CELLS.values():
+                HAZARD['first_difference'] = dict(case=row.get('case'), step=row.get('step'), seat=row.get('seat'), **d)
+                break
 _P_CONSTRUCTED = dict(record=None, root=None)
 
 
@@ -338,6 +362,8 @@ def note_unit(units, key, unit_row, rows):
         units['step_limited'].append(key)
     if unit_row.get('channel_mismatch'):
         units.setdefault('transcript_failures', []).append(key)
+    if unit_row.get('status') == 'HARNESS_ERROR' or unit_row.get('harness_error'):
+        units.setdefault('harness_errors', []).append(dict(unit=key, error=str(unit_row.get('harness_error'))[:500]))
 
 
 def completeness_verdict(units, budget_stop=None, refusal=None):
@@ -354,6 +380,8 @@ def completeness_verdict(units, budget_stop=None, refusal=None):
         reasons.append('STEP_LIMITED')
     if units.get('transcript_failures'):
         reasons.append('TRANSCRIPT_CHECK_FAILED')
+    if units.get('harness_errors'):
+        reasons.append('HARNESS_ERROR')
     if budget_stop:
         reasons.append('BUDGET_STOP')
     if refusal:
@@ -778,7 +806,9 @@ class CollectorLane:
 
     def request_law_refused_boundaries(self):
         """The collector Book's request-law refusal counter (part 2's request law), or None on trees without it."""
-        value = getattr(self.book, 'request_law_refused_boundaries', None)
+        value = getattr(self.book, 'refused_boundaries', None)      # the Book field (v2_collector.py:280)
+        if value is None:
+            value = getattr(self.book, 'request_law_refused_boundaries', None)
         return None if value is None else int(np.asarray(value))
     def __init__(self, readers, *, max_requests=1001):
         from . import v2_collector
@@ -838,8 +868,40 @@ class CollectorLane:
             out.append(tree)
         return tuple(out)
 
+    def lower_only(self, policy_actions, chance=None):
+        """Development diagnosis (A2_LOWER_ONLY=1, with --execution eager so nothing else compiles): trace and LOWER
+        the collector program exactly as RefillCollector.compile does (bind_calc, the start, every level's kernel
+        under the trace memo), with NO .compile() and no execution, so a tracing or shape error surfaces with its
+        traceback within host limits. Prints LOWER_OK with the lowering seconds and exits."""
+        import jax
+        from . import trace_memo
+        params = self.params(policy_actions, chance)
+        c = self.collector
+        timings = {}
+        with jax.disable_jit(False), forced_actor():
+            c.bind_calc(params)
+            device = self.roster.device
+            began = time.monotonic()
+            lanes, book = jax.eval_shape(c.start(), device)
+            rows = jax.eval_shape(lambda: self.v2.allocate_rows(c.row_capacity()))
+            c.start().lower(device)
+            timings['start_lower'] = round(time.monotonic() - began, 1)
+            memo = trace_memo.Session()
+            for level in range(len(c.levels)):
+                began = time.monotonic()
+                with memo:
+                    text = c.kernel(level).lower(lanes, book, rows, device, params).as_text()
+                timings[f'kernel_lower_{c.levels[level].lanes}'] = round(time.monotonic() - began, 1)
+                timings[f'kernel_text_sha256_{c.levels[level].lanes}'] = hashlib.sha256(text.encode()).hexdigest()
+                del text
+            memo.close()
+        print(json.dumps(dict(LOWER_OK=True, timings=timings)), flush=True)
+        sys.exit(0)
+
     def step(self, policy_actions, chance=None):
         import jax
+        if os.environ.get('A2_LOWER_ONLY'):
+            self.lower_only(policy_actions, chance)
         before = int(self.count)
         if not _ENGINE.get('eager') and not self.compiled:
             # Compiled execution goes through the trainer's own entry (v2_collector.RefillCollector.compile, as the
@@ -1200,6 +1262,7 @@ class PairObserver:
         self.gate = pin_gate.GameStepObserver()
         self.readers, self.lane, self.source, self.hooks = readers, lane, source, tuple(hooks)
         self.python_owner = python_owner          # callable(readers, owner_side, case) -> P owner, or None
+        self.consumed_seal = None                 # a2_consumed_check.Seal: every P owner is checked when built
         self.routes_fn = None
 
     # ---- the gate observer's interface, forwarded -------------------------------------------------------------------
@@ -1228,6 +1291,10 @@ class PairObserver:
                                  events=[dict(event='reset')]) for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
                                                                           for s in (0, 1)]
+        if self.consumed_seal is not None:
+            for owner in self.p_owners:
+                if owner is not None:
+                    self.consumed_seal.check_p_owner(owner, case=case)   # refuses REFUSE_CONSUMED_* by name
         self.p_refusal = [None, None]
         self.last_snapshot = None
         self.hook_rows = []
@@ -1329,6 +1396,15 @@ class PairObserver:
     pre_tick = None        # fn(role 'D'|'W0'|'W1', case, step, value) -> value (None or the same object: unchanged)
 
     def advance(self, state, actions, chance=None):
+        try:
+            return self._advance(state, actions, chance)
+        except Exception:
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            sys.stderr.flush()
+            raise
+
+    def _advance(self, state, actions, chance=None):
         """fidelity.run_one_game's advance: build the D view at this boundary, route the gate's engine actions
         through it, and run one collector tick with those actions forced."""
         if self.step_limit is not None and self.boundaries >= self.step_limit:
@@ -1464,6 +1540,9 @@ class PairObserver:
         """Build boundary `index` (the request decided there) from the stashed D advance and the simulator's requests
         at that boundary ({'p1': request|None, 'p2': request|None})."""
         from .engine_device_observation import ERROR_KINDS
+        if not NODE_CHILDREN['checked'] and NODE_CHILDREN.get('identity') is not None:
+            # Mid-unit, while the simulator, gate bridge and P owners are live: verify the actual Node children.
+            verify_node_children(NODE_CHILDREN['identity'], NODE_CHILDREN['roots'])
         pending, self.pending = self.pending, None
         request = (requests.get('p1'), requests.get('p2'))
         frames = pending['lane'].frames if pending is not None else None
@@ -1968,6 +2047,8 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                 diffs_dw.append(routed);n += 1
             row['parity'] = parity_summary(diffs_dw)
             row['parity_detail'] = dict(dw=dict(n_diffs=n, first_diffs=diffs_dw))
+            note_hazard(row, dict(D=d_view_, W=w[0], P=p_view),
+                        diffs_dw)
             if parity is not None:
                 parity.add(decision_id=f'{observer.case}/{index}/{seat}', turn=row['turn'] or 0,
                            line_kinds=sorted({x.split('|', 2)[1] for x in item['lines'] if x.startswith('|')}),
@@ -2153,9 +2234,10 @@ class BridgeWorker:
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
                               fault=self.fault, source_tree=self.source_tree, post_divergence=diverged)
         counts = Counter(r['class'] for r in rows)
-        pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, comparison_digest=record.get('comparison_digest'),
+        pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, address=roster_address(pair), comparison_digest=record.get('comparison_digest'),
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
+            harness_error=record.get('error') or record.get('close_error'),
             game_identity=game_identity, identity_mismatched_keys=mismatched,
             channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
             removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside,
@@ -2497,14 +2579,58 @@ def probe_wire_lines(readers, lines):
     return out
 
 
+ROSTER = dict(record=None, pairs=None)
+
+
+def _canonical(obj):
+    return json.dumps(obj, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()
+
+
+def roster_address(p):
+    """The registered acceptance roster's address law for pair p (acc_common.address, verbatim)."""
+    return dict(team_ids=[2 * p, 2 * p + 1], constructor_seeds=[3_508_020_000 + 2 * p, 3_508_020_000 + 2 * p + 1],
+                simulator_seed=670_000_000 + p, action_rng=f'gpu-fidelity-actions-v1:{p}', engine_key=[719, p])
+
+
+def roster_addresses_sha256(pairs):
+    """Computed exactly as the roster's addresses_sha256 (make_roster.addresses_sha256)."""
+    return hashlib.sha256(_canonical([dict(pair=p, **roster_address(p)) for p in pairs])).hexdigest()
+
+
+def load_roster(path, sha256):
+    """The registered acceptance roster: its file sha256 must equal the registered one, and its bridge subset's
+    addresses_sha256 must recompute from the address law; the bridge pairs are taken from it (never recomputed seeds)."""
+    blob = Path(path).read_bytes()
+    if hashlib.sha256(blob).hexdigest() != sha256:
+        raise SystemExit('REFUSE_ROSTER: the roster file differs from its registered sha256')
+    doc = json.loads(blob)
+    bridge = doc['bridge']
+    if bridge.get('rule') != 'p % 10 == 3':
+        raise SystemExit(f'REFUSE_ROSTER: unknown bridge rule {bridge.get("rule")!r}')
+    subset = [p for p in range(doc['first_game'], doc['first_game'] + doc['games']) if p % 10 == 3]
+    if len(subset) != bridge['pairs'] or roster_addresses_sha256(subset) != bridge['addresses_sha256']:
+        raise SystemExit('REFUSE_ROSTER: the bridge subset does not recompute to the roster\'s addresses_sha256')
+    ROSTER.update(record=dict(path=str(path), sha256=sha256, bridge_addresses_sha256=bridge['addresses_sha256'],
+                              bridge_pairs=bridge['pairs']), pairs=set(subset))
+    return subset
+
+
 def _bridge_pairs(text):
-    """'FIRST:LAST' (the admitted addresses in that range) or a comma list of addresses (each must be admitted)."""
+    """'FIRST:LAST' (the admitted addresses in that range), a comma list of addresses (each must be admitted), or
+    'roster' (the registered roster's whole bridge subset). With --roster, every pair must be in its bridge subset."""
+    if text == 'roster':
+        if ROSTER['pairs'] is None:
+            raise SystemExit('refused: --pairs roster needs --roster')
+        return sorted(ROSTER['pairs'])
     if ':' in text:
         lo, hi = (int(x) for x in text.split(':'))
-        return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
-    pairs = [int(x) for x in text.split(',') if x]
-    if any(p % BRIDGE_MODULUS != BRIDGE_RESIDUE for p in pairs):
-        raise SystemExit(f'refused: only p % {BRIDGE_MODULUS} == {BRIDGE_RESIDUE} is admitted')
+        pairs = [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
+    else:
+        pairs = [int(x) for x in text.split(',') if x]
+        if any(p % BRIDGE_MODULUS != BRIDGE_RESIDUE for p in pairs):
+            raise SystemExit(f'refused: only p % {BRIDGE_MODULUS} == {BRIDGE_RESIDUE} is admitted')
+    if ROSTER['pairs'] is not None and any(p not in ROSTER['pairs'] for p in pairs):
+        raise SystemExit('REFUSE_ROSTER: a requested pair is outside the registered bridge subset')
     return pairs
 
 
@@ -2521,6 +2647,8 @@ def main(argv=None):
     p.add_argument('--showdown-root', required=True)
     p.add_argument('--node', required=True, help='Node binary by ABSOLUTE path, exactly v22.22.2 (REFUSE_NODE_IDENTITY)')
     p.add_argument('--bridge-rows', help='bound bridge rows (acceptance outer rows or plain gate rows)')
+    p.add_argument('--roster', default=None, help='the registered acceptance roster file (its bridge subset is replayed)')
+    p.add_argument('--roster-sha256', default=None)
     p.add_argument('--pairs', help='FIRST:LAST global pair addresses; only p %% 10 == 3 is admitted')
     p.add_argument('--witness', action='append', default=[], help='effect-probe scenario JSON (repeatable)')
     p.add_argument('--witness-dir', action='append', default=[], help='directory of scenario JSON (repeatable)')
@@ -2550,6 +2678,11 @@ def main(argv=None):
     p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
     p.add_argument('--no-persist-d', action='store_true', help='do not persist the D shards (development only)')
     p.add_argument('--registered-root', default=None, help='the registered December checkout; REFUSE_DEX_ROOT otherwise')
+    p.add_argument('--consumed-registration', default=None, help='the registered runtime document of the independent '
+                   'consumed-object check (a2_consumed_check); required unless --no-consumed-check')
+    p.add_argument('--consumed-registration-sha256', default=None)
+    p.add_argument('--no-consumed-check', action='store_true', help='skip the consumed-object check: DEVELOPMENT ONLY, '
+                   'recorded in run.json, and the run can never be complete')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
     p.add_argument('--witness-source', default='literal', choices=('literal', 'declared'),
                    help='literal (default): the witnesses\' own authored sets; declared: randbat-legal witnesses on the '
@@ -2585,6 +2718,8 @@ def main(argv=None):
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
+    if a.roster:
+        load_roster(a.roster, a.roster_sha256)
     node_identity = check_node_identity(a.node)
     _P_CONSTRUCTED['root'] = a.registered_root or a.showdown_root
     # Every process this run spawns (workers, the bridge, the P owner) reads the simulator root from the environment:
@@ -2596,6 +2731,7 @@ def main(argv=None):
     if a.registered_root and str(Path(a.registered_root).resolve()) != root:
         raise SystemExit(f'REFUSE_DEX_ROOT: the run reads {root}, not the registered checkout {a.registered_root}')
     recipe = load_recipe(a.recipe)
+    NODE_CHILDREN.update(identity=node_identity, roots=(a.showdown_root, recipe.get('set_source_root')))
     applicability_sha = _file_sha(a.applicability)
     if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
         raise SystemExit(f'refused: a qualifying run needs the registered applicability {REGISTERED_APPLICABILITY_PREFIX}…')
@@ -2612,6 +2748,10 @@ def main(argv=None):
         p.error('--pairs needs --bridge-rows (the game binding)')
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=False)
+    if os.environ.get('A2_EXIT_AFTER_OUT_DIR'):
+        # Setup-only check of a job's entry script (no compile, no game): the output folder was created fresh.
+        print(json.dumps(dict(out_dir_ok=str(out))), flush=True)
+        return 0
     if a.memory_stop:
         start_memory_guard(out, a.memory_stop)
     source_tree = _source_tree()
@@ -2689,6 +2829,61 @@ def main(argv=None):
             anchors_out.write(R.canonical_line(R.to_jsonable(row)))
         observer.hook_rows = []
         anchors_out.flush()
+    # The independent consumed-object check (a2_consumed_check): after W is built, per P owner, after every unit and
+    # at the end. A refusal stops the run; run.json always records the count of checked items against the stated list.
+    consumed = dict(seals={}, done={}, refusal=None, record=None, registration=None)
+    if not a.no_consumed_check:
+        from . import a2_consumed_check as CC
+        if not a.consumed_registration:
+            p.error('--consumed-registration is required (or --no-consumed-check, development only)')
+        consumed['registration'] = CC.load_registration(a.consumed_registration, a.consumed_registration_sha256)
+
+    def consumed_begin(segment, readers, worker):
+        if a.no_consumed_check:
+            return
+        node_paths = dict(runner=node_identity['path'], python_config=readers.python_config.node_binary,
+                          worker=getattr(worker, 'node', None) or a.node)
+        try:
+            seal = CC.check_consumed(CC.consumed_from_readers(readers, node_paths=node_paths),
+                                     consumed['registration'])
+        except CC.ConsumedRefusal as refusal:
+            consumed['refusal'] = dict(segment=segment, code=refusal.code, item=refusal.item, detail=refusal.detail)
+            if getattr(refusal, 'seal', None) is not None:
+                consumed['seals'][segment] = refusal.seal
+            header['refusal'] = dict(code=refusal.code, gate='consumed-object-check', reason=str(refusal)[:2000])
+            raise
+        consumed['seals'][segment], consumed['done'][segment] = seal, 0
+        worker.observer.consumed_seal = seal
+
+    def consumed_unit(segment, unit):
+        seal = consumed['seals'].get(segment)
+        if seal is not None:
+            consumed['done'][segment] += 1
+            seal.recheck(unit)
+
+    def consumed_final():
+        if consumed['record'] is not None:
+            return consumed['record']
+        if a.no_consumed_check:
+            record = dict(complete=False, development_only=True, reasons=['NOT_RUN'])
+        else:
+            segments = {name: seal.final(p_owners_expected=2 * consumed['done'].get(name, 0) if p_factory else 0,
+                                         runner_node_children=NODE_CHILDREN['record'])
+                        for name, seal in sorted(consumed['seals'].items())}
+            reasons = sorted({r for rec in segments.values() for r in rec['reasons']}
+                             | ({consumed['refusal']['code']} if consumed['refusal'] else set())
+                             | (set() if segments else {'NO_SEGMENT_CHECKED'}))
+            # The K1 prior the declared segment's readers actually consumed (W's fold; D's law tables equal its tables).
+            declared = [rec for rec in segments.values() if rec['mode'] == 'declared']
+            prior = (declared[0]['items'].get('prior.w_fold') or {}).get('sha256') if declared else None
+            modes = sorted({rec['mode'] for rec in segments.values()})
+            record = dict(schema=CC.SCHEMA, registration_sha256=consumed['registration'].sha256, segments=segments,
+                          mode=modes[0] if len(modes) == 1 else ('mixed' if modes else None),
+                          law_prior_consumed_sha256=prior, refusal=consumed['refusal'], reasons=reasons,
+                          complete=not reasons)
+        consumed['record'] = record
+        return record
+
     summary = Counter()
     run_started = time.monotonic()
     witness_w_refusals = 0
@@ -2724,6 +2919,7 @@ def main(argv=None):
                                       source_tree=source_tree, constructor_source=constructor, step_limit=a.max_steps,
                                       python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
+                consumed_begin('bridge', readers, worker)   # W built: the independent consumed-object check
                 units['expected'] += len(list(_bridge_pairs(a.pairs)))
                 try:
                     for pair in _bridge_pairs(a.pairs):
@@ -2745,6 +2941,7 @@ def main(argv=None):
                         games_out.write(json.dumps(game_record(f'pair:{pair}', pair_row, worker.observer, dict(
                             pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
                             band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
+                        consumed_unit('bridge', f'pair:{pair}')
                         shard = persist_unit(f'pair:{pair}', worker.observer.rows,
                                              terminal=_terminal_carry(worker))
                         if shard is not None:
@@ -2814,6 +3011,7 @@ def main(argv=None):
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree,
                                        python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
+                consumed_begin('witness', readers, worker)  # W built: the independent consumed-object check
                 units['expected'] += sum(len(list(EP.enumerate_cases(sc))) for sc in scenarios)
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
@@ -2838,6 +3036,7 @@ def main(argv=None):
                         games_out.write(json.dumps(game_record(case_row['case'], case_row, worker.observer, dict(
                             scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
                             teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
+                        consumed_unit('witness', case_row['case'])
                         shard = persist_unit(case_row['case'], worker.observer.rows,
                                              terminal=_terminal_carry(worker))
                         if shard is not None:
@@ -2869,7 +3068,13 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
-            w_p_source='online', process_identity=_PROCESS['identity'], p_constructed=_P_CONSTRUCTED['record'],
+            consumed_check=consumed_final(),
+            law_prior_consumed_sha256=consumed_final().get('law_prior_consumed_sha256'),
+            w_p_source='online', process_identity=_PROCESS['identity'], roster=ROSTER['record'],
+            run_addresses_sha256=roster_addresses_sha256(_bridge_pairs(a.pairs)) if a.pairs else None,
+            hazard_activation=dict(cells=HAZARD_CELLS, compared_decisions=HAZARD['compared'],
+                                   p_compared_decisions=HAZARD['p_compared'], nonzero=HAZARD['readers'],
+                                   first_difference=HAZARD['first_difference']), p_constructed=_P_CONSTRUCTED['record'],
             dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
                                    shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
@@ -2906,6 +3111,12 @@ def main(argv=None):
     except (OSError, ValueError):
         pass
     status = 0 if verdict['complete'] else 5
+    # The independent consumed-object check: complete only when every stated item was checked (never from the
+    # absence of a failure); otherwise the run exits non-zero.
+    consumed = consumed_final()
+    header['consumed_check'] = consumed
+    if status == 0 and not consumed['complete']:
+        status = 6
     if a.expect_w_refusals is not None:
         header['witness_w_refusals'] = dict(expected=a.expect_w_refusals, observed=witness_w_refusals,
                                             met=witness_w_refusals == a.expect_w_refusals)
