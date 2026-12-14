@@ -74,7 +74,12 @@ REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED', 'D_ERROR', 'GAME_IDENTITY_REFUSED')
 REGISTERED_DUP_SPECIES_SHA256 = '3b99f23d011f90144f57b885780a3aff5e586ae9d0d29f528d359649d9bc8670'
 CELL_ROLES = ('field', 'own', 'opponent', 'actions', 'stats')
 CELL_KINDS = ('numeric', 'categorical')
-KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix', 'counterpart')
+KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix', 'counterpart', 'guard_d_only')
+# guard_d_only (the lead, 18:07Z): the source guard's directed witnesses, D only; the effect probe applies identical state
+# edits to the engine and the simulator and checks the states exactly after each edit (run.json state_edit_checks >= 1,
+# state_edit_failures == 0, else refused). W and P cells and the P/W parity are neither compared nor counted, and the
+# run is never evidence for a W or P cell (first activation, manifest coverage). Stage 1 and D still apply.
+D_ONLY_KINDS = ('guard_d_only',)
 # A counterpart: the clean tree's witness-only run bound as a historical control's clean counterpart (identical
 # inputs and configuration). It is held to every clean check except the slice accounting.
 CLEAN_KINDS = ('clean', 'companion', 'counterpart')
@@ -444,8 +449,11 @@ def check_identity_and_divergence(run, bridge, v):
 
 
 def check_refusals_and_parity(run, v, expected_w=None):
-    clean = run.meta['kind'] in CLEAN_KINDS
+    d_only = run.meta['kind'] in D_ONLY_KINDS
+    clean = run.meta['kind'] in CLEAN_KINDS + D_ONLY_KINDS
     for k, r in sorted(run.by_key.items()):
+        if d_only and r['class'] in ('W_REFUSED', 'P_REFUSED'):
+            v.count('d_only.uncompared_rows');continue                     # W and P do not run on a D-only witness
         if r['class'] in REFUSAL_CLASSES and not (r['class'] == 'W_REFUSED' and k[0] == 'witness' and expected_w is not None):
             v.fail(run.name, 'refusals', f'{k}: {r["class"]}')
         if clean and r['class'] == 'OWNERSHIP_DIFF':v.fail(run.name, 'ownership', f'{k}: {r.get("diffs")}')
@@ -457,7 +465,10 @@ def check_refusals_and_parity(run, v, expected_w=None):
                 raise Refuse(f'{run.name}: {k}: unregistered_writers must be {{reader: [[token, kind, column], ...]}}')
             else:
                 for reader, cells in sorted(uw.items()):
+                    if d_only and reader != 'D':continue
                     if cells:v.fail(run.name, 'unregistered_writers', f'{k}: reader {reader}: {canonical(cells)[:300]}')
+            if d_only:
+                v.count('class.COMPARED.d_only');continue                  # no P/W parity on a D-only witness
             parity = r['parity']
             if not isinstance(parity, dict):raise Refuse(f'{run.name}: {k}: parity is not an object')
             bad = {fam: d for fam, d in parity.items() if d is not None}
@@ -467,9 +478,15 @@ def check_refusals_and_parity(run, v, expected_w=None):
 
 def check_anchors(run, v):
     clean = run.meta['kind'] in CLEAN_KINDS
+    d_only = run.meta['kind'] in D_ONLY_KINDS
     for a in run.anchors:
         where = f'{a["case"]} step {a["step"]} {a["anchor"]} {a["key"]}'
         if a['status'] == 'fail' and clean:v.fail(run.name, 'anchors', where)
+        if d_only and a['status'] in ('ok', 'fail'):
+            # Judged on D alone and counted apart: W and P cells are never passes here.
+            ok = a.get('D') is not None and a['D'] == a['expected']
+            if not ok:v.fail(run.name, 'anchors', f'{where}: D={a.get("D")!r}, expected {a["expected"]!r}')
+            v.count(f'anchor_d_only.{a["anchor"]}.{"ok" if ok else "fail"}');continue
         if (a['status'] == 'excluded' and a['anchor'] == 'S-ITEM.possession'
                 and a['source'] == 'witness' and scenario_of(a['case']).startswith(ITEM_TRANSFER_PREFIXES)):
             v.fail(run.name, 'anchors', f'{where}: possession may not be excluded on an item-transfer witness')
@@ -846,7 +863,7 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v):
                   and a.get('D') is not None and a['step'] >= g['fires_at_step']
                   and member['side'] in (None, a['side']) and member['physical'] in (None, a['physical'])
                   and (g['move'] is None or a['key'] == f'move:{g["move"]}')
-                  for r in runs if r.meta['kind'] in CLEAN_KINDS for a in r.anchors)
+                  for r in runs if r.meta['kind'] in CLEAN_KINDS + D_ONLY_KINDS for a in r.anchors)
         if hit:v.count('guard.covered')
         else:gaps.append(f'{name}/{ctx}')
     if gaps:raise Refuse('REFUSE_ANCHOR_GAP ' + ', '.join(gaps))
@@ -872,7 +889,9 @@ def activation_ledger(runs, roster, manifest_mod, manifest_path, v, out_path=Non
     for order, name in enumerate(names):
         ledger = by_name[name].meta.get('first_activation')
         if not isinstance(ledger, dict):raise Refuse(f'{name}: run.json lacks first_activation')
+        d_only = by_name[name].meta['kind'] in D_ONLY_KINDS
         for cell, at in ledger.items():
+            if d_only and not cell.startswith('D|'):continue              # never evidence for a W or P cell
             if cell not in first:first[cell] = dict(run=name, order=order, case=at[0], step=at[1])
     manifest = manifest_mod.load(manifest_path)
     justify = getattr(manifest, 'justification', None)
@@ -906,11 +925,20 @@ def activation_ledger(runs, roster, manifest_mod, manifest_path, v, out_path=Non
     return first
 
 
-def check_pp_validity(run, manifest, v):
+def check_state_edits(run, v):
+    """A D-only guard run: the engine-against-simulator state check after each edit ran and passed, else refuse."""
+    n, bad = run.meta.get('state_edit_checks'), run.meta.get('state_edit_failures')
+    if type(n) is not int or n < 1 or bad != 0:
+        raise Refuse(f'{run.name}: a guard_d_only run needs state_edit_checks >= 1 and state_edit_failures == 0 '
+                     f'(got {n!r}, {bad!r})')
+    v.count(f'state_edit_checks.{run.name}', n)
+
+
+def check_pp_validity(run, manifest, v, readers=None):
     """A missing PP validity fails wherever the manifest writes OPP_MOVE_PP_VALID_OFFSET for that role and reader."""
-    for (source, case, step), readers in sorted(run.fact_at.items()):
-        for reader in READERS:
-            for obs in readers[reader]:
+    for (source, case, step), facts in sorted(run.fact_at.items()):
+        for reader in readers or READERS:
+            for obs in facts[reader]:
                 for role, group in (('own', obs.get('own')), ('opponent', obs.get('opponent'))):
                     if not manifest.writes(role, 'numeric', 'OPP_MOVE_PP_VALID_OFFSET', reader):continue
                     for mon in group or []:
@@ -1247,6 +1275,10 @@ def evaluate(args):
                                              collector, capabilities, probe, universe, plan_sha256)
             if not any(f['check'] == 'authored' for f in probe.failures):
                 v.fail(run.name, 'controls', 'the authored posterior-tail expectation does not catch the prior corruption')
+        if run.meta['kind'] in D_ONLY_KINDS:
+            check_state_edits(run, v)
+            if manifest_obj is not None:check_pp_validity(run, manifest_obj, v, readers=('D',))
+            continue
         if module is not None:check_unanchored(run, module, capabilities, v, own_pp_readers)
         if manifest_obj is not None:check_pp_validity(run, manifest_obj, v)
     check_controls(runs, v, nseat, expects, collector, capabilities, universe, plan_sha256)

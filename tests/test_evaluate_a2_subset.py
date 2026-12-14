@@ -868,7 +868,7 @@ class EvaluatorTests(unittest.TestCase):
                                                       expected={'pp.remaining': 4}, d=4, w=4, p=4))
             mutate(fx, guard, table, scen)
             args = fx.write()
-            g = Path(d) / 'guard';g.mkdir()
+            g = Path(d) / 'guard_scenarios';g.mkdir()
             for n, doc in scen.items():(g / f'{n}.json').write_text(json.dumps(doc))
             (Path(d) / 'guard.json').write_text(json.dumps(guard));(Path(d) / 'branches.json').write_text(json.dumps(table))
             out = Path(d) / 'v.json';err = io.StringIO()
@@ -901,6 +901,32 @@ class EvaluatorTests(unittest.TestCase):
         def unknown(fx, g, t, sc):g['combinations'][0]['branch'] = 'NOPE'
         rc, err, _ = self.run_guard(unknown);self.assertEqual(rc, 2);self.assertIn('branch table', err)
         self.assertEqual(ev.scenario_of(self.GUARD_CASE), 'PRESSURE_FOE_HOLDER_PRESSURE')
+
+    def guard_run(self, fx, d=4, w=9, edits=(3, 0)):
+        r = fx.witness_run('guard', 'guard_d_only', None, [self.GUARD_CASE], case=self.GUARD_CASE)
+        r['anchors'] = [anchor(self.GUARD_CASE, 1, name='S-PP.effective', key='move:rest', status='fail', d=d, w=w, p=None, expected=4)]
+        for x in r['rows']:
+            if x['class'] == 'COMPARED' and x['step'] == 1 and x['seat'] == 1:x['class'] = 'W_REFUSED'   # W does not run here
+        r['meta'].update(state_edit_checks=edits[0], state_edit_failures=edits[1],
+                         first_activation={'D|7:numeric:3': [self.GUARD_CASE, 1], 'W|7:numeric:3': [self.GUARD_CASE, 1]})
+        fx.runs['guard'] = r
+
+    def test_guard_d_only_runs(self):
+        rc, v, err = self.run_eval(lambda fx: self.guard_run(fx))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        self.assertEqual(v['counts'].get('anchor_d_only.S-PP.effective.ok'), 1)
+        base = self.run_eval(lambda fx: None)[1]['counts']
+        for k in ('anchor.S-PP.effective.fail', 'anchor.S-PP.effective.ok'):   # W's wrong value is neither compared nor counted
+            self.assertEqual(v['counts'].get(k), base.get(k), k)
+        self.assert_fails('anchors', lambda fx: self.guard_run(fx, d=5))   # D is judged
+        self.assert_refuses(lambda fx: self.guard_run(fx, edits=(3, 1)), 'state_edit')
+        self.assert_refuses(lambda fx: self.guard_run(fx, edits=(0, 0)), 'state_edit')
+        # the guard run's D activation counts for the anchor gap
+        def anchored(fx, g, t, sc):
+            self.guard_run(fx);fx.runs['clean']['anchors'].pop()
+            fx.runs['guard']['anchors'][0]['step'] = 1
+        rc, err, v = self.run_guard(anchored)
+        self.assertEqual(rc, 0, (err, v and v['failures']))
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
