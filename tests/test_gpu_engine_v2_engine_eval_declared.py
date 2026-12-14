@@ -44,19 +44,51 @@ CAP = 250
 
 
 def _plan(**engine_overrides):
-    """A plan document with one max-damage panel and one earlier-milestone panel (synthetic values)."""
+    """A complete plan instance of the evaluation-plan schema with made-up values: one max-damage panel and one
+    earlier-milestone panel on a December world; its roster written out from the panels."""
     panels = [dict(id='P-MAX', opponent_kind='max_damage', opponent_declared_games=None, first_declared_games=1000,
                    last_declared_games=10000, step=1000, cluster_start=100, cluster_stop=102),
               dict(id='P-ANCHOR', opponent_kind='run_milestone', opponent_declared_games=5000,
                    first_declared_games=6000, last_declared_games=10000, step=1000, cluster_start=100,
                    cluster_stop=104)]
+    rows = [[p['id'], g, p['opponent_declared_games'], 2 * (p['cluster_stop'] - p['cluster_start'])]
+            for p in panels for g in range(p['first_declared_games'], p['last_declared_games'] + 1, p['step'])]
     engine = dict(panels=panels, max_requests=CAP, scorer=BLOCK)
     engine.update(engine_overrides)
-    return dict(in_engine=engine, bank_e=dict(bank_sha256='b' * 64))
+    return {
+        'schema': 'pokezero.v5.evaluation_plan.v1', 'plan_revision': 1,
+        'run': {'run_id': 'unit-run', 'first_declared_games': 1000, 'interval_games': 1000,
+                'last_declared_games': 10000, 'final_is_last_milestone': True},
+        'world': {'ruleset': RULESET, 'set_source': DEC, 'mechanics_revision': REV,
+                  'simulator_compiled_tree_sha256': TREE},
+        'in_engine': engine,
+        'foulplay': {'cadence': 'unit_cadence', 'candidate_rule': None, 'cluster_start': 300, 'cluster_stop': 304},
+        'roster': {'in_engine': rows, 'foulplay': [['milestone', 3000, 8]],
+                   'totals': {'in_engine_matches': len(rows), 'in_engine_games': sum(r[3] for r in rows),
+                              'foulplay_points': 1, 'foulplay_games': 8}},
+        'analysis': {}, 'authority': {}, 'bank_e': {'builder': 'gpu_engine/regenerate_packed.cjs'},
+        'model_bindings': {}, 'preflight': {}, 'receipts': {}, 'unresolved': [],
+    }
+
+
+def _plan_bytes(**engine_overrides):
+    return json.dumps(_plan(**engine_overrides), sort_keys=True).encode()
+
+
+def _loaded(**engine_overrides):
+    from pokezero import evaluation_plan
+    blob = _plan_bytes(**engine_overrides)
+    with tempfile.NamedTemporaryFile(suffix='.json', delete=False) as stream:
+        stream.write(blob)
+    try:
+        return evaluation_plan.load(stream.name, hashlib.sha256(blob).hexdigest())
+    finally:
+        os.unlink(stream.name)
 
 
 UID = '12345678-90ab-cdef-1234-567890abcdef'
-PLAN_ARGS = dict(plan_document=_plan(), panel_id='P-MAX', bank_sha256='b' * 64, pod_uid=UID)
+PLAN_ARGS = dict(plan_bytes=_plan_bytes(), plan_sha256=hashlib.sha256(_plan_bytes()).hexdigest(), panel_id='P-MAX',
+                 bank_sha256='b' * 64, pod_uid=UID)
 
 
 def _registered(*revisions):
@@ -71,7 +103,7 @@ def _expectations(revision=REV, **overrides):
                   label_vocabulary_sha256=record.label_vocabulary_sha256, set_posterior_law=3,
                   set_posterior_law_sha256=law.run_declaration(3, DEC)[1], self_moves=True, v5_calc_sha256=CALC)
     values.update(overrides)
-    return runner.DeclaredExpectations(**values)
+    return runner.DeclaredExpectations.make(**values)
 
 
 def _model():
@@ -203,7 +235,7 @@ class ExpectationTests(unittest.TestCase):
         with _registered(), self.assertRaisesRegex(ValueError, f"rule set '{RULESET}' is registered but not usable"):
             _expectations()
 
-    def test_consumers_read_the_checked_values_not_the_attributes(self):
+    def test_the_expectations_are_a_checked_record(self):
         class Name(str):
             def __eq__(self, other):
                 raise RuntimeError('compared')
@@ -211,24 +243,29 @@ class ExpectationTests(unittest.TestCase):
 
         with _registered(REV):
             expected = _expectations()
-            with mock.patch.object(runner.DeclaredExpectations, 'set_source', property(lambda self: 'other'),
-                                   create=True):
-                self.assertEqual(expected.set_source, 'other')                  # visible to attribute access
-                self.assertEqual(runner._expected(expected)['set_source'], DEC)  # never read by a consumer
-            changed = _expectations()
-            object.__setattr__(changed, 'dex_sha256', 'D' * 64)
-            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'every digest'):
-                runner._expected(changed)
-            extra = _expectations()
-            object.__setattr__(extra, 'extra', 1)
-            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'exactly their fields'):
-                runner._expected(extra)
-            for label, overrides in (('a str-subclass set source', dict(set_source=Name(DEC))),
-                                     ('a str-subclass revision', dict(revision=Name(REV)))):
+            values = tuple(expected)
+            self.assertEqual(runner._expected(expected)['set_source'], DEC)
+            # one test per field, from the literal field list: a named field that no longer reads as its stored
+            # value, and a stored value of another exact type, are both refused
+            for index, field in enumerate(runner._EXPECTATION_FIELDS):
+                with self.subTest(field=field, case='named field'), \
+                        mock.patch.object(runner.DeclaredExpectations, field, property(lambda self: 'other')):
+                    with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'do not read back'):
+                        runner._expected(expected)
+                changed = list(values)
+                changed[index] = Name(values[index]) if type(values[index]) is str else str(values[index])
+                with self.subTest(field=field, case='value type'):
+                    with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'do not read back'):
+                        runner._expected(tuple.__new__(runner.DeclaredExpectations, tuple(changed)))
+            for label, record in (('a longer record', tuple.__new__(runner.DeclaredExpectations, values + (1,))),
+                                  ('a plain tuple', values),
+                                  ('a namespace', NS(**dict(zip(runner._EXPECTATION_FIELDS, values))))):
                 with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
-                    _expectations(**overrides)
-            with self.assertRaises(runner.DeclaredEvaluationError):
-                runner._expected(NS(**{k: getattr(expected, k) for k in runner._EXPECTATION_FIELDS}))
+                    runner._expected(record)
+            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'every digest'):
+                runner._expected(expected._replace(dex_sha256='D' * 64))
+            with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'every field is required'):
+                runner.DeclaredExpectations.make(**dict(zip(runner._EXPECTATION_FIELDS[1:], values[1:])))
             self.assertEqual(runner._shown(object()), 'a object')
             self.assertEqual(runner._shown('x'), "'x'")
 
@@ -648,35 +685,96 @@ class MixedPairTests(_Checkouts):
 
 
 class PlanAdmissionTests(unittest.TestCase):
-    """One roster match of the plan: a unique panel, a milestone on its schedule, and its registered opponent."""
+    """One roster match of a verified plan: in the roster, a unique panel, and that panel's opponent."""
 
     def test_a_roster_match_gives_its_panel_cap_scorer_and_bank(self):
-        plan = _plan()
+        plan = _loaded()
         panel, cap, block, bank = runner._plan_match(plan, 'P-MAX', 3000, None)
-        self.assertEqual((panel['id'], cap, block, bank), ('P-MAX', CAP, BLOCK, plan['bank_e']))
+        self.assertEqual((panel['id'], cap, block, bank), ('P-MAX', CAP, BLOCK, _plan()['bank_e']))
         panel, *_ = runner._plan_match(plan, 'P-ANCHOR', 6000, 5000)
         self.assertEqual((panel['cluster_start'], panel['cluster_stop']), (100, 104))
 
     def test_anything_off_the_roster_is_refused(self):
-        plan = _plan()
-        duplicate = _plan(panels=_plan()['in_engine']['panels'] * 2)
+        plan = _loaded()
         for label, args, message in (
-                ('an unknown panel', (plan, 'P-OTHER', 3000, None), 'no unique panel'),
-                ('a duplicated panel', (duplicate, 'P-MAX', 3000, None), 'no unique panel'),
+                ('an unknown panel', (plan, 'P-OTHER', 3000, None), 'not on the panel schedule'),
                 ('a milestone off the step', (plan, 'P-MAX', 3500, None), 'not on the panel schedule'),
                 ('a milestone before the panel', (plan, 'P-ANCHOR', 5000, 5000), 'not on the panel schedule'),
                 ('a milestone after the panel', (plan, 'P-MAX', 11000, None), 'not on the panel schedule'),
-                ('a bool milestone', (plan, 'P-MAX', True, None), 'no in-engine panels'),
+                ('a bool milestone', (plan, 'P-MAX', True, None), 'str panel and an int milestone'),
                 ('an anchor against max damage', (plan, 'P-MAX', 3000, 2000), 'registered opponent'),
                 ('max damage on an anchor panel', (plan, 'P-ANCHOR', 6000, None), 'registered opponent'),
                 ('a wrong-age anchor', (plan, 'P-ANCHOR', 7000, 4000), 'registered opponent'),
                 ('a same-age anchor', (plan, 'P-ANCHOR', 6000, 6000), 'registered opponent'),
                 ('a later anchor', (plan, 'P-ANCHOR', 6000, 7000), 'registered opponent'),
-                ('a bool cap', (_plan(max_requests=True), 'P-MAX', 3000, None), 'request cap'),
-                ('a zero cap', (_plan(max_requests=0), 'P-MAX', 3000, None), 'request cap'),
-                ('no plan', (None, 'P-MAX', 3000, None), 'no in-engine panels')):
+                ('a bool cap', (_loaded(max_requests=True), 'P-MAX', 3000, None), 'request cap'),
+                ('a zero cap', (_loaded(max_requests=0), 'P-MAX', 3000, None), 'request cap')):
             with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError, message):
                 runner._plan_match(*args)
+        from pokezero import evaluation_plan
+        with self.assertRaises(evaluation_plan.EvaluationPlanError):
+            runner._plan_match(_plan(), 'P-MAX', 3000, None)   # a plain document is not a plan handle
+
+    def test_a_panel_record_whose_named_field_disagrees_with_its_value_is_refused(self):
+        from pokezero.evaluation_plan import InEnginePanel
+        plan = _loaded()
+        runner._plan_match(plan, 'P-MAX', 3000, None)   # seals the panel record class as it is
+        for field in runner._PANEL_FIELDS:
+            with self.subTest(field=field), \
+                    mock.patch.object(InEnginePanel, field, property(lambda self: 'other')):
+                with self.assertRaises(ValueError):
+                    runner._plan_match(plan, 'P-MAX', 3000, None)
+
+
+class EntryVerificationTests(unittest.TestCase):
+    """The entry verifies the plan itself for the request and declaration and compares its digest with the execution
+    registration's; a plan handle (even a verified one) or a plan of another digest is never accepted."""
+
+    def setUp(self):
+        from pokezero import v5_run as run
+        registered = _registered(REV)
+        registered.start()
+        self.addCleanup(registered.stop)
+        self.blob = _plan_bytes()
+        self.digest = hashlib.sha256(self.blob).hexdigest()
+        declaration = {'run_id': 'unit-run', 'evaluation': {'protocol_sha256': self.digest, 'interval_games': 1000},
+                       'model': {'unit': True}}
+        set_source.write_declaration(declaration, DEC)
+        mechanics_revision.write_declaration(declaration, REV)
+        self.declaration = declaration
+        snapshot = run.Snapshot(iteration=2, checkpoint='c.pt', checkpoint_sha256='1' * 64, archive='a.npz',
+                                archive_sha256='2' * 64, model_sha256='3' * 64)
+        self.request = run.EvaluationRequest(declared_games=3000, protocol_sha256=self.digest, snapshot=snapshot,
+                                             declaration_sha256=run._sha(declaration), run_directory=Path('/unit/run'),
+                                             checkpoint_path=Path('/unit/run/c.pt'),
+                                             archive_path=Path('/unit/run/a.npz'))
+
+    def admit(self, plan_bytes, plan_sha256):
+        from pokezero import v5_deferred_evaluation as deferred
+        config = NS(sha256='c' * 64, document=mock.Mock(side_effect=AssertionError('admitted up to the config')))
+        with mock.patch.object(deferred, 'read_evaluation_declaration', return_value=self.declaration):
+            return runner._admit(self.request, NS(sha256='a' * 64), None, config,
+                                 expected=runner._expected(_expectations()), plan_bytes=plan_bytes,
+                                 plan_sha256=plan_sha256, panel_id='P-MAX', bank_sha256='b' * 64)
+
+    def test_the_registered_plan_is_verified_and_admitted(self):
+        with self.assertRaisesRegex(AssertionError, 'admitted up to the config'):
+            self.admit(self.blob, self.digest)
+
+    def test_a_plan_of_another_digest_or_a_handle_is_refused(self):
+        from pokezero import evaluation_plan
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not the registered plan'):
+            self.admit(self.blob, '0' * 64)
+        for handle in (_loaded(), evaluation_plan.verify(self.blob, self.request, self.declaration)):
+            with self.subTest(handle=type(handle).__name__), self.assertRaises(evaluation_plan.EvaluationPlanError):
+                self.admit(handle, self.digest)
+        other = _plan_bytes(max_requests=CAP + 1)
+        with self.assertRaises(evaluation_plan.EvaluationPlanError):   # another plan than the request binds
+            self.admit(other, hashlib.sha256(other).hexdigest())
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'the plan is its bytes'):
+            runner.evaluate_declared(NS(sha256='a' * 64), NS(sha256='a' * 64), '/unused',
+                                     expectations=_expectations(), **dict(PLAN_ARGS, plan_bytes=_loaded()),
+                                     source_sha='c' * 40, batch_size=1, owner='unit')
 
 
 class LawPriorTests(unittest.TestCase):
@@ -873,6 +971,19 @@ class AttemptTests(unittest.TestCase):
         second = self.open('job-2')
         self.assertEqual(second.number, 2)
         self.assertTrue((self.match / 'attempt-0001' / 'start.json').exists())   # kept, never merged
+
+    def test_an_attempt_record_is_read_through_its_checked_slots(self):
+        attempt = self.open()
+        for field in runner._ATTEMPT_FIELDS:
+            with self.subTest(field=field), \
+                    mock.patch.object(runner.Attempt, field, property(lambda self: 'other')):
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'does not read back'):
+                    runner.finish_attempt(attempt, self.receipt(runner.Attempt(*tuple(attempt))))
+        for label, values in (('a bool number', (attempt[0], attempt[1], True, 'job-1')),
+                              ('another folder', (attempt[0], attempt[0] / 'attempt-0002', 1, 'job-1'))):
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                runner.fail_attempt(tuple.__new__(runner.Attempt, values), ValueError('x'))
+        self.assertEqual(sorted(p.name for p in attempt[1].iterdir()), ['start.json'])
 
     def test_two_apparent_holders_cannot_both_create_an_attempt(self):
         with mock.patch.object(runner, '_chain', return_value=[]):
@@ -1071,14 +1182,17 @@ def _smoke(part='A', **overrides):
     archive = dict(archive_path='/unit/c.npz', archive_sha256='1' * 64, checkpoint_sha256='2' * 64,
                    model_sha256='3' * 64)
     if part == 'A':
-        candidate = dict(archive, kind='initializer_fixture', declared_games=None, declaration_sha256='4' * 64)
-        opponent = dict(kind='max_damage', archive_path=None, archive_sha256=None, checkpoint_sha256=None,
-                        model_sha256=None, declared_games=None)
+        candidate = dict(archive, kind='initializer_fixture', run_directory=None, declared_games=None,
+                         declaration_sha256='4' * 64)
+        opponent = dict(kind='max_damage', run_directory=None, archive_path=None, archive_sha256=None,
+                        checkpoint_sha256=None, model_sha256=None, declared_games=None)
         cases = []
     else:
-        candidate = dict(archive, kind='milestone', declared_games=5000, declaration_sha256='4' * 64)
-        opponent = dict(kind='checkpoint', archive_path='/unit/o.npz', archive_sha256='5' * 64,
-                        checkpoint_sha256='6' * 64, model_sha256='3' * 64, declared_games=4000)
+        candidate = dict(archive, kind='milestone', run_directory='/unit/run', declared_games=5000,
+                         declaration_sha256='4' * 64)
+        opponent = dict(kind='checkpoint', run_directory='/unit/run', archive_path='/unit/o.npz',
+                        archive_sha256='5' * 64, checkpoint_sha256='6' * 64, model_sha256='3' * 64,
+                        declared_games=4000)
         cases = ['wrong', 'same_age', 'later', 'incompatible_world']
     document = dict(schema=SMOKE_SCHEMA, part=part, plan_sha256='9' * 64, ruleset=RULESET,
                     ruleset_sha256=PIN, candidate=candidate, opponent=opponent, anchor_refusal_cases=cases,
@@ -1114,6 +1228,10 @@ class SmokeRegistrationTests(unittest.TestCase):
             'part B without its cases': _smoke('B', anchor_refusal_cases=[]),
             'part B same-age opponent': _smoke('B', opponent=dict(base_b['opponent'], declared_games=5000)),
             'part B same archive': _smoke('B', opponent=dict(base_b['opponent'], archive_sha256='1' * 64)),
+            'part B another run': _smoke('B', opponent=dict(base_b['opponent'], run_directory='/unit/other')),
+            'part B with no run': _smoke('B', opponent=dict(base_b['opponent'], run_directory=None)),
+            'part A fixture with a run': _smoke('A', candidate=dict(json.loads(blob)['candidate'],
+                                                                    run_directory='/unit/run')),
             'part C': _smoke('C'), 'a relative output root': _smoke('A', output_root='smoke'),
             'a missing field': _smoke('A', gpu=None)[0].replace(b', "gpu": null', b''),
         }
@@ -1122,6 +1240,38 @@ class SmokeRegistrationTests(unittest.TestCase):
                 args = (args, hashlib.sha256(args).hexdigest())
             with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
                 self.check(*args)
+
+
+class SmokeCommittedAdmissionTests(unittest.TestCase):
+    """Part B admits both sides through their run's COMMITTED snapshots; part A's initializer fixture has none."""
+
+    def setUp(self):
+        from dataclasses import asdict
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.run = Path(temp.name).resolve()
+        self.snaps = [_snapshot(-1, '1'), _snapshot(0, '2'), _snapshot(1, '3')]
+        self.payloads = [asdict(x) for x in self.snaps]
+        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=self.payloads)))
+        snap = self.snaps[2]
+        self.side = dict(kind='milestone', run_directory=str(self.run), archive_path=str(self.run / snap.archive),
+                         archive_sha256=snap.archive_sha256, checkpoint_sha256=snap.checkpoint_sha256,
+                         model_sha256=snap.model_sha256, declared_games=2000)
+
+    def test_a_committed_side_is_its_committed_snapshot(self):
+        side = runner._smoke_committed(self.side)
+        self.assertEqual((side.archive_path, side.snapshot), (self.run / self.snaps[2].archive, self.snaps[2]))
+
+    def test_a_side_that_is_not_one_committed_snapshot_is_refused(self):
+        for label, change in (('another archive digest', dict(archive_sha256='9' * 64)),
+                              ('another model', dict(model_sha256='9' * 64)),
+                              ('another archive path', dict(archive_path=str(self.run / 'other.npz'))),
+                              ('an uncommitted checkpoint', dict(checkpoint_sha256='9' * 64))):
+            with self.subTest(label=label), self.assertRaises(runner.DeclaredEvaluationError):
+                runner._smoke_committed(dict(self.side, **change))
+        (self.run / 'state.json').write_text(json.dumps(dict(snapshots=self.payloads + self.payloads[2:])))
+        with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'exactly one committed snapshot'):
+            runner._smoke_committed(self.side)
 
 
 class AnchorRuleTests(unittest.TestCase):

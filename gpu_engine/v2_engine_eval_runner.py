@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 from types import SimpleNamespace
+from typing import NamedTuple
 
 from .v2_engine_evaluation import PANEL_PAIRS, SEATS, Terminal, schedule, score
 
@@ -320,13 +321,14 @@ _EXPECTATION_FIELDS = ('ruleset', 'ruleset_sha256', 'set_source', 'mechanics_rev
                        'set_posterior_law', 'set_posterior_law_sha256', 'self_moves', 'v5_calc_sha256')
 
 
-@dataclass(frozen=True)
-class DeclaredExpectations:
+class DeclaredExpectations(NamedTuple):
     """What a declared match must find, from the frozen plan, the run declaration and the verified runtime (never from
-    an archive). Every field is required and exactly typed. Consumers never read these attributes: ``_expected`` reads
-    the instance's own values once, checks them, and returns the plain dict every consumer of one call uses. The rule
-    set (pokezero.rulesets, by name) must hash, from its own slot values, to ``ruleset_sha256`` (the caller's pin, never
-    the module's) and be exactly this set source, mechanics revision and compiled simulator tree."""
+    an archive). Every field is required and exactly typed. A checked record (pokezero.checked_record): ``make`` and
+    ``from_plan`` build one through the seal and check it; consumers never read its attributes: ``_expected`` reads its
+    slots once (class layout, exact types, every named field equal to its slot), checks them, and returns the plain dict
+    every consumer of one call uses. The rule set (pokezero.rulesets, by name) must hash, from its own slot values, to
+    ``ruleset_sha256`` (the caller's pin, never the module's) and be exactly this set source, mechanics revision and
+    compiled simulator tree."""
     ruleset: str
     ruleset_sha256: str
     set_source: str
@@ -341,8 +343,17 @@ class DeclaredExpectations:
     self_moves: bool
     v5_calc_sha256: str
 
-    def __post_init__(self):
-        _expected(self)
+    @classmethod
+    def make(cls, **values):
+        """A checked record of exactly these values (every field required), checked as a consumer reads it."""
+        if set(values) != set(_EXPECTATION_FIELDS):
+            raise DeclaredEvaluationError('declared expectations: every field is required, and nothing else')
+        record = _checked_record().build(_expectation_seal(), tuple(values[name] for name in _EXPECTATION_FIELDS),
+                                         _expectation_values_ok)
+        if record is None:
+            raise DeclaredEvaluationError('declared expectations: the values are not exactly typed')
+        _expected(record)
+        return record
 
     @classmethod
     def from_plan(cls, world, model_bindings, *, dex_sha256, ruleset_sha256):
@@ -351,26 +362,50 @@ class DeclaredExpectations:
         if type(world) is not dict or type(model_bindings) is not dict:
             raise DeclaredEvaluationError('declared expectations: the plan blocks are dicts')
         b = model_bindings
-        return cls(world['ruleset'], ruleset_sha256, world['set_source'], world['mechanics_revision'], world['simulator_compiled_tree_sha256'],
-                   dex_sha256, b['category_vocabulary_binding'], b['category_vocab_size'], b['label_vocabulary_sha256'],
-                   b['set_posterior_law'], b['set_posterior_law_sha256'], b['self_moves'], b['v5_calc_sha256'])
+        return cls.make(ruleset=world['ruleset'], ruleset_sha256=ruleset_sha256, set_source=world['set_source'],
+                        mechanics_revision=world['mechanics_revision'],
+                        compiled_tree_sha256=world['simulator_compiled_tree_sha256'], dex_sha256=dex_sha256,
+                        category_vocabulary_binding=b['category_vocabulary_binding'],
+                        category_vocab_size=b['category_vocab_size'],
+                        label_vocabulary_sha256=b['label_vocabulary_sha256'],
+                        set_posterior_law=b['set_posterior_law'],
+                        set_posterior_law_sha256=b['set_posterior_law_sha256'], self_moves=b['self_moves'],
+                        v5_calc_sha256=b['v5_calc_sha256'])
+
+
+_SEALS = {}
+
+
+def _checked_record():
+    from pokezero import checked_record
+    return checked_record
+
+
+def _expectation_seal():
+    if 'expectations' not in _SEALS:
+        _SEALS['expectations'] = _checked_record().seal(DeclaredExpectations, _EXPECTATION_FIELDS)
+    return _SEALS['expectations']
+
+
+def _expectation_values_ok(values):
+    """Exact types by position, in the literal field order (str everywhere but the size, the law and self_moves)."""
+    kinds = (str, str, str, str, str, str, str, int, str, int, str, bool, str)
+    return len(values) == len(kinds) and all(type(v) is k for v, k in zip(values, kinds))
 
 
 def _expected(expectations):
-    """The expectations' own values (the instance ``__dict__``, after an exact-type check), checked with exact types
-    before any comparison, as a fresh plain dict: what every consumer of the call reads."""
+    """The expectations' slots (a checked record: class layout, exact types, every named field equal to its slot),
+    checked before any comparison, as a fresh plain dict: what every consumer of the call reads."""
     from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law, rulesets
     from pokezero import set_source as declared_source
     context = 'declared expectations'
     if type(expectations) is not DeclaredExpectations:
         raise DeclaredEvaluationError(f'{context}: DeclaredExpectations are required')
-    values = object.__getattribute__(expectations, '__dict__')
-    if type(values) is not dict or set(values) != set(_EXPECTATION_FIELDS):
-        raise DeclaredEvaluationError(f'{context}: the expectations do not carry exactly their fields')
-    e = {name: values[name] for name in _EXPECTATION_FIELDS}
-    if type(e['ruleset']) is not str or type(e['set_source']) is not str or type(e['mechanics_revision']) is not str:
-        raise DeclaredEvaluationError(f'{context}: a rule set, a set source and a mechanics revision are all required, '
-                                      f'as strs')
+    values = _checked_record().checked_slots(_expectation_seal(), expectations, _expectation_values_ok)
+    if values is None:
+        raise DeclaredEvaluationError(f'{context}: the expectations do not read back as exactly typed values of their '
+                                      f'fields')
+    e = dict(zip(_EXPECTATION_FIELDS, values))
     if not all(_hex(e[name]) for name in _DIGESTS):
         raise DeclaredEvaluationError(f'{context}: every digest is an exact sha256 hex str')
     if (type(e['category_vocab_size']) is not int or e['category_vocab_size'] <= 0 or type(e['self_moves']) is not bool
@@ -785,12 +820,41 @@ def _declared_batch(world, candidate, opponent, *, max_requests):
 # (a staged outcome in an interrupted attempt, a decision that is not its staging's) quarantines the whole match:
 # neither score is admissible, both attempts are kept, and the chain is revalidated whenever a score is consumed.
 
-@dataclass(frozen=True)
-class Attempt:
+class Attempt(NamedTuple):
+    """An opened attempt, a checked record: finish_attempt and fail_attempt read its slots only (_attempt_slots)."""
     match_dir: Path
     path: Path
     number: int
     owner: str
+
+
+_ATTEMPT_FIELDS = ('match_dir', 'path', 'number', 'owner')
+
+
+def _attempt_seal():
+    if 'attempt' not in _SEALS:
+        _SEALS['attempt'] = _checked_record().seal(Attempt, _ATTEMPT_FIELDS)
+    return _SEALS['attempt']
+
+
+def _attempt_values_ok(values):
+    return (len(values) == 4 and isinstance(values[0], Path) and isinstance(values[1], Path)
+            and type(values[2]) is int and values[2] > 0 and type(values[3]) is str
+            and values[1] == values[0] / f'attempt-{values[2]:04d}')
+
+
+def _make_attempt(match_dir, path, number, owner):
+    record = _checked_record().build(_attempt_seal(), (Path(match_dir), Path(path), number, owner), _attempt_values_ok)
+    if record is None:
+        raise DeclaredEvaluationError('attempt: not a well-formed attempt record')
+    return record
+
+
+def _attempt_slots(attempt):
+    values = _checked_record().checked_slots(_attempt_seal(), attempt, _attempt_values_ok)
+    if values is None:
+        raise DeclaredEvaluationError('attempt: an attempt record that does not read back as its values')
+    return SimpleNamespace(**dict(zip(_ATTEMPT_FIELDS, values)))
 
 
 _TERMINAL = 'terminal.json'
@@ -946,10 +1010,11 @@ def open_attempt(match_dir, identity, *, owner, pod_uid):
     path.mkdir()   # exclusive: two apparent holders cannot both create attempt N
     _write_once(path / 'start.json', dict(schema=_ATTEMPT_SCHEMA, attempt=number, owner=owner, pod_uid=pod_uid,
                                           identity=identity, started_unix=time.time()))
-    return Attempt(match_dir, path, number, owner)
+    return _make_attempt(match_dir, path, number, owner)
 
 
 def record_admission(attempt, admitted_sha256):
+    attempt = _attempt_slots(attempt)
     if not _hex(admitted_sha256):
         raise DeclaredEvaluationError('attempt: the admission digest is a sha256 hex str')
     _write_once(attempt.path / 'admission.json', dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number,
@@ -967,6 +1032,7 @@ def _commit(path, decision):
 def finish_attempt(attempt, receipt):
     """Stage the receipt, then commit the attempt's terminal decision 'complete' (create-once). A finalizer that
     loses the race to an interruption commits nothing; its staged receipt then quarantines the match."""
+    attempt = _attempt_slots(attempt)
     _write_once(attempt.path / 'receipt.json', receipt)
     _commit(attempt.path, dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number, decision='complete',
                                staged_sha256=_file_sha(attempt.path / 'receipt.json')))
@@ -976,6 +1042,7 @@ def finish_attempt(attempt, receipt):
 def fail_attempt(attempt, error):
     """Stage why the attempt failed, commit 'failed', and record a refusal entry: a failed match is never rerun until a
     person clears it (v2_gate_refusal.clearing_instruction)."""
+    attempt = _attempt_slots(attempt)
     _write_once(attempt.path / 'failure.json', dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number,
                                                     error=type(error).__name__, message=str(error)[:4000]))
     _commit(attempt.path, dict(schema=_ATTEMPT_SCHEMA, attempt=attempt.number, decision='failed',
@@ -1137,32 +1204,54 @@ def _record_readmission_failure(match_dir, error):
                      message=str(error)[:4000]))
 
 
-def _plan_match(plan_document, panel_id, declared_games, opponent_games):
-    """(panel, cap, scorer block, bank block) of one roster match of the plan: exactly one in-engine panel with this
-    id, the milestone on its schedule, and the opponent its kind and milestone name. Interim: the verified plan
-    reader's handle replaces the plain document."""
-    engine = plan_document.get('in_engine') if type(plan_document) is dict else None
-    panels = engine.get('panels') if type(engine) is dict else None
-    if type(panels) is not list or type(panel_id) is not str or type(declared_games) is not int:
-        raise DeclaredEvaluationError('declared evaluation: the plan has no in-engine panels to select from')
-    matches = [panel for panel in panels if type(panel) is dict and panel.get('id') == panel_id]
+_PANEL_FIELDS = ('id', 'opponent_kind', 'opponent_declared_games', 'first_declared_games', 'last_declared_games', 'step',
+                 'cluster_start', 'cluster_stop')
+
+
+def _panel_seal():
+    if 'panel' not in _SEALS:
+        from pokezero.evaluation_plan import InEnginePanel
+        _SEALS['panel'] = _checked_record().seal(InEnginePanel, _PANEL_FIELDS)
+    return _SEALS['panel']
+
+
+def _panel_values_ok(values):
+    return (len(values) == 8 and type(values[0]) is str and type(values[1]) is str
+            and (values[2] is None or type(values[2]) is int) and all(type(v) is int for v in values[3:]))
+
+
+def _plan_match(plan, panel_id, declared_games, opponent_games):
+    """(panel, cap, scorer block, bank block) of one roster match of the verified plan ``plan`` (an EvaluationPlan from
+    evaluation_plan.verify): the match is in the plan's roster (roster_member), exactly one in-engine panel carries
+    this id (its record read through its checked slots), and the opponent is that panel's: max damage, or the run
+    milestone it names. The cap, the scorer and the bank block come from the verified plan's own document."""
+    from pokezero import evaluation_plan
+    if type(panel_id) is not str or type(declared_games) is not int:
+        raise DeclaredEvaluationError('declared evaluation: a roster match is a str panel and an int milestone')
+    if not evaluation_plan.roster_member(plan, panel_id, declared_games):
+        raise DeclaredEvaluationError('declared evaluation: the milestone is not on the panel schedule of the roster')
+    records, _ = evaluation_plan.panels(plan)
+    panels = []
+    for record in records:
+        values = _checked_record().checked_slots(_panel_seal(), record, _panel_values_ok)
+        if values is None:
+            raise DeclaredEvaluationError('declared evaluation: a panel record does not read back as its values')
+        panels.append(dict(zip(_PANEL_FIELDS, values)))
+    matches = [panel for panel in panels if panel['id'] == panel_id]
     if len(matches) != 1:
         raise DeclaredEvaluationError('declared evaluation: the plan has no unique panel of that id')
     panel = matches[0]
-    first, last, step = panel.get('first_declared_games'), panel.get('last_declared_games'), panel.get('step')
-    if (not all(type(v) is int for v in (first, last, step)) or step <= 0
-            or not first <= declared_games <= last or (declared_games - first) % step):
-        raise DeclaredEvaluationError('declared evaluation: the milestone is not on the panel schedule')
-    kind, games = panel.get('opponent_kind'), panel.get('opponent_declared_games')
+    kind, games = panel['opponent_kind'], panel['opponent_declared_games']
     if not ((kind == 'max_damage' and games is None and opponent_games is None)
-            or (kind == 'run_milestone' and type(games) is int and opponent_games == games)):
+            or (kind == 'run_milestone' and type(games) is int and type(opponent_games) is int
+                and opponent_games == games)):
         raise DeclaredEvaluationError('declared evaluation: the opponent is not the panel\'s registered opponent')
-    if type(panel.get('cluster_start')) is not int or type(panel.get('cluster_stop')) is not int:
-        raise DeclaredEvaluationError('declared evaluation: the panel cluster range is not exactly typed')
-    cap = engine.get('max_requests')
+    document = evaluation_plan.document(plan)
+    engine = document.get('in_engine')
+    cap = engine.get('max_requests') if type(engine) is dict else None
     if type(cap) is not int or cap <= 0:
         raise DeclaredEvaluationError('declared evaluation: the plan request cap is not a positive int')
-    return panel, cap, engine.get('scorer'), plan_document.get('bank_e')
+    return panel, cap, engine.get('scorer'), document.get('bank_e')
 
 
 def _refuse_law_prior_override(source_hash):
@@ -1174,7 +1263,7 @@ def _refuse_law_prior_override(source_hash):
                                       'run\'s belief source; the declared route never uses one')
 
 
-def _admit(request, dispatch, opponent, config_ref, *, expected, plan_document, panel_id, bank_sha256):
+def _admit(request, dispatch, opponent, config_ref, *, expected, plan_bytes, plan_sha256, panel_id, bank_sha256):
     """Admission of one roster match, before any cache lookup or gameplay: the anchor, the run declaration, the plan's
     roster entry, cap and scorer, the config, the registered bank's panel slice, and both committed live snapshots."""
     from pokezero import v5_deferred_evaluation as deferred
@@ -1187,7 +1276,15 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_document, 
     declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
     if _declarations(declaration, context='run declaration') == (None, None):
         raise DeclaredEvaluationError('an undeclared run is evaluated by the original panels, never by evaluate_declared')
-    panel, cap, block, plan_bank = _plan_match(plan_document, panel_id, request.declared_games,
+    # The plan is verified HERE, for this request and declaration, and must be the execution registration's plan: a
+    # handle from anywhere else (evaluation_plan.load included) is never accepted.
+    from pokezero import evaluation_plan
+    plan = evaluation_plan.verify(plan_bytes, request, declaration)
+    if type(plan.sha256) is not str or plan.sha256 != plan_sha256:
+        raise DeclaredEvaluationError('declared evaluation: the verified plan is not the registered plan')
+    record = _ruleset(evaluation_plan.ruleset(plan), expected['ruleset_sha256'], context='declared plan rule set')
+    _require_equal([('declared plan', 'rule set', record['name'], expected['ruleset'])])
+    panel, cap, block, plan_bank = _plan_match(plan, panel_id, request.declared_games,
                                                None if anchor is None else anchor.declared_games)
     ScorerSpec.from_plan(block)   # refuse a malformed scorer before anything is built
     config = config_ref.document()
@@ -1204,7 +1301,7 @@ def _admit(request, dispatch, opponent, config_ref, *, expected, plan_document, 
                            sha256=hashlib.sha256(_canon(admitted).encode()).hexdigest())
 
 
-def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_document, panel_id, bank_sha256,
+def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_bytes, plan_sha256, panel_id, bank_sha256,
                       source_sha, batch_size, owner, pod_uid, opponent=None, bindings=None, progress=None):
     """One declared roster match: the candidate milestone ``dispatch`` on panel ``panel_id`` of the plan, against max
     damage (``opponent`` None) or the panel's registered earlier milestone of the same run (``opponent``, its
@@ -1215,10 +1312,11 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_doc
     with no attempt created; a re-admission failure is recorded under readmissions/. Otherwise the next attempt is
     opened (its start record before admission), admitted, played and committed with one terminal decision.
 
-    INTERIM: ``plan_document`` is the plan as a plain document until the verified plan reader's handle replaces it,
-    and the match lock is not yet taken here. ``owner`` is the launcher run name and ``pod_uid`` this pod's UID.
-    ``bindings`` (name -> sha256) are the caller's authority digests recorded with the match identity. The match
-    writes only under ``match_dir``, never under the training run."""
+    ``plan_bytes`` is the plan; it is verified here (evaluation_plan.verify) for this request and declaration and its
+    digest must be ``plan_sha256``, the execution registration's. INTERIM: the match lock is not yet taken here.
+    ``owner`` is the launcher run name and ``pod_uid`` this pod's UID. ``bindings`` (name -> sha256) are the caller's
+    authority digests recorded with the match identity. The match writes only under ``match_dir``, never under the
+    training run."""
     from pokezero import set_source as declared_source, v5_deferred_evaluation as deferred
     start = time.perf_counter()
     expected = _expected(expectations)   # read and checked once; everything below reads this dict
@@ -1232,8 +1330,9 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_doc
         raise DeclaredEvaluationError('declared evaluation: the batch size is a positive bounded int')
     if type(source_sha) is not str or not re.fullmatch(r'[0-9a-f]{40}', source_sha):
         raise DeclaredEvaluationError('declared evaluation: the engine source is a 40-hex commit str')
-    if type(panel_id) is not str or not _hex(bank_sha256):
-        raise DeclaredEvaluationError('declared evaluation: the panel is a str and the bank digest a sha256 hex str')
+    if type(panel_id) is not str or not _hex(bank_sha256) or not _hex(plan_sha256) or type(plan_bytes) is not bytes:
+        raise DeclaredEvaluationError('declared evaluation: the plan is its bytes, the panel a str, and the plan and bank '
+                                      'digests (the execution registration\'s) sha256 hex strs')
     request = deferred.read_owned_milestone(dispatch)
     match_dir = Path(match_dir).resolve()
     if match_dir.is_relative_to(request.run_directory):
@@ -1242,8 +1341,8 @@ def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, plan_doc
                     opponent.sha256, config_sha256=config_ref.sha256, bank_sha256=bank_sha256, panel=panel_id,
                     engine_source_sha=source_sha, precision='float32', batch_size=batch_size,
                     expectations=dict(expected), bindings=bindings)
-    admit = partial(_admit, request, dispatch, opponent, config_ref, expected=expected, plan_document=plan_document,
-                    panel_id=panel_id, bank_sha256=bank_sha256)
+    admit = partial(_admit, request, dispatch, opponent, config_ref, expected=expected, plan_bytes=plan_bytes,
+                    plan_sha256=plan_sha256, panel_id=panel_id, bank_sha256=bank_sha256)
     chain = _chain(match_dir, identity) if match_dir.is_dir() else []
     if chain and chain[-1][3] == 'complete':
         try:
@@ -1293,7 +1392,7 @@ def _play_declared(match, request, expected, identity, attempt, batch_size, prog
         raise DeclaredEvaluationError('declared evaluation: a milestone changed during the match')
     elapsed = time.perf_counter() - start
     return dict(schema=_DECLARED_RECEIPT_SCHEMA, identity=identity,
-                attempt=dict(number=attempt.number, owner=attempt.owner), declared_games=request.declared_games,
+                attempt=(lambda a: dict(number=a.number, owner=a.owner))(_attempt_slots(attempt)), declared_games=request.declared_games,
                 candidate=match.sides[0], opponent=match.sides[1], world=world.identity, max_requests=match.cap,
                 clusters=[first, first + len(match.bank)], scorer=match.block, games=games, result=result,
                 wall_seconds=elapsed, gpu_seconds=elapsed)
@@ -1314,7 +1413,8 @@ class _SmokeSnapshot:
 
 
 def _smoke_side(side, *, context):
-    names = ('kind', 'archive_path', 'archive_sha256', 'checkpoint_sha256', 'model_sha256', 'declared_games')
+    names = ('kind', 'run_directory', 'archive_path', 'archive_sha256', 'checkpoint_sha256', 'model_sha256',
+             'declared_games')
     if type(side) is not dict or set(side) - {'declaration_sha256'} != set(names):
         raise DeclaredEvaluationError(f'{context}: the side carries exactly its fields')
     values = {name: side[name] for name in names}
@@ -1323,7 +1423,10 @@ def _smoke_side(side, *, context):
         if any(values[name] is not None for name in names[1:]):
             raise DeclaredEvaluationError(f'{context}: max damage names no archive')
         return values
-    if (type(values['archive_path']) is not str or not values['archive_path'].startswith('/')
+    committed = values['kind'] in ('milestone', 'checkpoint')
+    if (committed != (type(values['run_directory']) is str and values['run_directory'].startswith('/'))
+            or not committed and values['run_directory'] is not None
+            or type(values['archive_path']) is not str or not values['archive_path'].startswith('/')
             or not all(_hex(values[name]) for name in ('archive_sha256', 'checkpoint_sha256', 'model_sha256'))
             or not (games is None or type(games) is int and games > 0)):
         raise DeclaredEvaluationError(f'{context}: an archive side names an absolute path, its three digests and its '
@@ -1373,12 +1476,41 @@ def _smoke_registration(blob, *, registration_sha256, schema, plan_sha256):
                  and type(candidate['declared_games']) is int and type(opponent['declared_games']) is int
                  and opponent['declared_games'] < candidate['declared_games']
                  and opponent['archive_sha256'] != candidate['archive_sha256']
+                 and opponent['run_directory'] == candidate['run_directory']
                  and cases == ['wrong', 'same_age', 'later', 'incompatible_world'])
     else:
         shape = False
     if not shape or not _hex(declaration) or type(r['output_root']) is not str or not r['output_root'].startswith('/'):
         raise DeclaredEvaluationError(f'{context}: not a well-formed part A or part B')
     return dict(r, candidate=candidate, opponent=opponent, declaration_sha256=declaration, bank=dict(bank))
+
+
+def _smoke_committed(values):
+    """Part B's admission of one side: the side's run, read through its COMMITTED state (v2_fused_state.read_state),
+    holds exactly one committed snapshot with the registered checkpoint digest, and that snapshot is the registered
+    archive (its path and digest) and model. Returns the side as the actor builder reads it: the committed archive path
+    and the committed snapshot. (Part A's initializer fixture has no committed snapshot: declared_games is null, and its
+    admission is its archive digest, checkpoint and model digests and the registered declaration only.)"""
+    from pokezero import v2_fused_state
+    from pokezero.v5_run import Snapshot
+    run = Path(values['run_directory'])
+    state = v2_fused_state.read_state(run, include_full_reports=False)
+    payloads = state.get('snapshots') if type(state) is dict else None
+    names = ('iteration', 'checkpoint', 'checkpoint_sha256', 'archive', 'archive_sha256', 'model_sha256')
+    if type(payloads) is not list or not all(type(p) is dict and set(p) == set(names) for p in payloads):
+        raise DeclaredEvaluationError('smoke: the committed state carries no exact snapshot list')
+    matches = [p for p in payloads if type(p['checkpoint_sha256']) is str
+               and p['checkpoint_sha256'] == values['checkpoint_sha256']]
+    if len(matches) != 1:
+        raise DeclaredEvaluationError('smoke: the registered checkpoint is not exactly one committed snapshot of its run')
+    payload = matches[0]
+    archive = payload['archive']
+    path = (Path(archive) if type(archive) is str and Path(archive).is_absolute() else run / str(archive)).resolve()
+    if (type(payload['archive_sha256']) is not str or payload['archive_sha256'] != values['archive_sha256']
+            or type(payload['model_sha256']) is not str or payload['model_sha256'] != values['model_sha256']
+            or path != Path(values['archive_path']).resolve()):
+        raise DeclaredEvaluationError('smoke: the committed snapshot is not the registered archive and model')
+    return SimpleNamespace(archive_path=path, snapshot=Snapshot(**{name: payload[name] for name in names}))
 
 
 def _anchor_rule(candidate_games, candidate_declaration, opponent_games, opponent_declaration, opponent_pair,
@@ -1493,6 +1625,9 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
         cache = _TableCache(_compile_declared_tables)
 
         def side(values):
+            if values['kind'] in ('milestone', 'checkpoint'):
+                return _smoke_committed(values)   # part B: both sides admitted through their committed snapshots
+            # part A's initializer fixture: no committed snapshot exists; its digests and declaration are its admission
             return SimpleNamespace(archive_path=values['archive_path'], snapshot=_SmokeSnapshot(
                 values['archive_sha256'], values['checkpoint_sha256'], values['model_sha256']))
 
@@ -1507,7 +1642,7 @@ def evaluate_smoke(registration_bytes, config_ref, *, registration_sha256, schem
                       winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
         played = _checked_games(games, cells, first, cap)
         receipt = dict(schema=_SMOKE_RECEIPT_SCHEMA, identity=identity,
-                       attempt=dict(number=attempt.number, owner=attempt.owner), games=games,
+                       attempt=(lambda a: dict(number=a.number, owner=a.owner))(_attempt_slots(attempt)), games=games,
                        caps=sum(game.status == 'CAPPED' for game in played), clusters=[first, first + len(rows)],
                        max_requests=cap, batches=list(reg['batches']), anchor_refusals=refusals,
                        world=world.identity, candidate=candidate.snapshot, opponent=rival.snapshot, unscored=True,
