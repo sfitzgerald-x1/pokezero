@@ -1,0 +1,228 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_cc_same_hit_ko",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "heracross-1-variant-1",
+   "machamp-1-variant-2",
+   "skarmory-2-variant-2",
+   "aipom-2-variant-9",
+   "snorlax-1-variant-1",
+   "metagross-2-variant-4"
+  ],
+  [
+   "delcatty-2-variant-3",
+   "clefable-1-variant-5",
+   "wigglytuff-3-variant-4",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Heracross so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "step 2: the Cute Charm contact infatuates Heracross with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 0,
+   "citation": "step 2: the Cute Charm contact infatuates Heracross with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "step 2: the Cute Charm contact infatuates Heracross with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 0,
+   "citation": "step 2: the Cute Charm contact infatuates Heracross with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 3: the Update after the source left the field ends the infatuation; sim/battle-actions.ts:131-138 (the departing source is no longer active), sim/battle-actions.ts:209-213 (an ordinary switch-in queues runSwitch; a drag runs it inside the move action), sim/battle.ts:2988-2990 (Gen 3 runs Update after every non-switch action), data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 3: the Update after the source left the field ends the infatuation; sim/battle-actions.ts:131-138 (the departing source is no longer active), sim/battle-actions.ts:209-213 (an ordinary switch-in queues runSwitch; a drag runs it inside the move action), sim/battle.ts:2988-2990 (Gen 3 runs Update after every non-switch action), data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 3: the Update after the source left the field ends the infatuation; sim/battle-actions.ts:131-138 (the departing source is no longer active), sim/battle-actions.ts:209-213 (an ordinary switch-in queues runSwitch; a drag runs it inside the move action), sim/battle.ts:2988-2990 (Gen 3 runs Update after every non-switch action), data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 3: the Update after the source left the field ends the infatuation; sim/battle-actions.ts:131-138 (the departing source is no longer active), sim/battle-actions.ts:209-213 (an ordinary switch-in queues runSwitch; a drag runs it inside the move action), sim/battle.ts:2988-2990 (Gen 3 runs Update after every non-switch action), data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

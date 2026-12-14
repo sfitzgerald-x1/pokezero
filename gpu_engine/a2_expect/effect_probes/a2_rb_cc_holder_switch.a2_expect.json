@@ -1,0 +1,428 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_cc_holder_switch",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "skarmory-2-variant-2",
+   "machamp-1-variant-2",
+   "aipom-2-variant-9",
+   "snorlax-1-variant-1",
+   "heracross-1-variant-1",
+   "metagross-2-variant-4"
+  ],
+  [
+   "delcatty-2-variant-3",
+   "clefable-1-variant-5",
+   "wigglytuff-3-variant-4",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Skarmory so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Skarmory so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Skarmory so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Skarmory so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 0: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "step 1: the Cute Charm contact infatuates Skarmory with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 0,
+   "citation": "step 1: the Cute Charm contact infatuates Skarmory with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "step 1: the Cute Charm contact infatuates Skarmory with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 0,
+   "citation": "step 1: the Cute Charm contact infatuates Skarmory with Delcatty as source; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 1: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 2: Skarmory left the field, which clears its volatiles (a Baton Pass does not copy Attract); sim/battle-actions.ts:131-138 (a switch copies only Baton Pass volatiles, then clears the old active's volatiles), data/moves.ts:717 (Attract is noCopy), sim/pokemon.ts:1272 (copyVolatileFrom skips noCopy conditions)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 2: Skarmory left the field, which clears its volatiles (a Baton Pass does not copy Attract); sim/battle-actions.ts:131-138 (a switch copies only Baton Pass volatiles, then clears the old active's volatiles), data/moves.ts:717 (Attract is noCopy), sim/pokemon.ts:1272 (copyVolatileFrom skips noCopy conditions)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 2: Skarmory left the field, which clears its volatiles (a Baton Pass does not copy Attract); sim/battle-actions.ts:131-138 (a switch copies only Baton Pass volatiles, then clears the old active's volatiles), data/moves.ts:717 (Attract is noCopy), sim/pokemon.ts:1272 (copyVolatileFrom skips noCopy conditions)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 2: Skarmory left the field, which clears its volatiles (a Baton Pass does not copy Attract); sim/battle-actions.ts:131-138 (a switch copies only Baton Pass volatiles, then clears the old active's volatiles), data/moves.ts:717 (Attract is noCopy), sim/pokemon.ts:1272 (copyVolatileFrom skips noCopy conditions)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 2: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 2: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 2: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 2: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 3: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 3: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 3: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 3: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 3: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 3: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 3: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 3: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 4: no infatuation since it ended; data/moves.ts:736-741 (Attract onUpdate ends it only when its recorded source is no longer active)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 4: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 4: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "step 4: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 1,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "step 4: not infatuated: no Cute Charm proc on Machamp so far; data/mods/gen3/abilities.ts:18-27 (Gen 3 Cute Charm: a contact hit infatuates the attacker 1 time in 3, the holder as source), data/moves.ts:718-735 (Attract onStart records the source; Cute Charm adds [of] source)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
