@@ -17,8 +17,6 @@ from . import engine_device_public_port as port
 from . import engine_device_visible_belief as visible_belief
 from . import lane_index as _li
 from pokezero.replay_rules import engine_rules
-from .mechanics_pin import ENGINE_MECHANICS_REVISION
-from pokezero.belief import sleep_refund_at_departure
 
 # Same-write HP notification classes for the separate public negative-item
 # updater. These are static provenance labels, not an event/witness roster.
@@ -248,9 +246,10 @@ def strip_knocked_on_arrival(t,state,side,use):
 
 
 def _sleep_refund_at_departure():
-    """These hooks' sleep-refund rule: the ENGINE's mechanics revision's (they mirror only the engine), True
-    refunding skippedTime when the sleeper departs (24c80eef, entry.depart), False at its next arrival."""
-    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+    """These hooks' sleep-refund rule, the registry's sleep_skipped_time_refund for the ENGINE's own battle (they
+    mirror only the engine): True refunds skippedTime when the sleeper departs (entry.depart), False at its next
+    arrival."""
+    return engine_rules().sleep_skipped_time_refund=='refund_at_switch_out'
 
 
 def _refund_skipped_on_departure(c,state,side,use):

@@ -1850,22 +1850,23 @@ class SleepRefundAtDepartureTest(unittest.TestCase):
             self.engine(lines + _OUT, None)
 
     def test_rule_lookup_reads_the_registered_rules(self) -> None:
+        from pokezero import belief as belief_module
         from pokezero import replay_rules
         from pokezero.belief import sleep_refund_at_departure
 
-        # The rule is the replay-rule registry's sleep_skipped_time_refund field; the ledger keeps no table of its own.
-        for revision, refund in ((APRIL_REVISION, "refund_at_switch_in"), (DECEMBER_REVISION, "refund_at_switch_out")):
-            self.assertEqual(replay_rules.described_rules(revision).sleep_skipped_time_refund, refund)
-        import importlib.util
-
-        if importlib.util.find_spec("jax"):
-            import gpu_engine.public_moves  # noqa: F401  (imports against these rows)
-
+        # The ledger keeps no copy of the rule: it reads the registry's field for the world's revision.
+        self.assertFalse(hasattr(belief_module, "_SLEEP_REFUND_AT_DEPARTURE"))
+        for revision, value in ((APRIL_REVISION, "refund_at_switch_in"), (DECEMBER_REVISION, "refund_at_switch_out")):
+            self.assertEqual(replay_rules.described_rules(revision).sleep_skipped_time_refund, value)
         self.assertIs(sleep_refund_at_departure(APRIL_REVISION), False)
         self.assertIs(sleep_refund_at_departure(DECEMBER_REVISION), True)
         for bad in (None, "24c80eef", b"x"):
             with self.subTest(bad=bad), self.assertRaises(SimulatorRevisionError):
                 sleep_refund_at_departure(bad)
+        import importlib.util
+
+        if importlib.util.find_spec("jax"):
+            import gpu_engine.public_moves  # noqa: F401  (imports against these rows)
 
 
 class SimulatorRevisionLedgerTest(unittest.TestCase):

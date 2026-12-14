@@ -15,7 +15,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from pokezero import showdown as reference
-from pokezero.belief import _called_move_source, sleep_refund_at_departure
+from pokezero.belief import _called_move_source
+from pokezero import replay_rules
 from .private_team import vocabulary_binding
 from .public_mon_state import _int32, NONE, SLEEP, TOXIC
 from .public_abilities import _bool
@@ -40,11 +41,11 @@ jax.tree_util.register_pytree_node(SleepRefundRule, lambda rule: ((), rule), lam
 
 def refund_at_departure(tables):
     """The fold's sleep-refund rule (True: at the sleeper's departure, 24c80eef; False: at its next
-    arrival, f76228a1), re-derived from the world revision bound in tables.refund_rule."""
+    arrival, f76228a1): the registry's sleep_skipped_time_refund for the world revision bound in tables.refund_rule."""
     rule=tables.refund_rule
     if type(rule) is not SleepRefundRule or tuple.__len__(rule)!=1:
         raise ValueError('sleep tables require a SleepRefundRule naming the world simulator revision')
-    return sleep_refund_at_departure(tuple.__getitem__(rule,0))
+    return replay_rules.described_rules(tuple.__getitem__(rule,0)).sleep_skipped_time_refund=='refund_at_switch_out'
 
 
 def is_refund_rule(value):
@@ -64,7 +65,7 @@ class SleepTables(NamedTuple):
 
 def compile_sleep(species_catalog,vocabulary,*,simulator_revision):
     # simulator_revision: the revision of the world the fold replays (as public_moves.compile_moves).
-    rule=SleepRefundRule(simulator_revision);sleep_refund_at_departure(simulator_revision)
+    rule=SleepRefundRule(simulator_revision);replay_rules.described_rules(simulator_revision)
     vb=vocabulary_binding(vocabulary)
     if not np.array_equal(np.asarray(vb),np.asarray(species_catalog.device.vocabulary_binding)):
         raise ValueError('sleep inputs and public species require the same frozen vocabulary')

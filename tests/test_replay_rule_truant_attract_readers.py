@@ -93,12 +93,15 @@ def next_truant_check(run, i, side):
     return None
 
 
+def _revision_keyword(world):
+    return {} if world is None else {'simulator_revision': world}
+
+
 def parser_phases(run, simulator_revision):
     """The production parser fed the spectator stream, snapshotted at every boundary."""
     from pokezero.showdown import _ReplayParser
     # Without a revision the parser is built exactly as a caller that names none builds it.
-    parser = (_ReplayParser('witness', complete_prefix=True) if simulator_revision is None
-              else _ReplayParser('witness', complete_prefix=True, simulator_revision=simulator_revision))
+    parser = _ReplayParser('witness', complete_prefix=True, **_revision_keyword(simulator_revision))
     out, fed = [], 0
     for boundary in run['boundaries']:
         parser.feed(run['spectator'][fed:boundary['lines']])

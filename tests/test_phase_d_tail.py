@@ -167,7 +167,8 @@ class FullProtocolTail(unittest.TestCase):
         public=replace(public,context=NS(public_materialization_state=state),materialization_payload=payload,
             owner_lines_sha256=hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest())
         inputs=replace(inputs,root=detached,lines=lines)
-        physical=physical._replace(hp=physical.hp.at[0,0,1].set(0),active=physical.active.at[0,0].set(0))
+        # A live game, as map_spec builds it (the transport fixture's stub state keeps empty_state's done=True).
+        physical=physical._replace(hp=physical.hp.at[0,0,1].set(0),active=physical.active.at[0,0].set(0),done=physical.done.at[0].set(False))
         physical=edit(physical)
         def member(name,dead=False):
             return PokemonSpec(id=name,level=100,types=('normal',),base_types=('normal',),hp=0 if dead else 100,maxhp=100,
@@ -184,6 +185,11 @@ class FullProtocolTail(unittest.TestCase):
             self.assertEqual(int(state.substitute_hp[0,1,0]),25);self.assertEqual(int(state.wish_counter[0,0]),1)
             self.assertEqual(np.asarray(state.pp)[0,0,:,0].tolist(),[4,5,16,16,16,16])
             self.assertFalse(np.asarray(legal_actions(state))[0,0,:4].any())
+            # The request law on the production root: the owner replaces, the other seat waits, nothing is suspended.
+            from gpu_engine.request_law import seat_requests
+            law=seat_requests(state,done=state.done)
+            self.assertEqual(np.asarray(law.forced).tolist(),[[True,False]]);self.assertEqual(np.asarray(law.waiting).tolist(),[[False,True]])
+            self.assertFalse(np.asarray(law.suspended).any());self.assertFalse(np.asarray(law.refused).any())
             return 'literal-restored-carry'
         unpack=lambda team:tuple(NS(species=part.split('|')[0],ability='',item='') for part in team.split(']'))
         with patch.object(protocol,'battle_spec_from_payload',return_value=world),patch.object(protocol,'map_spec',side_effect=mapper), \
@@ -251,21 +257,17 @@ class SpikesKoReplacementQueue(unittest.TestCase):
     """A Spikes KO inside a simultaneous replacement (24c80eef data/mods/gen3/scripts.ts:16-33 checkFainted,
     sim/battle-actions.ts:195-206 switchIn, sim/battle.ts:3080-3095 commitChoices)."""
 
-    def test_the_rule_is_read_through_one_lookup_bound_to_both_registered_revisions(self):
-        from types import MappingProxyType
-        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
-        rule=tail._SPIKES_KO_SUSPENDS_REPLACEMENT_QUEUE
-        self.assertIs(type(rule),MappingProxyType)
-        self.assertEqual(tuple(rule),REGISTERED_SIMULATOR_REVISIONS)
-        self.assertEqual((APRIL,DECEMBER),REGISTERED_SIMULATOR_REVISIONS);self.assertEqual(DECEMBER,ENGINE_MECHANICS_REVISION)
-        self.assertIs(tail.spikes_ko_suspends_replacement_queue(DECEMBER),True)
-        self.assertIs(tail.spikes_ko_suspends_replacement_queue(APRIL),False)
+    def test_the_rule_is_read_from_the_replay_rule_registry_for_both_described_revisions(self):
+        from pokezero import replay_rules
+        self.assertEqual((APRIL,DECEMBER),replay_rules.DESCRIBED_REVISIONS)
+        for revision in replay_rules.DESCRIBED_REVISIONS:
+            self.assertIs(tail.replay_rules_of(revision),replay_rules.described_rules(revision))
+        self.assertEqual(tail.replay_rules_of(DECEMBER).spikes_ko_replacement,'replacement_queued_behind_entry')
+        self.assertEqual(tail.replay_rules_of(APRIL).spikes_ko_replacement,'other_entry_skipped')
         class Text(str):pass
         for bad in (None,DECEMBER[:8],DECEMBER.upper(),Text(DECEMBER),DECEMBER.encode(),1):
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_SIMULATOR_REVISION_REQUIRED'):
-                tail.spikes_ko_suspends_replacement_queue(bad)
-        with self.assertRaises(TypeError):rule[DECEMBER]=False
+                tail.replay_rules_of(bad)
 
     def test_a_suspended_peer_switch_refuses_by_name_at_december(self):
         for owner in ('p1','p2'):
@@ -323,8 +325,53 @@ class SpikesKoReplacementQueue(unittest.TestCase):
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'PUBLIC_REPLACEMENT_QUEUE_UNAVAILABLE'):
                 tail.restore(mapped.state,spec,cursors,dict(facts,replacement=dict(phase,queued_run_switch=bad)),metadata=meta,checks=[])
         with self.assertRaises(KeyError):
-            stale={k:v for k,v in phase.items() if k!='queued_run_switch'}
+            stale=dict(phase);del stale['queued_run_switch']
             tail.restore(mapped.state,spec,cursors,dict(facts,replacement=stale),metadata=meta,checks=[])
+
+    def test_restore_reads_the_request_law_and_refuses_a_boundary_it_does_not_reproduce(self):
+        from gpu_engine.request_law import seat_requests
+        request,payload,lines=fixture();spec,meta=storage()
+        phase=tail.replacement_phase(request,payload,lines)
+        self.assertEqual(phase['forced_seats'],(True,False))
+        projected,cursors=tail.mapping_spec(spec,phase)
+        mapped=map_spec(projected,metadata=meta,seed=71,turn=4,active_turns=(1,1),happiness=((255,)*6,)*2)
+        facts=dict(replacement=phase,fresh_substitutes={},wish_set_turns={},turn=4)
+        state=tail.restore(mapped.state,spec,cursors,facts,metadata=meta,checks=[])
+        law=seat_requests(state,done=state.done)
+        self.assertEqual(np.asarray(law.forced).tolist(),[[True,False]]);self.assertEqual(np.asarray(law.waiting).tolist(),[[False,True]])
+        self.assertFalse(np.asarray(law.suspended).any());self.assertFalse(np.asarray(law.refused).any())
+        for bad in ((True,True),(False,True),(False,False),(1,0),(True,),[True,False]):
+            with self.subTest(forced_seats=bad),self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT$'):
+                tail.restore(mapped.state,spec,cursors,dict(facts,replacement=dict(phase,forced_seats=bad)),metadata=meta,checks=[])
+        # A restored world whose other seat is suspended (queued behind the owner's entrant) is not this boundary.
+        from unittest.mock import patch
+        real=tail._check_requests
+        def suspend(state,phase,j):
+            return real(state._replace(queued_switch_target=j.asarray([[-1,2]],j.int32)),phase,j)
+        with patch.object(tail,'_check_requests',suspend),self.assertRaisesRegex(ValueError,'^PUBLIC_REPLACEMENT_REQUEST_LAW_DISAGREEMENT$'):
+            tail.restore(mapped.state,spec,cursors,facts,metadata=meta,checks=[])
+
+    def test_the_owners_forced_leaf_is_the_request_laws_verdict(self):
+        from gpu_engine import phase_d_live_worlds as live
+        for owner in (0,1):
+            with self.subTest(owner=owner):
+                self.assertIs(live._own_forced(dict(condition='0 fnt'),owner,True),True)
+                self.assertIs(live._own_forced(dict(condition='100/100'),owner,False),False)
+                for member,replacement in ((dict(condition='0 fnt'),False),(dict(condition='100/100'),True)):
+                    with self.assertRaisesRegex(live.Refusal,'OWN_REQUEST_LAW_DISAGREEMENT'):
+                        live._own_forced(member,owner,replacement)
+
+    def test_the_forced_seats_are_the_public_boundary(self):
+        request,payload,lines=spikes_ko('p2',peer_installed=True)
+        self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=DECEMBER)['forced_seats'],(False,True))
+        request,payload,lines=fixture('p2')
+        self.assertEqual(tail.replacement_phase(request,payload,lines)['forced_seats'],(False,True))
+        payload['sides']['p1']['pokemon'][0]['condition']='0 fnt'
+        self.assertEqual(tail.replacement_phase(request,payload,lines)['forced_seats'],(True,True))
+        for probe,revision,expected in (('pin_n14_df_faster_intimidate_vs_slower_spikes_ko',DECEMBER,(False,True)),
+                                        ('pin_n28_spikes_ko_suspended_request',APRIL,(True,False))):
+            request,payload,lines,_=self.captured(probe,revision)
+            self.assertEqual(tail.replacement_phase(request,payload,lines,simulator_revision=revision)['forced_seats'],expected)
 
     def test_facts_reads_the_revision_from_the_public_roots_belief_engine(self):
         request,payload,lines=spikes_ko('p1',peer_installed=True)
