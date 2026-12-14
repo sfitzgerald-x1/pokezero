@@ -68,7 +68,10 @@ class SimulatorIdentityTests(unittest.TestCase):
             name = case.split('/')[0]
             tracker = anchors.AnchorTracker(case, None, capabilities=NO_MARK)
             counts = Counter()
+            cursor = 0
             for row in rows:
+                step_log = row['battle'].get('log', [])[cursor:]
+                cursor = len(row['battle'].get('log', []))
                 b = Boundary('witness', case, row['step'], row['battle'], tuple(row['requests']), ((), ()),
                              tuple(tuple(x) for x in row['physical_species']), (False, False), (0, 0), ((), ()), {}, None)
                 out = tracker.observe(b)
@@ -76,7 +79,7 @@ class SimulatorIdentityTests(unittest.TestCase):
                     counts[f"{r['anchor']}:{r['status']}"] += 1
                     if r['status'] == 'fail':
                         problems.append(dict(case=case, step=row['step'], anchor=r['anchor'], key=r['key'],
-                                             reason=r['reason'], expected=r['expected']))
+                                             reason=r['reason'], expected=r['expected'], step_log=step_log[-40:]))
                 if row.get('error'):
                     counts['script_choice_replaced'] += 1
                 # the evaluator's per-boundary enumeration equals the tracker's incremental one
