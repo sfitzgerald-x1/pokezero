@@ -555,14 +555,7 @@ def _hex64(value):
     return type(value) is str and len(value)==64 and all(c in '0123456789abcdef' for c in value)
 
 
-def _archive_metadata(path):
-    """An actor archive's metadata, parsed from its bytes, read once here (the caller binds the archive's digest). A file
-    that is not an archive carries no declarations any reader can find (declared_refusal.archive_metadata)."""
-    from .declared_refusal import archive_metadata
-    return archive_metadata(Path(path).read_bytes(),context='evaluation archive')
-
-
-def _run_agreement(declaration,protocol,runtime,archive_path):
+def _run_agreement(declaration,protocol,runtime,archive_path,archive_sha256):
     """What a run DECLARES (its declaration document, bound by its digest by the caller), and the refusal, by name, of any
     runtime, protocol or archive that differs from it -- in BOTH directions: a declared value on one side and its absence
     on the other refuses, whichever side declares. Compared: the set source (with the lineage digest the run records,
@@ -576,6 +569,7 @@ def _run_agreement(declaration,protocol,runtime,archive_path):
     from . import posterior_law_flag as law_flag
     from . import v5_calc_model as v5_layer
     from .declared_binding import calculator_commitment
+    from .declared_refusal import bound_archive_metadata
     if type(declaration) is not dict:raise ValueError('evaluation: the run declaration is a JSON object')
     run_source=declared_source.read_declaration(declaration,context='run declaration')[0]
     run_mechanics=declared_mechanics.read_declaration(declaration,context='run declaration')
@@ -593,7 +587,7 @@ def _run_agreement(declaration,protocol,runtime,archive_path):
             ('calculator commitment',run_calc,'protocol',_calculator_commitment(protocol,runtime))):
         if recorded!=expected:
             raise ValueError(f'evaluation: the run declares {key} {expected!r}, but its {side} carries {recorded!r}')
-    metadata=_archive_metadata(archive_path)
+    metadata=bound_archive_metadata(Path(archive_path).read_bytes(),archive_sha256,context='evaluation archive')
     layer=metadata.get(v5_layer.METADATA_KEY)
     sides=(
         ('set source',run_source,(('archive',declared_source.read_declaration(metadata,context='v5 archive')[0]),)),
@@ -640,16 +634,16 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
                 and protocol['label_vocabulary_sha256']!=declared_source.lineage(set_source).label_vocabulary_sha256):
             raise ValueError(f"evaluation protocol: the expected label vocabulary is not set source '{set_source}''s "
                              f"lineage's")
-        # The RUN's declaration (bound by the request's declaration digest) against the runtime, the protocol and the
-        # archive, in both directions, including the calculator commitment and the set-posterior law: what the contract
-        # and load_factory expect below is the run's, never the archive's. A declared evaluation needs a request bound
-        # to its run. An undeclared runtime is unchanged here; on the staged route _check_request compares the run
-        # with every side, both directions, before _factory runs.
         if type(request) is not run.EvaluationRequest:
             raise ValueError('evaluation: a declared evaluation needs a request bound to its run declaration')
+    # Whenever the request is a real EvaluationRequest, compare the RUN's declaration (bound by the request's digest)
+    # against the runtime, the protocol and the bound archive bytes, in both directions, whether or not the runtime
+    # declares: a declared run with an undeclared runtime or archive must refuse by name. A non-EvaluationRequest on
+    # an undeclared runtime is unchanged.
+    if type(request) is run.EvaluationRequest:
         from .v5_deferred_evaluation import read_evaluation_declaration
         agreed=_run_agreement(read_evaluation_declaration(request.run_directory,request.declaration_sha256),protocol,
-            runtime,request.archive_path)
+            runtime,request.archive_path,request.snapshot.archive_sha256)
     if cpu_only and os.environ.get('V2_OUT'):
         # The sanctioned launcher supplies a verified archive and does not
         # include .git in the staged source. Bind that actual launch receipt.
@@ -772,7 +766,7 @@ def _check_request(request,protocol,reference,expected_run_sha256):
     # comparisons are all of None with None.
     # (a protocol that names no runtime has none to declare anything: the run is compared with an empty runtime)
     runtime=Artifact(**protocol['runtime']).document() if 'runtime' in protocol else {}
-    _run_agreement(declaration,protocol,runtime,request.archive_path)
+    _run_agreement(declaration,protocol,runtime,request.archive_path,request.snapshot.archive_sha256)
 
 
 def _check_request_binding(request, model_sha256, protocol_sha256, expected_run_sha256, *, declaration=None):

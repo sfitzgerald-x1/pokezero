@@ -1587,7 +1587,10 @@ class EvaluatorBindingTests(unittest.TestCase):
             if calc is not None:
                 metadata['v5_calc'] = {'layer': 'unit'}
                 patches.append(mock.patch('pokezero.declared_binding.calculator_commitment', return_value=calc))
-            patches.append(mock.patch('pokezero.v5_evaluation._archive_metadata', return_value=metadata))
+            orig_read_bytes = Path.read_bytes
+            patches.append(mock.patch.object(
+                Path, 'read_bytes', lambda self: b'unit' if self == Path('/unit/a.npz') else orig_read_bytes(self)))
+            patches.append(mock.patch('pokezero.declared_refusal.bound_archive_metadata', return_value=metadata))
         return patches
 
     def run_factory(self, runtime, protocol, *, archive, cpu_only=False, environ=None):
@@ -1702,18 +1705,29 @@ class EvaluatorBindingTests(unittest.TestCase):
         from pokezero import v5_evaluation as evaluation
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'x.npz'
-            _archive(path, set_source.write_declaration({}, DEC))
+            digest = _archive(path, set_source.write_declaration({}, DEC))
             runtime = self.runtime(name=None)
             verify = mock.Mock()
+            non_request = NS(archive_path=path,
+                             snapshot=NS(checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256=digest))
             with mock.patch.object(evaluation.Artifact, 'document', return_value=runtime), \
                     mock.patch('pokezero.v5_worker._source'), mock.patch('pokezero.v5_worker._probe'), \
                     mock.patch('pokezero.declared_binding.verify_mechanics_checkout', verify), \
                     mock.patch('subprocess.check_output', return_value=json.dumps(dict(sha256='f' * 64))):
                 with self.assertRaises(ValueError) as caught:
-                    evaluation._factory(self.protocol(), self.request(str(path)))
+                    evaluation._factory(self.protocol(), non_request)
             self.assertIn(f"evaluation runtime: built on set source '{DEC}', but this consumer is built on 'pinned'",
                           str(caught.exception))
             self.assertFalse(verify.called)
+            bound_request = replace(self.request(str(path)),
+                                    snapshot=NS(checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256=digest))
+            with mock.patch.object(evaluation.Artifact, 'document', return_value=runtime), \
+                    mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value={}), \
+                    mock.patch('pokezero.v5_worker._source', side_effect=_past('source checked')):
+                with self.assertRaises(ValueError) as caught:
+                    evaluation._factory(self.protocol(), bound_request)
+            self.assertIn(f"the run declares set source None, but its archive carries '{DEC}'",
+                          str(caught.exception))
 
     def test_both_paths_verify_the_checkout_before_reading_it(self):
         from pokezero.live_protocol_actor import ActorContract
@@ -1823,7 +1837,8 @@ class EvaluatorBindingTests(unittest.TestCase):
                           mock.patch('gpu_engine.v5_live_protocol.archive_law', return_value=None),
                           mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=None),
                           mock.patch('gpu_engine.v5_live_protocol.archive_mechanics_revision', return_value=None),
-                          mock.patch('gpu_engine.v5_live_protocol.load_factory', side_effect=load_factory)):
+                          mock.patch('gpu_engine.v5_live_protocol.load_factory', side_effect=load_factory),
+                          *self.agreeing({}, (None, None))):
                 stack.enter_context(patch)
             with self.assertRaises(_Stop):
                 evaluation._factory(Protocol(self.protocol()), self.request())
@@ -1886,12 +1901,12 @@ class RunAgreementTests(unittest.TestCase):
 
     CALC = '9' * 64
 
-    def check(self, *, run=None, runtime=None, protocol=None, archive=None):
+    def check(self, *, run=None, runtime=None, protocol=None, archive=None, archive_sha256=None):
         from pokezero import v5_evaluation as evaluation
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'a.npz'
-            _archive(path, archive or {})
-            request = NS(archive_path=path)
+            digest = _archive(path, archive or {})
+            request = NS(archive_path=path, snapshot=NS(archive_sha256=digest if archive_sha256 is None else archive_sha256))
             runtime_document = dict(showdown=dict(root='/unit/showdown'), **(runtime or {}))
             protocol_document = dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64), model_sha256='e' * 64,
                                      **(protocol or {}))
@@ -1997,6 +2012,106 @@ class RunAgreementTests(unittest.TestCase):
         forged = law.write_declaration({}, 3, 'f' * 64)
         self.refused("set_posterior_law hash is not the law over its own set source's inputs", run=forged,
                      archive=dict(forged))
+
+    def test_a_declared_run_with_an_undeclared_runtime_is_refused_at_the_factory(self):
+        from pokezero import mechanics_revision, posterior_law_flag as law, v5_evaluation as evaluation, v5_run
+        undeclared_runtime = dict(showdown=dict(root='/unit/showdown'))
+        protocol = dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64),
+                        label_vocabulary_sha256=set_source.LINEAGES[DEC].label_vocabulary_sha256,
+                        model_sha256='e' * 64, deterministic=True)
+        with tempfile.TemporaryDirectory() as directory, _registered(REV):
+            root = Path(directory)
+            archive_path = root / 'a.npz'
+            digest = _archive(archive_path, {})
+            declared_archive_path = root / 'declared.npz'
+            declared_digest = _archive(declared_archive_path, set_source.write_declaration({}, DEC))
+
+            def make_request(path, sha256):
+                return v5_run.EvaluationRequest(
+                    declared_games=1_000_000, declaration_sha256='d' * 64, protocol_sha256='0' * 64,
+                    snapshot=NS(checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256=sha256),
+                    run_directory=root, checkpoint_path=root / 'c.pt', archive_path=path)
+
+            law_decl = law.write_declaration({}, *law.run_declaration(3))
+            factory_cases = (
+                ('declared run set source vs undeclared runtime',
+                 set_source.write_declaration({}, DEC), archive_path, digest,
+                 f"the run declares set source '{DEC}', but its runtime carries None"),
+                ('declared run mechanics vs undeclared runtime',
+                 mechanics_revision.write_declaration({}, REV), archive_path, digest,
+                 f"the run declares mechanics revision '{REV}', but its runtime carries None"),
+                ('declared run calculator vs undeclared protocol',
+                 dict(v5_calc_sha256=self.CALC), archive_path, digest,
+                 f"the run declares calculator commitment '{self.CALC}', but its protocol carries None"),
+                ('declared run law vs undeclared archive',
+                 law_decl, archive_path, digest,
+                 'the run declares set-posterior law'),
+                ('undeclared run vs declared archive',
+                 {}, declared_archive_path, declared_digest,
+                 f"the run declares set source None, but its archive carries '{DEC}'"),
+            )
+            for label, run_decl, path, sha256, needle in factory_cases:
+                with self.subTest(case=label), \
+                        mock.patch.object(evaluation.Artifact, 'document', return_value=undeclared_runtime), \
+                        mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value=run_decl), \
+                        mock.patch('pokezero.v5_worker._source', side_effect=_past('source checked')):
+                    with self.assertRaises(ValueError) as caught:
+                        evaluation._factory(protocol, make_request(path, sha256))
+                    self.assertIn(needle, str(caught.exception))
+
+            # Declared run + matching declared runtime + undeclared archive: refused by name at _check_request.
+            self.refused(f"the run declares set source '{DEC}', but its archive carries None",
+                         run=set_source.write_declaration({}, DEC),
+                         runtime=dict(set_source=dict(name=DEC, root='/unit/december')),
+                         archive={})
+
+            # Non-EvaluationRequest on an undeclared runtime stays unchanged (does not read a run declaration).
+            with mock.patch.object(evaluation.Artifact, 'document', return_value=undeclared_runtime), \
+                    mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration',
+                               side_effect=AssertionError('run declaration read for non-EvaluationRequest')), \
+                    mock.patch('pokezero.v5_worker._source', side_effect=_Stop):
+                with self.assertRaises(_Stop):
+                    evaluation._factory(protocol, NS(archive_path=archive_path,
+                                                     snapshot=NS(archive_sha256=digest)))
+
+    def test_the_archive_side_reads_only_the_bound_bytes(self):
+        from pokezero import declared_refusal, v5_evaluation as evaluation, v5_run
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'a.npz'
+            path.write_bytes(b'PK\x03\x04not a valid zip and not the bound bytes')
+            bound = hashlib.sha256(b'the bound archive').hexdigest()
+            runtime_document = dict(showdown=dict(root='/unit/showdown'))
+            protocol_document = dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64),
+                                     model_sha256='e' * 64, deterministic=True)
+            request = v5_run.EvaluationRequest(
+                declared_games=1_000_000, declaration_sha256='d' * 64, protocol_sha256='0' * 64,
+                snapshot=NS(checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256=bound),
+                run_directory=root, checkpoint_path=root / 'c.pt', archive_path=path)
+
+            # Both _check_request and direct _factory refuse mismatched archive bytes BEFORE parsing metadata.
+            with mock.patch.object(declared_refusal, 'archive_metadata',
+                                   side_effect=AssertionError('unbound archive bytes were parsed')), \
+                    mock.patch.object(evaluation.Artifact, 'document', return_value=runtime_document), \
+                    mock.patch.object(evaluation, '_check_request_binding', return_value={}), \
+                    mock.patch('pokezero.v5_deferred_evaluation.read_evaluation_declaration', return_value={}), \
+                    mock.patch('pokezero.v5_worker._source', side_effect=_past('source checked')):
+                for call in (
+                    lambda: evaluation._check_request(request, protocol_document, NS(sha256='0' * 64), 'd' * 64),
+                    lambda: evaluation._factory(protocol_document, request),
+                ):
+                    with self.assertRaises(ValueError) as caught:
+                        call()
+                    self.assertIn(f'not the bound {bound}', str(caught.exception))
+
+            # Bound non-archive bytes: accepted as carrying no declarations.
+            path.write_bytes(b'not a zip')
+            bound_non_zip = hashlib.sha256(b'not a zip').hexdigest()
+            request = replace(request, snapshot=NS(checkpoint_sha256='b' * 64, model_sha256='e' * 64,
+                                                   archive_sha256=bound_non_zip))
+            with mock.patch.object(evaluation.Artifact, 'document', return_value=runtime_document), \
+                    mock.patch.object(evaluation, '_check_request_binding', return_value={}):
+                evaluation._check_request(request, protocol_document, NS(sha256='0' * 64), 'd' * 64)
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Round 3: standalone pairing (P2-10), the legacy calculator (P1-7), the Torch calculator (P1-8) and --config (P2-11).

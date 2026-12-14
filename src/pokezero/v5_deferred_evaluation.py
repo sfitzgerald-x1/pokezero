@@ -708,6 +708,7 @@ def _dispatch_inputs(reference, *, protocol=None):
             raise ValueError('separate evaluator requires the declared protocol artifact')
         if value['route_declaration_sha256'] is not None:
             raise ValueError('S0 r2 requires its matched assay executor and registered roster')
+        evaluation._check_request(request, protocol.document(), protocol, request.declaration_sha256)
     else:
         request = _restore(value)
         require_live_milestone(request)

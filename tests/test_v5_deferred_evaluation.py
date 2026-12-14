@@ -209,5 +209,100 @@ class IndependentDeferredPanels(unittest.TestCase):
             target.chmod(0o644);target.write_text(run._json(dict(first,outcome=asdict(outcome))))
             with self.assertRaises(ValueError):deferred.read_dispatched_result(ref)
 
+    def test_milestone_dispatch_compares_the_run_before_any_result_is_read(self):
+        import importlib.util
+        import os
+        if importlib.util.find_spec('numpy') is None:
+            self.skipTest('requires numpy (the archives)')
+        import numpy as np
+        from pokezero import set_source
+        DEC = 'sets-24c80eef'
+
+        def build(base, *, run_decl=None, runtime_decl=None, archive_decl=None):
+            root = (base / 'run').resolve()
+            (root / 'artifacts').mkdir(parents=True)
+            (root / 'artifacts/train.pt').write_bytes(b'test checkpoint')
+            archive = root / 'artifacts/actor.npz'
+            if archive_decl is None:
+                archive.write_bytes(b'test actor')
+            else:
+                meta = json.dumps(dict(archive_decl, schema='pokezero.gpu_actor.v5'), sort_keys=True).encode()
+                with archive.open('wb') as stream:
+                    np.savez(stream, metadata_json=np.frombuffer(meta, np.uint8))
+            runtime_path = base / 'runtime.json'
+            runtime_path.write_text(run._json(dict(showdown=dict(root='/unit/showdown'), **(runtime_decl or {}))))
+            runtime_ref = evaluation.Artifact(str(runtime_path), run._file_sha(runtime_path))
+            model = {'fixture': True}
+            protocol_path = base / 'protocol.json'
+            protocol_path.write_text(run._json(dict(model_sha256=run._sha(model), runtime=asdict(runtime_ref))))
+            protocol = evaluation.Artifact(str(protocol_path), run._file_sha(protocol_path))
+            games = asdict(run.GameRange('campaign', 0, 1_000_000, 1, 1, 1))
+            declaration = dict(model=model, iterations=[[{'games': games}]],
+                               evaluation=run.EvaluationProtocol(protocol.sha256, 1_000_000, 'deferred').metadata(),
+                               **(run_decl or {}))
+            (root / 'declaration.json').write_text(run._json(declaration))
+            snapshot = run.Snapshot(0, 'artifacts/train.pt', run._file_sha(root / 'artifacts/train.pt'),
+                                    'artifacts/actor.npz', run._file_sha(archive), run._sha(model))
+            request = run.EvaluationRequest(1_000_000, run._sha(declaration), protocol.sha256, snapshot,
+                                            root, root / snapshot.checkpoint, root / snapshot.archive)
+            dispatched = deferred.publish_dispatch(request, None, request.declaration_sha256)
+            ref = evaluation.Artifact(str(root / dispatched.request), dispatched.request_sha256)
+            directory = Path(ref.path).parent
+            report = root / 'persisted-report.json'
+            deferred._publish_equal(report, dict(status='RESULT', request=evaluation._request_document(request),
+                                                 rows=[], known_completed=1, unknown_cells=999,
+                                                 completed_only_score=1.0, score_bounds=[0.001, 1.0]))
+            started = dict(schema=deferred.ATTEMPT, dispatch_sha256=ref.sha256, attempt=0)
+            deferred._publish_equal(directory / 'attempts/000000.json', started)
+            outcome = run.EvaluationOutcome('RESULT', str(report.relative_to(root)), run._file_sha(report))
+            deferred._publish_equal(directory / 'outcomes/000000.json', dict(started, outcome=asdict(outcome)))
+            return ref, protocol, directory, report
+
+        declared_run = set_source.write_declaration({}, DEC)
+        declared_runtime = dict(set_source=dict(name=DEC, root='/unit/december'))
+        cases = (
+            ('undeclared runtime', dict(run_decl=declared_run, runtime_decl={}, archive_decl=declared_run),
+             f"the run declares set source '{DEC}', but its runtime carries None"),
+            ('undeclared archive', dict(run_decl=declared_run, runtime_decl=declared_runtime, archive_decl={}),
+             f"the run declares set source '{DEC}', but its archive carries None"),
+        )
+        for label, sides, needle in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                ref, protocol, directory, report = build(Path(folder), **sides)
+                # Generic milestone readers stay separate from the evaluator's run-agreement check.
+                self.assertEqual(deferred.read_milestone(ref).declared_games, 1_000_000)
+                self.assertEqual(deferred.read_owned_milestone(ref).declared_games, 1_000_000)
+                forbidden = {(directory / 'attempts/000000.json').resolve(),
+                             (directory / 'outcomes/000000.json').resolve(),
+                             report.resolve()}
+                orig_read_bytes = Path.read_bytes
+
+                def guarded_read_bytes(p):
+                    if p.resolve() in forbidden:
+                        raise AssertionError(f'persisted result artifact was read before refusal: {p}')
+                    return orig_read_bytes(p)
+
+                with patch.object(Path, 'read_bytes', guarded_read_bytes), \
+                        patch.object(deferred, '_completed', side_effect=AssertionError('completions were read')), \
+                        patch.dict(os.environ, {'JAX_PLATFORMS': 'cpu', 'CUDA_VISIBLE_DEVICES': ''}):
+                    for call in (
+                        lambda: deferred._dispatch_inputs(ref, protocol=protocol),
+                        lambda: deferred.read_dispatched_result(ref, protocol=protocol),
+                        lambda: deferred.execute_dispatch(ref, protocol=protocol, enable_cpu_panel=True),
+                    ):
+                        with self.assertRaises(ValueError) as caught:
+                            call()
+                        self.assertIn(needle, str(caught.exception))
+
+        # Undeclared milestone dispatch is unchanged: a persisted UNKNOWN outcome still reads cleanly.
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            ref, protocol, directory, _ = build(base, run_decl={}, runtime_decl={}, archive_decl={})
+            started = dict(schema=deferred.ATTEMPT, dispatch_sha256=ref.sha256, attempt=0)
+            target = directory / 'outcomes/000000.json'
+            target.chmod(0o644)
+            target.write_text(run._json(dict(started, outcome=asdict(run.EvaluationOutcome('UNKNOWN', reason='inert')))))
+            self.assertEqual(deferred.read_dispatched_result(ref, protocol=protocol)['status'], 'UNKNOWN')
+
 
 if __name__=='__main__':unittest.main()
