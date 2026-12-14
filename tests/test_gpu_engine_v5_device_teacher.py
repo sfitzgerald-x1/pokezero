@@ -197,18 +197,21 @@ class DeviceTeacherTests(unittest.TestCase):
         metadata['source_commit_label']=ENGINE_MECHANICS_REVISION
         set_source.write_declaration(metadata,'sets-24c80eef')
         mechanics_revision.write_declaration(metadata,ENGINE_MECHANICS_REVISION)
-        plan,prepared,_=backend_fixture.inputs()
+        plan,_,_=backend_fixture.inputs()
         vocabulary=c.LabelVocabulary(c.source_variant_census(source)['source_rows_sha256'],('tackle','surf','rest','protect'),
             tuple((name.lower(),2)for name in metadata['vocabulary']['species'][1:]))
         plan=replace(plan,model=replace(plan.model,arm='D',label_vocabulary=vocabulary),loss=V5LossConfig(arm='D'))
-        prepared=replace(prepared,source=source,metadata_json=json.dumps(metadata))
+        prepared=backend_fixture._admitted_prepared(source=source,metadata=metadata,pool_sha256=plan.pool_sha256,
+            category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=2)
         with patch.object(t.teacher,'make_executor',wraps=t.teacher.make_executor)as factory:
             provider=t.Provider(prepared,plan)
             self.assertEqual(provider.source.vocabulary['types'],('','Normal'))
             self.assertEqual(provider.recipe,g.Recipe(plan.selection_seed));factory.assert_called_once()
         bad=replace(plan,model=replace(plan.model,label_vocabulary=replace(vocabulary,source_binding_sha256='f'*64)))
         with self.assertRaisesRegex(ValueError,'source identity'):t.Provider(prepared,bad)
-        with self.assertRaisesRegex(ValueError,'source/pool/category'):t.Provider(replace(prepared,pool_sha256='f'*64),plan)
+        other_pool=backend_fixture._admitted_prepared(source=source,metadata=metadata,pool_sha256='f'*64,
+            category_sha256=plan.model.category_vocabulary_sha256,category_size=plan.model.category_vocab_size,tag=3)
+        with self.assertRaisesRegex(ValueError,'source/pool/category'):t.Provider(other_pool,plan)
 
     def test_backend_collect_uses_actual_pre_context_and_original_cache_path(self):
         from pokezero import v5_run as runs

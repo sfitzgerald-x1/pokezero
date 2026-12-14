@@ -66,7 +66,8 @@ class V5SelfplayTests(unittest.TestCase):
                 hist_meta)))
             historical=self.base.load_actor(session.prepared,'/synthetic-history',expected_archive_sha256='d'*64,
                 expected_checkpoint_sha256='e'*64,expected_category_vocabulary_sha256=learner.config.category_vocabulary_sha256,
-                expected_label_vocabulary_sha256=learner.config.label_vocabulary.sha256,enable_v5=True)
+                expected_label_vocabulary_sha256=learner.config.label_vocabulary.sha256,enable_v5=True,
+                expected_set_source='sets-24c80eef')
             out,ended=self.collect(session,learner,ledger,indices,((learner,historical),))
             self.assertEqual(out.ledger['counts']['COMPLETE'],1);self.assertEqual(out.ledger['counts']['NOT_ATTEMPTED'],1)
             self.assertEqual(len(out.decisions),1);decision=out.decisions[0]

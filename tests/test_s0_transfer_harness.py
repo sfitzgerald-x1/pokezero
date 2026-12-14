@@ -371,9 +371,17 @@ def test_supervisor_scores_durable_rows_after_timeouts(monkeypatch, tmp_path):
 
 def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     pytest.importorskip("jax")
-    from gpu_engine import s0_transfer_engine as engine
+    from typing import NamedTuple
+    from unittest.mock import patch
+    from gpu_engine import s0_transfer_engine as engine, v5_device_backend
     from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
     from pokezero import mechanics_revision, set_source
+
+    class _Eng(NamedTuple):
+        tag: int
+
+    class _Obs(NamedTuple):
+        belief: object
 
     compiled = []
     played = []
@@ -397,9 +405,17 @@ def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     dec_meta = {"source_commit_label": ENGINE_MECHANICS_REVISION}
     set_source.write_declaration(dec_meta, "sets-24c80eef")
     mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
-    engine.evaluate(SimpleNamespace(engine_tables=None, observation_tables=None, source_sha256="src",
-                                    metadata_json=json.dumps(dec_meta),
-                                    source_binding_json=json.dumps(dec_meta)),
+    dec_hash = set_source.lineage("sets-24c80eef").source_hash
+    src_obj = SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
+    cat_obj = SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash), vocabulary=SimpleNamespace(size=16),
+                              masks=SimpleNamespace(self_moves=False))
+    with (patch.object(v5_device_backend.source_provenance, "_pool", return_value={"pool_sha256": "p" * 64}),
+          patch.object(v5_device_backend.transition, "tables_from_metadata", return_value=_Eng(1)),
+          patch.object(v5_device_backend.encoder, "compile_tables", return_value=_Obs(None)),
+          patch("pokezero.v5_phasec.category_binding", return_value="c" * 64)):
+        prepared = v5_device_backend.prepare(cat_obj, src_obj, SimpleNamespace(metadata=lambda: dict(dec_meta)),
+                                             source_commit="a" * 40, mechanics_revision=ENGINE_MECHANICS_REVISION)
+    engine.evaluate(prepared,
                     SimpleNamespace(metadata=lambda: dict(dec_meta)), SimpleNamespace(category_vocabulary_sha256="labels",
                     label_vocabulary=None), groups, {}, {"T": ("t", object()), "B": ("b", object())},
                     run_sha="run", lanes=20, max_requests=100, publish=None)

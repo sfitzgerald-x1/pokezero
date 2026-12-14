@@ -62,9 +62,19 @@ def declaration(root):
 
 class DeviceHeldoutBankTests(unittest.TestCase):
     def capture(self, root, enabled, *, encodings=None, catalog=None, tables=None, error=None):
+        from typing import NamedTuple
+        from gpu_engine import v5_device_backend
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        from gpu_engine.v5_device_backend import Prepared
         from pokezero import mechanics_revision, set_source
+
+        class _Eng(NamedTuple):
+            tag: int
+
+        class _Belief(NamedTuple):
+            self_moves: object
+
+        class _Obs(NamedTuple):
+            belief: _Belief
 
         _, document, _, labels = declaration(root)
         if enabled:
@@ -73,13 +83,18 @@ class DeviceHeldoutBankTests(unittest.TestCase):
         dec_meta = dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         set_source.write_declaration(dec_meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+        dec_hash = set_source.lineage('sets-24c80eef').source_hash
         pool = NS(arrays=object(), metadata=lambda: dict(dec_meta))
-        prepared = Prepared(
-            NS(masks=NS(self_moves=enabled if catalog is None else catalog)),
-            NS(metadata=NS(source_hash='5' * 64)), object(),
-            NS(belief=NS(self_moves=object() if (enabled if tables is None else tables) else None)),
-            document['pool_sha256'], json.dumps(dec_meta), json.dumps(dict(source_commit=document['source_commit'],
-            pool_metadata_sha256='6' * 64)), document['category_vocabulary_sha256'], document['category_count'])
+        source = NS(metadata=NS(source_hash=dec_hash))
+        cat_obj = NS(source=NS(source_hash=dec_hash), vocabulary=NS(size=document['category_count']),
+                     masks=NS(self_moves=enabled if catalog is None else catalog))
+        obs_obj = _Obs(_Belief(1 if (enabled if tables is None else tables) else None))
+        with (patch.object(v5_device_backend.source_provenance, '_pool', return_value={'pool_sha256': document['pool_sha256']}),
+              patch.object(v5_device_backend.transition, 'tables_from_metadata', return_value=_Eng(10)),
+              patch.object(v5_device_backend.encoder, 'compile_tables', return_value=obs_obj),
+              patch('pokezero.v5_phasec.category_binding', return_value=document['category_vocabulary_sha256'])):
+            prepared = v5_device_backend.prepare(cat_obj, source, pool, source_commit=document['source_commit'],
+                                                 mechanics_revision=ENGINE_MECHANICS_REVISION)
         document['source_sha256'] = prepared.source_sha256
         reference = artifact(root / 'capture.json', document)
         actors = [dict(dec_meta, **({'self_moves': True} if on else {})) for on in (encodings or (enabled, enabled))]

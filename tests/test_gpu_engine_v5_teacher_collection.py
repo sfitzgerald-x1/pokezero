@@ -41,7 +41,8 @@ class TeacherCollectionTests(unittest.TestCase):
         with patch.object(s.base.v5_model,'load',return_value=({},config,learner_meta)):
             learner=s.base.load_actor(session.prepared,'/untrained-contract-only',expected_archive_sha256='a'*64,
                 expected_checkpoint_sha256='b'*64,expected_category_vocabulary_sha256=config.category_vocabulary_sha256,
-                expected_label_vocabulary_sha256=config.label_vocabulary.sha256,enable_v5=True)
+                expected_label_vocabulary_sha256=config.label_vocabulary.sha256,enable_v5=True,
+                expected_set_source='sets-24c80eef')
         runtime=s.base.driver._checked(session.prepared);catalog=runtime['catalog'];masks=dict(catalog.masks.__dict__)
         raw_hash=catalog.source.source_hash
         hex16=raw_hash if (type(raw_hash) is str and len(raw_hash)==16 and all(ch in '0123456789abcdef' for ch in raw_hash)) else hashlib.sha256(str(raw_hash).encode()).hexdigest()[:16]
