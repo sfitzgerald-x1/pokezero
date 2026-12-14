@@ -28,7 +28,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+from types import MappingProxyType
 from typing import NamedTuple
+import re
 
 import jax
 import jax.numpy as j
@@ -38,6 +40,7 @@ from . import benchmark_device_selfplay as sampling
 from . import engine_device_observation as encoder
 from . import engine_device_trackers as trackers
 from . import transition
+from .state import BattleState
 
 SCHEMA = 'pokezero.table_gate.v1'
 OBSERVATION_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask',
@@ -366,12 +369,15 @@ def _digest(tree):
     CPU float output differs between x86_64 and ARM64 by up to 1 ulp, so floats are compared in-process, both sides in
     one job, and only integer, boolean and categorical leaves are pinned (on the reference architecture, x86_64, where a
     pin remains). For a tree without float leaves (the engine state, the actions and decision masks) this covers every
-    byte. A leaf added after the pinned digests were taken (ADDED_LEAVES) is skipped while it is all zero, so a state
-    whose added leaves hold nothing digests as it did before they existed; a non-zero one is hashed like any other."""
+    byte. A registered added leaf (ADDED_LEAVES, matched by its full path) holding its neutral value is skipped, so a
+    state whose added leaves are inactive digests exactly as before they existed; any other value of it is hashed under
+    a domain-separated header naming its full path (_hash_added)."""
     h = hashlib.sha256()
-    for path, leaf in jax.tree_util.tree_flatten_with_path(jax.device_get(tree))[0]:
+    for step, ext, leaf in _walk(jax.device_get(tree)):
         a = np.ascontiguousarray(np.asarray(leaf))
-        if _added_leaf(path) and not a.any():continue
+        if ext is not None:
+            if _neutral(ext, a):continue
+            _hash_added(h, step, ext, a, floats=False);continue
         h.update(str((a.shape, a.dtype.str)).encode())
         if not _floating(a.dtype):
             h.update(a.tobytes())
@@ -561,6 +567,8 @@ def snapshot(recording, bundle, steps, *, progress=None):
 def save_snapshot(path, snap, **identity):
     """Write a Snapshot as one compressed npz: every leaf under its tree path, and ``identity`` (JSON) beside it."""
     import json
+    if 'snapshot_schema' in identity:raise ValueError('save_snapshot stamps the snapshot schema itself')
+    identity = dict(identity, snapshot_schema=CURRENT_SNAPSHOT_SCHEMA)
     arrays = dict(steps=snap.steps, requested=snap.requested,
                   identity=np.frombuffer(json.dumps(identity, sort_keys=True).encode(), np.uint8))
     for k, (state, public) in enumerate(zip(snap.states, snap.publics)):
@@ -571,24 +579,131 @@ def save_snapshot(path, snap, **identity):
         np.savez_compressed(stream, **arrays)
 
 
-# Leaves added to the engine state (and the device carry) after snapshots were first recorded, by their last path key.
-# A stored snapshot without one of them loads it as zeros; every other missing or extra leaf still refuses.
-ADDED_LEAVES = frozenset({'reflect_turns', 'light_screen_turns', 'side_screens'})   # side_screens.py (#2094)
+# ------------------------------------------------------------------------------------------------ added leaves
+
+class AddedLeaf(NamedTuple):
+    """A leaf added to the engine state or the device tracker carry after snapshots and digests were first taken."""
+    path: str              # full path: 'state.<ident>[.<ident>...]' or 'public.<ident>[.<ident>...]'
+    shape_suffix: tuple    # the shape after the batch axis, a tuple of non-negative ints
+    dtype: str             # a numpy dtype name: 'int32', 'bool', ...
+    fill: object           # the neutral (inactive) value: an int, or a bool for a bool leaf
 
 
-def _added_leaf(path):
-    last = path[-1] if path else None
-    name = getattr(last, 'name', None) or getattr(last, 'key', None)
-    return name in ADDED_LEAVES
+class SnapshotSchema(NamedTuple):
+    """A stored snapshot layout: the registered added leaves it was written without."""
+    name: str              # 'pokezero.table_gate.snapshot.<version>'
+    omitted_leaves: tuple  # sorted distinct ADDED_LEAVES paths
+
+
+_PATH = re.compile(r'(state|public)(\.[A-Za-z_][A-Za-z0-9_]*)+')
+_SCHEMA_PREFIX = 'pokezero.table_gate.snapshot.'
+
+
+def _checked_leaf(v):
+    if type(v) is not AddedLeaf or len(v) != len(AddedLeaf._fields):raise ValueError('an AddedLeaf record is required')
+    if type(v.path) is not str or not _PATH.fullmatch(v.path):raise ValueError(f'added leaf path {v.path!r} is not a full path')
+    if type(v.shape_suffix) is not tuple or any(type(n) is not int or n < 0 for n in v.shape_suffix):
+        raise ValueError(f'added leaf {v.path}: shape suffix is a tuple of non-negative ints')
+    if type(v.dtype) is not str or v.dtype not in ('int8', 'int16', 'int32', 'int64', 'uint8', 'uint32', 'bool'):
+        raise ValueError(f'added leaf {v.path}: unsupported dtype {v.dtype!r}')
+    if v.dtype == 'bool':
+        if type(v.fill) is not bool:raise ValueError(f'added leaf {v.path}: a bool leaf has a bool fill')
+    elif type(v.fill) is not int:raise ValueError(f'added leaf {v.path}: an integer leaf has an int fill')
+    return v
+
+
+def _checked_schema(v):
+    if type(v) is not SnapshotSchema or len(v) != len(SnapshotSchema._fields):raise ValueError('a SnapshotSchema record is required')
+    if type(v.name) is not str or not v.name.startswith(_SCHEMA_PREFIX) or len(v.name) == len(_SCHEMA_PREFIX):
+        raise ValueError(f'snapshot schema name {v.name!r}')
+    if type(v.omitted_leaves) is not tuple or any(type(x) is not str for x in v.omitted_leaves):
+        raise ValueError(f'snapshot schema {v.name}: omitted leaves are a tuple of paths')
+    if list(v.omitted_leaves) != sorted(set(v.omitted_leaves)) or any(x not in _ADDED for x in v.omitted_leaves):
+        raise ValueError(f'snapshot schema {v.name}: omitted leaves are sorted distinct registered paths')
+    return v
+
+
+# side_screens.py (#2094): both sides' Reflect and Light Screen turns remaining, and the device carry's public copy.
+_ADDED = {leaf.path: _checked_leaf(leaf) for leaf in (
+    AddedLeaf('state.reflect_turns', (2,), 'int32', 0),
+    AddedLeaf('state.light_screen_turns', (2,), 'int32', 0),
+    AddedLeaf('public.side_screens', (2, 2), 'int32', 0),
+)}
+ADDED_LEAVES = MappingProxyType(_ADDED)
+
+LEGACY_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v1'
+# v2 is reserved for the queued-switch layout of the engine sprint's second pull request; on rebase this layout becomes
+# v3 there too (v1 omits all five added leaves, v2 the three screen leaves, v3 none).
+CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
+SNAPSHOT_SCHEMAS = MappingProxyType({x.name: _checked_schema(x) for x in (
+    SnapshotSchema(LEGACY_SNAPSHOT_SCHEMA, tuple(sorted(_ADDED))),
+    SnapshotSchema(CURRENT_SNAPSHOT_SCHEMA, ()),
+)})
+
+
+def get_added_leaf(path):
+    """The validated registered record for a full path; an unregistered path refuses."""
+    if type(path) is not str or path not in ADDED_LEAVES:raise ValueError(f'not a registered added leaf: {path!r}')
+    return _checked_leaf(ADDED_LEAVES[path])
+
+
+def resolve_snapshot_schema(identity):
+    """The validated layout of a stored snapshot from its identity header: its 'snapshot_schema', or, for a header
+    written before schemas were stamped, the legacy layout when its gate schema is SCHEMA. Anything else refuses."""
+    if type(identity) is not dict:raise ValueError('a snapshot identity header (dict) is required')
+    name = identity.get('snapshot_schema')
+    if name is None:
+        if identity.get('schema') != SCHEMA:raise ValueError('an unlabelled snapshot of an unknown gate schema')
+        name = LEGACY_SNAPSHOT_SCHEMA
+    if type(name) is not str or name not in SNAPSHOT_SCHEMAS:raise ValueError(f'unknown snapshot schema {name!r}')
+    return _checked_schema(SNAPSHOT_SCHEMAS[name])
+
+
+def _walk(tree):
+    """(step, registered AddedLeaf or None, leaf) for every leaf of ``tree`` in jax's order. Added leaves are matched by
+    FULL path only, in the four trees that carry them: an engine state (BattleState, prefix 'state'), a tracker carry
+    (trackers.Trackers, 'public') and a snapshot tuple (steps, masks, [states], [carries]), whose step index is kept."""
+    if type(tree) is BattleState or type(tree) is trackers.Trackers:
+        prefix = 'state' if type(tree) is BattleState else 'public'
+        for path, leaf in jax.tree_util.tree_flatten_with_path(tree)[0]:
+            yield None, ADDED_LEAVES.get(prefix + jax.tree_util.keystr(path)), leaf
+        return
+    snapshot = type(tree) is tuple and len(tree) == 4 and type(tree[2]) is list and type(tree[3]) is list
+    for path, leaf in jax.tree_util.tree_flatten_with_path(tree)[0]:
+        ext, step = None, None
+        if snapshot and len(path) >= 3 and getattr(path[0], 'idx', None) in (2, 3):
+            owner = tree[path[0].idx][path[1].idx]
+            if type(owner) is (BattleState if path[0].idx == 2 else trackers.Trackers):
+                ext = ADDED_LEAVES.get(('state' if path[0].idx == 2 else 'public') + jax.tree_util.keystr(path[2:]))
+                step = path[1].idx
+        yield step, ext, leaf
+
+
+def _neutral(ext, a):
+    """Whether an added leaf holds exactly its registered inactive value at its registered shape suffix and dtype."""
+    return (a.ndim == len(ext.shape_suffix) + 1 and tuple(a.shape[1:]) == ext.shape_suffix and a.dtype == np.dtype(ext.dtype)
+            and bool(np.all(a == ext.fill)))
+
+
+def _hash_added(h, step, ext, a, *, floats):
+    """A non-neutral added leaf, framed so no two leaves (or a leaf and the legacy stream) can share a byte stream:
+    a length-prefixed header naming the step, the full path, the shape, the dtype and the byte count."""
+    header = f'added_leaf\x00{"" if step is None else step}\x00{ext.path}\x00{a.shape!r}\x00{a.dtype.str}\x00{a.nbytes}\x00'.encode('utf-8')
+    h.update(f'ext:{len(header)}:'.encode('ascii'));h.update(header)
+    if floats or not _floating(a.dtype):h.update(a.tobytes())
 
 
 def load_snapshot(path, state_template, public_template):
     """(Snapshot, identity) of a saved npz. The templates (e.g. jax.eval_shape of the initialisation) give the tree
-    structure; every stored path, shape and dtype must match them exactly."""
+    structure; every stored path, shape and dtype must match them exactly. The header's snapshot schema
+    (resolve_snapshot_schema) names the added leaves the file was written without: each of those must be absent at every
+    step and loads as its registered fill; every other template leaf must be present (a deleted live leaf, a partial
+    layout and an unknown schema refuse)."""
     import json
     with np.load(path, allow_pickle=False) as data:
         stored = {k: data[k] for k in data.files}
     identity = json.loads(stored.pop('identity').tobytes())
+    omitted = frozenset(resolve_snapshot_schema(identity).omitted_leaves)
     steps, requested = stored.pop('steps'), stored.pop('requested')
     states, publics = [], []
     for k in range(len(steps)):
@@ -598,9 +713,14 @@ def load_snapshot(path, state_template, public_template):
             leaves = []
             for path, leaf in paths:
                 key = f'{k}/{prefix}{jax.tree_util.keystr(path)}'
-                if key not in stored and _added_leaf(path):
-                    # A snapshot recorded before the leaf existed: no game then held the state (inactive is 0).
-                    leaves.append(np.zeros(tuple(leaf.shape), np.dtype(leaf.dtype)));continue
+                full = prefix + jax.tree_util.keystr(path)
+                if full in omitted:
+                    if key in stored:raise ValueError(f'stored snapshot holds {full}, which its schema omits')
+                    ext = get_added_leaf(full)
+                    if tuple(leaf.shape[1:]) != ext.shape_suffix or np.dtype(leaf.dtype) != np.dtype(ext.dtype):
+                        raise ValueError(f'the template leaf {full} differs from its registered shape or dtype')
+                    leaves.append(np.full(tuple(leaf.shape), ext.fill, np.dtype(ext.dtype)));continue
+                if key not in stored:raise ValueError(f'stored snapshot lacks {full}, which its schema requires')
                 value = stored.pop(key)
                 if value.shape != tuple(leaf.shape) or value.dtype != np.dtype(leaf.dtype):
                     raise ValueError(f'stored {prefix} leaf {jax.tree_util.keystr(path)} differs from the template')
@@ -650,12 +770,15 @@ def recording_digest(recording):
 def snapshot_digest(snap):
     """A digest of a stored fixture's states (steps, decision masks, engine states and tracker carries), every byte of
     them: these are arrays READ from the fixture file, the same bytes on every machine, not output computed here (the
-    tracker carries hold float beliefs, which _digest would skip). As in _digest, a leaf on ADDED_LEAVES is skipped while
-    it is all zero: a fixture recorded before it existed loads it as zeros and digests as it did then."""
+    tracker carries hold float beliefs, which _digest would skip). As in _digest, a registered added leaf holding its
+    neutral value is skipped (a fixture written before it existed loads it as that value and digests as it did then),
+    and any other value of it is hashed under its full-path header."""
     h = hashlib.sha256()
-    for path, leaf in jax.tree_util.tree_flatten_with_path((snap.steps, snap.requested, snap.states, snap.publics))[0]:
+    for step, ext, leaf in _walk((snap.steps, snap.requested, list(snap.states), list(snap.publics))):
         a = np.ascontiguousarray(np.asarray(leaf))
-        if _added_leaf(path) and not a.any():continue
+        if ext is not None:
+            if _neutral(ext, a):continue
+            _hash_added(h, step, ext, a, floats=True);continue
         h.update(str((a.shape, a.dtype.str)).encode())
         h.update(a.tobytes())
     return h.hexdigest()
