@@ -50,7 +50,9 @@ FORCED_LOGIT = -1.0e30                # every policy action except the forced on
 FIRST_DIFF_CAP = 64                   # first differences kept per decision row (the count is always kept)
 RECIPE_KEYS = ('self_moves', 'set_posterior_law', 'learner', 'category_vocabulary')
 # The recipe's declared set-source pin (set_source.LINEAGES) and mechanics revision (never None on qualifying runs).
-RECIPE_OPTIONAL = {'set_source': 'sets-24c80eef', 'mechanics_revision': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'}
+RECIPE_OPTIONAL = {'set_source': 'sets-24c80eef', 'mechanics_revision': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
+                   'set_source_root': None,   # the verified set-source checkout (None: the simulator root)
+                   'development_source': None}   # 'from-root': development only, MISMATCH (no verified checkout)
 # Fixed, non-secret placeholders for the actor archive identities a one-game roster needs (no archive is loaded).
 FORCED_ARCHIVES = ('a2' * 32, 'a3' * 32)
 
@@ -196,7 +198,8 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     except ImportError:
         declared = None
     if declared is not None and hasattr(ActorContract, 'for_set_source'):
-        runtime = {'set_source': {'name': lineage.pin, 'root': str(showdown_root)}, 'showdown': {'root': str(showdown_root)}}
+        runtime = {'set_source': {'name': lineage.pin, 'root': str(recipe['set_source_root'] or showdown_root)},
+                   'showdown': {'root': str(showdown_root)}}
         tables = declared(runtime, doc)
         real = tables.world.source
         if not recipe.get('mechanics_revision'):
@@ -205,9 +208,20 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
         binding = 'DECLARED'
         constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
+    elif recipe.get('development_source') == 'from-root':
+        # DEVELOPMENT ONLY, where no verified set-source checkout exists: the simulator root's own randbat source and
+        # the recipe's vocabulary file, with no lineage check. Labelled MISMATCH and non-qualifying.
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        real = load_gen3_randbat_source_cached(showdown_root)
+        contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
+                           category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
+        binding = 'MISMATCH'
+        constructors.update(source=_where(load_gen3_randbat_source_cached), contract='runner (development)')
+        lineage = None
     else:
-        real = SS.load_source(recipe['set_source'], showdown_root)
-        declared_vocabulary = SS.category_vocabulary(showdown_root, showdown_root)
+        set_root = recipe['set_source_root'] or showdown_root
+        real = SS.load_source(recipe['set_source'], set_root)
+        declared_vocabulary = SS.category_vocabulary(set_root, showdown_root)
         if (live._vocab_sha(declared_vocabulary) != lineage.category_vocabulary_sha256
                 or live._vocab_sha(vocabulary) != live._vocab_sha(declared_vocabulary)
                 or vocabulary.size != declared_vocabulary.size):
@@ -217,9 +231,9 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                            category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
         binding = 'MISMATCH'
         constructors.update(source=_where(SS.load_source), contract='runner (champion contract replaced)')
-    if real.metadata.source_hash != lineage.source_hash:
+    if lineage is not None and real.metadata.source_hash != lineage.source_hash:
         raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
-    if live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
+    if lineage is not None and live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
         raise ValueError('category vocabulary differs from the set-source lineage')
     from . import device_set_posterior
     device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
