@@ -7,8 +7,8 @@
    {
     "species": "Snorlax",
     "moves": [
-     "roar",
      "bodyslam",
+     "roar",
      "splash",
      "protect"
     ],
@@ -142,11 +142,11 @@
  ],
  "script": [
   [
-   "move 1",
+   "move 2",
    "move 1"
   ],
   [
-   "move 2",
+   "move 1",
    "move 1"
   ]
  ],

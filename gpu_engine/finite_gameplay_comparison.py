@@ -42,7 +42,7 @@ PRE_CURE_FIELDS = PRE_TRANSFORM_FIELDS | frozenset((
     'transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp', 'transform_hidden_power'))
 # + the saved Shed Skin cure bank: the complete layout before PR 2's Gen 3 Spikes-KO switch-queue suspension leaves
 PRE_SUSPENSION_FIELDS = PRE_CURE_FIELDS | frozenset(('shed_skin_draws',))
-PRE_SWITCH_QUEUE_FIELDS = PRE_SUSPENSION_FIELDS   # alias for N1 callers
+PRE_SWITCH_QUEUE_FIELDS = PRE_SUSPENSION_FIELDS   # backward-compatible alias
 # + Gen 3 Spikes-KO switch-queue suspension leaves (PR 2): the current layout
 SUSPENSION_QUEUE_FIELDS = ('queued_switch_target', 'queued_run_switch')
 STATE_FIELDS = PRE_SUSPENSION_FIELDS | frozenset(SUSPENSION_QUEUE_FIELDS)

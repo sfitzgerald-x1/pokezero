@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n14_dragin_equal_speed_fresh_swiftswim",
- "note": "Captain audit Case 3a: 96-Speed Snorlax (L100, 0 Spe EV) in Drizzle Rain uses Roar dragging in a FRESH never-active L65 Swift Swim Omastar (0 Spe EV: raw Speed 96 == Snorlax, effective Speed 192 != 96). At 24c80eef, dragIn sorts on raw Speed 96 before updateSpeed() (COUPLED drag_entry_tie + INERT_EACH_EVENT_TIE Update); April updates Speed to 192 first (0 tied sorts).",
+ "note": "Fresh entrant with unequal effective Speed (Swift Swim in Rain): 96-Speed Snorlax (L100, 0 Spe EV) in Drizzle Rain uses Roar dragging in a FRESH never-active L65 Swift Swim Omastar (0 Spe EV: raw Speed 96 == Snorlax, effective Speed 192 != 96). At 24c80eef, dragIn sorts on raw Speed 96 before updateSpeed() (COUPLED drag_entry_tie + INERT_EACH_EVENT_TIE Update); April updates Speed to 192 first (0 tied sorts).",
  "teams": [
   [
    {
@@ -27,10 +27,10 @@
      "spe": 0
     },
     "moves": [
-     "splash",
-     "roar",
      "bodyslam",
-     "protect"
+     "roar",
+     "curse",
+     "splash"
     ]
    },
    {
@@ -172,7 +172,7 @@
    "move 1"
   ],
   [
-   "move 3",
+   "move 1",
    "move 2"
   ]
  ],

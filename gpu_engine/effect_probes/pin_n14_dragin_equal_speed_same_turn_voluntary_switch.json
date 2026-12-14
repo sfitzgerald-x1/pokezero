@@ -67,14 +67,14 @@
    },
    {
     "species": "Snorlax",
-    "level": 75,
+    "level": 100,
     "ability": "Immunity",
     "item": "Leftovers",
     "moves": [
      "splash",
      "bodyslam",
-     "protect",
-     "rest"
+     "rest",
+     "protect"
     ]
    }
   ],

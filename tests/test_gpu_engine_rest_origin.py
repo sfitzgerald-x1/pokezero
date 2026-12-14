@@ -146,8 +146,10 @@ class RestOriginTests(unittest.TestCase):
     def test_pinned_source_rest_refund_cycles_both_seats(self):
         import json,os,shutil,subprocess
         from pathlib import Path
-        root=os.environ.get('POKEZERO_SHOWDOWN_ROOT');node=os.environ.get('NODE') or shutil.which('node')
-        if not root or not node:self.skipTest('requires pinned source simulator')
+        from _showdown_root import engine_showdown_root_str
+        node=os.environ.get('NODE') or shutil.which('node')
+        if not node:self.skipTest('requires node')
+        root=engine_showdown_root_str()
         rows=json.loads(subprocess.check_output([node,str(Path(__file__).with_name('gpu_rest_origin_oracle.cjs')),root],text=True))
         self.assertEqual(len(rows),8)
         for row in rows:

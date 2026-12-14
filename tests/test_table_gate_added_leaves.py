@@ -869,7 +869,7 @@ class SnapshotAddedLeavesTests(unittest.TestCase):
                     G.validate_trusted_historical_fixtures(bad_fix)
 
     def test_immutable_record_validator_checklist_and_introspective_adversary(self):
-        """Full WORKER-RULES.md immutable-record validator checklist (rules 1-9) and introspective adversary test
+        """The immutable-record validator checklist and introspective adversary test
         covering ``AddedLeaf``/``ADDED_LEAVES``, ``SnapshotSchema``/``SNAPSHOT_SCHEMAS``, and
         ``TrustedHistoricalFixture``/``TRUSTED_HISTORICAL_FIXTURES`` plus an explicit classification table of EVERY
         public callable in ``gpu_engine.table_gate``."""

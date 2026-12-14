@@ -337,7 +337,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         census = dict(showdown_commit='24c80eef', species_count=220, roles_count=350, grudge_sets=0, conclusion='NO_SET_CARRIES_GRUDGE')
 
         receipt = gate.build_receipt(
-            source_commit='abc', showdown_root='/shared/v2p/sd-dec', showdown_commit='24c80eef',
+            source_commit='abc', showdown_root='/data/showdown-december', showdown_commit='24c80eef',
             team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
             random_play=rand, directed_scenarios=directed, grudge_census=census,
         )
@@ -350,7 +350,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED and fails gate_pass.
         directed_low = dict(directed, triggers=dict(directed['triggers'], knock_off_then_trick=19))
         receipt_low = gate.build_receipt(
-            source_commit='abc', showdown_root='/shared/v2p/sd-dec', showdown_commit='24c80eef',
+            source_commit='abc', showdown_root='/data/showdown-december', showdown_commit='24c80eef',
             team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
             random_play=rand, directed_scenarios=directed_low, grudge_census=census,
         )
@@ -546,7 +546,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         class _StrSub(str):
             pass
 
-        # Full validator checklist for every immutable record type:
+        # The validator checklist for every immutable record type:
         specs = (
             (cause_rec, pgr.CauseSpec, pgr.validate_cause_spec, 'id', '', ('id', UserString('pressure_sleep_talk')), ('id', _StrSub('pressure_sleep_talk'))),
             (unreach_rec, pgr.UnreachableCause, pgr.validate_unreachable_cause, 'cause', 'not_a_cause', ('cause', UserString('grudge_recoil_ko')), ('census_sha256', _StrSub('a' * 64))),

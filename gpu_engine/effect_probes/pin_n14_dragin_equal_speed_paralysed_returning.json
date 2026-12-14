@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n14_dragin_equal_speed_paralysed_returning",
- "note": "Captain audit Case 1: 96-Speed Snorlax (L100, 0 Spe EV) uses Roar dragging in a PARALYSED returning 96-Speed Snorlax (effective Speed 24, raw reset Speed 96 via sim/pokemon.ts:1440). At 24c80eef, dragIn calls runSwitch -> speedSort(allActive) BEFORE updateSpeed(), producing 2 tied sorts (COUPLED drag_entry_tie + INERT_EACH_EVENT_TIE Update); April updates Speed first (0 tied sorts).",
+ "note": "Paralysed returning entrant with unequal effective Speed: 96-Speed Snorlax (L100, 0 Spe EV) uses Roar dragging in a PARALYSED returning 96-Speed Snorlax (effective Speed 24, raw reset Speed 96 via sim/pokemon.ts:1440). At 24c80eef, dragIn calls runSwitch -> speedSort(allActive) BEFORE updateSpeed(), producing 2 tied sorts (COUPLED drag_entry_tie + INERT_EACH_EVENT_TIE Update); April updates Speed first (0 tied sorts).",
  "teams": [
   [
    {
@@ -27,10 +27,10 @@
      "spe": 0
     },
     "moves": [
-     "splash",
-     "roar",
      "bodyslam",
-     "protect"
+     "roar",
+     "curse",
+     "splash"
     ]
    },
    {
@@ -94,9 +94,9 @@
     },
     "moves": [
      "splash",
-     "bodyslam",
      "protect",
-     "rest"
+     "rest",
+     "bodyslam"
     ]
    },
    {
@@ -176,8 +176,8 @@
    "move 1"
   ],
   [
-   "move 3",
-   "move 2"
+   "move 1",
+   "move 4"
   ]
  ],
  "tape": {

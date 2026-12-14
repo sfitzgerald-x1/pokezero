@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "pin_n14_dragin_equal_speed_cleared_speed_stage",
- "note": "Captain audit Case 3b: L52 Metagross (20 Spe EV, raw Speed 96) boosts to +2 Speed (192) via Agility, then switches out (clearVolatile resets boosts to 0 and .speed to raw 96 via sim/pokemon.ts:1440). 96-Speed Snorlax uses Roar dragging Metagross back in: 24c80eef ties on raw reset Speed 96 (drag_entry_tie + Update).",
+ "note": "Cleared Speed stage on forced switch-in: L52 Metagross (20 Spe EV, raw Speed 96) boosts to +2 Speed (192) via Agility, then switches out (clearVolatile resets boosts to 0 and .speed to raw 96 via sim/pokemon.ts:1440). 96-Speed Snorlax uses Roar dragging Metagross back in: 24c80eef ties on raw reset Speed 96 (drag_entry_tie + Update).",
  "teams": [
   [
    {
@@ -27,10 +27,10 @@
      "spe": 0
     },
     "moves": [
-     "splash",
-     "roar",
      "bodyslam",
-     "protect"
+     "roar",
+     "curse",
+     "splash"
     ]
    },
    {
@@ -176,7 +176,7 @@
    "move 1"
   ],
   [
-   "move 3",
+   "move 1",
    "move 4"
   ]
  ],

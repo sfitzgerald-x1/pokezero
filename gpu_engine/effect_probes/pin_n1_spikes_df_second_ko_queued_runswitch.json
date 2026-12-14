@@ -100,14 +100,14 @@
    {
     "species": "Snorlax",
     "moves": [
-     "bodyslam",
      "splash",
      "protect",
-     "rest"
+     "rest",
+     "bodyslam"
     ],
     "ability": "Thick Fat",
     "item": "",
-    "level": 75
+    "level": 100
    },
    {
     "species": "Starmie",
@@ -163,7 +163,7 @@
   ],
   [
    "move 1",
-   "move 1"
+   "move 4"
   ]
  ],
  "axes": [],
