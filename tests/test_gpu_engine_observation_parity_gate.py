@@ -358,5 +358,16 @@ class A1SourceRowTests(unittest.TestCase):
                                           {'sides': [{'id': 'p1', 'pokemon': []}, {'id': 'p2', 'pokemon': []}]}), [])
 
 
+class ManifestCopyTests(unittest.TestCase):
+    """gpu_engine/a2_manifest.py is a byte copy of the readout-manifest helper on its owning branch at b740e8b93;
+    the two must not drift before integration."""
+    PINNED_SHA256 = 'b21b9d04296b3147daf059a829189eb2eee135497b2e4d4574c7afc6c6bd8cb5'
+
+    def test_copy_is_the_pinned_file(self):
+        import hashlib
+        data = (ROOT / 'gpu_engine' / 'a2_manifest.py').read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), self.PINNED_SHA256)
+
+
 if __name__ == '__main__':
     unittest.main()

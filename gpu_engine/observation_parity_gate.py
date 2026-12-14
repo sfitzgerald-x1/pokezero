@@ -1827,10 +1827,12 @@ def main(argv=None):
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
     manifest = None
+    manifest_sha256 = None
     if a.manifest:
         from . import a2_manifest
         manifest = a2_manifest.load(a.manifest)
         _MANIFEST['m'] = manifest
+        manifest_sha256 = hashlib.sha256(Path(a.manifest).read_bytes()).hexdigest()
 
     def tracker_hooks(case):
         """The anchor trackers of one case, in a fixed order: the simulator-truth anchors (PP, item, sleep) and the
@@ -1964,7 +1966,7 @@ def main(argv=None):
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
-            real_wire=False, max_steps=a.max_steps,
+            real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256,
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
