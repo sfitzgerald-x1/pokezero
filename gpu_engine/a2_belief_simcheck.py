@@ -333,12 +333,16 @@ def evaluate(sd, cat, keys, scenario, assignment):
         if not hard:                                  # INCONSISTENT_REVEALS: raw hard stays empty, the summary uses the pool
             base_set, reason = pool, 2
         pin, conflicts = None, 0
+        # valid lanes (PREREG Q4): in the source list with P1 > 0; the law's pool, ladder and support use only these
+        valid = [i for i in pool if PRIORS[sp][i] > 0] if sp in PRIORS else pool
         # the law-3 state (PREREG: support ladder, event-time verdicts, sticky conflict)
         law = dict(evid=set(pool), loglik={i: 0 for i in pool}, conflict=0)
 
         def ladder(hard_t):
-            if not hard_t:
-                return pool, 2
+            hv = [i for i in hard_t if i in valid]
+            if not hv:
+                return (list(hard_t), 2) if hard_t else (valid, 2)
+            hard_t = hv
             sup = [i for i in hard_t if i in law['evid']]
             if sup:
                 return sup, 0
