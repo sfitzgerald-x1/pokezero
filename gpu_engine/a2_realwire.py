@@ -409,6 +409,7 @@ def main(argv=None):
         raise SystemExit('refused: only the registered recipe (law 3) on the bound source is a realwire run; '
                          'anything else needs --diagnostic LABEL')
     header = dict(schema=reg.SCHEMA_RUN, kind=reg.SOURCE if a.diagnostic is None else reg.DIAGNOSTIC,
+                  real_wire=True, removed_line_kinds={},
                   non_qualifying=bool(a.provisional or a.diagnostic is not None), diagnostic=a.diagnostic,
                   law=(f'set_posterior_law {law}, real-source K1 prior (no literal prior)' if law is not None
                        else 'none (K1 unbuildable under the default source)'),
