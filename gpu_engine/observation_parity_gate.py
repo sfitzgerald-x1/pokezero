@@ -1345,10 +1345,12 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
             if dev is not None and item['pending'] is not None:
                 d_view_ = item['pending']['observations'][seat]
                 found['D'] = _MANIFEST['m'].violations('D', np.asarray(d_view_['numeric_features']).tolist(),
-                                                       np.asarray(d_view_['categorical_ids']).tolist())
+                                                       np.asarray(d_view_['categorical_ids']).tolist(),
+                                                       run_source_hash=observer.readers.catalog.source.source_hash)
             if w is not None and w[0] is not None:
                 found['W'] = _MANIFEST['m'].violations('W', np.asarray(w[0]['numeric_features']).tolist(),
-                                                       np.asarray(w[0]['categorical_ids']).tolist())
+                                                       np.asarray(w[0]['categorical_ids']).tolist(),
+                                                       run_source_hash=observer.readers.catalog.source.source_hash)
             row['unregistered_writers'] = {k: [list(x) for x in v] for k, v in found.items()}
             cited = cited_cells(_MANIFEST['m'], observer.case, item['index'], dict(
                 D=None if (dev is None or item['pending'] is None) else item['pending']['observations'][seat],
