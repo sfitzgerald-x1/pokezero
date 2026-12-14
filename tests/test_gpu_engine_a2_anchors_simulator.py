@@ -36,6 +36,8 @@ NO_MARK = {'readers': {r: {'knocked_mark': False} for r in ('D', 'W', 'P')}}
 def scenarios():
     out = {}
     for path in sorted(PROBES.glob('*.json')):
+        if path.name.endswith('.a2_expect.json'):
+            continue        # authored expectations: never read by the anchor lane
         for family, prefixes in FAMILIES.items():
             if any(path.stem == p or (p.endswith('_') and path.stem.startswith(p)) for p in prefixes):
                 out[path.stem] = (family, path)
