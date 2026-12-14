@@ -1493,6 +1493,9 @@ class PairObserver:
         """Build boundary `index` (the request decided there) from the stashed D advance and the simulator's requests
         at that boundary ({'p1': request|None, 'p2': request|None})."""
         from .engine_device_observation import ERROR_KINDS
+        if not NODE_CHILDREN['checked'] and NODE_CHILDREN.get('identity') is not None:
+            # Mid-unit, while the simulator, gate bridge and P owners are live: verify the actual Node children.
+            verify_node_children(NODE_CHILDREN['identity'], NODE_CHILDREN['roots'])
         pending, self.pending = self.pending, None
         request = (requests.get('p1'), requests.get('p2'))
         frames = pending['lane'].frames if pending is not None else None
@@ -2680,6 +2683,7 @@ def main(argv=None):
     if a.registered_root and str(Path(a.registered_root).resolve()) != root:
         raise SystemExit(f'REFUSE_DEX_ROOT: the run reads {root}, not the registered checkout {a.registered_root}')
     recipe = load_recipe(a.recipe)
+    NODE_CHILDREN.update(identity=node_identity, roots=(a.showdown_root, recipe.get('set_source_root')))
     applicability_sha = _file_sha(a.applicability)
     if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
         raise SystemExit(f'refused: a qualifying run needs the registered applicability {REGISTERED_APPLICABILITY_PREFIX}…')
