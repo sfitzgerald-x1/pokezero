@@ -2458,7 +2458,7 @@ class VerdictTests(JobCase):
                 with self.subTest(field=name, value=bad[:3]):
                     self.refuses('128 bits of lower-case hex', constructor, **dict(fields, **{name: bad}))
         compile_ = ((KEYS[0], 'A' * 64, 'hit'),) + COMPILES['head-1'][1:]
-        self.refuses('a module sha256', J.child, **dict(m.children[1]._asdict(), compiles=compile_))
+        self.refuses('not a measured compile identity', J.child, **dict(m.children[1]._asdict(), compiles=compile_))
 
     def test_equality_and_hashing_check_both_records_first(self):
         """Rule 9: a forged record (True for 1, a str-like, an over-long instance) never compares or hashes equal to
