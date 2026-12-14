@@ -1,0 +1,4179 @@
+{
+ "census_sha256": "8ae767becd42c0a45fa470550890c7d2efb0ea8e10e49fb37bb660e3ef0118a3",
+ "entries": [
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:168",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "aerialace",
+   "kind": "move",
+   "reason": "any target: its targets include the foe, so a Pressure foe adds one charge; 'any' in singles: the foe",
+   "signature_sha256": "302d4259d7b144ba346718875c14c2513a24952af64e322c08d9ac3fc9410ef0",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:219",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "agility",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "a4eabd833c1ce8024b2c05d967e98bc102dc314c8db358a736d90931c4eaf926",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_ALLYTEAM"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:26",
+    "24c80eef:data/mods/gen5/moves.ts:18",
+    "24c80eef:data/mods/gen8/moves.ts:11",
+    "24c80eef:data/moves.ts:556",
+    "24c80eef:sim/pokemon.ts:821",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "aromatherapy",
+   "kind": "move",
+   "reason": "allyTeam target: ally-team: targets are the user and allies only, never a Pressure charge",
+   "signature_sha256": "789069a9491bbd765ca039f3d632ed2ee3a0fa966ade4e8cd43e233763646f0d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "SELF_EXIT_BATONPASS"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:1092",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:data/abilities.ts:3442"
+   ],
+   "id": "batonpass",
+   "kind": "move",
+   "reason": "self switch: self-targeted (no Pressure charge), then the replacement with the real row reorder and the [from] Baton Pass switch line",
+   "signature_sha256": "7fe7e06e727df46c8288bd02dcaf2bf255d6c754ec65b0593ed0fa50097ed3fb",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:1216",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "bellydrum",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; fails after payment below half HP",
+   "signature_sha256": "ff0d6700d6d993d01148e9031e4e0cd3be525ce44eb93e5311140be6b1631f56",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:80",
+    "24c80eef:data/moves.ts:1588",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "bodyslam",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; its paralysis secondary can stop our move before payment (cant par)",
+   "signature_sha256": "479aad8efca548140713f35cd43707c8846163968463333e52c0fa4d95e2c9b2",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen8/moves.ts:47",
+    "24c80eef:data/moves.ts:1661",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "bonemerang",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "a2e02a2a17cf81dfbb99e3a3116bcfe9d922bff62f79305fc50ed0e35d96baf2",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:107",
+    "24c80eef:data/moves.ts:1825",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "brickbreak",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "2bdff074062bf222bbafc6bfa6398c66a69a7789dfed2cf34ac056b46d5c3dec",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:1957",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "bulkup",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "8a5e732c3be20f24637c54d484be7b7f01712c5658029d0728a150e647441843",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:2139",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "calmmind",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "c7db4d3dd18bcac69069f55195616ae906edad8a8dc2643a3f6a96e08c897ff3",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:103",
+    "24c80eef:data/moves.ts:2342",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "charm",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "5cdaa8605d97d134457160028fb452fd88edd1f1bf10ecac1a39be8ae596f931",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:163",
+    "24c80eef:data/moves.ts:2990",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle.ts:2542"
+   ],
+   "id": "counter",
+   "kind": "move",
+   "reason": "scripted target: its targets include the foe, so a Pressure foe adds one charge; scripted target is the foe (getRandomTarget in singles), so Pressure charges; fails after payment when no physical damage was taken",
+   "signature_sha256": "9812b5f6053942eb5ecddd6ac424c8baf6bdeb4712ea4b5c27d1f15673dfd91e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:3177",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "crosschop",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "d651f09f33768871818dc2f6657cad73460b4e1c1decb459c4727896bc712f5d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:188",
+    "24c80eef:data/moves.ts:3209",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "crunch",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "0dbd6a26ba2a4e59f4f63b302c5046deb116b9bfddb08656de9ea4ada303a974",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "CURSE_NONGHOST",
+    "CURSE_GHOST"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:268",
+    "24c80eef:data/mods/gen7/moves.ts:117",
+    "24c80eef:data/mods/gen8/moves.ts:98",
+    "24c80eef:data/moves.ts:3269",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442"
+   ],
+   "id": "curse",
+   "kind": "move",
+   "reason": "Gen 3 Curse retargets by the USER's typing (dynamic target): a non-Ghost targets itself (no Pressure), a Ghost targets the foe (Pressure). No December Curse carrier is a Ghost (dunsparce, miltank, muk, regirock, snorlax), but see the precondition note: census rows carry no types",
+   "signature_sha256": "a1f38e6f1173df95bacee31486dd7129f86b3b6f667363c85ac42ad29e313245",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen6/moves.ts:19",
+    "24c80eef:data/moves.ts:3485",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RECOIL/DESTINYBOND",
+     "breaks_if": "the |faint| line precedes our |move| line, a reader-acted line falls between them, or the move line carries a [from] attribute (207)",
+     "identical_because": "the user faints after its own paid |move| line (Explosion/Self-Destruct: faint queued in useMoveInner, message after the hit; Destiny Bond: the bond faint after our KO move); the reader sees |move| (200, charged) then |faint| (198, transformed only), the recoil recording's acted sequence",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "destinybond",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; a foe Destiny Bond faints our Pokemon right after our KO move, after paying; reader-acted lines (|move| then |faint|) are those of the recoil faint (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "2130c3eb7d615c6a62b8aa8bed31553728bb3d3d5b5c1a26e7c0c8f3383713c8",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "INTERRUPT_RECOIL"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:366",
+    "24c80eef:data/moves.ts:3885",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "doubleedge",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; recoil can faint the user after paying",
+   "signature_sha256": "446c4efd9650defb75654a25a54aac694240ce4d74d373d717de2d107e783e87",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:4093",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "dragonclaw",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "60323ec8ec2a394b73bc4af487b6f511ea3626da2a7155045c4654e4142209ed",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:4106",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "dragondance",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "2cd1f030c92c0e863fdb65701b370f0f0553dc223aa7d6bd397128ac29ddb8dd",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:4273",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "drillpeck",
+   "kind": "move",
+   "reason": "any target: its targets include the foe, so a Pressure foe adds one charge; 'any' in singles: the foe",
+   "signature_sha256": "0707998c2377a84ad1de2396e64bd3acfef964c9a41b3c6e1f9c57005bb674ad",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:4396",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/pokemon.ts:834"
+   ],
+   "id": "earthquake",
+   "kind": "move",
+   "reason": "allAdjacent target: its targets include the foe, so a Pressure foe adds one charge; allAdjacent: the adjacent foe is a pressure target",
+   "signature_sha256": "766413961f9288db2f309c17a8fe0ccc43bc4af2a344ee29218b004b4796c168",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "ENCORED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:251",
+    "24c80eef:data/mods/gen4/moves.ts:395",
+    "24c80eef:data/moves.ts:4730",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202"
+   ],
+   "dependencies_audited": true,
+   "id": "encore",
+   "kind": "move",
+   "reason": "our Encore pays like a foe-targeted move; a foe Encore locks our request (disabled moves) until it ends; dynamic calls audited: addVolatile/useMove on the encored move (the target's own last move) and the pursuit interplay, no other effect",
+   "signature_sha256": "682382a8a907ebd5eca95864eafb431c9b5771a8fa92a0d178643463ea607005",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:430",
+    "24c80eef:data/moves.ts:4811",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "endure",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; consecutive use fails after payment",
+   "signature_sha256": "d4df0c897a31d74f1b124a69c3601cc90061dcd5d2fbf2bfd03cf3af6912a5e6",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FORCE_SWITCH"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:4972",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:data/mods/gen3/scripts.ts:223"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RECOIL/EXPLOSION",
+     "breaks_if": "the |faint| line precedes our |move| line, a reader-acted line falls between them, or the move line carries a [from] attribute (207)",
+     "identical_because": "the user faints after its own paid |move| line (Explosion/Self-Destruct: faint queued in useMoveInner, message after the hit; Destiny Bond: the bond faint after our KO move); the reader sees |move| (200, charged) then |faint| (198, transformed only), the recoil recording's acted sequence",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "explosion",
+   "kind": "move",
+   "reason": "allAdjacent target: its targets include the foe, so a Pressure foe adds one charge; the user faints in its own move after paying, then a forced replacement; reader-acted lines (|move| then |faint|) are those of the recoil faint (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "06f262b98dbf0ead6c0043acd1fece6c6498f109f201f990f7e989726dc5dcb0",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:442",
+    "24c80eef:data/moves.ts:5025",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "extremespeed",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "62fb540a4a9d241277fc50b43b926d114d2727be4a7503b39e1a85cf43bd0a1f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:5038",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "facade",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "cfc1616ed53d02aa84a3461e03c89a50e6063e0d651b94f66fb71d1d8d05d5d3",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:235",
+    "24c80eef:data/moves.ts:5327",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/BURN",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "fireblast",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "6a8c2642a325117401db734a2ffed761373f647bf4743bd1198dcbb10d8c0c68",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:5448",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/BURN",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "firepunch",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "29f787d298adc05b6ddb8a2a40d5d3b09f66886017c0e72d8ebd634a1336d265",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:273",
+    "24c80eef:data/mods/gen4/moves.ts:465",
+    "24c80eef:data/moves.ts:5535",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "flail",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "8e74d09c37de0ffcc7c100aa4621b3d4feee37dcf3df9cba104496f97e83a99b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:250",
+    "24c80eef:data/moves.ts:5614",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/BURN",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "flamethrower",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "20658a6b71e5050d6b6ef6dd466740863c0a2c9efb7de8690da3bd984c6e2e36",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:521",
+    "24c80eef:data/moves.ts:6007",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:data/mods/gen4/moves.ts:531",
+    "24c80eef:data/mods/gen3/scripts.ts:212"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED/FOCUSPUNCH",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "focuspunch",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; Gen 3 (gen4 mod onTry) loses focus AFTER payment: |move| [still] then cant; the reader charges on the |move| line",
+   "signature_sha256": "012fc667bc565f982add883287b52a027a9a1a3c07a43b0e25e6485efd48878f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:331",
+    "24c80eef:data/mods/gen4/moves.ts:589",
+    "24c80eef:data/mods/gen5/moves.ts:305",
+    "24c80eef:data/moves.ts:6565",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "gigadrain",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "bbfba5b30a0889095f5514135b90c406a97b6b6d0d71cea53434013da5462e89",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:339",
+    "24c80eef:data/mods/gen4/moves.ts:612",
+    "24c80eef:data/moves.ts:8162",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/pokemon.ts:824"
+   ],
+   "id": "haze",
+   "kind": "move",
+   "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; 'all' targets include the foe, so a Pressure foe charges",
+   "signature_sha256": "8636d2e2a27ac2de29e62a3f7b7ac36fa974369e0a3b567c55e5c888061802ae",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:8182",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/FLINCH",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "headbutt",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; flinch secondary: cant flinch before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "5028d0e0f45880eba07e7aba8db4d1d1204681ba654108d19ad50cedb341c75e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_ALLYTEAM"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:622",
+    "24c80eef:data/mods/gen5/moves.ts:349",
+    "24c80eef:data/mods/gen7/moves.ts:303",
+    "24c80eef:data/moves.ts:8246",
+    "24c80eef:sim/pokemon.ts:821",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "healbell",
+   "kind": "move",
+   "reason": "allyTeam target: ally-team: targets are the user and allies only, never a Pressure charge",
+   "signature_sha256": "ef2c66b7679bc306da7c557382b390415dcd434b9d372dd173c4d813242d6220",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:391",
+    "24c80eef:data/mods/gen7/moves.ts:380",
+    "24c80eef:data/moves.ts:8651",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerbug",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "7b54e16928324bd6510c4b9c3c35fff03dd8cfdc2611c6ec4ed3b3f7199a6527",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:395",
+    "24c80eef:data/mods/gen7/moves.ts:384",
+    "24c80eef:data/moves.ts:8666",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerdark",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "13c4e6272abaa0dc04a5da17c0fa88dba8b49791e19a5e9dcf69e12125b544c4",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:403",
+    "24c80eef:data/mods/gen7/moves.ts:392",
+    "24c80eef:data/moves.ts:8696",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerelectric",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "21ed7a91607fd042c2b51b00c42e4f4d15f48d14272e13b1cb1077f99da856e9",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:407",
+    "24c80eef:data/mods/gen7/moves.ts:396",
+    "24c80eef:data/moves.ts:8711",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerfighting",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "68e890c2c90c1d969f1cdcefc0dea6e61a6412b5d6a46f6c79738de00332e99b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:411",
+    "24c80eef:data/mods/gen7/moves.ts:400",
+    "24c80eef:data/moves.ts:8726",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerfire",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "2531ce333e088f4336522db14947738617b35c15859a645f7395abb75fd5b644",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:415",
+    "24c80eef:data/mods/gen7/moves.ts:404",
+    "24c80eef:data/moves.ts:8741",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerflying",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "c4c0a498ecd96f3e1460349578b9c90477a95fdd5e5be9674625e0827bf1c912",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:419",
+    "24c80eef:data/mods/gen7/moves.ts:408",
+    "24c80eef:data/moves.ts:8756",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerghost",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "ae384c4f76c4a688fd110a6b36d99d8cb667699bc5880a2daacc4990eaec8e50",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:423",
+    "24c80eef:data/mods/gen7/moves.ts:412",
+    "24c80eef:data/moves.ts:8771",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowergrass",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "1886d41221c354b26ecccc73ffdd175683e59a3210170235ac4d7c0bf99123e3",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:427",
+    "24c80eef:data/mods/gen7/moves.ts:416",
+    "24c80eef:data/moves.ts:8786",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerground",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "e87c9e884cecd3287334a595584e42435c6a01146c272d04bc10441d511b11de",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:431",
+    "24c80eef:data/mods/gen7/moves.ts:420",
+    "24c80eef:data/moves.ts:8801",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerice",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "e009a33888c6f7cc70f28597b5a9947aab32f5cec122fbb144f7b7223622de88",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:439",
+    "24c80eef:data/mods/gen7/moves.ts:428",
+    "24c80eef:data/moves.ts:8831",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerpsychic",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "5d4bb2240249ff1a461a21453da8fd8c6715f96dcd13b9f030d0649a43c62c58",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:443",
+    "24c80eef:data/mods/gen7/moves.ts:432",
+    "24c80eef:data/moves.ts:8846",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerrock",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "f83ab783556c4ac37b45cc21f39bacc7b5e90e7f177e68a2c1c2336b5bdba7ab",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:447",
+    "24c80eef:data/mods/gen7/moves.ts:436",
+    "24c80eef:data/moves.ts:8861",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowersteel",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "7a3862a7918366543c6d9c390ff1a0eaebbc872a08874549bc853fe79b934e0e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_HIDDENPOWER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:451",
+    "24c80eef:data/mods/gen7/moves.ts:440",
+    "24c80eef:data/moves.ts:8876",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hiddenpowerwater",
+   "kind": "move",
+   "reason": "Hidden Power: normal target (Pressure charges); the |move| line says 'Hidden Power', the request id 'hiddenpower<type>' and its name carries the power",
+   "signature_sha256": "5e6df6e732d91e03aea5f3f2d0f331b258762e144bc7155005b31d0d82555cc0",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:463",
+    "24c80eef:data/moves.ts:9077",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "hydropump",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "7a3556443ffeafcb40da7d46f1ae15ab4b372a278cc7aea0e9846a742577ed9a",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "HYPERBEAM_RECHARGE"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:9119",
+    "24c80eef:sim/pokemon.ts:988",
+    "24c80eef:sim/battle-actions.ts:337",
+    "24c80eef:sim/pokemon.ts:868"
+   ],
+   "id": "hyperbeam",
+   "kind": "move",
+   "reason": "pays like a foe-targeted move, then a recharge request without PP (-mustrecharge, cant recharge); every December Hyper Beam carrier is Truant Slaking, whose truant turns coincide with the recharge turns (Truant entry)",
+   "signature_sha256": "52ca2315f0521012fa31606947c601da38a2de3caae1c2693e098082b16993b2",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:368",
+    "24c80eef:data/moves.ts:9226",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "hypnosis",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment (Sleep Talk is its own entry)",
+   "signature_sha256": "3ea42638debe9813abfc03297d8f7138ea19415bb6e1c5ffa97c8b360543e981",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:471",
+    "24c80eef:data/moves.ts:9307",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/FREEZE",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "icebeam",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; freeze secondary: cant frz stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "a6945e145d84440ce8efa1e53013106faac375853fbef1866f6c56a6398e299b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:9392",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/FREEZE",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "icepunch",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; freeze secondary: cant frz stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "34b60d666f72a5830c393c10adb9c60a43f95884b067fc4a33776b95020c5084",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:9744",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "irontail",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "6383779a8dbdf72cdead18f2b5b0ad1ffa4b21f52881b0f747a41ccb2e27c37c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:718",
+    "24c80eef:data/mods/gen5/moves.ts:485",
+    "24c80eef:data/moves.ts:9966",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "knockoff",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; removes our item (no PP effect)",
+   "signature_sha256": "22ab83e27c45f6cf8924f4942414bdacaf22827b3b09af5fd663ddbc09fe7409",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:383",
+    "24c80eef:data/moves.ts:10143",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "leafblade",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "fe8fe5a47104d68db3a2623e02830bedc6b222eab763f1ed952dd1cf5ff60106",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:737",
+    "24c80eef:data/moves.ts:10209",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/LEECHSEED",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "leechseed",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; Leech Seed drain: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "425a161c06df0b889ffc05d618ac5682cd0bd0a3bae27ac9f3eb9116a9924912",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen8/moves.ts:390",
+    "24c80eef:data/moves.ts:10433",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "lovelykiss",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment",
+   "signature_sha256": "a92b972da1e1b6e35ee709f46997710895c92f921d98136b250242df02d69b64",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:10652",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "machpunch",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "d6880e26cffe7cdd786549fc3d87d3ed750f314c16e84e1742e4d9e9ebe41330",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:10665",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "magicalleaf",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "b907782d599ab5d3d69a341485e2d8985f88f50f2eaf372f05d847616639bc5b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:546",
+    "24c80eef:data/moves.ts:11499",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "meanlook",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; traps: only the request trapped field changes, which the readers do not read",
+   "signature_sha256": "fb9b265de25a3764df8c2fcef468f3dedbc75027d3a9fb52ab715a9536eef3da",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:11591",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "megahorn",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "1f9ea8723f03522ae8a708077d5f831682e331b123061c26a123c7eb0ea9efc0",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:558",
+    "24c80eef:data/moves.ts:11773",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "meteormash",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "7ef52697fe73560be3c38846fb114db843cc0b3e08008558827aba81b7d69197",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen8/moves.ts:496",
+    "24c80eef:data/moves.ts:11833",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "milkdrink",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "ada203e75274e594ba06d089dc661c3634368365fb2c5c37f870032cb5f01c9b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:407",
+    "24c80eef:data/mods/gen8/moves.ts:508",
+    "24c80eef:data/moves.ts:11993",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle.ts:2542"
+   ],
+   "id": "mirrorcoat",
+   "kind": "move",
+   "reason": "scripted target: its targets include the foe, so a Pressure foe adds one charge; scripted target is the foe (getRandomTarget in singles), so Pressure charges; fails after payment when no special damage was taken",
+   "signature_sha256": "8a9cf4de8e24df6b0ba6feca361b2fdfb7f7c549eef30d14e097b36c6b70e3f9",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:942",
+    "24c80eef:data/mods/gen5/moves.ts:571",
+    "24c80eef:data/mods/gen7/moves.ts:599",
+    "24c80eef:data/moves.ts:12252",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "moonlight",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "b2669523ea6590a642248fb6f6dfd5603831fba0928969100a885c6dd1ec5dd1",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:954",
+    "24c80eef:data/mods/gen7/moves.ts:623",
+    "24c80eef:data/moves.ts:12288",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "morningsun",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "cbbb7a1b4d9fdfb84ee27784bebef85ef873aa53cb5127f411a6f646d6ebb0b3",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:12427",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "mudshot",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "1f11cde6b5922211881cd92be5572a843f7f494ab6b0524a7d7cf7a60bfeb666",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:454",
+    "24c80eef:data/mods/gen7/moves.ts:667",
+    "24c80eef:data/moves.ts:12654",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/FLINCH",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "needlearm",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; flinch secondary: cant flinch before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "c179035ffa489ee4bfdf409cee9c50763db133d94a8365d05525435df74412ff",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:470",
+    "24c80eef:data/mods/gen5/moves.ts:605",
+    "24c80eef:data/moves.ts:13115",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "overheat",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "5fb16f344cc98eb4d54340a4a431266cfd085027861fd8cd17f0e5cc6ed5bf98",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:13133",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "painsplit",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; normal target",
+   "signature_sha256": "b42f38be900e2cf145146eb404457808b9e74b3279a8655a7b748066627469ca",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1019",
+    "24c80eef:data/mods/gen5/moves.ts:609",
+    "24c80eef:data/moves.ts:13238",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/PERISHSONG",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "perishsong",
+   "kind": "move",
+   "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; perish count: our Pokemon faints at residual after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "fbaf58e8d7ad361a5a586a2f34ed6dd38f24fa4a6600dfd297a42856c95de4e9",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1040",
+    "24c80eef:data/moves.ts:13966",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "protect",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; consecutive use fails after payment",
+   "signature_sha256": "ce5abef53ea63054d2a98c324d2b0d3ef0df5bc380f2939486c54a85220ac322",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:14011",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/CONFUSION",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "psybeam",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; confusion secondary: a confusion self-hit stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "6692a35b66ddf801ce12fe7e48fd5e4f1bf49960af0588ffbd1110da148d0d6d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:14046",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "psychic",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "82dd5986ed5c1b0007621fc00924b1b3b0a39ae94ca46c88b37c28d51c59a4bd",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen7/moves.ts:723",
+    "24c80eef:data/mods/gen8/moves.ts:557",
+    "24c80eef:data/moves.ts:14160",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "psychoboost",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "87dc506307c222c968440a132ea3b65057820fe78c3e365022a3b6d8c821bbf7",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "PURSUIT_SWITCH"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:478",
+    "24c80eef:data/mods/gen4/moves.ts:1063",
+    "24c80eef:data/mods/gen7/moves.ts:746",
+    "24c80eef:data/moves.ts:14374",
+    "24c80eef:data/mods/gen3/moves.ts:514",
+    "24c80eef:data/mods/gen3/moves.ts:499",
+    "24c80eef:data/mods/gen3/scripts.ts:198",
+    "24c80eef:data/mods/gen3/scripts.ts:186"
+   ],
+   "dependencies_audited": true,
+   "id": "pursuit",
+   "kind": "move",
+   "reason": "ordinary use pays like a foe-targeted move; on a switching foe the handler deducts one PP itself and useMove runs with Pursuit as the caller, so Pressure charges Pursuit ([from] Pursuit line); dynamic calls audited: useMove(move) is Pursuit itself",
+   "signature_sha256": "aab17d122a0a04c90b088c8cd3006eda229f246beeb937a891f262980c59ddc7",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:14481",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "quickattack",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "4ad11c1c7aebb0c71b611594d4fa72de3372e3f5f77248e575dc7b39cb0c6d8f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:14684",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/pokemon.ts:824"
+   ],
+   "id": "raindance",
+   "kind": "move",
+   "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; 'all' targets include the foe, so a Pressure foe charges",
+   "signature_sha256": "1e8a5af8c2409341a3afe07a583a20d0f5262c77036a4339d49574658becf10e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1103",
+    "24c80eef:data/mods/gen7/moves.ts:772",
+    "24c80eef:data/moves.ts:14699",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "rapidspin",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "d7654adba79cb940ff2fb93c80f7c11d70075122ce11152b267abe2020a81a5b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:14752",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/pokemon.ts:834"
+   ],
+   "id": "razorleaf",
+   "kind": "move",
+   "reason": "allAdjacentFoes target: its targets include the foe, so a Pressure foe adds one charge; allAdjacentFoes: the adjacent foe is a pressure target",
+   "signature_sha256": "7a1968b8ecd25362b54da16eb09ae6b5466990a4c65e9591bf535738894ae016",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:523",
+    "24c80eef:data/mods/gen8/moves.ts:569",
+    "24c80eef:data/moves.ts:14811",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "recover",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "10c702921309264a43af6fb984600e474bb044be05c2fe6aec96b3c3dc6e534a",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen7/moves.ts:781",
+    "24c80eef:data/moves.ts:14920",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "refresh",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "34ac7ef82c65e730a65c44d193f5551636d3d43e0a548f0893aeab1fc9d307e7",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF",
+    "FAILED_BEFORE_PAYMENT",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen8/moves.ts:577",
+    "24c80eef:data/moves.ts:14962",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "rest",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; the user sleeps (cant slp before payment); Rest at full HP fails after payment",
+   "signature_sha256": "d02db8b154d5fda9b9c5eb1aee45689cf68b3988a478b8c89eb91f121e413ea1",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen7/moves.ts:789",
+    "24c80eef:data/moves.ts:15019",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "return",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "ebc562548347225b31e07f1b262e41ddb622d9dbaa4ae9c96d9dd87c89cc3f44",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:527",
+    "24c80eef:data/mods/gen4/moves.ts:1144",
+    "24c80eef:data/moves.ts:15082",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "reversal",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "4c1785aae642e5a8c479a5d6633337920a4a0ada746188977c8d1532941059e4",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "DRAG_ORDINARY",
+    "ACQUIRED_PRESSURE_FORCED_EXIT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1166",
+    "24c80eef:data/mods/gen5/moves.ts:722",
+    "24c80eef:data/moves.ts:15162",
+    "24c80eef:sim/pokemon.ts:868"
+   ],
+   "id": "roar",
+   "kind": "move",
+   "reason": "ours pays like a foe-targeted move (its drag of the foe is a foe |drag| line, read like a foe switch); a foe Roar drags our Pokemon out with a real row reorder; a foe that acquired Pressure and drags is its own branch",
+   "signature_sha256": "e794cd745d3caa1649ec2e209d8c1d8c4e34edc858024325bddae044b145b025",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:15244",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/FLINCH",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "rockslide",
+   "kind": "move",
+   "reason": "allAdjacentFoes target: its targets include the foe, so a Pressure foe adds one charge; flinch secondary: cant flinch before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "88f07e899f8800485d033a19380da6018e79263e18e5c41857cd6d1f20d06da7",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:15547",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/BURN",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "sacredfire",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn secondary: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "f74de58404da1e54574bea55977a1c6846ecaaadc3c4f1f8592b93a06ca607ab",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:15995",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "seismictoss",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "cadc0c6e771bf0b69650e38ac0c11402d11da7f988ad53a22947968ac16cc4ad",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FORCE_SWITCH"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:16010",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:data/mods/gen3/scripts.ts:223"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RECOIL/SELFDESTRUCT",
+     "breaks_if": "the |faint| line precedes our |move| line, a reader-acted line falls between them, or the move line carries a [from] attribute (207)",
+     "identical_because": "the user faints after its own paid |move| line (Explosion/Self-Destruct: faint queued in useMoveInner, message after the hit; Destiny Bond: the bond faint after our KO move); the reader sees |move| (200, charged) then |faint| (198, transformed only), the recoil recording's acted sequence",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "selfdestruct",
+   "kind": "move",
+   "reason": "allAdjacent target: its targets include the foe, so a Pressure foe adds one charge; the user faints in its own move after paying, then a forced replacement; reader-acted lines (|move| then |faint|) are those of the recoil faint (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "1c279a196546a2a4d5aaa81131f4af0f0c428a373cc31a7e0a3b76c22bfbd181",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:16024",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "shadowball",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "c3a15d08a81af36a26b849298accc62924a71193b431a08a0bb81d051c08fe72",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen7/moves.ts:854",
+    "24c80eef:data/moves.ts:16391",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/CONFUSION",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "signalbeam",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; confusion secondary: a confusion self-hit stops our move before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "09af0fc255bf506343d85f8c78e718ce53e18f1d4f5c8e5b8eb5b2c074f22284",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen7/moves.ts:858",
+    "24c80eef:data/moves.ts:16460",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "silverwind",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "b83f4db7a22cdf7234585a247e84c395ebb8c867cc27efd178f94a8a9bd8086a",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen7/moves.ts:879",
+    "24c80eef:data/moves.ts:16799",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "skyuppercut",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "a63e7218eda990a3cd939254be7b116c77f788522840e92ad568e64d37e9e749",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen8/moves.ts:625",
+    "24c80eef:data/moves.ts:16813",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "slackoff",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "e627e6bafef1a58661e1db7cb490d57232c2c518be0b0c8a5e1ef14afa7e4648",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:795",
+    "24c80eef:data/moves.ts:16855",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "sleeppowder",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment",
+   "signature_sha256": "9d6161b936345d54cdcdf302c055b0044b8233f08cb8a0d08b8e726e60d413e0",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "CALLER_SLEEPTALK_FOE_CALL",
+    "CALLER_SLEEPTALK_NONFOE_CALL",
+    "CALLER_SLEEPTALK_ZERO_PP",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:557",
+    "24c80eef:data/mods/gen4/moves.ts:1227",
+    "24c80eef:data/mods/gen6/moves.ts:113",
+    "24c80eef:data/mods/gen8/moves.ts:629",
+    "24c80eef:data/moves.ts:16870",
+    "24c80eef:data/mods/gen3/moves.ts:577",
+    "24c80eef:data/mods/gen3/moves.ts:574",
+    "24c80eef:data/mods/gen3/scripts.ts:198",
+    "24c80eef:data/mods/gen3/scripts.ts:186"
+   ],
+   "dependencies_audited": true,
+   "id": "sleeptalk",
+   "kind": "move",
+   "reason": "Sleep Talk pays itself (self target, no Pressure); the called move pays nothing, and a foe-targeted call charges Pressure to Sleep Talk; a called move with 0 PP prints cant nopp; used awake it fails after payment. Dynamic calls audited: useMove(randomMove.move) over the user's own slots, excluding nosleeptalk and charge moves",
+   "signature_sha256": "6375eb760a2e5560d21fe496c01be5a85b9604c9cec5554339f76f022b46a4d6",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "INTERRUPT_RESIDUAL_POISON"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:16924",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "sludgebomb",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; poison secondary: residual faint after paying, before the next request",
+   "signature_sha256": "d794fdc21af23acbc69d8760493e0eb5103ebfb656b9d64ec7314127b22bed06",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen8/moves.ts:637",
+    "24c80eef:data/moves.ts:17213",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "softboiled",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "7641bbda35d7838810e066bbbb30e97e0edcf13866c98514a2386c03cd4b55cb",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "SOLARBEAM_CHARGE",
+    "SOLARBEAM_CHARGE_INTERRUPTED",
+    "SOLARBEAM_SUN"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:17228",
+    "24c80eef:sim/battle-actions.ts:337",
+    "24c80eef:sim/pokemon.ts:868"
+   ],
+   "dependencies_audited": true,
+   "id": "solarbeam",
+   "kind": "move",
+   "reason": "charge turn (pays, -prepare, [still]), then a locked request without PP and the [from] lockedmove continuation that does not pay; in sun no charge turn. Dynamic calls audited: addVolatile(move.id) is the twoturnmove state of Solar Beam itself",
+   "signature_sha256": "9b9faf657f0a2bbeb54eeb160730a8f4247133d1e35665faa3567e96bed09dbf",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen7/moves.ts:905",
+    "24c80eef:data/moves.ts:17470",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "spiderweb",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; traps: only the request trapped field changes, which the readers do not read",
+   "signature_sha256": "7067752e6e6028f1912009d693ac19e0f99416a2d8cf3a79c995ff8c42c36b8a",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_MUSTPRESSURE"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1263",
+    "24c80eef:data/moves.ts:17507",
+    "24c80eef:sim/pokemon.ts:869",
+    "24c80eef:sim/pokemon.ts:872",
+    "24c80eef:data/mods/gen3/scripts.ts:202"
+   ],
+   "id": "spikes",
+   "kind": "move",
+   "reason": "foeSide with mustpressure: pressure targets are the foes",
+   "signature_sha256": "d8895496efce95180a311f01362960e343e583418db7bc30725b57fdc3d07ffb",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:828",
+    "24c80eef:data/moves.ts:17755",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "spore",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; sleep: cant slp before payment",
+   "signature_sha256": "252028eec0b6d36c45b0d308548e9e40a42d67161c3d3f62cb2137bf2365513d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:17921",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "steelwing",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "7f4234a3e0e9f737207b5be4cd04df85bdf7b4b2672c9206b34d3740a82f7474",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "STRUGGLE",
+    "INTERRUPT_RECOIL"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:611",
+    "24c80eef:data/mods/gen4/moves.ts:1295",
+    "24c80eef:data/moves.ts:18218",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/pokemon.ts:1125"
+   ],
+   "id": "struggle",
+   "kind": "move",
+   "reason": "in no set; reachable by rule when no move has PP (the request offers only Struggle); it never deducts PP (runMove exempts it), and its recoil can faint the user",
+   "signature_sha256": "6c2f9afbef7672edf4604d9109b997cc9c83f9f3b889c14ff7ddbf90f5a2d112",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:846",
+    "24c80eef:data/moves.ts:18281",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "stunspore",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis: full paralysis stops our move before payment",
+   "signature_sha256": "9e48df33c402e34f268e1f1c7f28bb703d9846cb2fcaf873b85969fdf8107791",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF",
+    "PAID_BUT_FAILED"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1305",
+    "24c80eef:data/mods/gen5/moves.ts:850",
+    "24c80eef:data/moves.ts:18311",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "substitute",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge; fails after payment with a substitute up or too little HP",
+   "signature_sha256": "d9286afa0842e18451f448448b170ee9d96df642e86e6ef3f4c7b2117e7be390",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "SOLARBEAM_SUN"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:18423",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/pokemon.ts:824"
+   ],
+   "id": "sunnyday",
+   "kind": "move",
+   "reason": "all target: its targets include the foe, so a Pressure foe adds one charge; sets sun, in which Solar Beam has no charge turn ('all' targets include the foe)",
+   "signature_sha256": "cf44a5b14832987fff6e417fc8f16bfb29666f4d5c68667098952292134c7e06",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:18484",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "superpower",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge",
+   "signature_sha256": "319e0bf635d8ed82f016e5cc0cb3f3b476af8e74b8703e587f559a95ed5a346c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:618",
+    "24c80eef:data/mods/gen5/moves.ts:895",
+    "24c80eef:data/moves.ts:18533",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/pokemon.ts:834"
+   ],
+   "id": "surf",
+   "kind": "move",
+   "reason": "allAdjacentFoes target: its targets include the foe, so a Pressure foe adds one charge; allAdjacentFoes: the adjacent foe is a pressure target",
+   "signature_sha256": "3d54873e6c3a41002c3a9ad6b421a1e9e97dd3c3ebd7c1f00c499fe5c575c044",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:909",
+    "24c80eef:data/moves.ts:18698",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "swordsdance",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "7835820b4f0549b2d3eb02c9acb025d3e7ba20b942ff98bb3f97855073d3e3e2",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1359",
+    "24c80eef:data/mods/gen7/moves.ts:989",
+    "24c80eef:data/moves.ts:18732",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "synthesis",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "2c1d40eef50b2c6ea5e4b5af898ac4e6b50309c0f93a88d6ef614c7c02b816c9",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:931",
+    "24c80eef:data/moves.ts:19445",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "thunder",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis secondary: full paralysis stops our move before payment",
+   "signature_sha256": "d4e71942857d61fce0857dd39776617fad35265dd4150ada117a117d4d91a849",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:935",
+    "24c80eef:data/moves.ts:19474",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "thunderbolt",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis secondary: full paralysis stops our move before payment",
+   "signature_sha256": "484276868ff31599b1987620c33194ac5467e408c2eb239c8386d7e6ff0ea28c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:19564",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "thunderpunch",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis secondary: full paralysis stops our move before payment",
+   "signature_sha256": "b9cbbea2b01947ca3eb288db5e8a879b2fd8da6f9af3122b3c37223b34daa151",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen6/moves.ts:160",
+    "24c80eef:data/moves.ts:19598",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "thunderwave",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; paralysis: full paralysis stops our move before payment",
+   "signature_sha256": "bafb26f0b714241a2a7dadd7372bb22b1816e07214bf6df90e7119b6f4227615",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "INTERRUPT_RESIDUAL_POISON"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1440",
+    "24c80eef:data/mods/gen5/moves.ts:939",
+    "24c80eef:data/mods/gen7/moves.ts:1031",
+    "24c80eef:data/moves.ts:19740",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "toxic",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; badly poisoned: our Pokemon can faint at residual after paying, before the next request",
+   "signature_sha256": "47b0f0ded24e976a69c5f67fe35f2e5e6bfabe6e6fb2d5e5d8cb0fc61b3087bc",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "OWN_TRANSFORM_ONCE",
+    "OWN_TRANSFORM_RECOPY",
+    "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+    "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
+    "ACQUISITION_RESET",
+    "PRESSURE_ACROSS_OWNER_SWAP",
+    "ACQUIRED_PRESSURE_FORCED_EXIT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1466",
+    "24c80eef:data/moves.ts:19835",
+    "24c80eef:sim/pokemon.ts:1291",
+    "24c80eef:sim/pokemon.ts:1367",
+    "24c80eef:sim/pokemon.ts:1373",
+    "24c80eef:sim/pokemon.ts:868"
+   ],
+   "id": "transform",
+   "kind": "move",
+   "reason": "Transform targets the foe (Pressure charges), copies its moves at 5 PP and, silently in Gen 3, its ability; our real ledger must survive a single copy, re-copies and reversion on switch and faint; a foe Transform user acquires our Pressure silently. LOSS and FORCED_EXIT have no December fillers (no Transform user holds Pressure; no holder carries Roar/Whirlwind) and report absent",
+   "signature_sha256": "ef5a15d32e42d5e127d722fc720f906e585c07eca06e1090beff1928b38e5e09",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/moves.ts:19872",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "ENCORED/TRICK",
+     "breaks_if": "the request omits a move or its pp/maxpp, or a reader starts reading disabled",
+     "identical_because": "a choice-locked request lists every move with pp/maxpp and marks the others disabled; the reader keys the ledger on every listed move's pp/maxpp and never reads disabled (150-178), as in the Encore recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:171",
+      "b69d3cb5:src/pokezero/own_moves.py:176"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "trick",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; a Tricked Choice Band choice-locks our Pokemon: a request with disabled moves, the shape ENCORED records (reader reads pp of every listed move, disabled or not)",
+   "signature_sha256": "84566b088178381ba54562115d3211567af267ec6cfe5365ef706ac6c562b665",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "INTERRUPT_RECOIL"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/moves.ts:656",
+    "24c80eef:data/mods/gen4/moves.ts:1491",
+    "24c80eef:data/moves.ts:20453",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "volttackle",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; recoil can faint the user after paying",
+   "signature_sha256": "9bed892fa689dbc3016071a06863d1106398743b70a983e82ba6364a76c43d1e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "DRAG_ORDINARY",
+    "ACQUIRED_PRESSURE_FORCED_EXIT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1514",
+    "24c80eef:data/mods/gen5/moves.ts:985",
+    "24c80eef:data/moves.ts:20767",
+    "24c80eef:sim/pokemon.ts:868"
+   ],
+   "id": "whirlwind",
+   "kind": "move",
+   "reason": "as Roar",
+   "signature_sha256": "38795a4ebbd08b45a30d2c304bf52a3cd0c2b1818fca8a237e24257149d6cc5c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen5/moves.ts:1000",
+    "24c80eef:data/moves.ts:20894",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/BURN",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "willowisp",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; burn: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "7ca43e5b7f5cc39bbaf80824e93f4e342277f33878161265cda4682e6f7dfcfa",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_SELF"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1518",
+    "24c80eef:data/moves.ts:20922",
+    "24c80eef:data/mods/gen3/scripts.ts:152",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "id": "wish",
+   "kind": "move",
+   "reason": "self target: self-targeted: the only pressure target is the user, an ally, so never a Pressure charge",
+   "signature_sha256": "44f89a7e943f3de827cb89e4d53798f1b7e69e60d6b667a9d2ca8a6d6e788d92",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1538",
+    "24c80eef:data/moves.ts:21094",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/WRAP",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "wrap",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; partial trapping damage: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical); the trapped request field is not read",
+   "signature_sha256": "2e41af2bdf0c9761e4a4245ee4939fdbd7c1671f7940d91fa6057b16456cb200",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "MOVE_COST_TARGET",
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/moves.ts:1550",
+    "24c80eef:data/moves.ts:21144",
+    "24c80eef:sim/pokemon.ts:868",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:sim/battle-actions.ts:339",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "yawn",
+   "kind": "move",
+   "reason": "normal target: its targets include the foe, so a Pressure foe adds one charge; drowsiness then sleep: cant slp before payment",
+   "signature_sha256": "e5c66ab0646a8ee91b83e4124dd0ef0e4d0d4612cf42a04c246098c76b1c26ac",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:2",
+    "24c80eef:data/mods/gen4/abilities.ts:2",
+    "24c80eef:data/mods/gen8/abilities.ts:52",
+    "24c80eef:data/abilities.ts:90"
+   ],
+   "id": "airlock",
+   "kind": "ability",
+   "reason": "announced -ability on entry; weather suppression; no PP effect",
+   "signature_sha256": "72c9de03bb12530e655bbbc8b8c1ff8e9167bcdf83e50d880073a572e13bf682",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:68",
+    "24c80eef:data/abilities.ts:196"
+   ],
+   "id": "arenatrap",
+   "kind": "ability",
+   "reason": "trapping: only the request trapped field changes, which the readers do not read",
+   "signature_sha256": "124edc4b332b79fde356a2500878b7cd9b22a48a1ac83ef810241d9ee28d54f6",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:100",
+    "24c80eef:data/abilities.ts:355"
+   ],
+   "id": "battlearmor",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
+   "signature_sha256": "785ef7b805315134e06082f1767efa0648ce17a14b7ac397a20e32640ea1213f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:32",
+    "24c80eef:data/mods/gen8/abilities.ts:133",
+    "24c80eef:data/abilities.ts:460"
+   ],
+   "id": "blaze",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
+   "signature_sha256": "130585235b361739d5cef7145ba6084a0f66273f2d402d83bbabed66f3977120",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:149",
+    "24c80eef:data/abilities.ts:512"
+   ],
+   "id": "chlorophyll",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifySpe audited; calls none, dependency calls none",
+   "signature_sha256": "148430b5b8e6b04d92171fcb6aa11847ce8327f298297b860c0a90750e02ed8c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:153",
+    "24c80eef:data/abilities.ts:523"
+   ],
+   "id": "clearbody",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
+   "signature_sha256": "38de0c8771f33ee05cae422a2026a56e9b6f982f5ebbedb3e6f84fb3d0f97513",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:10",
+    "24c80eef:data/mods/gen4/abilities.ts:44",
+    "24c80eef:data/mods/gen8/abilities.ts:157",
+    "24c80eef:data/abilities.ts:543"
+   ],
+   "id": "cloudnine",
+   "kind": "ability",
+   "reason": "announced -ability on entry; weather suppression; no PP effect",
+   "signature_sha256": "0d3ce172b95f476c4a464eb2a51a1fcb9a6c4dad517367916d4853854a40c83f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:54",
+    "24c80eef:data/mods/gen8/abilities.ts:161",
+    "24c80eef:data/abilities.ts:563"
+   ],
+   "id": "colorchange",
+   "kind": "ability",
+   "reason": "changes Kecleon's type when hit; Kecleon carries no Curse in December (Curse targeting is by the user's type), so no PP effect here",
+   "signature_sha256": "dfb6b2a6e3f8f3e79d87a0bc969f2a0ff13056ae920c6d604d7a59e908841e0d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:66",
+    "24c80eef:data/mods/gen8/abilities.ts:191",
+    "24c80eef:data/abilities.ts:666"
+   ],
+   "id": "compoundeyes",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onSourceModifyAccuracy audited; calls none, dependency calls none",
+   "signature_sha256": "66e3b18fa8d0a8bd0b77d8b5895ed5132df0efcae27aea2b6a68c2d1b2d6957b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:18",
+    "24c80eef:data/mods/gen4/abilities.ts:75",
+    "24c80eef:data/mods/gen8/abilities.ts:215",
+    "24c80eef:data/abilities.ts:798",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/ATTRACT",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "cutecharm",
+   "kind": "ability",
+   "reason": "contact infatuation: cant attract before payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "6eee0f14bc1d7b96b6cd37202243c0e9461012f510f36aaf0a1dea51274e582e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:28",
+    "24c80eef:data/mods/gen4/abilities.ts:103",
+    "24c80eef:data/mods/gen8/abilities.ts:296",
+    "24c80eef:data/abilities.ts:1078"
+   ],
+   "id": "drizzle",
+   "kind": "ability",
+   "reason": "rain on entry: no PP effect (Solar Beam still charges in rain)",
+   "signature_sha256": "4fb75d6265d483c840d06cd8ccd521b2b9ac3686070e190afb592e016e2859e8",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "SOLARBEAM_SUN"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:36",
+    "24c80eef:data/mods/gen4/abilities.ts:107",
+    "24c80eef:data/mods/gen8/abilities.ts:300",
+    "24c80eef:data/abilities.ts:1088"
+   ],
+   "id": "drought",
+   "kind": "ability",
+   "reason": "sun on entry: Solar Beam without a charge turn",
+   "signature_sha256": "5ebb05afecf682c151f2246f89ccbb125b5548c0eeb339718c92bc334a0c8efd",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:308",
+    "24c80eef:data/abilities.ts:1126"
+   ],
+   "id": "earlybird",
+   "kind": "ability",
+   "reason": "shorter sleep: no PP effect (sleep stops are before payment either way)",
+   "signature_sha256": "2d11745283242876e3a4b367728944948a278c26fea65b37ff9467c87f3d423c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "FAILED_BEFORE_PAYMENT",
+    "INTERRUPT_RESIDUAL_POISON"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:44",
+    "24c80eef:data/mods/gen4/abilities.ts:111",
+    "24c80eef:data/mods/gen8/abilities.ts:312",
+    "24c80eef:data/abilities.ts:1161",
+    "24c80eef:data/mods/gen3/abilities.ts:48",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "dependencies_audited": true,
+   "id": "effectspore",
+   "kind": "ability",
+   "reason": "contact sleep, paralysis or poison (sample of three literals, audited): before-payment stops and residual poison faint",
+   "signature_sha256": "73849ced0e3c4c1f41c4b1ab4462f820c026182a4a3db06b65dfb9fde43b0ed5",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:53",
+    "24c80eef:data/mods/gen4/abilities.ts:120",
+    "24c80eef:data/mods/gen8/abilities.ts:332",
+    "24c80eef:data/abilities.ts:1317"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_RESIDUAL_POISON/BURN",
+     "breaks_if": "the residual prints a reader-acted line (|move|, -ability, -transform, a request) before the faint, the faint falls after the next owner |request|, or a reader starts acting on -damage/-status/-start",
+     "identical_because": "a residual faint prints -damage/-status/-start lines and then |faint|; the PP ledger acts on none of the first (own_moves dispatch: request 150, switch/drag/replace 180, -ability/-endability 190, -transform 194, faint 198, move 200, substring test 232) and on |faint| only for a transformed member (198), so the ledger after the faint is the one after our paid |move| line, as in the poison recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:180",
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:194",
+      "b69d3cb5:src/pokezero/own_moves.py:198",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:232"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "flamebody",
+   "kind": "ability",
+   "reason": "contact burn: residual faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "07aa020098d3823e3343d8e6af0a2c3bb28ec1460ffdb59f3a65d9e106405c51",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:63",
+    "24c80eef:data/mods/gen4/abilities.ts:130",
+    "24c80eef:data/mods/gen8/abilities.ts:340",
+    "24c80eef:data/abilities.ts:1342"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED/FLASHFIRE",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "flashfire",
+   "kind": "ability",
+   "reason": "Fire moves are absorbed after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "fe45725a865d09c0afd605c187efa8f6c25c12ca30d04d9edf7356c66ad8d699",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:80",
+    "24c80eef:data/mods/gen4/abilities.ts:170",
+    "24c80eef:data/mods/gen8/abilities.ts:356",
+    "24c80eef:data/abilities.ts:1471"
+   ],
+   "id": "forecast",
+   "kind": "ability",
+   "reason": "changes Castform's type with weather; Castform carries no Curse in December",
+   "signature_sha256": "325b8061dbd46590a9aa7a01873ce2dc978fa01fd1f8a822d7ad15e7517c9474",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:417",
+    "24c80eef:data/abilities.ts:1771"
+   ],
+   "id": "guts",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
+   "signature_sha256": "a95a1371131c60c223d4598e0e93ed0b9878290da84268eede9d4582d5f6622c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:450",
+    "24c80eef:data/abilities.ts:1887"
+   ],
+   "id": "hugepower",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
+   "signature_sha256": "e43a3f6e17e71d99504383135a572007a89a27a5dd58640eee49fd92782947f3",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:89",
+    "24c80eef:data/mods/gen4/abilities.ts:211",
+    "24c80eef:data/mods/gen8/abilities.ts:458",
+    "24c80eef:data/abilities.ts:1909"
+   ],
+   "id": "hustle",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifyAtk, onSourceModifyAccuracy audited; calls none, dependency calls none",
+   "signature_sha256": "cf528ab544c39f2eb9226d706033fe0ae1c3b0fc6bf0cfe346f6c969f1d68065",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:466",
+    "24c80eef:data/abilities.ts:1941"
+   ],
+   "id": "hypercutter",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
+   "signature_sha256": "59e2c9c9dd1ff397ada159785fe1a1d3fd7dd9c5bdc1a595f499d86deb761d08",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:493",
+    "24c80eef:data/abilities.ts:2096"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "immunity",
+   "kind": "ability",
+   "reason": "poison moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "897c11916e328658bfa461a0cfbf850c7560ed4edb1e7be1d0b1192082f5c510",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen7/abilities.ts:34",
+    "24c80eef:data/mods/gen8/abilities.ts:509",
+    "24c80eef:data/abilities.ts:2153"
+   ],
+   "id": "innerfocus",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onTryAddVolatile audited; calls none, dependency calls none",
+   "signature_sha256": "cf659fb3895761fa4c673101903e7d6645468a5bc5212a1900c23046e987ac50",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:230",
+    "24c80eef:data/mods/gen8/abilities.ts:513",
+    "24c80eef:data/abilities.ts:2168"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "insomnia",
+   "kind": "ability",
+   "reason": "sleep moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "5c748020bcfc9c6c821a99499c548f5276e92798af8c032d3cf01060174fcc59",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:98",
+    "24c80eef:data/mods/gen4/abilities.ts:234",
+    "24c80eef:data/mods/gen8/abilities.ts:517",
+    "24c80eef:data/abilities.ts:2193"
+   ],
+   "id": "intimidate",
+   "kind": "ability",
+   "reason": "announced -ability line on entry: the reader records the announced ability, not Pressure; no PP effect",
+   "signature_sha256": "33dd4ed201ade5d3d3836c8854655817bb3c90545f8461ef8f0ee3eb4cd55922",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen5/abilities.ts:32",
+    "24c80eef:data/mods/gen8/abilities.ts:540",
+    "24c80eef:data/abilities.ts:2260"
+   ],
+   "id": "keeneye",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
+   "signature_sha256": "75d4141d3ce12213e867d9ddb2f58ed6adf9aa09820c535bb57728d7beb6c4a5",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:552",
+    "24c80eef:data/abilities.ts:2311"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED/LEVITATE",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "levitate",
+   "kind": "ability",
+   "reason": "Ground moves fail (-immune) after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "722f95df2d388215facb29bb20a4e9043a3bfd804c163bdcfd2c58c9c9527e1d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:576",
+    "24c80eef:data/abilities.ts:2368"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "limber",
+   "kind": "ability",
+   "reason": "paralysis moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "9f235d745847904d291f97b1b23a0991e7fb4314e0fcf0e2fea3acf4b9aad618",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:274",
+    "24c80eef:data/mods/gen6/abilities.ts:32",
+    "24c80eef:data/mods/gen8/abilities.ts:580",
+    "24c80eef:data/abilities.ts:2402"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "INTERRUPT_CONTACT/LIQUIDOOZE",
+     "breaks_if": "Liquid Ooze announces with an -ability line on the foe, or the faint falls after the next request",
+     "identical_because": "the drain move's |move| line is charged (200-230); Liquid Ooze's damage is a -damage line [from] ability (not an -ability line, 190) and the faint follows, the contact recording's acted sequence",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:190",
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "liquidooze",
+   "kind": "ability",
+   "reason": "a drain move's user takes damage instead and can faint after paying (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "b8e8f1e5eec93e701419724340deda2efccf9f7348acb44aa43925d980947c30",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:604",
+    "24c80eef:data/abilities.ts:2501"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "magmaarmor",
+   "kind": "ability",
+   "reason": "freeze prevented (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "01aa866b23949e5f92bd9cc298322adc86f621842f08500845327c0c24ff3406",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:136",
+    "24c80eef:data/mods/gen8/abilities.ts:608",
+    "24c80eef:data/abilities.ts:2516"
+   ],
+   "id": "magnetpull",
+   "kind": "ability",
+   "reason": "trapping: only the request trapped field changes, which the readers do not read",
+   "signature_sha256": "bb94b67705e2042527d4a517e9104a67f4dcf7329b2fce6683427a8a4307ef76",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:612",
+    "24c80eef:data/abilities.ts:2534"
+   ],
+   "id": "marvelscale",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifyDef audited; calls none, dependency calls none",
+   "signature_sha256": "f3afdd0acacc0e3bf4fe15a6d6e95d940c917b19a67d24e16a94c334fa6f5c63",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:153",
+    "24c80eef:data/mods/gen4/abilities.ts:294",
+    "24c80eef:data/mods/gen8/abilities.ts:628",
+    "24c80eef:data/abilities.ts:2643"
+   ],
+   "id": "minus",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
+   "signature_sha256": "58f1c4a44250b113bf55c541bc55805617268da44ca7af1cb411d68d2797f537",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:314",
+    "24c80eef:data/mods/gen8/abilities.ts:668",
+    "24c80eef:data/abilities.ts:2811"
+   ],
+   "id": "naturalcure",
+   "kind": "ability",
+   "reason": "cures status on switch-out: no PP effect",
+   "signature_sha256": "35aca79b8604f12a65521352ca94f2fd2662035dee5ed8809b0dc788e0701876",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen5/abilities.ts:50",
+    "24c80eef:data/mods/gen7/abilities.ts:66",
+    "24c80eef:data/mods/gen8/abilities.ts:688",
+    "24c80eef:data/abilities.ts:3008"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "oblivious",
+   "kind": "ability",
+   "reason": "infatuation fails after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "06aaad47566cc484d86014952988175e0134451ebedfaea5a53700870d6da3dc",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:335",
+    "24c80eef:data/mods/gen8/abilities.ts:696",
+    "24c80eef:data/abilities.ts:3124"
+   ],
+   "id": "overgrow",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
+   "signature_sha256": "c71ada76f8a455c5d079f721dc4a14b013fa9c706c14226ec918926162ec6767",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen7/abilities.ts:70",
+    "24c80eef:data/mods/gen8/abilities.ts:700",
+    "24c80eef:data/abilities.ts:3144"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "owntempo",
+   "kind": "ability",
+   "reason": "confusion fails after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "3febf4f973cbfaf4ebb245522bb69b36ef7875f8725445e6651817c97df2dcfe",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:347",
+    "24c80eef:data/mods/gen8/abilities.ts:720",
+    "24c80eef:data/abilities.ts:3262"
+   ],
+   "id": "pickup",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
+   "signature_sha256": "cd74aff742d152068ea537c0ac787a12d52a5a8cd04db81e75fc35c54af304c7",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:163",
+    "24c80eef:data/mods/gen4/abilities.ts:353",
+    "24c80eef:data/mods/gen8/abilities.ts:728",
+    "24c80eef:data/abilities.ts:3317"
+   ],
+   "id": "plus",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
+   "signature_sha256": "ca2a2b1fd3a283503d5a9418d5d7950dceda698bf99a7598f9b17c554f8bde1a",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "INTERRUPT_RESIDUAL_POISON"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:173",
+    "24c80eef:data/mods/gen4/abilities.ts:364",
+    "24c80eef:data/mods/gen8/abilities.ts:736",
+    "24c80eef:data/abilities.ts:3344"
+   ],
+   "id": "poisonpoint",
+   "kind": "ability",
+   "reason": "contact poison: residual faint after paying",
+   "signature_sha256": "67c844ee4ddad7a9d395d5e4ded85380585e9e7b8e77bb4efedaa8a1455ad07b",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "PRESSURE_FOE_HOLDER",
+    "PRESSURE_FOE_NONHOLDER",
+    "ACQUIRED_PRESSURE_GAIN_TRANSFORM",
+    "ACQUIRED_PRESSURE_LOSS_TRANSFORM",
+    "TRACE_PRESSURE",
+    "OWN_TRACE_THEN_FOE_TRANSFORM",
+    "ACQUISITION_RESET",
+    "PRESSURE_ACROSS_OWNER_SWAP",
+    "ACQUIRED_PRESSURE_FORCED_EXIT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:183",
+    "24c80eef:data/mods/gen4/abilities.ts:374",
+    "24c80eef:data/mods/gen8/abilities.ts:760",
+    "24c80eef:data/abilities.ts:3437",
+    "24c80eef:data/abilities.ts:3442",
+    "24c80eef:data/mods/gen3/abilities.ts:186",
+    "24c80eef:data/mods/gen3/scripts.ts:202",
+    "24c80eef:data/mods/gen3/scripts.ts:208"
+   ],
+   "id": "pressure",
+   "kind": "ability",
+   "reason": "onDeductPP adds one charge to a non-ally user's move; Gen 3 announces it only to its owner (secret split), so the foe's Pressure is public only by species or by acquisition",
+   "signature_sha256": "027b2150d12daef436d762b2c8dc1f362870e2194c57bd68d33b1c8cafd22e6d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:796",
+    "24c80eef:data/abilities.ts:3608"
+   ],
+   "id": "purepower",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
+   "signature_sha256": "90b689fe4e0f8ab3aed3b1249bc3128478cbdb482510dac9946cc23924db69d9",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:848",
+    "24c80eef:data/abilities.ts:3906"
+   ],
+   "id": "rockhead",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onDamage audited; calls none, dependency calls none",
+   "signature_sha256": "af4d57687ecc13e96a61f66fd5a8949ecf44255086caf303d14aa1b2d007b17e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "INTERRUPT_CONTACT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:200",
+    "24c80eef:data/mods/gen4/abilities.ts:383",
+    "24c80eef:data/mods/gen6/abilities.ts:79",
+    "24c80eef:data/mods/gen8/abilities.ts:852",
+    "24c80eef:data/abilities.ts:3938",
+    "24c80eef:data/mods/gen3/abilities.ts:204"
+   ],
+   "id": "roughskin",
+   "kind": "ability",
+   "reason": "contact damage can faint our attacker after it paid",
+   "signature_sha256": "1be0c6b0239ee8d4a980db7c811445f833eac883c11d9b3b98c37813702e893f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:856",
+    "24c80eef:data/abilities.ts:3950"
+   ],
+   "id": "runaway",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
+   "signature_sha256": "e3fd4fab1c376c7629bba35c7bbd7627cb1cc322529902601fa58fdad088b8c1",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "INTERRUPT_RESIDUAL_WEATHER"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:208",
+    "24c80eef:data/mods/gen4/abilities.ts:391",
+    "24c80eef:data/mods/gen8/abilities.ts:872",
+    "24c80eef:data/abilities.ts:3997"
+   ],
+   "id": "sandstream",
+   "kind": "ability",
+   "reason": "sandstorm: residual faint after paying",
+   "signature_sha256": "f27c7af9c2ef978ce41ce8f6d28bb82c5b3e43b68a72da177990a836cb18af1f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:395",
+    "24c80eef:data/mods/gen8/abilities.ts:876",
+    "24c80eef:data/abilities.ts:4006"
+   ],
+   "id": "sandveil",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onImmunity, onModifyAccuracy audited; calls none, dependency calls none",
+   "signature_sha256": "db0d6819734a72b4b6acc8c3051d8e7223197a9cc2794528009a30f129efe660",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:406",
+    "24c80eef:data/mods/gen5/abilities.ts:79",
+    "24c80eef:data/mods/gen8/abilities.ts:896",
+    "24c80eef:data/abilities.ts:4128"
+   ],
+   "id": "serenegrace",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifyMove audited; calls none, dependency calls none",
+   "signature_sha256": "b845f65f7aecc8079e541eed56ee44d13cf0ecb9a9d39072a55a70d4e6e53631",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:216",
+    "24c80eef:data/mods/gen8/abilities.ts:904",
+    "24c80eef:data/abilities.ts:4156"
+   ],
+   "id": "shadowtag",
+   "kind": "ability",
+   "reason": "trapping: only the request trapped field changes, which the readers do not read",
+   "signature_sha256": "216f383f7f2b3ad659982c68b258bc00d8fb85ac179784da0d0e5dc1dead00be",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:417",
+    "24c80eef:data/mods/gen8/abilities.ts:908",
+    "24c80eef:data/abilities.ts:4187"
+   ],
+   "id": "shedskin",
+   "kind": "ability",
+   "reason": "cures status at residual: no PP effect",
+   "signature_sha256": "abf299922ece0ac9ec957af7d5ae9772728f15597cd5fe877190fee94a60f0f1",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:916",
+    "24c80eef:data/abilities.ts:4222"
+   ],
+   "id": "shellarmor",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers none audited; calls none, dependency calls none",
+   "signature_sha256": "50e81f0c74d271631383409d0ef8c0850cfca82f76b1c42a8f5dc9b405cd047d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:920",
+    "24c80eef:data/abilities.ts:4229"
+   ],
+   "id": "shielddust",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifySecondaries audited; calls none, dependency calls none",
+   "signature_sha256": "e42ed4ab52cfbc2adeccb29976625d4e49a123449d480270955e145d01350851",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen5/abilities.ts:90",
+    "24c80eef:data/mods/gen7/abilities.ts:98",
+    "24c80eef:data/mods/gen8/abilities.ts:971",
+    "24c80eef:data/abilities.ts:4436"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "soundproof",
+   "kind": "ability",
+   "reason": "sound moves (Perish Song, Heal Bell) fail on it after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "94eaff4fbee641cb192cc4f3e22593e46fd5236cb5a77f154090fc2666427c3c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:451",
+    "24c80eef:data/mods/gen8/abilities.ts:975",
+    "24c80eef:data/abilities.ts:4453"
+   ],
+   "id": "speedboost",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onResidual audited; calls none, dependency calls none",
+   "signature_sha256": "c838fc7be5f29810b4bd8d48ecfae059004cdfc80087ab9373f2603431ba2dd5",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "FAILED_BEFORE_PAYMENT"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:222",
+    "24c80eef:data/mods/gen4/abilities.ts:463",
+    "24c80eef:data/mods/gen8/abilities.ts:999",
+    "24c80eef:data/abilities.ts:4546",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "id": "static",
+   "kind": "ability",
+   "reason": "contact paralysis: full paralysis stops our move before payment",
+   "signature_sha256": "2f6efe962fe49318ec015dfc05fc406d02b9a44a8150782b73a25833802153ec",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:479",
+    "24c80eef:data/mods/gen8/abilities.ts:1023",
+    "24c80eef:data/abilities.ts:4632"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "stickyhold",
+   "kind": "ability",
+   "reason": "Trick fails after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "769a0cfd4651a43990c982762ea6559e43d44a60958b8819ea53a316ae320642",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:493",
+    "24c80eef:data/mods/gen8/abilities.ts:1035",
+    "24c80eef:data/abilities.ts:4683"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "sturdy",
+   "kind": "ability",
+   "reason": "Gen 3 Sturdy blocks OHKO moves only (none in December) (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "9987104872c2294459339ee6d4214dc30871fb74278f4931230bd44cc313d6cd",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:1039",
+    "24c80eef:data/abilities.ts:4702"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "suctioncups",
+   "kind": "ability",
+   "reason": "a Roar/Whirlwind on it fails after payment (no drag) (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "8c80ed87a767544f97396c9f4883e97066133401d04b4a1b73a83d63e5701607",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:498",
+    "24c80eef:data/mods/gen8/abilities.ts:1051",
+    "24c80eef:data/abilities.ts:4777"
+   ],
+   "id": "swarm",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
+   "signature_sha256": "45e62b9756ffa47f9d5057240b43b98fe1d02265fc0520a48e25a208ed7f282c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:1059",
+    "24c80eef:data/abilities.ts:4819"
+   ],
+   "id": "swiftswim",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onModifySpe audited; calls none, dependency calls none",
+   "signature_sha256": "dbe1d750fd0a2e0370c4aaf19bd517c54f4f81c5d4afecc46286502ea1674960",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "FAILED_BEFORE_PAYMENT",
+    "INTERRUPT_RESIDUAL_POISON"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:510",
+    "24c80eef:data/mods/gen8/abilities.ts:1067",
+    "24c80eef:data/abilities.ts:4868",
+    "24c80eef:data/abilities.ts:4876",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "dependencies_audited": true,
+   "id": "synchronize",
+   "kind": "ability",
+   "reason": "passes burn, poison or paralysis back to the inflicter (dynamic call audited: trySetStatus(status) is the status just set)",
+   "signature_sha256": "191afd110dc876bd030bbaa1534ca329929213e3e5592affae6de93e73fe35b9",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:532",
+    "24c80eef:data/mods/gen8/abilities.ts:1091",
+    "24c80eef:data/abilities.ts:5025"
+   ],
+   "id": "thickfat",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onSourceBasePower audited; calls none, dependency calls none",
+   "signature_sha256": "a833f4a34c36609c1d48334a9be15d571932f9c79401816d56283d3874340592",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:543",
+    "24c80eef:data/mods/gen8/abilities.ts:1099",
+    "24c80eef:data/abilities.ts:5057"
+   ],
+   "id": "torrent",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onBasePower audited; calls none, dependency calls none",
+   "signature_sha256": "39bcdf71213bbd3716a4154f81acbfde6ecb5814a21165a1231201318f5adcfa",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [
+    "TRACE_PRESSURE",
+    "OWN_TRACE_THEN_FOE_TRANSFORM"
+   ],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:232",
+    "24c80eef:data/mods/gen4/abilities.ts:555",
+    "24c80eef:data/mods/gen8/abilities.ts:1111",
+    "24c80eef:data/abilities.ts:5129",
+    "24c80eef:data/mods/gen3/abilities.ts:240",
+    "24c80eef:sim/pokemon.ts:1373"
+   ],
+   "dependencies_audited": true,
+   "id": "trace",
+   "kind": "ability",
+   "reason": "Gen 3 Trace copies the foe's ability (announced) on entry. A foe tracer copying our Pressure is TRACE_PRESSURE. The chain the reviewer names is reachable across sides: our tracer copies a foe Pressure, then a foe Transform user copies our tracer and with it Pressure, and our attack pays two (OWN_TRACE_THEN_FOE_TRANSFORM). Dynamic call audited: setAbility(ability) is the foe's current ability",
+   "signature_sha256": "b7e9ffc95649e6d9041601c07cf1ee15e1a32d54da662c7757b0860e69557d94",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:244",
+    "24c80eef:data/mods/gen4/abilities.ts:568",
+    "24c80eef:data/mods/gen8/abilities.ts:1135",
+    "24c80eef:data/abilities.ts:5192",
+    "24c80eef:data/mods/gen3/abilities.ts:258",
+    "24c80eef:data/abilities.ts:5202",
+    "24c80eef:sim/battle-actions.ts:312"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "FAILED_BEFORE_PAYMENT/TRUANT",
+     "breaks_if": "the stop prints a |move| line for our move (e.g. a [still] move line), or a reader starts acting on cant or -activate",
+     "identical_because": "the stop prints cant/-activate and no |move| line for the stopped move, so the reader charges nothing (charges only on |move|, 200-230), as in the paralysis/sleep recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "truant",
+   "kind": "ability",
+   "reason": "Gen 3 Truant toggles at residual and stops every other move before payment (cant Truant); with Hyper Beam the truant turns are the recharge turns",
+   "signature_sha256": "e6f96fabbfd35d4d61a3d453f245ce18d1a6103c158339727d0833db391e0e44",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:582",
+    "24c80eef:data/mods/gen8/abilities.ts:1163",
+    "24c80eef:data/abilities.ts:5326"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "vitalspirit",
+   "kind": "ability",
+   "reason": "sleep moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "efebf506cbd26a377a6623405d3134f13a08805812068c4efc591aa832ad3296",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/abilities.ts:266",
+    "24c80eef:data/mods/gen8/abilities.ts:1167",
+    "24c80eef:data/abilities.ts:5351"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED/VOLTABSORB",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "voltabsorb",
+   "kind": "ability",
+   "reason": "Electric moves are absorbed after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "8bf04b94c96d0388d818ab9a6a7c4291b474272851ced3b31daebbb456b3632d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:1175",
+    "24c80eef:data/abilities.ts:5374"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED/WATERABSORB",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": true
+    }
+   ],
+   "id": "waterabsorb",
+   "kind": "ability",
+   "reason": "Water moves are absorbed after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "475955d77caf57a0ebee9febd99d10f2c0111448e61582b0c44af579f0ff766c",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:1187",
+    "24c80eef:data/abilities.ts:5440"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "waterveil",
+   "kind": "ability",
+   "reason": "burn moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "4098a315d08b7ecb147de347dcb0ee9622832bc66ecb222e2494da418173eea1",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen8/abilities.ts:1195",
+    "24c80eef:data/abilities.ts:5484"
+   ],
+   "id": "whitesmoke",
+   "kind": "ability",
+   "reason": "no PP-relevant effect: handlers onTryBoost audited; calls none, dependency calls none",
+   "signature_sha256": "c2020cf3edf6f6e5afd612bd2db4b339178239b3b36e87fccf6400e82715d8f6",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/abilities.ts:586",
+    "24c80eef:data/mods/gen8/abilities.ts:1203",
+    "24c80eef:data/abilities.ts:5565",
+    "24c80eef:data/mods/gen3/scripts.ts:212"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "PAID_BUT_FAILED",
+     "breaks_if": "the failure precedes our |move| line or suppresses it, or the move line carries a [from] attribute (207)",
+     "identical_because": "our |move| line is printed and charged (200-230) before the failure lines (-immune, -fail, -activate, cant), which the reader does not act on, as in the paid-but-failed recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:200",
+      "b69d3cb5:src/pokezero/own_moves.py:207",
+      "b69d3cb5:src/pokezero/own_moves.py:230"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "wonderguard",
+   "kind": "ability",
+   "reason": "non-super-effective moves fail after payment (reader-equivalent: differs from the template only in lines own_moves does not act on, -damage/-status/-activate/-start/cant/-fail/-immune/-weather; PP truth identical)",
+   "signature_sha256": "6119e473a25ea741e8baf73f141a5904f0d7eb29d6bf73dcd576f8dc41a2866e",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/items.ts:33",
+    "24c80eef:data/items.ts:971"
+   ],
+   "equivalent_to": [
+    {
+     "branch": "ENCORED/CHOICEBAND",
+     "breaks_if": "the request omits a move or its pp/maxpp, or a reader starts reading disabled",
+     "identical_because": "a choice-locked request lists every move with pp/maxpp and marks the others disabled; the reader keys the ledger on every listed move's pp/maxpp and never reads disabled (150-178), as in the Encore recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:150",
+      "b69d3cb5:src/pokezero/own_moves.py:171",
+      "b69d3cb5:src/pokezero/own_moves.py:176"
+     ],
+     "recorded": true
+    },
+    {
+     "branch": "STRUGGLE",
+     "breaks_if": "the locked request lists the locked move instead of Struggle",
+     "identical_because": "locked into a move with 0 PP the request offers only Struggle (sim/pokemon.ts getRequestData), and the reader leaves the ledger as it was for a Struggle-only request (178) and never charges Struggle (222), as in the no-PP Struggle recording",
+     "reader_cites": [
+      "b69d3cb5:src/pokezero/own_moves.py:176",
+      "b69d3cb5:src/pokezero/own_moves.py:178",
+      "b69d3cb5:src/pokezero/own_moves.py:222"
+     ],
+     "recorded": false
+    }
+   ],
+   "id": "choiceband",
+   "kind": "item",
+   "reason": "choice lock: requests list the other moves disabled (the shape ENCORED records; the readers read pp of every listed move); locked into a move with 0 PP the request offers only Struggle",
+   "signature_sha256": "9d167d8efa5b143d498d895487d76230d136ba393e162153a37026f08854e11d",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/items.ts:233",
+    "24c80eef:data/items.ts:3352"
+   ],
+   "id": "leftovers",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onResidual audited; calls none, dependency calls none",
+   "signature_sha256": "57100bd2be5302739f08956029a803cbf60e37f5e941fdd117e830557e00b2c1",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/items.ts:176",
+    "24c80eef:data/mods/gen5/items.ts:249",
+    "24c80eef:data/items.ts:3404"
+   ],
+   "id": "liechiberry",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onEat, onResidual audited; calls none, dependency calls none",
+   "signature_sha256": "5e0cfdfec46fb826f1c4a2b619a2798e2ecc4c1496c6a284419a161b9ebdc725",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/items.ts:187",
+    "24c80eef:data/mods/gen4/items.ts:265",
+    "24c80eef:data/items.ts:3441"
+   ],
+   "id": "lightball",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
+   "signature_sha256": "28967220aef54ac95361cb63371c7863f776c8664b746eb3aa4446f168793493",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen5/items.ts:256",
+    "24c80eef:data/items.ts:3557"
+   ],
+   "id": "lumberry",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onAfterSetStatus, onEat, onUpdate audited; calls none, dependency calls ['lock_move', 'random_move']",
+   "signature_sha256": "f16865422ca3aa4b2edb3c658e7032b89f3fa83a87e24da88dcc1bfdb6a4d21f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/items.ts:280",
+    "24c80eef:data/mods/gen5/items.ts:351",
+    "24c80eef:data/items.ts:4563"
+   ],
+   "id": "petayaberry",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onEat, onResidual audited; calls none, dependency calls none",
+   "signature_sha256": "28f00300a448bfd91d9e74b448618603b426d292efa57ab4d4631668931b7149",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/items.ts:307",
+    "24c80eef:data/mods/gen5/items.ts:426",
+    "24c80eef:data/items.ts:5512"
+   ],
+   "id": "salacberry",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onEat, onResidual audited; calls none, dependency calls none",
+   "signature_sha256": "28253121767bf3345eab418ae73b7d3fd3361803c8e8a45e4f2090d6de47d0a4",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/items.ts:338",
+    "24c80eef:data/items.ts:5740"
+   ],
+   "id": "silkscarf",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
+   "signature_sha256": "8f69fc3a61476f0e5aca7d44cb4e7dae721de392d10392a27c4a6c71941a37d7",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen6/items.ts:166",
+    "24c80eef:data/items.ts:5909"
+   ],
+   "id": "souldew",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onModifySpA, onModifySpD audited; calls none, dependency calls none",
+   "signature_sha256": "21ceac893b06cdde4b6cb343624f301353d3a03e122ae3e0b7ecedc68d9205a9",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/items.ts:431",
+    "24c80eef:data/mods/gen7/items.ts:588",
+    "24c80eef:data/items.ts:6122"
+   ],
+   "id": "stick",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onModifyCritRatio audited; calls none, dependency calls none",
+   "signature_sha256": "a669c0befdd55d701be91e793ca30c665c23c0c776c23edb1ff3ce5c6cae2869",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/items.ts:448",
+    "24c80eef:data/mods/gen8/items.ts:317",
+    "24c80eef:data/items.ts:6318"
+   ],
+   "id": "thickclub",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onModifyAtk audited; calls none, dependency calls none",
+   "signature_sha256": "19192db1ad4ba42fd986a9e280b8bbda901268a204d23afaec99868dd8d869e3",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen3/items.ts:407",
+    "24c80eef:data/items.ts:7403"
+   ],
+   "id": "twistedspoon",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers onModifySpA audited; calls none, dependency calls none",
+   "signature_sha256": "6ef7e6cb0b34ebca6eb0c4ac4b392011d8d6411ff87b3a37f829ab95fc7ae15f",
+   "verdict": "SUPPORTED"
+  },
+  {
+   "branches": [],
+   "cites": [
+    "24c80eef:data/mods/gen4/items.ts:465",
+    "24c80eef:data/items.ts:7684"
+   ],
+   "id": "whiteherb",
+   "kind": "item",
+   "reason": "no PP-relevant effect: handlers fling.effect, onAnyAfterMega, onAnyAfterMove, onAnySwitchIn, onResidual, onStart, onUse audited; calls none, dependency calls none",
+   "signature_sha256": "6738d4f3ca483a97e28f229b38893689fcd204afb2fb825bbd1f1f59cf5c9c4b",
+   "verdict": "SUPPORTED"
+  }
+ ],
+ "mechanics_revision": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+ "schema": "pokezero.a2.source_guard_allowlist.v1"
+}

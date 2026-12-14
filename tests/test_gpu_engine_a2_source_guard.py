@@ -1,317 +1,283 @@
-"""The A2 source guard on synthetic sources: one refusal per family, by name; a clean pass; a corrected-reader pass; the
-input refusals. The readers are the ACTUAL readers of this head (pokezero.own_moves and, where JAX loads, the wire
-reader gpu_engine.private_self_moves.parse_own_moves); the effect scan is a hand table standing in for the mechanics
-checkout's (the real scan and the citations run where a 24c80eef checkout exists)."""
-import importlib.util
+"""The A2 source guard v2 (registered design R/SOURCE-GUARD-DESIGN.md) on synthetic inputs, through the diagnostic
+harness: a passing branch, and the checker's own refusals (missing template, drift, unknown signature, uncovered
+token, an omitted key, a duplicated key, a reader mismatch, the identity-expansion check). Standard library only: the
+readers here are small stubs; the qualification prerequisites (the mutation suite and the historical negatives against
+the real readers) are a separate module."""
+import copy
 import json
-import os
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
 from gpu_engine import a2_source_guard as G
-
-HAS_JAX = importlib.util.find_spec('jax') is not None
-
-
-def _move(name, pp, *, target='normal', category='Physical', text='', **flags):
-    return dict(dict(name=name, pp=pp, target=target, category=category, text=text, forceSwitch=False, selfSwitch=False,
-                     charge=False, recharge=False, locked=False, recoil=False), **flags)
+from gpu_engine import a2_source_guard_branches as B
+from gpu_engine import a2_source_guard_diagnostic as D
 
 
-MOVES = {
-    'bodyslam': _move('Body Slam', 15), 'tackle': _move('Tackle', 35), 'growl': _move('Growl', 40, category='Status'),
-    'leer': _move('Leer', 30, category='Status'), 'scratch': _move('Scratch', 35),
-    'thunderbolt': _move('Thunderbolt', 15, category='Special'), 'surf': _move('Surf', 15, category='Special'),
-    'icebeam': _move('Ice Beam', 10, category='Special'), 'earthquake': _move('Earthquake', 10, target='allAdjacent'),
-    'rest': _move('Rest', 10, target='self', category='Status'), 'calmmind': _move('Calm Mind', 20, target='self', category='Status'),
-    'transform': _move('Transform', 10, category='Status', text='onHit: function(target, pokemon) { return pokemon.transformInto(target); }'),
-    'roleplay': _move('Role Play', 10, category='Status', text='onHit: function(t, s) { s.setAbility(t.ability, t); }'),
-    'skillswap': _move('Skill Swap', 10, category='Status', text='onHit: function(t, s) { return this.skillSwap(s, t); }'),
-    'spite': _move('Spite', 10, category='Status', text='onHit: function(t) { t.deductPP(t.lastMove.id, roll); }'),
-    'grudge': _move('Grudge', 5, target='self', category='Status', text='onFaint: function() { moveSlot.pp = 0; }'),
-    'roar': _move('Roar', 20, category='Status', forceSwitch=True),
-    'whirlwind': _move('Whirlwind', 20, category='Status', forceSwitch=True),
-    'batonpass': _move('Baton Pass', 40, target='self', category='Status', selfSwitch=True),
-    'outrage': _move('Outrage', 15, target='randomNormal', locked=True),
-    'solarbeam': _move('Solar Beam', 10, category='Special', charge=True),
-    'hyperbeam': _move('Hyper Beam', 5, category='Special', recharge=True),
-    'mimic': _move('Mimic', 10, category='Status', text='onHit: function() { this.moveSlots[i] = {pp: move.pp}; }'),
-    'doubleedge': _move('Double-Edge', 15, recoil=True),
-    'sleeptalk': _move('Sleep Talk', 10, target='self', category='Status',
-                       text='onHit: function(pokemon) { const pp = moveSlot.pp; this.actions.useMove(m, pokemon); }'),
-    'pursuit': _move('Pursuit', 20, category='Physical', text='onFoeBeforeSwitchOut: function() { source.deductPP(move.id); }'),
-    'encore': _move('Encore', 5, category='Status', text='onStart: function() { if (moveSlot.pp <= 0) return false; }'),
-}
-ABILITIES = {'pressure': dict(name='Pressure', text='onDeductPP: function(target, source) { return 1; }'),
-             'trace': dict(name='Trace', text='onStart: function(pokemon) { pokemon.setAbility(ability, target); }'),
-             'limber': dict(name='Limber', text=''), 'synchronize': dict(name='Synchronize', text=''),
-             'rockhead': dict(name='Rock Head', text=''), 'thickfat': dict(name='Thick Fat', text=''),
-             'keeneye': dict(name='Keen Eye', text=''), 'levitate': dict(name='Levitate', text='')}
-ITEMS = {'leftovers': dict(name='Leftovers', text=''), 'leppaberry': dict(name='Leppa Berry', text='onEat: function() { moveSlot.pp += 10; }')}
+def sig(token, *, target='normal', pp=15, classes=None, dynamic=0, unresolved=()):
+    classes = classes if classes is not None else (['pressure:target', 'plain'] if target == 'normal' else [f'pressure:none({target})'])
+    return {'kind': 'move', 'id': token, 'sha256': f'sig-{token}', 'facts': {'pp': pp, 'target': target, 'flags': {}},
+            'classes': classes, 'dynamic_calls': dynamic, 'unresolved': list(unresolved), 'calls': [], 'dependency_calls': []}
 
 
-def scan(_root, wanted):
-    return {'moves': {m: MOVES.get(m) for m in wanted['moves']},
-            'abilities': {a: ABILITIES.get(a) for a in wanted['abilities']},
-            'items': {i: ITEMS.get(i) for i in wanted['items']}}
+MOVES = {'bodyslam': ('Body Slam', 15), 'surf': ('Surf', 15), 'icebeam': ('Ice Beam', 10), 'rest': ('Rest', 10),
+         'tackle': ('Tackle', 35), 'growl': ('Growl', 40), 'leer': ('Leer', 30), 'scratch': ('Scratch', 35)}
 
 
-def source(*sets):
-    """A synthetic source: (species, moves, ability, item) per set."""
-    universes = {}
-    for species, moves, ability, item in sets:
-        universes.setdefault(species, SimpleNamespace(species=species, level=80, variants=[]))
-        universes[species].variants.append(SimpleNamespace(species=species, level=80, moves=tuple(moves), ability=ability,
-                                                           item=item))
-    return SimpleNamespace(metadata=SimpleNamespace(source_hash='synthetic'), universes=universes, species_metadata={})
+def census(*rows):
+    tokens = {'moves': {}, 'abilities': {}, 'items': {}}
+    for token, (name, pp) in MOVES.items():
+        target = 'normal'
+        carriers = [r for r in rows if token in r['moves']]
+        tokens['moves'][token] = {'rows': len(carriers), 'name': name, 'species': sorted({r['species'] for r in carriers}),
+                                  'signature': sig(token, target=target, pp=pp)}
+    for ability in sorted({r['ability'] for r in rows}):
+        tokens['abilities'][ability] = {'rows': 1, 'signature': {'kind': 'ability', 'id': ability, 'sha256': f'sig-a-{ability}',
+                                                                 'unresolved': [], 'dynamic_calls': 0}}
+    tokens['moves']['struggle'] = {'rows': 0, 'name': 'Struggle', 'signature': sig('struggle', pp=1)}
+    return {'source_hash': 'synthetic', 'rows': list(rows), 'tokens': tokens}
 
 
-PLAIN = (('Snorlax', ('bodyslam', 'rest', 'earthquake', 'calmmind'), 'thickfat', 'leftovers'),
-         ('Starmie', ('surf', 'icebeam', 'thunderbolt', 'rest'), 'keeneye', 'leftovers'))
-ZAPDOS = ('Zapdos', ('thunderbolt', 'rest', 'calmmind', 'icebeam'), 'pressure', 'leftovers')
-DITTO = ('Ditto', ('transform',), 'limber', 'leftovers')
+def row(species, index, moves, ability):
+    return {'species': species, 'display': species.capitalize(), 'index': index, 'variant_id': f'{species}-{index}',
+            'level': 80, 'moves': list(moves), 'ability': ability, 'item': 'leftovers', 'types': ['Normal'],
+            'positive_contexts': 16}
 
 
-def readers():
-    out = {'own_moves': G.own_moves_reader}
-    if HAS_JAX:
-        out['wire'] = G.wire_reader
+ROWS = (row('zapdos', 0, ('surf', 'icebeam', 'rest', 'bodyslam'), 'pressure'),
+        row('snorlax', 0, ('bodyslam', 'rest', 'surf', 'icebeam'), 'thickfat'))
+
+
+def allowlist(c, *, drop=(), refuse=()):
+    entries = []
+    for group, kind in (('moves', 'move'), ('abilities', 'ability')):
+        for token, entry in c['tokens'][group].items():
+            if token in drop:
+                continue
+            branches = ['MOVE_COST_TARGET'] if kind == 'move' else []
+            e = {'kind': kind, 'id': token, 'signature_sha256': entry['signature']['sha256'],
+                 'verdict': 'REFUSED' if token in refuse else 'SUPPORTED', 'branches': [] if token in refuse else branches,
+                 'reason': 'synthetic', 'cites': []}
+            if token in refuse:
+                e['refusal'] = f'REFUSE_{token.upper()}'
+            entries.append(e)
+    return {'schema': 'pokezero.a2.source_guard_allowlist.v1', 'entries': entries}
+
+
+IMPOSSIBLE = {'schema': 'pokezero.a2.source_guard_impossible.v1', 'entries': []}
+
+
+def foe_template(holder=True):
+    """A recorded-shaped template of PRESSURE_FOE_HOLDER / _NONHOLDER: our Ours uses Body Slam into the foe and faints."""
+    team = [('Ours', ['bodyslam', 'tackle', 'growl', 'leer'])] + [(f'Filler{i}', ['tackle', 'growl', 'leer', 'scratch']) for i in range(1, 6)]
+    foe = ('Zapdos', 'pressure') if holder else ('Snorlax', 'thickfat')
+
+    def request(rqid, active_pp, force=False):
+        rows = [{'ident': f'p1: {n}', 'details': f'{n}, L80', 'condition': '0 fnt' if force and n == 'Ours' else '100/100',
+                 'active': n == 'Ours', 'moves': list(m), 'baseAbility': 'keeneye', 'item': 'leftovers'} for n, m in team]
+        out = {'rqid': rqid, 'side': {'id': 'p1', 'name': 'Us', 'pokemon': rows}}
+        if force:
+            out['forceSwitch'] = [True]
+        else:
+            out['active'] = [{'moves': [{'move': MOVES[m][0], 'id': m, 'pp': active_pp.get(m, MOVES[m][1] * 8 // 5),
+                                         'maxpp': MOVES[m][1] * 8 // 5, 'target': 'normal', 'disabled': False}
+                                        for m in team[0][1]]}]
+        return out
+    charge = 2 if holder else 1
+    r1, r2 = request(1, {}), request(2, {}, force=True)
+    lines = ['|start', '|switch|p1a: Ours|Ours, L80|100/100', f'|switch|p2a: Foe|{foe[0]}, L80|100/100', '|turn|1',
+             '|request|' + json.dumps(r1, sort_keys=True), '|move|p1a: Ours|Body Slam|p2a: Foe', '|-damage|p2a: Foe|50/100',
+             '|-damage|p1a: Ours|0 fnt', '|faint|p1a: Ours', '|request|' + json.dumps(r2, sort_keys=True)]
+
+    def truth(spent):
+        out = {}
+        for n, moves in team:
+            out[n] = {m: [MOVES[m][1] * 8 // 5 - (spent if (n == 'Ours' and m == 'bodyslam') else 0), MOVES[m][1] * 8 // 5]
+                      for m in moves}
+        return out
+    roles = {'OURS': {'side': 'p1', 'nickname': 'Ours', 'species': 'Ours', 'moves': team[0][1], 'ability': 'keeneye', 'item': 'leftovers'},
+             'FOE': {'side': 'p2', 'nickname': 'Foe', 'species': foe[0], 'moves': ['surf'], 'ability': foe[1], 'item': 'leftovers'},
+             'MOVE': {'holder': 'OURS', 'slot': 0, 'name': 'Body Slam'}}
+    for i, (n, m) in enumerate(team[1:], 1):
+        roles[f'FILLER{i}'] = {'side': 'p1', 'nickname': n, 'species': n, 'moves': m, 'ability': 'keeneye', 'item': 'leftovers'}
+    name = 'PRESSURE_FOE_HOLDER' if holder else 'PRESSURE_FOE_NONHOLDER'
+    return {'branch': name, 'context': '-', 'roles': roles, 'lines': lines,
+            'boundaries': [{'line': 4, 'request': r1, 'truth': truth(0)}, {'line': 9, 'request': r2, 'truth': truth(charge)}]}
+
+
+def stub_reader(pressure=frozenset({'zapdos'}), *, omit=None, duplicate=False, wrong=False):
+    """Last exact request snapshot, then one PP per own move line plus one into a foe species in `pressure`."""
+    def reader(lines, request, maximum_pp):
+        foe, ledger = None, {}
+        for line in lines:
+            p = line.split('|')
+            if len(p) > 3 and p[1] in ('switch', 'drag') and p[2].startswith('p2a'):
+                foe = G._id(p[3].split(',')[0])
+            elif len(p) > 2 and p[1] == 'request':
+                packet = json.loads(line[len('|request|'):])
+                act = [r for r in packet['side']['pokemon'] if r.get('active')]
+                moves = (packet.get('active') or [{}])[0].get('moves') or []
+                if act and moves and all('pp' in m for m in moves):
+                    ledger[act[0]['ident'].split(': ')[1].casefold()] = {m['id']: m['pp'] for m in moves}
+            elif len(p) > 3 and p[1] == 'move' and p[2].startswith('p1a'):
+                who = p[2].split(': ')[1].casefold()
+                key = G._id(p[3])
+                if who in ledger and key in ledger[who]:
+                    ledger[who][key] -= 1 + (foe in pressure and not wrong)
+        out = {}
+        for r in request['side']['pokemon']:
+            ident = r['ident'].split(': ')[1].casefold()
+            if omit == ident:
+                continue
+            values = ledger.get(ident) or {m: maximum_pp(m) for m in r['moves']}
+            out[ident] = (list(r['moves']) + (list(r['moves'][:1]) if duplicate and ident == 'ours' else []),
+                          tuple(values[m] for m in r['moves']) + ((values[r['moves'][0]],) if duplicate and ident == 'ours' else ()))
+        return out
+    return reader
+
+
+def table(*names):
+    branches = tuple(B.BY_NAME[n] for n in names)
+    return SimpleNamespace(BRANCHES=branches, fillers=B.fillers, template_name=B.template_name,
+                           variant_key=B.variant_key, expected_keys=B.expected_keys, row_id=B.row_id)
+
+
+def renamed(template, branch, context):
+    out = copy.deepcopy(template)
+    out.update(branch=branch, context=context)
     return out
 
 
-def corrected_readers():
-    """The readers with the two December fixes emulated: after a foe's -transform into our Pokemon whose request states
-    Pressure, the history the reader sees carries the foe's Pressure; a move line tagged [from] Pursuit (Pursuit on a
-    switching foe) reads as the Pokemon's own Pursuit."""
-    def fix(lines, request):
-        pressure = {f"p1a: {row['ident'].split(':', 1)[1].strip()}" for row in request['side']['pokemon']
-                    if row.get('baseAbility') == 'pressure'}
-        out, requests = [], {}
-        for line in lines:
-            out.append(line.replace('|[from] Pursuit', '') if line.endswith('|[from] Pursuit') else line)
-            parts = line.split('|')
-            if len(parts) > 3 and parts[1] == '-transform' and parts[2].startswith('p2a') and parts[3] in pressure:
-                out.append(f'|-ability|{parts[2]}|Pressure')
-        return tuple(out)
-    return {name: (lambda reader: lambda lines, request, maximum: reader(fix(lines, request), request, maximum))(reader)
-            for name, reader in readers().items()}
+TEMPLATES = {'PRESSURE_FOE_HOLDER': foe_template(True), 'PRESSURE_FOE_NONHOLDER': foe_template(False),
+             'MOVE_COST_TARGET_PRESSURE': renamed(foe_template(True), 'MOVE_COST_TARGET', 'pressure'),
+             'MOVE_COST_TARGET_PLAIN': renamed(foe_template(False), 'MOVE_COST_TARGET', 'plain')}
 
 
-def guard(src, *, readers_=None):
-    with tempfile.TemporaryDirectory() as root:
-        return G.run('synthetic', root, None, readers=readers_ or readers(), load=lambda _n, _r: src, scan=scan)
+def guard(c=None, *, allow=None, templates=TEMPLATES, readers=None,
+          names=('PRESSURE_FOE_HOLDER', 'PRESSURE_FOE_NONHOLDER', 'MOVE_COST_TARGET'),
+          drift=None):
+    c = c or census(*ROWS)
+    readers = {'own_moves': stub_reader(), 'wire': stub_reader()} if readers is None else readers
+    return D.run(c, allow or allowlist(c), IMPOSSIBLE, templates, readers, branches=table(*names), drift=drift)
 
 
-def statuses(document):
-    return {c['name']: c['status'] for c in document['combinations']}
+class SourceGuardV2Tests(unittest.TestCase):
+    def test_a_correct_reader_passes_with_exact_key_coverage(self):
+        code, doc = guard()
+        self.assertEqual((code, doc['refusals']), (G.PASS, []), json.dumps(doc, default=str)[:2000])
+        self.assertFalse(doc['qualifying'])
+        self.assertEqual(doc['keys']['expected'], doc['keys']['observed'])
+        self.assertEqual(sorted(doc['readers_exercised']), ['own_moves', 'wire'])
+        statuses = {(c['branch'], c['context']): c['status'] for c in doc['combinations']}
+        self.assertEqual(statuses, {('PRESSURE_FOE_HOLDER', '-'): 'supported', ('PRESSURE_FOE_NONHOLDER', '-'): 'supported',
+                                    ('MOVE_COST_TARGET', 'pressure'): 'supported', ('MOVE_COST_TARGET', 'plain'): 'supported'})
 
-
-class SourceGuardTests(unittest.TestCase):
-    def test_a_clean_source_passes(self):
-        code, document = guard(source(*PLAIN, ZAPDOS))
-        self.assertEqual(code, G.PASS, document['refusals'])
-        self.assertEqual(statuses(document)['PRESSURE_UNCERTAIN'], G.SUPPORTED)
-        self.assertEqual(statuses(document)['ACQUIRED_PRESSURE_INTERRUPT'], G.ABSENT)
-        self.assertEqual(document['schema'], G.SCHEMA)
-
-    def test_a_partial_pressure_species_is_refused(self):
-        code, document = guard(source(*PLAIN, ('Aerodactyl', ('earthquake', 'rest', 'bodyslam', 'calmmind'), 'pressure', 'leftovers'),
-                                      ('Aerodactyl', ('earthquake', 'rest', 'bodyslam', 'calmmind'), 'rockhead', 'leftovers')))
+    def test_a_reader_that_misses_pressure_is_refused_by_branch(self):
+        wrong = stub_reader(wrong=True)
+        code, doc = guard(readers={'own_moves': wrong, 'wire': stub_reader()})
         self.assertEqual(code, G.REFUSE)
-        self.assertIn('REFUSE_PRESSURE_UNCERTAIN', document['refusals'])
-        check = next(c for c in document['combinations'] if c['name'] == 'PRESSURE_UNCERTAIN')['check']
-        self.assertTrue(check['rule_cite'] and check['suffix_sha256'])
-        self.assertEqual(check['failed'], 1)
+        self.assertIn('REFUSE_READER_MISMATCH_PRESSURE_FOE_HOLDER', doc['refusals'])
+        self.assertNotIn('REFUSE_READER_MISMATCH_PRESSURE_FOE_NONHOLDER', doc['refusals'])
 
-    def test_transform_into_a_pressure_holder_is_refused(self):
-        code, document = guard(source(*PLAIN, ZAPDOS, DITTO))
+    def test_a_missing_template_refuses(self):
+        code, doc = guard(templates={k: v for k, v in TEMPLATES.items() if k != 'PRESSURE_FOE_NONHOLDER'})
+        self.assertIn('REFUSE_TEMPLATE_MISSING', doc['refusals'])
+
+    def test_drift_refuses(self):
+        def drift(template):
+            raise RuntimeError('one byte differs')
+        code, doc = guard(drift=drift)
+        self.assertIn('REFUSE_TEMPLATE_DRIFT', doc['refusals'])
+
+    def test_an_unknown_signature_refuses(self):
+        c = census(*ROWS)
+        code, doc = guard(c, allow=allowlist(c, drop=('icebeam',)))
+        self.assertIn('REFUSE_UNKNOWN_SIGNATURE', doc['refusals'])
+
+    def test_a_refused_signature_refuses_by_its_name(self):
+        c = census(*ROWS)
+        code, doc = guard(c, allow=allowlist(c, refuse=('icebeam',)))
+        self.assertIn('REFUSE_ICEBEAM', doc['refusals'])
+
+    def test_dynamic_calls_refuse_unless_audited(self):
+        c = census(*ROWS)
+        c['tokens']['moves']['surf']['signature']['dynamic_calls'] = 2
+        code, doc = guard(c)
+        self.assertIn('REFUSE_UNRESOLVED_DEPENDENCY', doc['refusals'])
+        allow = allowlist(c)
+        for e in allow['entries']:
+            if e['id'] == 'surf':
+                e['dependencies_audited'] = True
+        code, doc = guard(c, allow=allow)
+        self.assertNotIn('REFUSE_UNRESOLVED_DEPENDENCY', doc['refusals'])
+
+    def test_a_supported_token_whose_branches_do_not_cover_its_rows_refuses(self):
+        code, doc = guard()
+        self.assertNotIn('REFUSE_UNCOVERED_TOKEN', doc['refusals'])
+        c = census(*ROWS)
+        allow = allowlist(c)
+        for e in allow['entries']:
+            if e['id'] == 'surf':
+                e['branches'] = ['PRESSURE_FOE_HOLDER']      # a foe role: it never keys Surf's OWN use
+        code, doc = guard(c, allow=allow)
+        self.assertIn('REFUSE_UNCOVERED_TOKEN', doc['refusals'])
+
+    def test_an_omitted_member_and_a_duplicated_key_refuse(self):
+        code, doc = guard(readers={'own_moves': stub_reader(omit='filler3'), 'wire': stub_reader()})
+        self.assertIn('REFUSE_KEYSET_MISSING', doc['refusals'])
+        code, doc = guard(readers={'own_moves': stub_reader(duplicate=True), 'wire': stub_reader()})
+        self.assertIn('REFUSE_KEYSET_EXTRA', doc['refusals'])
+
+    def test_a_raising_reader_refuses_as_a_reader_error_not_a_mechanics_refusal(self):
+        def broken(lines, request, maximum_pp):
+            raise TypeError("OwnMoveHistory.__init__() missing 1 required keyword-only argument: 'pressure_species'")
+        code, doc = guard(readers={'own_moves': broken, 'wire': stub_reader()})
         self.assertEqual(code, G.REFUSE)
-        self.assertEqual(document['refusals'], ['REFUSE_ACQUIRED_PRESSURE_INTERRUPT'])
+        self.assertIn('REFUSE_READER_ERROR', doc['refusals'])
+        self.assertFalse([r for r in doc['refusals'] if r.startswith('REFUSE_READER_MISMATCH')])
+        errors = [e for c in doc['combinations'] for e in c.get('reader_errors', [])]
+        self.assertTrue(errors and errors[0]['type'] == 'TypeError' and 'pressure_species' in errors[0]['message'])
 
-    def test_a_pressure_holder_with_a_phazing_move_is_refused(self):
-        suicune = ('Suicune', ('surf', 'roar', 'calmmind', 'rest'), 'pressure', 'leftovers')
-        code, document = guard(source(*PLAIN, suicune, DITTO))
+    def test_an_absent_reader_refuses(self):
+        code, doc = guard(readers={'own_moves': stub_reader()})
+        self.assertIn('REFUSE_KEYSET_MISSING', doc['refusals'])
+        self.assertIn('REFUSE_READER_COVERAGE', doc['refusals'])
+        code, doc = guard(readers={})
         self.assertEqual(code, G.REFUSE)
-        self.assertIn('REFUSE_ACQUIRED_PRESSURE_FORCED_EXIT', document['refusals'])
-        # without an acquisition route the same holder is supported: the owner knows an always-Pressure species
-        code, document = guard(source(*PLAIN, suicune))
-        self.assertEqual(code, G.PASS, document['refusals'])
+        self.assertIn('REFUSE_READER_COVERAGE', doc['refusals'])
 
-    def test_skill_swap_is_refused_and_role_play_is_announced(self):
-        swapper = ('Swapper', ('skillswap', 'surf', 'icebeam', 'rest'), 'levitate', 'leftovers')
-        code, document = guard(source(*PLAIN, ZAPDOS, swapper))
-        self.assertEqual(code, G.REFUSE)
-        self.assertIn('REFUSE_SKILL_SWAP_PRESSURE', document['refusals'])
-        player = ('Player', ('roleplay', 'surf', 'icebeam', 'rest'), 'levitate', 'leftovers')
-        code, document = guard(source(*PLAIN, ZAPDOS, player))
-        self.assertEqual(statuses(document)['ROLE_PLAY_PRESSURE'], G.SUPPORTED, document['refusals'])
+    def test_the_identity_expansion_must_reproduce_the_recording(self):
+        broken = copy.deepcopy(TEMPLATES)
+        broken['PRESSURE_FOE_HOLDER']['boundaries'][1]['truth']['Ours']['bodyslam'][1] = 99   # maxpp not the rule
+        code, doc = guard(templates=broken)
+        self.assertIn('REFUSE_EXPANSION_DRIFT', doc['refusals'])
 
-    def test_spite_grudge_and_leppa_are_refused(self):
-        cases = {
-            'spite': ('Spiter', ('spite', 'surf', 'icebeam', 'rest'), 'levitate', 'leftovers'),
-            'grudge': ('Grudger', ('grudge', 'surf', 'icebeam', 'rest'), 'levitate', 'leftovers'),
-            'leppa': ('Berry', ('surf', 'icebeam', 'thunderbolt', 'rest'), 'levitate', 'leppaberry'),
-        }
-        for name, carrier in cases.items():
-            with self.subTest(name):
-                code, document = guard(source(*PLAIN, carrier))
-                self.assertEqual(code, G.REFUSE)
-                self.assertIn('REFUSE_NONMOVE_PP_EVENT', document['refusals'])
-                self.assertIn('REFUSE_NONMOVE_PP_TOKEN', document['refusals'])
+    def test_expansion_substitutes_the_varying_role_only(self):
+        c = census(*ROWS)
+        rows = {B.row_id(r): r for r in c['rows']}
+        unit = G.expand(TEMPLATES['PRESSURE_FOE_HOLDER'], (('FOE', 'zapdos#0', None),), rows, c,
+                        lambda m: MOVES.get(m, (m,))[0])
+        self.assertIn('|switch|p2a: Foe|Zapdos, L80|100/100', unit.lines)
+        self.assertEqual(unit.boundaries[1]['truth']['Ours']['bodyslam'], [22, 24])
 
-    def test_locked_requests_without_pp(self):
-        code, document = guard(source(*PLAIN, ('Dragon', ('outrage', 'earthquake', 'rest', 'calmmind'), 'keeneye', 'leftovers')))
-        self.assertEqual(code, G.REFUSE)
-        self.assertIn('REFUSE_LOCKED_REQUEST_PP', document['refusals'])
-        exempt = source(*PLAIN, ('Sunflora', ('solarbeam', 'rest', 'calmmind', 'bodyslam'), 'keeneye', 'leftovers'),
-                        ('Slaking', ('hyperbeam', 'earthquake', 'bodyslam', 'rest'), 'keeneye', 'leftovers'))
-        code, document = guard(exempt)
-        self.assertEqual(code, G.PASS, document['refusals'])
-        self.assertEqual(statuses(document)['LOCKED_REQUEST_PP'], G.SUPPORTED)
+    def test_slot_wise_substitution_moves_the_charge_with_the_move(self):
+        c = census(*ROWS)
+        rows = {B.row_id(r): r for r in c['rows']}
+        unit = G.expand(TEMPLATES['MOVE_COST_TARGET_PRESSURE'], (('OURS', 'zapdos#0', 'icebeam'),), rows, c,
+                        lambda m: MOVES.get(m, (m,))[0])
+        self.assertIn('|move|p1a: Ours|Ice Beam|p2a: Foe', unit.lines)
+        self.assertEqual(unit.boundaries[1]['truth']['Ours'], {'surf': [24, 24], 'icebeam': [14, 16], 'rest': [16, 16],
+                                                              'bodyslam': [24, 24]})
 
-    def test_baton_pass_against_pressure_is_supported(self):
-        code, document = guard(source(*PLAIN, ZAPDOS, ('Passer', ('batonpass', 'surf', 'calmmind', 'rest'), 'keeneye', 'leftovers')))
-        self.assertEqual(statuses(document)['SELF_EXIT_PP'], G.SUPPORTED, document['refusals'])
+    def test_rock_head_recoil_units_are_registered_impossible(self):
+        self.assertTrue(G.IMPOSSIBLE_PREDICATES['IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD']('INTERRUPT_RECOIL', [{'ability': 'rockhead'}], {}))
+        self.assertFalse(G.IMPOSSIBLE_PREDICATES['IMPOSSIBLE_RECOIL_UNDER_ROCK_HEAD']('INTERRUPT_RECOIL', [{'ability': 'pressure'}], {}))
 
-    def test_sleep_talk_into_pressure_is_supported(self):
-        talker = ('Talker', ('sleeptalk', 'surf', 'rest', 'calmmind'), 'keeneye', 'leftovers')
-        code, document = guard(source(*PLAIN, ZAPDOS, talker))
-        self.assertEqual(statuses(document)['CALLER_PP'], G.SUPPORTED, document['refusals'])
-        check = next(c for c in document['combinations'] if c['name'] == 'CALLER_PP')['check']
-        self.assertEqual(check['instances'], 2)   # into a Pressure holder and into a foe without it
-
-    def test_pursuit_on_a_switching_foe_is_judged_behaviourally(self):
-        pursuer = ('Pursuer', ('pursuit', 'bodyslam', 'rest', 'calmmind'), 'keeneye', 'leftovers')
-        code, document = guard(source(*PLAIN, pursuer))
-        # The current readers state no PP after a move line tagged [from] Pursuit, and the simulator's is exact.
-        self.assertEqual(statuses(document)['PURSUIT_SWITCH_PP'], G.REFUSED)
-        self.assertIn('REFUSE_PURSUIT_SWITCH_PP', document['refusals'])
-
-    def test_encore_is_enrolled_as_reading_pp_only(self):
-        code, document = guard(source(*PLAIN, ('Encorer', ('encore', 'surf', 'rest', 'calmmind'), 'keeneye', 'leftovers')))
-        self.assertEqual(code, G.PASS, document['refusals'])
-
-    def test_closed_world_refuses_an_untabled_effect(self):
-        code, document = guard(source(*PLAIN, ('Copier', ('mimic', 'surf', 'icebeam', 'rest'), 'keeneye', 'leftovers')))
-        self.assertEqual(code, G.REFUSE)
-        self.assertEqual(document['refusals'], ['REFUSE_UNTABLED_EFFECT'])
-        tokens = next(c for c in document['combinations'] if c['name'] == 'UNTABLED_EFFECT')['evidence']['tokens']
-        self.assertEqual(tokens, [{'kind': 'move', 'id': 'mimic', 'markers': ['pp']}])
-        code, document = guard(source(*PLAIN, ('Unknown', ('surf', 'notamove', 'icebeam', 'rest'), 'keeneye', 'leftovers')))
-        self.assertIn('REFUSE_UNTABLED_EFFECT', document['refusals'])
-
-    def test_december_composition_before_and_after_the_fix(self):
-        """The bound source's relevant composition (census at 24c80eef): Transform on Ditto and some Mew sets, 15
-        always-Pressure species, Trace, Roar and Whirlwind on non-Pressure species, Baton Pass, Sleep Talk, Pursuit, Solar
-        Beam and Hyper Beam. Refused by name before the two reader fixes; passes with them."""
-        pressure = [(n, ('thunderbolt', 'rest', 'calmmind', 'icebeam'), 'pressure', 'leftovers') for n in (
-            'Absol', 'Articuno', 'Deoxys', 'Deoxys-Attack', 'Deoxys-Defense', 'Deoxys-Speed', 'Dusclops', 'Entei', 'Ho-Oh',
-            'Lugia', 'Mewtwo', 'Moltres', 'Raikou', 'Suicune', 'Zapdos')]
-        december = source(*PLAIN, *pressure, DITTO,
-                          ('Mew', ('transform', 'surf', 'icebeam', 'calmmind'), 'synchronize', 'leftovers'),
-                          ('Mew', ('surf', 'icebeam', 'calmmind', 'rest'), 'synchronize', 'leftovers'),
-                          ('Gardevoir', ('surf', 'icebeam', 'calmmind', 'rest'), 'trace', 'leftovers'),
-                          ('Skarmory', ('whirlwind', 'bodyslam', 'rest', 'calmmind'), 'keeneye', 'leftovers'),
-                          ('Blastoise', ('roar', 'surf', 'icebeam', 'rest'), 'keeneye', 'leftovers'),
-                          ('Jolteon', ('batonpass', 'thunderbolt', 'calmmind', 'rest'), 'keeneye', 'leftovers'),
-                          ('Snorlax', ('sleeptalk', 'bodyslam', 'rest', 'calmmind'), 'thickfat', 'leftovers'),
-                          ('Tyranitar', ('pursuit', 'earthquake', 'bodyslam', 'rest'), 'keeneye', 'leftovers'),
-                          ('Sunflora', ('solarbeam', 'rest', 'calmmind', 'bodyslam'), 'keeneye', 'leftovers'),
-                          ('Slaking', ('hyperbeam', 'earthquake', 'bodyslam', 'doubleedge'), 'keeneye', 'leftovers'))
-        code, before = guard(december)
-        self.assertEqual((code, before['refusals']), (G.REFUSE, ['REFUSE_ACQUIRED_PRESSURE_INTERRUPT', 'REFUSE_PURSUIT_SWITCH_PP']))
-        check = next(c for c in before['combinations'] if c['name'] == 'ACQUIRED_PRESSURE_INTERRUPT')['check']
-        self.assertEqual(check['instances'], 2 * 15)
-        self.assertEqual(check['failed'], 2 * 15)
-        code, after = guard(december, readers_=corrected_readers())
-        self.assertEqual((code, after['refusals']), (G.PASS, []))
-        self.assertEqual(statuses(after)['TRACE_PRESSURE'], G.SUPPORTED)
-        self.assertEqual(statuses(after)['CALLER_PP'], G.SUPPORTED)
-        self.assertEqual(statuses(after)['ACQUIRED_PRESSURE_FORCED_EXIT'], G.ABSENT)
-
-
-class InputRefusalTests(unittest.TestCase):
-    def test_an_unreadable_root_is_refused(self):
-        code, document = G.run('synthetic', '/nonexistent/root', None, readers=readers(), load=lambda *_: source(*PLAIN), scan=scan)
-        self.assertEqual(code, G.INPUT_REFUSED)
-        self.assertTrue(document['error'])
-
-    def test_an_unverifiable_source_is_refused(self):
-        def load(_name, _root):
-            raise ValueError('source hash differs from the pin')
-        with tempfile.TemporaryDirectory() as root:
-            code, document = G.run('sets-24c80eef', root, None, readers=readers(), load=load, scan=scan)
-        self.assertEqual(code, G.INPUT_REFUSED)
-        self.assertIn('does not verify', document['error'])
-
-    def test_a_failed_effect_scan_is_refused(self):
-        def broken(_root, _wanted):
-            raise G.GuardInputError('effect scan failed')
-        with tempfile.TemporaryDirectory() as root:
-            code, _ = G.run('synthetic', root, None, readers=readers(), load=lambda *_: source(*PLAIN), scan=broken)
-        self.assertEqual(code, G.INPUT_REFUSED)
-
-    def test_a_citation_that_does_not_hold_is_refused(self):
-        with tempfile.TemporaryDirectory() as root:
-            for path, line, _text in G.CITES.values():
-                target = Path(root) / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text('\n' * (line + 2))
-            with self.assertRaises(G.GuardInputError):
-                G.verify_citations(Path(root))
-
-    def test_the_cli_writes_guard_json_on_every_exit(self):
-        with tempfile.TemporaryDirectory() as out:
-            path = Path(out) / 'guard.json'
-            code = G.main(['--set-source', 'sets-24c80eef', '--root', '/nonexistent/root', '--out', str(path)])
-            self.assertEqual(code, G.INPUT_REFUSED)
-            document = json.loads(path.read_text())
-            self.assertEqual(document['schema'], G.SCHEMA)
-            self.assertEqual(document['combinations'], [])
-
-
-@unittest.skipUnless(os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT') or os.environ.get('POKEZERO_SHOWDOWN_ROOT'),
-                     'a pokemon-showdown checkout at the mechanics revision is needed')
-class MechanicsCheckoutTests(unittest.TestCase):
-    def root(self):
-        for variable in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT'):
-            root = os.environ.get(variable)
-            if root and (Path(root) / 'data' / 'mods' / 'gen3' / 'abilities.ts').is_file():
-                return Path(root)
-        self.skipTest('no checkout')
-
-    def test_every_citation_holds_at_the_mechanics_revision(self):
-        root = self.root()
-        try:
-            G.verify_citations(root)
-        except G.GuardInputError as error:
-            self.skipTest(f'checkout is not at {G.MECHANICS_REVISION[:8]}: {error}')
-
-    def test_the_real_scan_classifies_the_enrolled_tokens(self):
-        root = self.root()
-        if not (root / 'dist' / 'sim' / 'index.js').is_file():
-            self.skipTest('no built simulator')
-        scanned = G.scan_effects(root, {'moves': {'transform', 'roleplay', 'skillswap', 'spite', 'grudge', 'roar', 'whirlwind',
-                                                  'batonpass', 'outrage', 'solarbeam', 'hyperbeam', 'bodyslam'},
-                                        'abilities': {'pressure', 'trace', 'thickfat'}, 'items': {'leppaberry', 'leftovers'}})
-        mark = lambda kind, group, token: G.markers(kind, scanned[group][token])
-        self.assertIn('transfer', mark('move', 'moves', 'transform'))
-        self.assertIn('transfer', mark('move', 'moves', 'roleplay'))
-        self.assertIn('transfer', mark('move', 'moves', 'skillswap'))
-        self.assertIn('pp', mark('move', 'moves', 'spite'))
-        self.assertIn('pp', mark('move', 'moves', 'grudge'))
-        self.assertIn('exit', mark('move', 'moves', 'roar'))
-        self.assertIn('exit', mark('move', 'moves', 'batonpass'))
-        self.assertEqual(G.lock_kind(scanned['moves']['outrage']), 'lock')
-        self.assertEqual(G.lock_kind(scanned['moves']['solarbeam']), 'charge')
-        self.assertEqual(G.lock_kind(scanned['moves']['hyperbeam']), 'recharge')
-        self.assertEqual(mark('move', 'moves', 'bodyslam'), frozenset())
-        self.assertIn('pp', mark('ability', 'abilities', 'pressure'))
-        self.assertIn('transfer', mark('ability', 'abilities', 'trace'))
-        self.assertIn('pp', mark('item', 'items', 'leppaberry'))
-        self.assertEqual(mark('item', 'items', 'leftovers'), frozenset())
+    def test_census_absence_is_reported_absent(self):
+        c = census(row('snorlax', 0, ('bodyslam', 'rest', 'surf', 'icebeam'), 'thickfat'))
+        code, doc = guard(c)
+        statuses = {(x['branch'], x['context']): x['status'] for x in doc['combinations']}
+        self.assertEqual(statuses[('PRESSURE_FOE_HOLDER', '-')], 'absent')
+        self.assertEqual(statuses[('PRESSURE_FOE_NONHOLDER', '-')], 'supported')
 
 
 if __name__ == '__main__':
