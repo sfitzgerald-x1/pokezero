@@ -2,6 +2,7 @@
 from contextlib import ExitStack,redirect_stdout
 from dataclasses import replace
 import hashlib
+import inspect
 import io
 import json
 import sys
@@ -22,6 +23,19 @@ from test_v5_run import plan as tiny_plan
 def record(path,value):
     blob=json.dumps(value,sort_keys=True,allow_nan=False).encode() if not isinstance(value,bytes) else value
     path.write_bytes(blob);return dict(path=str(path),sha256=hashlib.sha256(blob).hexdigest())
+
+
+def refuses(test, pattern, call):
+    """call() must raise ValueError matching pattern. Any other outcome, including a different exception type (what a
+    removed check usually turns into), fails the test rather than erroring it."""
+    try:
+        call()
+    except ValueError as error:
+        test.assertRegex(str(error), pattern)
+    except Exception as error:  # noqa: BLE001 - reported as an assertion failure on purpose
+        test.fail(f'expected a ValueError matching {pattern!r}, got {type(error).__name__}: {error}')
+    else:
+        test.fail(f'expected a ValueError matching {pattern!r}; nothing was raised')
 
 
 class WorkerTests(unittest.TestCase):
@@ -129,6 +143,85 @@ class WorkerTests(unittest.TestCase):
             shapes.append((512, 3, 8, 2048))
         self.assertEqual(shapes, expected)
         self.assertEqual(run.ORIGINAL_RUN_SHAPE, expected[0])
+
+    def test_the_shape_registry_reader_refuses_malformed_registries(self):
+        """checked_run_shapes() takes no argument: it re-validates the registered RUN_SHAPES. Each patched registry
+        below stands for a future edit of the registry that breaks it; rebinding the module global is not modelled as
+        an attack. The reviewed pin RUN_SHAPES_SHA256 is recomputed here from a value spelled out independently."""
+        from collections import UserList
+        import hashlib
+
+        class Int(int):
+            pass
+
+        class Shapes(tuple):
+            pass
+
+        good = ((512, 3, 8, 512), (512, 6, 8, 2048))       # spelled out independently of run.RUN_SHAPES
+        self.assertEqual(run.checked_run_shapes(), good)
+        self.assertIs(run.checked_run_shapes(), run.RUN_SHAPES)
+        self.assertEqual(run.RUN_SHAPES_SHA256, hashlib.sha256(b'[[512,3,8,512],[512,6,8,2048]]').hexdigest())
+        self.assertEqual(list(inspect.signature(run.checked_run_shapes).parameters), [])
+        pin = 'differs from its reviewed pin'      # each case names the check that must refuse it first
+        bad = {
+            'a shape not registered today': (good + ((512, 3, 8, 2048),), pin),
+            'a missing entry': (good[:1], pin),
+            'a duplicated entry': ((good[0], good[1], good[1]), 'repeats an entry'),
+            'a changed dimension': ((good[0], (512, 6, 8, 1024)), pin),
+            'reordered entries': ((good[1], good[0]), pin),
+            'a list registry': ([good[0], good[1]], 'must be a nonempty tuple'),
+            'a tuple subclass registry': (Shapes(good), 'must be a nonempty tuple'),
+            'a list-like registry': (UserList(good), 'must be a nonempty tuple'),
+            'an empty registry': ((), 'must be a nonempty tuple'),
+            'a list entry': ((list(good[0]), good[1]), 'tuple of four dimensions'),
+            'a tuple subclass entry': ((Shapes(good[0]), good[1]), 'tuple of four dimensions'),
+            'an over-long entry': ((good[0] + (2048,), good[1]), 'tuple of four dimensions'),
+            'a shortened entry': ((good[0][:3], good[1]), 'tuple of four dimensions'),
+            'a bool dimension': (((512, True, 8, 512), good[1]), 'must be a positive int'),
+            'a float dimension': (((512.0, 3, 8, 512), good[1]), 'must be a positive int'),
+            'an int subclass dimension': (((Int(512), 3, 8, 512), good[1]), 'must be a positive int'),
+            'a str dimension': ((('512', 3, 8, 512), good[1]), 'must be a positive int'),
+            'a zero dimension': (((512, 0, 8, 512), good[1]), 'must be a positive int'),
+        }
+        carrier = NS(width=512, layers=3, attention_heads=8, expert_width=512)
+        for label, (registry, pattern) in bad.items():
+            with self.subTest(label):
+                with patch.object(run, 'RUN_SHAPES', registry):
+                    refuses(self, pattern, run.checked_run_shapes)
+                    refuses(self, pattern, lambda: run.declared_run_shape(carrier))
+
+    def test_run_shape_validates_every_dimension(self):
+        class Int(int):
+            pass
+
+        model = dict(width=512, layers=6, attention_heads=8, expert_width=2048)
+        self.assertEqual(run.run_shape(NS(**model)), (512, 6, 8, 2048))
+        self.assertEqual(run.declared_run_shape(NS(**model)), (512, 6, 8, 2048))
+        for name in model:
+            with self.subTest(omitted=name):
+                refuses(self, f'omits {name}', lambda: run.run_shape(NS(**{k: v for k, v in model.items() if k != name})))
+            for value in (True, float(model[name]), Int(model[name]), str(model[name]), 0, -model[name], None):
+                with self.subTest(name=name, value=value):
+                    refuses(self, f'{name} must be a positive int', lambda: run.run_shape(NS(**dict(model, **{name: value}))))
+        refuses(self, 'outside RUN_SHAPES', lambda: run.declared_run_shape(NS(**dict(model, layers=4))))
+
+    def test_a_declaration_omitting_a_shape_dimension_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            recipe, contract, original, runtime, _ = self.fixture(root)
+            for name in ('layers', 'expert_width', 'attention_heads', 'width', 'value_hidden', 'value_bins'):
+                with self.subTest(omitted=name):
+                    document = recipe.manifest()
+                    document['model'] = {k: v for k, v in document['model'].items() if k != name}
+                    declared = record(root / f'omits-{name}.json', json.loads(run._json(document)))
+                    refuses(self, f'declared model omits {name}', lambda: self.load(declared, runtime, contract))
+            document = recipe.manifest()
+            document['model'] = dict(document['model'], depth_multiplier=2)
+            declared = record(root / 'extra-key.json', json.loads(run._json(document)))
+            refuses(self, 'declared model keys differ', lambda: self.load(declared, runtime, contract))
+            document['model'] = sorted(recipe.manifest()['model'].items())
+            declared = record(root / 'list-model.json', json.loads(run._json(document)))
+            refuses(self, 'must be an object', lambda: self.load(declared, runtime, contract))
 
     def test_literal_banks_keep_the_original_shape(self):
         with tempfile.TemporaryDirectory() as directory:
