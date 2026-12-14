@@ -192,7 +192,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '1a3197e83fad93f26638f13cb20169e4d37626e15ae266809b4c20d99b9c4cb8',
                           '128860cc730fb535785a91794e1e52c033c651e31102ecd8813579fab322d411',
                           '2fc7ed4787afab93c6ccdba1148d5070753eccf5b601407535fb16d03329caea',
-                          '131fad90393a2db4774adf757a38d5b038093de30336790dbb41f53b6fbe4012')
+                          '131fad90393a2db4774adf757a38d5b038093de30336790dbb41f53b6fbe4012',
+                          'df25e45a0530b0b7c063586cf1199d2d9faf3c033f7eecc21ef3759099e4b5bd')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -211,7 +212,8 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           '40,000-pair placement: launcher and decision rule (2026-12-14 20:41Z',
                           'Freeze condition (2026-12-14 20:43Z',
                           'Freeze condition amended (2026-12-14 20:49Z',
-                          'Freeze condition (2026-12-14 21:26Z')
+                          'Freeze condition (2026-12-14 21:26Z',
+                          '23:43Z note: Python-reader law-dependent cell list registered (law 3 only)')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -791,6 +793,56 @@ def expand_cells(doc):
             raise Refuse(f'p_setsource_cells: malformed cell {c!r}')
         keys |= {f'{c["role"]}:{c["kind"]}:{i}' for i in range(cols[0], cols[1] + 1)}
     return keys
+
+
+# The registered 51-cell Python-reader law-dependent exclusion list (law 3 ONLY; plan df25e45a, 23:43Z):
+# registration/A2-P-LAWDEP-CELLS.7a830c8f.json. Law-off runs stay fully gated with no exclusion; WAKE_KNOWN (opponent
+# numeric 26) and ITEM_HELD (opponent numeric 120) stay gated.
+REGISTERED_P_LAWDEP_CELLS_SHA256 = '7a830c8f5c9e2433ca5a5d3c681829f49baccbe381041774554cc655feb4afd2'
+P_LAWDEP_CELLS_SCHEMA = 'pokezero.a2.p_lawdependent_cells.v1'
+P_LAWDEP_EXPECTED_COUNT = 51
+P_LAWDEP_KEPT_GATED = ('opponent:numeric:26', 'opponent:numeric:120')
+
+
+def expand_lawdep_cells(doc):
+    """The registered 51-cell Python-reader law-dependent list as '<role>:<kind>:<column>' keys (law 3 only)."""
+    if (not isinstance(doc, dict) or doc.get('schema') != P_LAWDEP_CELLS_SCHEMA
+            or doc.get('recipe') != 'sm_law3' or not isinstance(doc.get('cells'), list)):
+        raise Refuse(f'p_lawdependent_cells: schema {P_LAWDEP_CELLS_SCHEMA} (recipe sm_law3) with a cells list required')
+    keys = set()
+    for c in doc['cells']:
+        cols = c.get('columns') if isinstance(c, dict) else None
+        if (not isinstance(c, dict) or c.get('role') not in CELL_ROLES or c.get('kind') not in CELL_KINDS
+                or not isinstance(cols, list) or len(cols) != 2 or not all(type(x) is int for x in cols) or cols[0] > cols[1]):
+            raise Refuse(f'p_lawdependent_cells: malformed cell {c!r}')
+        keys |= {f'{c["role"]}:{c["kind"]}:{i}' for i in range(cols[0], cols[1] + 1)}
+    if doc.get('count') != P_LAWDEP_EXPECTED_COUNT or len(keys) != P_LAWDEP_EXPECTED_COUNT:
+        raise Refuse(f'p_lawdependent_cells: expected {P_LAWDEP_EXPECTED_COUNT} cells, got {len(keys)} (count={doc.get("count")!r})')
+    bad = [k for k in P_LAWDEP_KEPT_GATED if k in keys]
+    if bad:raise Refuse(f'p_lawdependent_cells: kept-gated cell(s) excluded: {bad}')
+    return keys
+
+
+def check_lawdep_cells(run, lawdep_cells, v):
+    """Law-3-only Python-reader law-dependent cell exclusions: non-law-3 runs stay fully gated (no exclusion); on a
+    law-3 run, any excluded list must equal the registered 51-cell list, never excluding WAKE_KNOWN (26) or ITEM_HELD."""
+    reported = run.meta.get('pw_law_skipped_cells')
+    any_row = any(r.get('pw_law_skip_applied') for r in run.rows)
+    law = run.meta.get('set_posterior_law')
+    if law != 3:
+        if reported or any_row:
+            v.fail(run.name, 'lawdep_cells', 'a non-law-3 run excluded Python law-dependent cells (law-off stays fully gated)')
+        return
+    if not reported and not any_row:return
+    if lawdep_cells is None:raise Refuse(f'{run.name}: pw_law_skipped_cells needs --p-lawdependent-cells')
+    if not isinstance(reported, list) or reported != sorted(set(reported)):
+        raise Refuse(f'{run.name}: pw_law_skipped_cells is not a sorted unique list')
+    bad_gated = [k for k in P_LAWDEP_KEPT_GATED if k in reported]
+    if bad_gated:v.fail(run.name, 'lawdep_cells', f'kept-gated cell(s) excluded on law-3 run: {bad_gated}')
+    if set(reported) != lawdep_cells:
+        v.fail(run.name, 'lawdep_cells', f'excluded {sorted(set(reported) - lawdep_cells)[:5]} not registered; '
+               f'registered {sorted(lawdep_cells - set(reported))[:5]} not excluded')
+    v.counts[f'lawdep_cells.{run.name}'] = len(reported)
 
 
 def check_skipped_cells(run, frozen, recomputed, v):
@@ -1990,6 +2042,15 @@ def evaluate(args):
             try:checked = mod.check_setsource_cells(frozen_doc, manifest_doc)
             except ValueError as exc:raise Refuse(f'a2_manifest.check_setsource_cells: {exc}')
             if set(checked) != frozen_cells:raise Refuse('check_setsource_cells disagrees with the expanded frozen cells')
+    lawdep_cells = None
+    lawdep_sha = None
+    if args.p_lawdependent_cells:
+        lawdep_path = Path(args.p_lawdependent_cells)
+        if not lawdep_path.is_file():raise Refuse(f'missing {lawdep_path}')
+        lawdep_sha = hashlib.sha256(lawdep_path.read_bytes()).hexdigest()
+        if REGISTERED_P_LAWDEP_CELLS_SHA256 and lawdep_sha != REGISTERED_P_LAWDEP_CELLS_SHA256:
+            raise Refuse(f'--p-lawdependent-cells sha256 {lawdep_sha[:8]} is not the registered {REGISTERED_P_LAWDEP_CELLS_SHA256[:8]}')
+        lawdep_cells = expand_lawdep_cells(read_json(lawdep_path))
     nseat = None
     if args.nseat_expected:
         nseat = read_json(args.nseat_expected, 'pokezero.a2.nseat_expected.v1')
@@ -2009,6 +2070,7 @@ def evaluate(args):
         if not isinstance(doc, dict) or not isinstance(doc.get('scenarios'), list):raise Refuse(f'--belief-universe {path}: no scenarios list')
         universe[hashlib.sha256(Path(path).read_bytes()).hexdigest()] = set(doc['scenarios'])
     module = capabilities = manifest_obj = None;own_pp_readers = ();inputs = {}
+    if lawdep_sha is not None:inputs['p_lawdependent_cells_sha256'] = lawdep_sha
     if args.manifest and args.manifest_module:
         manifest_obj = load_applicability(args.manifest_module, 'load')[0].load(args.manifest)
     if with_boundaries:
@@ -2027,6 +2089,7 @@ def evaluate(args):
         check_refusals_and_parity(run, v, expected_w)
         if expected_w is not None:check_w_refusals(run, expected_w, v)
         check_skipped_cells(run, frozen_cells, None, v)
+        check_lawdep_cells(run, lawdep_cells, v)
         check_anchors(run, v)
         check_removed_lines(run, v)
         check_request_law(run, v)
@@ -2145,6 +2208,7 @@ def main(argv=None):
     ap.add_argument('--collector')
     ap.add_argument('--expected-dup-species', help='a2_expected_dup_species.json: the only permitted W refusal events (witnesses)')
     ap.add_argument('--p-setsource-cells', help='a2_p_setsource_cells.json, the frozen P/W skipped cells')
+    ap.add_argument('--p-lawdependent-cells', help='A2-P-LAWDEP-CELLS.7a830c8f.json, the registered 51-cell Python-reader law-3 exclusion list')
     ap.add_argument('--manifest-module', help='gpu_engine/a2_manifest.py, loaded by path')
     ap.add_argument('--manifest', help='a2_manifest.json')
     ap.add_argument('--roster', help='gpu_engine/a2_registration/a2_run_roster.json: the frozen run roster (order = roster order)')

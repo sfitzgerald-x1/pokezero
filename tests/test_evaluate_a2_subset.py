@@ -1379,6 +1379,53 @@ class EvaluatorTests(unittest.TestCase):
                 self.assertEqual(ev.main(args), 2)
         self.assertEqual(ev.bare_reason('feed: ValueError: JAX public fold refused boundary'), 'JAX public fold refused boundary')
 
+    def test_p_lawdependent_cells(self):
+        # The registered 51-cell list (law 3 only); law-off stays fully gated, WAKE_KNOWN (26) stays gated.
+        doc = {'schema': ev.P_LAWDEP_CELLS_SCHEMA, 'recipe': 'sm_law3', 'count': 51, 'cells': [
+            {'role': 'opponent', 'kind': 'numeric', 'columns': [43, 47]},
+            {'role': 'opponent', 'kind': 'numeric', 'columns': [54, 55]},
+            {'role': 'opponent', 'kind': 'numeric', 'columns': [57, 62]},
+            {'role': 'opponent', 'kind': 'numeric', 'columns': [63, 71]},
+            {'role': 'opponent', 'kind': 'numeric', 'columns': [79, 87]},
+            {'role': 'opponent', 'kind': 'categorical', 'columns': [9, 15]},
+            {'role': 'opponent', 'kind': 'categorical', 'columns': [17, 29]},
+        ]}
+        cells = sorted(ev.expand_lawdep_cells(doc))
+        self.assertEqual(len(cells), 51)
+        self.assertNotIn('opponent:numeric:26', cells)
+        self.assertNotIn('opponent:numeric:120', cells)
+        raw = json.dumps(doc);sha = hashlib.sha256(raw.encode()).hexdigest()
+        from unittest import mock
+        # Wrong sha (e.g. an older 44-cell candidate) refuses.
+        rc, _ = self.run_extra(lambda fx: None, {'--p-lawdependent-cells': ('lawdep.json', raw)})
+        self.assertEqual(rc, 2)
+        prior = ev.REGISTERED_LAW_PRIOR_SHA256
+        with mock.patch.object(ev, 'REGISTERED_P_LAWDEP_CELLS_SHA256', sha):
+            # Law-3 run with the exact registered 51 cells passes.
+            rc, v = self.run_extra(lambda fx: fx.runs['clean']['meta'].update(
+                set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=prior,
+                pw_law_skipped_cells=cells), {'--p-lawdependent-cells': ('lawdep.json', raw)})
+            self.assertEqual(rc, 0, v and v['failures'])
+            self.assertEqual(v['counts']['lawdep_cells.clean'], 51)
+            # Law-off run attempting any exclusion fails (stays fully gated).
+            rc, v = self.run_extra(lambda fx: fx.runs['clean']['meta'].update(pw_law_skipped_cells=cells),
+                                   {'--p-lawdependent-cells': ('lawdep.json', raw)})
+            self.assertEqual(rc, 1);self.assertIn('lawdep_cells', {x['check'] for x in v['failures']})
+            # Law-off run with pw_law_skip_applied on a row also fails.
+            rc, v = self.run_extra(lambda fx: fx.runs['clean']['rows'][0].update(pw_law_skip_applied=True),
+                                   {'--p-lawdependent-cells': ('lawdep.json', raw)})
+            self.assertEqual(rc, 1);self.assertIn('lawdep_cells', {x['check'] for x in v['failures']})
+            # WAKE_KNOWN (26) excluded on a law-3 run fails.
+            rc, v = self.run_extra(lambda fx: fx.runs['clean']['meta'].update(
+                set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=prior,
+                pw_law_skipped_cells=sorted(cells + ['opponent:numeric:26'])),
+                {'--p-lawdependent-cells': ('lawdep.json', raw)})
+            self.assertEqual(rc, 1);self.assertIn('lawdep_cells', {x['check'] for x in v['failures']})
+            # Missing --p-lawdependent-cells when a law-3 run skips cells refuses.
+            self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(
+                set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=prior,
+                pw_law_skipped_cells=cells), '--p-lawdependent-cells')
+
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
         self.assert_fails('execution', lambda fx: fx.runs['nseat']['meta'].pop('d_execution'))
