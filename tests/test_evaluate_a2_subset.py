@@ -148,6 +148,7 @@ class Fixture:
                               family=family, witnesses=witnesses, source_tree='t', prior='k1',
                               removed_line_kinds={'debug': 1}, request_law_refused_boundaries=0,
                               first_activation={'D|7:numeric:3': [case, 1]}, d_execution='compiled_gpu',
+                              node_path='/usr/local/bin/node', node_sha256='c' * 64, node_version='v22.22.2', arch='x86-64',
                               lowering_id=f'lowering-{name}'),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
@@ -220,11 +221,13 @@ class EvaluatorTests(unittest.TestCase):
         cls._dup = ev.REGISTERED_DUP_SPECIES_SHA256;ev.REGISTERED_DUP_SPECIES_SHA256 = ''
         # The fixture's roster and manifest stand in for the registered files.
         ev.check_frozen = lambda label, got, v: None
+        cls._node = dict(ev.REGISTERED_NODE_SHA256);ev.REGISTERED_NODE_SHA256.update({'x86-64': 'c' * 64, 'arm64': 'd' * 64})
 
     @classmethod
     def tearDownClass(cls):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix;ev.REGISTERED_DUP_SPECIES_SHA256 = cls._dup
         ev.check_frozen = ORIGINAL_CHECK_FROZEN
+        ev.REGISTERED_NODE_SHA256.clear();ev.REGISTERED_NODE_SHA256.update(cls._node)
 
     def test_refuses_unregistered_applicability(self):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = self._prefix
@@ -931,6 +934,18 @@ class EvaluatorTests(unittest.TestCase):
             fx.runs['guard']['anchors'][0]['step'] = 1
         rc, err, v = self.run_guard(anchored)
         self.assertEqual(rc, 0, (err, v and v['failures']))
+
+    def test_node_identity(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(node_sha256='e' * 64), 'REFUSE_NODE_IDENTITY')
+        self.assert_refuses(lambda fx: fx.runs['nseat']['meta'].update(node_version='v20.0.0'), 'REFUSE_NODE_IDENTITY')
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(node_path='node'), 'REFUSE_NODE_IDENTITY')
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].pop('arch'), 'REFUSE_NODE_IDENTITY')
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(arch='arm64'), 'REFUSE_NODE_IDENTITY')   # x86 binary
+        rc, v, err = self.run_eval(lambda fx: fx.runs['clean']['meta'].update(arch='arm64', node_sha256='d' * 64))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        saved = dict(ev.REGISTERED_NODE_SHA256);ev.REGISTERED_NODE_SHA256['x86-64'] = None
+        try:self.assert_fails('frozen_inputs', lambda fx: None)                                      # unregistered fails
+        finally:ev.REGISTERED_NODE_SHA256.update(saved)
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))

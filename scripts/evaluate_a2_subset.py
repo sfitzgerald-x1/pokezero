@@ -822,6 +822,11 @@ REGISTERED_ROSTER_SHA256 = None
 REGISTERED_MANIFEST_SHA256 = None
 # The source guard's verdict (guard.json) and its branch table (a2_source_guard_branches.table_document() as JSON).
 REGISTERED_GUARD_SHA256 = None
+# Node identity (the lead, 18:19Z): every run records node_path (absolute), node_sha256, node_version and arch; the
+# version is NODE_VERSION and the binary is the registered one for its architecture. Unregistered fails the verdict;
+# anything else refuses REFUSE_NODE_IDENTITY.
+NODE_VERSION = 'v22.22.2'
+REGISTERED_NODE_SHA256 = {'x86-64': None, 'arm64': None}
 REGISTERED_GUARD_BRANCHES_SHA256 = None
 GUARD_DIR = 'a2_witnesses/guard'
 GUARD_STATUS = ('absent', 'supported')
@@ -1050,6 +1055,20 @@ def _fires(run, case, step, kind, expects, collector, capabilities, universe, pl
                    capabilities, probe, universe, plan_sha256)
     return {int(f['detail'].split(' step ', 1)[1].split(' ', 1)[0]) for f in probe.failures
             if f['check'] == 'authored' and f['detail'].startswith(f'{case} step ')}
+
+
+def check_node_identity(runs, v):
+    for run in runs:
+        m = run.meta;arch = m.get('arch')
+        if not (isinstance(m.get('node_path'), str) and m['node_path'].startswith('/')) or not _hex64(m.get('node_sha256')) \
+                or m.get('node_version') != NODE_VERSION or arch not in REGISTERED_NODE_SHA256:
+            raise Refuse(f'REFUSE_NODE_IDENTITY {run.name}: needs node_path (absolute), node_sha256, node_version '
+                         f'{NODE_VERSION} and arch in {sorted(REGISTERED_NODE_SHA256)}')
+        want = REGISTERED_NODE_SHA256[arch]
+        if want is None:v.fail(run.name, 'frozen_inputs', f'the {arch} node sha256 is not registered yet')
+        elif m['node_sha256'] != want:
+            raise Refuse(f'REFUSE_NODE_IDENTITY {run.name}: node {m["node_sha256"][:12]} is not the registered {arch} {want[:12]}')
+        v.count(f'node.{arch}')
 
 
 def check_execution(runs, v):
@@ -1296,6 +1315,7 @@ def evaluate(args):
         allowlist = {k: tuple(x) for k, x in doc['patches'].items()}
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     check_execution(runs, v)
+    check_node_identity(runs, v)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if args.guard or args.guard_branches or args.guard_scenarios:
         if not (args.guard and args.guard_branches and args.guard_scenarios):
