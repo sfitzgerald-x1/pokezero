@@ -40,9 +40,9 @@ INERT = frozenset(('__file__', '__version__', 'ENGINE_FEATURES', 'MODEL_FEATURE_
 EXEMPT = {
     ('src/pokezero/joint_budget.py', 'new_joint_deadline'): (frozenset({'JointDeadline'}),
         'builds the search deadline timer; runs no search'),
-    ('src/pokezero/public_projection.py', 'identity_witness'): (frozenset({'__file__', 'MODEL_FEATURE_ENABLED'}),
+    ('src/pokezero/public_projection.py', 'identity_witness'): (frozenset({'__file__', '__version__', 'MODEL_FEATURE_ENABLED'}),
         "records the loaded crate's file, model flag and binary hash in a witness"),
-    ('src/pokezero/truth_differential.py', 'identity_witness'): (frozenset({'__file__', 'MODEL_FEATURE_ENABLED'}),
+    ('src/pokezero/truth_differential.py', 'identity_witness'): (frozenset({'__file__', '__version__', 'MODEL_FEATURE_ENABLED'}),
         "records the loaded crate's file, model flag and binary hash in a witness"),
     ('src/pokezero/root_prior_correspondence.py', 'input_binding'): (frozenset(),
         "hashes the crate's extension file (native_extension_path) into an input binding"),
@@ -171,7 +171,7 @@ class ScanTests(unittest.TestCase):
 
     def test_every_site_is_behind_the_refusal_or_a_named_exemption(self):
         out, seen = findings()
-        self.assertEqual(out, [], 'crate sites without a refusal')
+        self.assertEqual(out, [], 'crate sites without a refusal:\n' + '\n'.join(map(repr, out)))
         files = {relative for relative, _, _ in seen}
         for expected in ('src/pokezero/engine_search.py', 'src/pokezero/informed_policy.py', 'src/pokezero/joint_serving.py',
                          'gpu_engine/ordinary_law.py', 'gpu_engine/conditioned_future.py', 'scripts/bench_crate_search.py'):
@@ -203,7 +203,8 @@ class ScanTests(unittest.TestCase):
         text = (ROOT / path).read_text().replace('return JointDeadline(seconds)',
             'import pokezero_search\n    pokezero_search.puct_search_multi(seconds)\n    return JointDeadline(seconds)')
         out, _ = findings([(path, text)])
-        self.assertEqual([o[3] for o in out], ["exempt site touches ['puct_search_multi']"])
+        self.assertTrue(out)
+        self.assertEqual({o[3] for o in out}, {"exempt site touches ['puct_search_multi']"})
 
     def test_a_refused_site_passes(self):
         text = ('def f(x):\n    require_undeclared("f", simulator_revision=x)\n    import pokezero_search\n'
@@ -279,6 +280,10 @@ class RealCallerTests(unittest.TestCase):
         self.april, self.december = _roots()
         self.trap = _CrateImportTrap()
         self.trap.install(self)
+        # The policy imports the engine binding at construction; the held venv has none, and these tests never step it.
+        engine = patch.dict(sys.modules, {'poke_engine': sys.modules.get('poke_engine') or types.ModuleType('poke_engine')})
+        engine.start()
+        self.addCleanup(engine.stop)
 
     def collector(self, root):
         from pokezero.collection import policy_from_spec
@@ -286,9 +291,25 @@ class RealCallerTests(unittest.TestCase):
         with patch.dict(os.environ, env):
             return policy_from_spec('engine-mcts:/none/checkpoint.pt?depth=1&sims=4&batch=1&model=/none/model.ts&tables=/none/tables.json')()
 
-    def test_collector_refuses_a_declared_set_source(self):
+    def test_a_declared_set_source_refuses_at_construction(self):
+        # A declared pin, loaded as a run that declares it loads it: every caller builds this class with it.
+        from pokezero import engine_search
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.search_tables import load_source
+        source = load_source('sets-24c80eef', str(self.december))
         with self.assertRaises(sw.DeclaredWorldSearchRefused):
-            self.collector(self.december)
+            engine_search.EngineMctsPolicy(dex=load_showdown_dex_cached(str(self.december)), set_source=source)
+        self.assertEqual(self.trap.used, [])
+        with patch.object(engine_search, 'require_undeclared', lambda *a, **k: None):   # break row
+            engine_search.EngineMctsPolicy(dex=load_showdown_dex_cached(str(self.december)), set_source=source)
+
+    def test_collector_on_a_december_checkout_refuses_at_decision(self):
+        import random
+        from pokezero import engine_search
+        policy = self.collector(self.december)   # its sets carry no declared pin; its world's revision does
+        with patch.object(engine_search.EngineMctsPolicy, '_search', side_effect=AssertionError('searched')):
+            with self.assertRaises(sw.DeclaredWorldSearchRefused):
+                policy.select_action_with_context(_context(DECEMBER), rng=random.Random(0))
         self.assertEqual(self.trap.used, [])
 
     def test_collector_refuses_a_declared_revision_at_decision(self):
@@ -308,8 +329,6 @@ class RealCallerTests(unittest.TestCase):
                 patch.object(engine_search.EngineMctsPolicy, '_search', side_effect=AssertionError('searched')):
             with self.assertRaisesRegex(AssertionError, 'searched'):
                 policy.select_action_with_context(_context(DECEMBER), rng=random.Random(0))
-        with patch.object(engine_search, 'require_undeclared', lambda *a, **k: None):
-            self.assertIsInstance(self.collector(self.december), engine_search.EngineMctsPolicy)
 
     def test_april_search_path_is_unchanged(self):
         # The undeclared (April) path: the refusal is transparent and the search receives exactly its arguments.
@@ -391,7 +410,8 @@ class RealCallerTests(unittest.TestCase):
         from pokezero.dex import load_showdown_dex_cached
         from pokezero.informed_policy import InformedRootPolicy
         from pokezero.randbat import load_gen3_randbat_source_cached
-        source = load_gen3_randbat_source_cached(str(self.december))
+        from pokezero.search_tables import load_source
+        source = load_source('sets-24c80eef', str(self.december))
         with patch.dict(os.environ, {'POKEZERO_ENUMERATE_ROLLS': '1'}), \
                 self.assertRaises(sw.DeclaredWorldSearchRefused):
             InformedRootPolicy(dex=load_showdown_dex_cached(str(self.december)), set_source=source, device='cpu',
