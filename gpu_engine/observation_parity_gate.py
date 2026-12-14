@@ -149,6 +149,11 @@ class Readers(NamedTuple):
     constructors: object = None     # {reader part: 'file:line'} of each constructor used
 
 
+def _add_optional(total, value):
+    """Sum counters that are None (absent) on trees without them."""
+    return total if value is None else (value if total is None else total + value)
+
+
 def _where(fn):
     """'module.py:line' of a callable, for the run record of each reader's constructor."""
     import inspect
@@ -399,6 +404,11 @@ class CollectorLane:
     start() builds the roster block exactly as v5_device_backend._construct and v2_collector.roster_from_blocks do,
     step() runs one compiled collector tick (chunk_steps 1) under forced_actor()."""
 
+
+    def request_law_refused_boundaries(self):
+        """The collector Book's request-law refusal counter (part 2's request law), or None on trees without it."""
+        value = getattr(self.book, 'request_law_refused_boundaries', None)
+        return None if value is None else int(np.asarray(value))
     def __init__(self, readers, *, max_requests=1001):
         from . import v2_collector
         self.readers, self.v2 = readers, v2_collector
@@ -1281,7 +1291,8 @@ class BridgeWorker:
             request_steps=record['request_steps'], status=record['status'],
             game_identity='ok' if identity_ok else 'refused', identity_mismatched_keys=mismatched,
             channel_mismatch=obs.channel_mismatch, display_violations=obs.display_violations,
-            removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside, first_divergence_step=first_ineligible if diverged else None,
+            removed_line_kinds=dict(obs.removed_kinds), removed_outside_bridge_set=adapted_outside,
+            request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), first_divergence_step=first_ineligible if diverged else None,
             eligibility_reason=reason,
             counts=dict(counts), fault=self.fault, source_tree=self.source_tree,
             seconds=round(time.monotonic() - obs.started, 3))
@@ -1476,7 +1487,8 @@ class WitnessWorker:
                               source_tree=self.source_tree)
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
                         game_identity='ok' if not obs.display_violations else 'refused',
-                        display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds), first_divergence_step=first_divergence,
+                        display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds),
+                        request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
                         seconds=round(time.monotonic() - obs.started, 3))
         return case_row, rows
@@ -1680,6 +1692,7 @@ def main(argv=None):
     run_started = time.monotonic()
     witness_w_refusals = 0
     run_removed = Counter()
+    run_law_refused = None
     source_hashes = {}
     run_binding, run_constructors = SOURCE_BINDING, {}
     try:
@@ -1712,6 +1725,7 @@ def main(argv=None):
                         rows_out.flush();pairs_out.flush()
                         summary.update(pair_row['counts'])
                         run_removed.update(pair_row['removed_line_kinds'])
+                        run_law_refused = _add_optional(run_law_refused, pair_row['request_law_refused_boundaries'])
                         print(json.dumps(dict(pair=pair, identity=pair_row['game_identity'], status=pair_row['status'],
                                               counts=pair_row['counts'], seconds=pair_row['seconds'])), flush=True)
                 finally:
@@ -1757,6 +1771,7 @@ def main(argv=None):
                         rows_out.flush();cases_out.flush()
                         summary.update(case_row['counts'])
                         run_removed.update(case_row['removed_line_kinds'])
+                        run_law_refused = _add_optional(run_law_refused, case_row['request_law_refused_boundaries'])
                         witness_w_refusals += sum(1 for r in rows if r['class'] == 'W_REFUSED')
                         print(json.dumps(dict(case=case_row['case'], status=case_row['status'],
                             counts=case_row['counts'], ownership_diffs=sorted({d for r in rows
@@ -1774,7 +1789,7 @@ def main(argv=None):
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
             indent=1, sort_keys=True) + '\n')
-    header.update(removed_line_kinds=dict(run_removed), source_binding=run_binding, constructors=run_constructors,
+    header.update(removed_line_kinds=dict(run_removed), request_law_refused_boundaries=run_law_refused, source_binding=run_binding, constructors=run_constructors,
                   finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
                   files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
