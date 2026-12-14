@@ -872,7 +872,8 @@ class CoordinatorMainTests(unittest.TestCase):
                 code, record_, _ = self.coordinate(out, [dict(sleep=.1, code=1), dict(sleep=.2, code=1)])
             self.assertEqual(code, v2_distributed.GATE_REFUSAL_EXIT)
             self.assertEqual(record_['codes'], {'0': 1, '1': 1})          # the raw codes were ordinary
-            markers = sorted(p.name for p in (out / 'refusals').iterdir())
+            folder = out / 'refusals'
+            markers = sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
             self.assertEqual(len(markers), 1)
             self.assertRegex(markers[0], r'^coord-r1-inspection-failed-[0-9a-f]{12}\.json$')
             result = check.decide(out, 'coord-r1')
