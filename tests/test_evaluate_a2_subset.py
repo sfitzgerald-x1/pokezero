@@ -118,7 +118,7 @@ class Fixture:
         bnd = [dict(schema=ev.BOUNDARY_SCHEMA, source='witness', case=case, step=s) for s in range(3)]
         return dict(meta=dict(schema=ev.RUN_SCHEMA, name=name, kind=kind, fault=None if kind != 'fault' else 'sleep_shared',
                               family=family, witnesses=witnesses, source_tree='t', prior='k1',
-                              removed_line_kinds={'debug': 1}),
+                              removed_line_kinds={'debug': 1}, request_law_refused_boundaries=0),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
     def clean(self, name, kind):
@@ -132,7 +132,7 @@ class Fixture:
                     r['rows'].append(row('bridge', f'pair:{p}', s, seat, cls=cls));counts[cls] = counts.get(cls, 0) + 1
             r['pairs'].append(dict(schema=ev.PAIR_SCHEMA, pair=p, comparison_digest=f'd{p}',
                                    bridge_comparison_digest=f'd{p}', request_steps=2, game_identity='ok', counts=counts,
-                                   removed_line_kinds={'debug': 0}))
+                                   removed_line_kinds={'debug': 0}, request_law_refused_boundaries=0))
         # One candidate-dependent WAKE_KNOWN cell (all readers), one knocked-mark cell P cannot represent, and the PP
         # anchor the authored remaining PP is cross-checked against.
         wake = dict(observer=1, side=0, physical=0, anchor='S-SLEEP.normalized', key='wake_known',
@@ -618,6 +618,12 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(rc, 0, (err, v and v['failures']))
         self.assert_fails('removed_lines', lambda fx: fx.runs['clean']['meta'].update(removed_line_kinds={'bigerror_ev_limit': 1}))
         self.assert_fails('removed_lines', lambda fx: fx.runs['overlay']['meta'].update(real_wire=True))
+
+    def test_request_law_refusals_must_be_zero_and_reported(self):
+        self.assert_fails('request_law', lambda fx: fx.runs['clean']['pairs'][3].update(request_law_refused_boundaries=1))
+        self.assert_fails('request_law', lambda fx: fx.runs['overlay']['meta'].pop('request_law_refused_boundaries'))
+        rc, v, err = self.run_eval(lambda fx: fx.runs['nseat']['meta'].pop('request_law_refused_boundaries'))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
 
     def test_refuses_without_removed_line_counts(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['pairs'][0].pop('removed_line_kinds'), 'removed_line_kinds')

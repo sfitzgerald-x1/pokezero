@@ -693,6 +693,18 @@ def check_removed_lines(run, v):
         v.count('removed_lines.debug', p['removed_line_kinds'].get('debug', 0))
 
 
+def check_request_law(run, v):
+    """request_law_refused_boundaries is zero per run (run.json) and per pair (pairs.jsonl). On integrated-head runs a
+    missing key fails; the pre-fix seat control (kind nseat) has none. No nonzero value has a registered explanation."""
+    key = 'request_law_refused_boundaries'
+    if run.meta['kind'] == 'nseat' and key not in run.meta:return
+    if key not in run.meta:v.fail(run.name, 'request_law', f'run.json lacks {key}');return
+    if run.meta[key] != 0:v.fail(run.name, 'request_law', f'{key} = {run.meta[key]!r} for the run')
+    for p in run.pairs:
+        if key not in p:v.fail(run.name, 'request_law', f'pair {p["pair"]} lacks {key}')
+        elif p[key] != 0:v.fail(run.name, 'request_law', f'pair {p["pair"]}: {key} = {p[key]!r}')
+
+
 def check_no_conflicts(run, v):
     """A clean run shows no pin conflict in any reader on any witness: the disjoint-pin injection runs only in its own
     control run."""
@@ -889,6 +901,7 @@ def evaluate(args):
         check_skipped_cells(run, frozen_cells, None, v)
         check_anchors(run, v)
         check_removed_lines(run, v)
+        check_request_law(run, v)
         if run.meta['kind'] in ('clean', 'companion'):
             check_authored(run, expects, collector, capabilities, v, universe, plan_sha256)
             check_no_conflicts(run, v)
