@@ -25,7 +25,7 @@ except ImportError:
 
 from gpu_engine import v2_fused
 from gpu_engine.v2_distributed import Distribution
-from pokezero import checkpoint_self_moves, v2_fused_state, v2_trainer, v5_run
+from pokezero import checkpoint_self_moves, v2_fused_state, v2_gate_refusal, v2_trainer, v5_run
 
 MODE = 'fixed-role-fp32-v1'
 
@@ -46,6 +46,94 @@ def refuses(checks, action, pattern):
         checks.assertRegex(str(error), pattern)
     else:
         checks.fail(f'expected a refusal matching {pattern!r}')
+
+
+def reaches_learner(checks, action):
+    """The control: the launch passes admission and goes on to create or restore its learner."""
+    try:
+        action()
+    except (ReachedRestore, TouchedLearnerDevice):
+        return
+    except Exception as error:   # noqa: BLE001
+        checks.fail(f'the control did not reach the learner: {type(error).__name__}: {error}')
+    checks.fail('the control returned without reaching the learner')
+
+
+def prior_refusal(out, rank, distribution):
+    """Rank 0 records a valid refusal receipt from an EARLIER attempt at an earlier committed round."""
+    if rank == 0:
+        record = {name: 'a' * 64 for name in ('parameters', 'optimizer', 'rng', 'counters', 'cursor')}
+        evidence = [dict(rank=0, current=record, recorded=None, error=None),
+                    dict(rank=1, current=dict(record, parameters='b' * 64), recorded=None, error=None)]
+        v2_gate_refusal.write_receipt(out, attempt='launch-r1', gate='commit_agreement', rank=0, world_size=2,
+                                      committed_rounds=0, checkpoint_sha256=None, evidence=evidence)
+    if distribution is not None:
+        distribution.barrier()
+
+
+def stale_refusal(out, rank, distribution):
+    """Rank 0 records a valid receipt bound to a state the run has since left behind."""
+    if rank == 0:
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory)
+            (old / 'state.json').write_bytes(b'{"an earlier head":1}')
+            prior_refusal(old, rank, None)
+            (out / 'refusals').mkdir(exist_ok=True)
+            for entry in (old / 'refusals').iterdir():
+                entry.rename(out / 'refusals' / entry.name)
+    distribution.barrier()
+
+
+def person_clears(out, rank, distribution):
+    """What a person does, never code: move the evidence beside a dated note."""
+    if rank == 0:
+        cleared = out / 'refusals-cleared' / f'20261214T09{len(list(out.glob("refusals-cleared/*"))):04d}Z'
+        cleared.mkdir(parents=True)
+        refusals = out / 'refusals'
+        if refusals.is_symlink() or refusals.is_file():
+            refusals.rename(cleared / 'refusals')
+        elif refusals.is_dir():
+            for entry in refusals.iterdir():
+                entry.rename(cleared / entry.name)
+        if (out / 'rank-exit.json').exists():
+            (out / 'rank-exit.json').rename(cleared / 'rank-exit.json')
+        (cleared / 'NOTE.md').write_text('Investigated: fixture.\n')
+    distribution.barrier()
+
+
+def _on_rank_zero(action):
+    def make(out, rank, distribution):
+        if rank == 0:
+            action(out)
+        distribution.barrier()
+    return make
+
+
+def _folder(out):
+    (out / 'refusals').mkdir(exist_ok=True)
+    return out / 'refusals'
+
+
+def _exit_record(attempt, codes):
+    def write(out):
+        (out / 'rank-exit.json').write_text(json.dumps(dict(codes=codes, attempt=attempt, world_size=4,
+                                                            wall_seconds=1.0, gate_refusal=dict(refused=True))))
+    return write
+
+
+def latch_evidence():
+    """Each kind of evidence that must refuse admission before the learner, made by rank 0."""
+    reserved = {'0': 79, '1': 1, '2': 1, '3': 1}
+    return {
+        'a valid receipt from an earlier attempt': prior_refusal,
+        'a stale receipt bound to an earlier state': stale_refusal,
+        'a malformed receipt': _on_rank_zero(lambda out: (_folder(out) / 'launch-r1-c0-rank0.json').write_bytes(b'{')),
+        'an interrupted publication': _on_rank_zero(lambda out: (_folder(out) / '.r.partial').write_bytes(b'{')),
+        'an unreadable refusals path': _on_rank_zero(lambda out: (out / 'refusals').write_bytes(b'')),
+        'a reserved exit without a receipt, same Job re-admitted': _on_rank_zero(_exit_record('launch-r2', reserved)),
+        'a reserved exit without a receipt, earlier Job': _on_rank_zero(_exit_record('launch-r1', reserved)),
+        'an unreadable exit record': _on_rank_zero(lambda out: (out / 'rank-exit.json').write_bytes(b'{"codes":')),
+    }
 
 
 def reaches_restore(checks, action):
@@ -177,6 +265,31 @@ def _rank(rank, root):
                     'resume requires identical source/runtime/rank/game/batch contract')
         reaches_restore(checks, lambda: three.main(out, original, events))
 
+        # 6. A run with rank-state digests: any recorded refusal evidence refuses admission, for a resume (the same Job
+        #    re-admitted or a later one) and for a fresh launch, until a person clears it; then the same launch admits.
+        import os
+        os.environ['V2_RUN_NAME'] = 'launch-r2'
+        flagged = ['--config', 'unused.json', '--rank-state-digests']
+        out = root / 'latch'
+        write_legacy_state(out, three, snapshot(0, checkpoint.name, digest, three.model), None, rank, distribution)
+        contract = captured_contract(three, out, flagged, events)
+        write_legacy_state(out, three, snapshot(0, checkpoint.name, digest, three.model), contract, rank, distribution)
+        reaches_restore(checks, lambda: three.main(out, flagged, events))                    # the clean control
+        for name, make in latch_evidence().items():
+            make(out, rank, distribution)
+            refuses(checks, lambda: three.main(out, flagged, events), 'uncleared gate refusals')
+            person_clears(out, rank, distribution)
+            reaches_restore(checks, lambda: three.main(out, flagged, events))
+        fresh = root / 'fresh'
+        if rank == 0:
+            fresh.mkdir()
+        distribution.barrier()
+        prior_refusal(fresh, rank, distribution)
+        refuses(checks, lambda: three.main(fresh, flagged, events), 'uncleared gate refusals')
+        person_clears(fresh, rank, distribution)
+        reaches_learner(checks, lambda: three.main(fresh, flagged, events))
+        del os.environ['V2_RUN_NAME']
+
         # Fixed-reduction cases: a compact four-rank run started fixed from the scratch initializer `anchor`.
         fixed = Fixture(root, rank, distribution, compact=True)
         initial = snapshot(-1, 'initial.pt', anchor, fixed.model)
@@ -217,8 +330,9 @@ def _rank(rank, root):
 
 @unittest.skipIf(torch is None, 'torch required')
 class LaunchRefusalTests(unittest.TestCase):
-    """Five refusals, each before the learner touches a GPU, on four gloo CPU ranks (see the module docstring)."""
-    def test_five_refusals_before_the_learner_touches_a_gpu(self):
+    """The refusals, each before the learner touches a GPU, on four gloo CPU ranks (see the module docstring): five
+    launch refusals and the gate-refusal admission latch over eight kinds of recorded evidence."""
+    def test_six_refusals_before_the_learner_touches_a_gpu(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             from test_v2_trainer import configurations

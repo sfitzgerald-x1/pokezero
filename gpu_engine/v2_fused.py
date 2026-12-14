@@ -951,14 +951,20 @@ def _refuse(receipt, gate, distribution, evidence, message):
     """Raise a gate refusal on this rank, first writing this rank's durable receipt when a receipt context is given.
 
     ``receipt`` is ``dict(out=, attempt=, committed_rounds=, checkpoint_sha256=)`` from main(); None writes nothing.
+    The gate has decided: a failure to publish the receipt never changes that. It is chained into the refusal, and the
+    rank still exits with the reserved code.
     """
     from pokezero.v2_gate_refusal import GateRefusal, write_receipt
     if receipt is not None:
-        write_receipt(receipt['out'], attempt=receipt['attempt'], gate=gate,
-                      rank=0 if distribution is None else distribution.rank,
-                      world_size=1 if distribution is None else distribution.world_size,
-                      committed_rounds=receipt['committed_rounds'], checkpoint_sha256=receipt['checkpoint_sha256'],
-                      evidence=evidence)
+        try:
+            write_receipt(receipt['out'], attempt=receipt['attempt'], gate=gate,
+                          rank=0 if distribution is None else distribution.rank,
+                          world_size=1 if distribution is None else distribution.world_size,
+                          committed_rounds=receipt['committed_rounds'], checkpoint_sha256=receipt['checkpoint_sha256'],
+                          evidence=evidence)
+        except Exception as failure:   # noqa: BLE001 - publication never turns a refusal into another outcome
+            raise GateRefusal(f'{message} (the refusal receipt could not be published: '
+                              f'{type(failure).__name__}: {failure})') from failure
     raise GateRefusal(message)
 
 
@@ -1066,6 +1072,11 @@ def main(argv=None, *, distribution=None):
     out = Path(args.out)
     parent_root = Path(args.cooldown_child).resolve() if args.cooldown_child else None
     v2_fused_state.validate_output(out, parent_root)
+    if args.rank_state_digests:
+        # Before any learner is created or restored: refuse while any gate refusal evidence is recorded here, from any
+        # attempt, until a person clears it (pokezero.v2_gate_refusal).
+        from pokezero.v2_gate_refusal import refuse_uncleared
+        refuse_uncleared(out)
     ancestor_root = Path(args.fork_ancestor).resolve() if args.fork_ancestor else None
     if ancestor_root is not None:
         v2_fused_state.validate_output(out, ancestor_root)

@@ -20,15 +20,34 @@ Categories:
 - ``record``: on a resume, a rank could not establish its records (the committed record is missing or malformed, the
   load is not a native resume, or its digests could not be computed); the error text is the evidence;
 - ``digest_failed``: a rank could not compute its digests.
+
+Admission (``refuse_uncleared``, called by ``gpu_engine.v2_fused.main`` on a run with ``--rank-state-digests``,
+before any learner is created or restored) and the resume check (scripts/v2_resume_check.py) apply ONE rule: they stop
+while ``<out>/refusals`` holds ANY entry (a receipt from any attempt or round, valid or not, hidden or partial), while
+that path is anything but an absent or genuinely empty plain folder, and while the coordinator's last raw exit record
+(``rank-exit.json``) shows the reserved refusal exit or cannot be read. They do not judge whether old evidence was really
+a refusal: that judgement is a person's. Clearing is a person's act and no code performs it: move the evidence into
+``<out>/refusals-cleared/<UTC timestamp>/`` beside a one-paragraph note of what was investigated.
+
+An admission refusal is itself a ``GateRefusal``: the rank exits with the reserved code, so the coordinator's new raw
+record keeps the latch when it replaces the old one.
+
+One limit is not closed: if a pod is killed after a gate has decided and before any durable evidence or reserved exit
+escapes, that cannot later be told from an ordinary preemption. A re-admitted Job then reruns the gate from scratch, so
+a persistent fault refuses again and a transient one does not.
 """
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 
 SCHEMA = 'v2-gate-refusal.v1'
+RESERVED_EXIT = 79          # gpu_engine.v2_distributed.GATE_REFUSAL_EXIT; a test keeps the copies equal
+EXIT_RECORD = 'rank-exit.json'
+EXIT_RECORD_KEYS = frozenset(('attempt', 'codes', 'gate_refusal', 'wall_seconds', 'world_size'))
 GATES = ('commit_agreement', 'restore')
 CATEGORIES = ('agreement', 'restore', 'record', 'digest_failed')
 RECEIPT_KEYS = ('attempt', 'category', 'checkpoint_sha256', 'committed_rounds', 'evidence', 'gate', 'rank', 'schema',
@@ -41,6 +60,11 @@ _FILE = re.compile(r'(?P<attempt>[A-Za-z0-9][A-Za-z0-9._-]{0,127})-c(?P<rounds>0
 
 class GateRefusal(ValueError):
     """A rank-state gate refused. The message keeps the gate's own wording."""
+
+
+class UnclearedRefusal(GateRefusal):
+    """Admission refused: the output records gate refusal evidence that no person has cleared. A gate refusal, so the
+    rank exits with the reserved code and the latch survives the coordinator's new exit record."""
 
 
 def checked_attempt(value):
@@ -61,7 +85,14 @@ def _hex_or_none(value):
     return value
 
 
-def _entry(value, world_size):
+def _entry(value, world_size, gate):
+    """One rank's evidence, in one of the forms its gate can produce (v2_fused.committed_rank_state and
+    check_restored_rank_state):
+
+    - commit: no committed record, and exactly one of a current record or an error;
+    - restore without an error: both records;
+    - restore with an error: no current record (it was not established); the committed record may or may not have been.
+    """
     from .v2_rank_state import checked_record
     if type(value) is not dict or tuple(sorted(value)) != ENTRY_KEYS:
         raise ValueError('a gate refusal evidence entry needs exactly rank, current, recorded and error')
@@ -71,8 +102,19 @@ def _entry(value, world_size):
     for name in ('current', 'recorded'):
         if value[name] is not None:
             checked_record(value[name])
-    if value['error'] is not None and (type(value['error']) is not str or not value['error']):
+    current, recorded, error = value['current'], value['recorded'], value['error']
+    if error is not None and (type(error) is not str or not error):
         raise ValueError('a gate refusal evidence error must be a non-empty string or null')
+    if gate == 'commit_agreement':
+        if recorded is not None:
+            raise ValueError('commit evidence carries no committed record')
+        if (current is None) == (error is None):
+            raise ValueError('a commit evidence entry needs exactly one of a current record or an error')
+    elif error is None:
+        if current is None or recorded is None:
+            raise ValueError('restore evidence without an error needs both records')
+    elif current is not None:
+        raise ValueError('a restore evidence entry with an error has no current record')
     return value
 
 
@@ -81,20 +123,16 @@ def derive_category(gate, evidence, world_size):
     from .v2_rank_state import check_agreement, check_restored
     if gate not in GATES:
         raise ValueError('unknown rank-state gate')
+    if type(world_size) is not int or world_size < 1:
+        raise ValueError('a gate refusal needs a positive integer world size')
     if type(evidence) is not list or len(evidence) != world_size:
         raise ValueError('a gate refusal needs one evidence entry per rank')
-    entries = [_entry(item, world_size) for item in evidence]
+    entries = [_entry(item, world_size, gate) for item in evidence]
     if [item['rank'] for item in entries] != list(range(world_size)):
         raise ValueError('gate refusal evidence must list every rank once, in order')
     if gate == 'commit_agreement':
-        if any(item['recorded'] is not None for item in entries):
-            raise ValueError('commit evidence carries no committed record')
         if any(item['error'] is not None for item in entries):
-            if any(item['current'] is not None for item in entries if item['error'] is not None):
-                raise ValueError('a failed digest has no record')
             return 'digest_failed'
-        if any(item['current'] is None for item in entries):
-            raise ValueError('commit evidence needs every rank\'s record')
         try:
             check_agreement([item['current'] for item in entries], world_size)
         except ValueError:
@@ -102,8 +140,6 @@ def derive_category(gate, evidence, world_size):
         raise ValueError('the commit evidence shows agreement: it is not a refusal')
     if any(item['error'] is not None for item in entries):
         return 'record'
-    if any(item['current'] is None or item['recorded'] is None for item in entries):
-        raise ValueError('restore evidence needs both records for every rank without an error')
     for item in entries:
         try:
             check_restored(item['current'], item['recorded'])
@@ -131,6 +167,10 @@ def checked_receipt(value):
     if derived != value['category']:
         raise ValueError('the stated refusal category differs from the one its evidence implies')
     return value
+
+
+def _no_constant(name):
+    raise ValueError(f'{name} is not a JSON number')
 
 
 def _unique(pairs):
@@ -214,3 +254,83 @@ def read_receipts(out):
         except (ValueError, OSError) as error:
             invalid.append((name, str(error)))
     return valid, invalid, partial
+
+
+def clearing_instruction(out):
+    """The words that tell a person how to clear recorded refusal evidence; nothing in code follows them."""
+    out = Path(out)
+    return (f'A person clears it, never code: move every entry of {out / "refusals"}, and {out / EXIT_RECORD} when it '
+            f'shows exit {RESERVED_EXIT} or cannot be read, into {out / "refusals-cleared"}/<UTC timestamp>/ beside a '
+            'one-paragraph note of what was investigated.')
+
+
+def uncleared_entries(out):
+    """Every entry of ``<out>/refusals``, sorted; ``[]`` only when the path is absent or a genuinely empty plain folder.
+
+    Raises OSError or ValueError when the path exists but is not a plain folder (a file, a link) or cannot be listed.
+    """
+    folder = Path(out) / 'refusals'
+    try:
+        mode = os.lstat(folder).st_mode
+    except FileNotFoundError:
+        return []
+    if not stat.S_ISDIR(mode):
+        raise ValueError(f'{folder} is not a plain folder')
+    return sorted(os.listdir(folder))
+
+
+def read_exit_record(out):
+    """The coordinator's raw exit record for its last attempt, or None when there is none.
+
+    ValueError for any record that cannot be trusted: repeated members, a non-object, unknown members, a missing or
+    invalid attempt or world size, an empty or incomplete rank code map, or a code that is not an exact integer.
+    """
+    try:
+        data = (Path(out) / EXIT_RECORD).read_bytes()
+    except FileNotFoundError:
+        return None
+    try:
+        record = json.loads(data, object_pairs_hook=_unique, parse_constant=_no_constant)
+    except json.JSONDecodeError as error:
+        raise ValueError(f'the coordinator exit record is not JSON: {error}') from error
+    if type(record) is not dict or not record.keys() <= EXIT_RECORD_KEYS:
+        raise ValueError('the coordinator exit record is not an object of its known members')
+    attempt = checked_attempt(record.get('attempt'))
+    world_size = record.get('world_size')
+    if type(world_size) is not int or world_size < 1:
+        raise ValueError('the coordinator exit record needs a positive integer world size')
+    codes = record.get('codes')
+    ranks = {str(rank) for rank in range(world_size)}
+    if type(codes) is not dict or not ranks <= codes.keys() or not codes.keys() <= ranks | {'deadline', 'idle'}:
+        raise ValueError('the coordinator exit record needs a code for every rank and nothing else but its outcomes')
+    if any(type(code) is not int for code in codes.values()):
+        raise ValueError('the coordinator exit record has a code that is not an integer')
+    return dict(attempt=attempt, world_size=world_size, codes=dict(codes))
+
+
+def admission_findings(out):
+    """Every reason recorded in ``out`` that stops admission and resubmission; [] when nothing does."""
+    findings = []
+    try:
+        entries = uncleared_entries(out)
+    except (OSError, ValueError) as error:
+        findings.append(f'the refusals folder cannot be read ({type(error).__name__}: {error})')
+    else:
+        if entries:
+            shown = ', '.join(entries[:4]) + (', ...' if len(entries) > 4 else '')
+            findings.append(f'{len(entries)} entries in {Path(out) / "refusals"} ({shown})')
+    try:
+        record = read_exit_record(out)
+    except (OSError, ValueError) as error:
+        findings.append(f'the coordinator exit record cannot be read ({type(error).__name__}: {error})')
+    else:
+        if record is not None and RESERVED_EXIT in record['codes'].values():
+            findings.append(f"attempt {record['attempt']} exited with the reserved refusal code {RESERVED_EXIT}")
+    return findings
+
+
+def refuse_uncleared(out):
+    """Admission: refuse while any refusal evidence is recorded in ``out``, whatever its attempt, round or validity."""
+    findings = admission_findings(out)
+    if findings:
+        raise UnclearedRefusal(f'uncleared gate refusals: {"; ".join(findings)}. {clearing_instruction(out)}')

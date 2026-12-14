@@ -26,9 +26,11 @@ from uuid import UUID
 
 CHECKPOINT_WRITE_EXIT = 75
 CHECKPOINT_WRITE_EXIT_GRACE = 10
-# A rank whose rank-state gate refused (pokezero.v2_gate_refusal) exits with this code after writing its receipt. The
-# coordinator gives it precedence over every other outcome. After any nonzero rank exit it keeps collecting the other
-# ranks for GATE_REFUSAL_GRACE seconds, so a refusing peer can finish publishing its receipt before ranks are stopped.
+# Only for a run with --rank-state-digests: a rank whose rank-state gate refused (pokezero.v2_gate_refusal) exits with
+# this code after trying to write its receipt, and the coordinator gives it precedence over every other outcome. After
+# an ordinary nonzero rank exit it keeps collecting the other ranks for up to GATE_REFUSAL_GRACE seconds, so a refusing
+# peer's reserved exit and receipt are seen even when a secondary failure exits first. Every other run keeps the
+# immediate stop after an ordinary nonzero exit, and its exit record and code are unchanged.
 GATE_REFUSAL_EXIT = 79
 GATE_REFUSAL_GRACE = 30
 IDLE_WINDOW_SECONDS = 900
@@ -331,25 +333,30 @@ def _observe_idle(completed, processes, logs, identifiers, cache, started, retir
         retire.wait(GPU_SAMPLE_SECONDS)
 
 
-def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None):
+def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None, refusal_grace=None):
+    """Collect rank exits. ``refusal_grace`` (seconds; only for a run with rank-state digests) keeps collecting peers
+    after an ordinary nonzero exit; None stops at once, as every other run always has.
+
+    Within that grace the end of collection, whether the grace, a checkpoint drain or the parent deadline, never adds
+    a deadline outcome: the ordinary failure already recorded stands as the outcome. A code 75 exit keeps its own
+    10-second drain, which ends any grace with it.
+    """
     codes = {}
     checkpoint_deadline = None
-    refusal_grace = None    # after an ordinary nonzero exit: the end of the window in which peers may still report
+    grace_end = None    # after an ordinary nonzero exit: the end of the window in which peers may still report
     while len(codes) < ranks:
-        ends = [value for value in (deadline, checkpoint_deadline, refusal_grace) if value is not None]
-        end = min(ends)
+        end = min(value for value in (deadline, checkpoint_deadline, grace_end) if value is not None)
         try:
             rank, code = completed.get(timeout=max(.001, end - time.monotonic()))
         except queue.Empty:
-            if refusal_grace is not None and end == refusal_grace and end < min(
-                    value for value in (deadline, checkpoint_deadline) if value is not None):
-                break    # the grace for peers ended: the failure already recorded stands, with no deadline outcome
-            codes['deadline'] = 124
+            if grace_end is None:
+                codes['deadline'] = 124
             break
         if rank == 'idle':
             now = time.monotonic()
             if now >= end:
-                codes['deadline'] = 124
+                if grace_end is None:
+                    codes['deadline'] = 124
                 break
             if codes or not processes or not 0 <= now - code <= GPU_SAMPLE_SECONDS:
                 continue
@@ -368,10 +375,13 @@ def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None):
         if code == CHECKPOINT_WRITE_EXIT:
             if checkpoint_deadline is None:
                 checkpoint_deadline = min(deadline, time.monotonic() + CHECKPOINT_WRITE_EXIT_GRACE)
-        elif code and refusal_grace is None:
-            # Any other nonzero exit: keep collecting peers briefly, so a refusing rank's receipt and reserved exit
-            # are seen even when a secondary failure (a broken collective, say) exits first.
-            refusal_grace = min(deadline, time.monotonic() + GATE_REFUSAL_GRACE)
+        elif code:
+            if refusal_grace is None:
+                break
+            # A run with rank-state digests: keep collecting peers briefly, so a refusing rank's reserved exit and
+            # receipt are seen even when a secondary failure (a broken collective, say) exits first.
+            if grace_end is None:
+                grace_end = min(deadline, time.monotonic() + refusal_grace)
     return codes
 
 
@@ -432,6 +442,7 @@ def main(argv=None):
     from pokezero.v2_fused_state import validate_output
 
     fused = parse_fused_args(fused_args)
+    digests = bool(fused.rank_state_digests)    # only such a run has refusal receipts, a reserved exit and a grace
     out = Path(fused.out)
     validate_output(out, Path(fused.cooldown_child) if fused.cooldown_child else None)
     if fused.require_resume and not (out / 'state.json').is_file():
@@ -457,7 +468,7 @@ def main(argv=None):
             return GPU_PREFLIGHT_EXIT
     with tempfile.TemporaryDirectory(prefix='v2-rendezvous-') as temporary:
         rendezvous = str(Path(temporary) / 'store')
-        processes = []; logs = []; completed = queue.Queue(); codes = {}
+        processes = []; logs = []; completed = queue.Queue(); codes = {}; gate = None
         started = time.monotonic(); deadline = started + args.timeout_seconds
         retire = threading.Event() if args.s0_idle_guard else None
         try:
@@ -480,7 +491,8 @@ def main(argv=None):
                     ), daemon=True).start()
                 except RuntimeError as error:
                     print(f'S0 idle guard observer unavailable: {error}', file=sys.stderr, flush=True)
-            codes = _wait_workers(completed, args.ranks, deadline, processes=processes, retire=retire)
+            codes = _wait_workers(completed, args.ranks, deadline, processes=processes, retire=retire,
+                                  refusal_grace=GATE_REFUSAL_GRACE if digests else None)
         finally:
             if retire is not None:
                 retire.set()
@@ -489,15 +501,16 @@ def main(argv=None):
                 log.close()
             for rank, process in enumerate(processes):
                 codes.setdefault(rank, process.returncode)
-            try:
-                gate = gate_outcome(out, os.environ.get('V2_RUN_NAME'), codes)
-            except Exception as error:   # noqa: BLE001 - unreadable refusal evidence is a hard stop, not a pass
-                gate = dict(refused=True, receipts=[], unreadable=[f'{type(error).__name__}: {error}'], partial=[],
-                            exit_seen=any(code == GATE_REFUSAL_EXIT for code in codes.values()), complete=False)
-            (out / 'rank-exit.json').write_text(json.dumps(dict(codes=codes,
-                wall_seconds=time.monotonic() - started, world_size=args.ranks,
-                attempt=os.environ.get('V2_RUN_NAME'), gate_refusal=gate), indent=2) + '\n')
-    if gate['refused']:
+            record = dict(codes=codes, wall_seconds=time.monotonic() - started, world_size=args.ranks)
+            if digests:
+                try:
+                    gate = gate_outcome(out, os.environ.get('V2_RUN_NAME'), codes)
+                except Exception as error:   # noqa: BLE001 - unreadable refusal evidence is a hard stop, not a pass
+                    gate = dict(refused=True, receipts=[], unreadable=[f'{type(error).__name__}: {error}'], partial=[],
+                                exit_seen=any(code == GATE_REFUSAL_EXIT for code in codes.values()), complete=False)
+                record.update(attempt=os.environ.get('V2_RUN_NAME'), gate_refusal=gate)
+            (out / 'rank-exit.json').write_text(json.dumps(record, indent=2) + '\n')
+    if gate is not None and gate['refused']:
         return GATE_REFUSAL_EXIT
     return 0 if len(codes) == args.ranks and all(code == 0 for code in codes.values()) else 1
 
