@@ -138,7 +138,8 @@ class SealTests(unittest.TestCase):
         class Other(NamedTuple):
             name: str
             size: int
-        for field, value in (('record_class', Other), ('fields', ('size', 'name')), ('layout', ()), ('accessors', ())):
+        for field, value in (('record_class', Other), ('fields', ('size', 'name')), ('layout', ()),
+                             ('accessors', (('_make', None, None, None),))):
             with self.subTest(field=field), mock.patch.object(checked_record.Seal, field, property(lambda self, v=value: v)):
                 self.assertTrue(checked_record.class_intact(TOY_SEAL))
                 self.assertEqual(checked_record.checked_slots(TOY_SEAL, record, toy_ok), ('a', 1))
