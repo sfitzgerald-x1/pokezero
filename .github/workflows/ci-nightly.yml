@@ -192,6 +192,7 @@ jobs:
           tests.test_v6_state_projector
           tests.test_v6_data
           tests.test_v6_observation
+          tests.test_mutation_evidence
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]

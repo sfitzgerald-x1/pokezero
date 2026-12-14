@@ -8,14 +8,14 @@
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
+ "policy_digest": "0c791a671dc9fdef3904c800325b7f5469b20c4e9781a5589c20ea4124b84233",
+ "contract_digest": "409a3768a2ca9df7f6033df70abe26144ca1e67ef78e298c00ebcdfad6347538",
  "reasons": {
   "state": [
    "contract ability:wonderguard:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 55 with its precondition holding",
    "contract state:target-frozen: no generated case freezes the target yet",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:wonderguard:defender .combat.wonder_guard[80]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 2, 'fields': ['1:5:hp', '1:5:fainted', '0:mask', '1:mask']}, 'unattributed_lanes': 1}",
-   "self-test row .absorption.fire_thaws .absorption.fire_thaws[24]: SURVIVED: every scenario still exact",
-   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "self-test row .absorption.fire_thaws .absorption.fire_thaws[24]: SURVIVED: every scenario still exact"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -32,17 +32,26 @@
   "secondaries": [],
   "status": null,
   "volatile": null,
-  "boosts": null
+  "boosts": null,
+  "damage": null,
+  "ohko": false,
+  "fns": {
+   "condition": [],
+   "move": [],
+   "self": []
+  }
  },
  "contract": [
   {
    "id": "ability:flashfire:defender",
    "kind": "ability",
    "name": "Flash Fire",
+   "ref": "flashfire",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 184,
    "outcomes": {
     "failed": 36,
@@ -57,10 +66,12 @@
    "id": "ability:minus:attacker",
    "kind": "ability",
    "name": "Minus",
+   "ref": "minus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 13,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 10,
@@ -73,10 +84,12 @@
    "id": "ability:plus:attacker",
    "kind": "ability",
    "name": "Plus",
+   "ref": "plus",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 14,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 7,
@@ -89,10 +102,12 @@
    "id": "ability:pressure:defender",
    "kind": "ability",
    "name": "Pressure",
+   "ref": "pressure",
    "side": "defender",
    "why": [
     "onDeductPP"
    ],
+   "placeable": true,
    "encountered": 30,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 27,
@@ -104,10 +119,12 @@
    "id": "ability:colorchange:defender",
    "kind": "ability",
    "name": "Color Change",
+   "ref": "colorchange",
    "side": "defender",
    "why": [
     "onDamagingHit"
    ],
+   "placeable": true,
    "encountered": 17,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 17,
@@ -120,39 +137,45 @@
    "id": "ability:compoundeyes:attacker",
    "kind": "ability",
    "name": "Compound Eyes",
+   "ref": "compoundeyes",
    "side": "attacker",
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 80,
+   "placeable": true,
+   "encountered": 112,
    "outcomes": {
-    "applied:volatile:mustrecharge:self": 80,
-    "hit": 80
+    "applied:volatile:mustrecharge:self": 112,
+    "hit": 112
    }
   },
   {
    "id": "ability:sandveil:defender",
    "kind": "ability",
    "name": "Sand Veil",
+   "ref": "sandveil",
    "side": "defender",
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 147,
+   "placeable": true,
+   "encountered": 148,
    "outcomes": {
-    "applied:volatile:mustrecharge:self": 40,
-    "hit": 40,
-    "missed": 107
+    "applied:volatile:mustrecharge:self": 39,
+    "hit": 39,
+    "missed": 109
    }
   },
   {
    "id": "ability:thickfat:defender",
    "kind": "ability",
    "name": "Thick Fat",
+   "ref": "thickfat",
    "side": "defender",
    "why": [
     "onSourceBasePower"
    ],
+   "placeable": true,
    "encountered": 43,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 39,
@@ -164,10 +187,12 @@
    "id": "ability:wonderguard:defender",
    "kind": "ability",
    "name": "Wonder Guard",
+   "ref": "wonderguard",
    "side": "defender",
    "why": [
     "onTryHit"
    ],
+   "placeable": true,
    "encountered": 55,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 25,
@@ -180,10 +205,12 @@
    "id": "ability:battlearmor:defender",
    "kind": "ability",
    "name": "Battle Armor",
+   "ref": "battlearmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 9,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 9,
@@ -194,10 +221,12 @@
    "id": "ability:shellarmor:defender",
    "kind": "ability",
    "name": "Shell Armor",
+   "ref": "shellarmor",
    "side": "defender",
    "why": [
     "onCriticalHit"
    ],
+   "placeable": true,
    "encountered": 16,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 16,
@@ -208,10 +237,12 @@
    "id": "item:lightball:attacker",
    "kind": "item",
    "name": "Light Ball",
+   "ref": "lightball",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 15,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 15,
@@ -222,10 +253,12 @@
    "id": "item:stick:attacker",
    "kind": "item",
    "name": "Stick",
+   "ref": "stick",
    "side": "attacker",
    "why": [
     "onModifyCritRatio"
    ],
+   "placeable": true,
    "encountered": 79,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 76,
@@ -237,10 +270,12 @@
    "id": "item:souldew:defender",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "defender",
    "why": [
     "onModifySpD"
    ],
+   "placeable": true,
    "encountered": 15,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 15,
@@ -251,10 +286,12 @@
    "id": "item:souldew:attacker",
    "kind": "item",
    "name": "Soul Dew",
+   "ref": "souldew",
    "side": "attacker",
    "why": [
     "onModifySpA"
    ],
+   "placeable": true,
    "encountered": 16,
    "outcomes": {
     "applied:volatile:mustrecharge:self": 16,
@@ -265,10 +302,12 @@
    "id": "volatile:substitute",
    "kind": "volatile",
    "name": "Substitute",
+   "ref": "substitute",
    "side": "defender",
    "why": [
     "a Substitute stands between the move and its target"
    ],
+   "placeable": true,
    "encountered": 127,
    "outcomes": {
     "immune": 23,
@@ -283,10 +322,12 @@
    "id": "volatile:protect",
    "kind": "volatile",
    "name": "Protect",
+   "ref": "protect",
    "side": "defender",
    "why": [
     "flags.protect: Protect blocks it"
    ],
+   "placeable": true,
    "encountered": 79,
    "outcomes": {
     "protected": 79,
@@ -297,10 +338,13 @@
    "id": "state:target-frozen",
    "kind": "state",
    "name": "target frozen",
+   "ref": "frz",
    "side": "defender",
    "why": [
     "a damaging Fire move thaws a frozen target (data/conditions.ts frz.onDamagingHit; engine absorption.fire_thaws)"
    ],
+   "placeable": false,
+   "unplaced": "no generated case freezes the target yet",
    "encountered": 0,
    "outcomes": {}
   },
@@ -349,9 +393,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 107,
+   "encountered": 109,
    "outcomes": {
-    "missed": 107
+    "missed": 109
    }
   },
   {
@@ -383,7 +427,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "1926 uses"
+   "detail": "1959 uses"
   },
   {
    "name": "executed in matchups",
@@ -423,17 +467,22 @@
   {
    "name": "executed in boundary_1",
    "met": true,
-   "detail": "31 uses"
+   "detail": "32 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "32 uses"
   },
   {
    "name": "hits",
    "met": true,
-   "detail": "1271 successful hits"
+   "detail": "1302 successful hits"
   },
   {
    "name": "applied volatile:mustrecharge:self",
    "met": true,
-   "detail": "1271 applications"
+   "detail": "1302 applications"
   },
   {
    "name": "threshold accuracy<90 (hit)",
@@ -483,12 +532,12 @@
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "attributable mutation detection (1 leaves); encountered 80"
+   "detail": "attributable mutation detection (1 leaves); encountered 112"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "attributable mutation detection (1 leaves); encountered 147"
+   "detail": "attributable mutation detection (1 leaves); encountered 148"
   },
   {
    "name": "contract ability:thickfat:defender",
@@ -584,11 +633,6 @@
    "name": "self-test ability:plus:attacker .combat.plus[45]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:plus:attacker', 'step': 0, 'fields': ['0:0:hp', '1:0:hp']}"
-  },
-  {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -692,8 +736,8 @@
   },
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
-   "met": false,
-   "detail": "threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "met": true,
+   "detail": "threshold 117 (simulator) is 100 or more: no miss side; discriminating draws 90..99 hit x3"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -702,14 +746,6 @@
   }
  ],
  "minimums": {
-  "uses": {
-   "value": 64,
-   "basis": "one use per default lane: below this the move barely ran"
-  },
-  "hits": {
-   "value": 32,
-   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
-  },
   "applied": {
    "value": 4,
    "basis": "four applications of each effect: one per forced lane of a threshold case"
@@ -718,15 +754,24 @@
    "value": 4,
    "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
   },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
   "threshold_side": {
    "value": 1,
    "basis": "each side of each threshold consumed at least once against an eligible target"
   },
-  "entry": {
-   "value": 1,
-   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
   }
  },
+ "handler_gaps": [],
  "thresholds": [
   {
    "label": "accuracy<90",
@@ -836,8 +881,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only on entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and gpu_engine/engine_pressure_callbacks.py; gpu_engine/engine_trace_callbacks.py:32-38 also reads the Pressure mask, because Trace obtaining Pressure is accepted as a supported Trace copy and is not a new Pressure start; no move under proof reads it. Its entry and Trace-copy behavior are covered separately by the named covering test in the nightly light component tier; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests.test_gpu_engine_pressure_entry_owning.PressureEntryOwningTests.test_actual_entry_component_pretrace_noop_dead_inactive_and_numeric_identity; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1314,19 +1359,19 @@
  ],
  "coverage": {
   "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
-  "uses": 1926,
-  "hits": 1271,
-  "misses": 376,
+  "uses": 1959,
+  "hits": 1302,
+  "misses": 378,
   "crits": 183,
   "applied": {
-   "volatile:mustrecharge:self": 1271
+   "volatile:mustrecharge:self": 1302
   },
   "eligible_applied": {
-   "volatile:mustrecharge:self": 980
+   "volatile:mustrecharge:self": 1012
   },
   "eligible_not_applied": {},
   "unmet_precondition": {
-   "ability:colorchange:defender": 18,
+   "ability:colorchange:defender": 25,
    "ability:battlearmor:defender": 33,
    "ability:shellarmor:defender": 54
   }
@@ -1480,7 +1525,22 @@
     "lanes": 8,
     "max_steps": 8,
     "requests_compared": 64,
-    "uses": 31,
+    "uses": 32,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:compoundeyes:attacker@bndacc90",
+     "ability:compoundeyes:attacker@bndacc99"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 32,
     "status_counts": {
      "EXACT": 8
     },
@@ -1491,8 +1551,8 @@
     ]
    }
   ],
-  "battles": 368,
-  "requests_compared": 3712
+  "battles": 376,
+  "requests_compared": 3776
  },
  "comparison": {
   "compared": [
@@ -1538,7 +1598,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "f1ff94f910c0fe78933d35c5b30a9425ec873df4",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1563,10 +1623,9 @@
   }
  },
  "seconds": {
-  "proof": 24.0,
-  "self_test": 44.8
+  "proof": 34.6,
+  "self_test": 77.9
  },
- "contract_digest": "409a3768a2ca9df7f6033df70abe26144ca1e67ef78e298c00ebcdfad6347538",
  "scenario_inventory": [
   "ability:battlearmor:defender@crit0",
   "ability:battlearmor:defender@crit1",
@@ -1579,6 +1638,8 @@
   "ability:compoundeyes:attacker@acc81",
   "ability:compoundeyes:attacker@acc89",
   "ability:compoundeyes:attacker@acc90",
+  "ability:compoundeyes:attacker@bndacc90",
+  "ability:compoundeyes:attacker@bndacc99",
   "ability:flashfire:defender",
   "ability:flashfire:defender+miss",
   "ability:flashfire:defender+protect",
@@ -1624,10 +1685,5 @@
   "matchup:x4 Forretress",
   "volatile:protect",
   "volatile:substitute"
- ],
- "policy": {
-  "exemptions": [],
-  "handler_gaps": [],
-  "handled": []
- }
+ ]
 }
