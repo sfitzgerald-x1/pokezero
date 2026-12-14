@@ -1149,6 +1149,107 @@ class AdversaryTests(unittest.TestCase):
         self.assertEqual(failures, [], f'{len(failures)} of {probes} probes did not refuse with SetVersionError:\n{report}')
 
 
+# The public methods and properties of each record type (besides equality and hash), as the receiver tests drive them.
+RECORD_METHODS = {'SetVersion': ('identity', 'sha256'), 'CandidateVersion': ('candidate_identity', 'candidate_sha256'),
+                  'ListedSet': ('key',), 'SetList': ('census',), 'CandidateSetList': ('candidate_census',)}
+DUNDERS = ('__eq__', '__ne__', '__hash__')
+
+
+class ReceiverTests(unittest.TestCase):
+    """No method or property of a record dispatches through an unvalidated receiver. Each is called unbound with foreign
+    receivers, equality and inequality in both operand orders, and each record type is subclassed with one method
+    overridden to return a forged value: every inherited method and property, bound and unbound, refuses."""
+
+    @classmethod
+    def setUpClass(cls):
+        candidate = V.author_set_list(DECEMBER_ENTRY, enumeration=FIXTURE, contexts=december_contexts())
+        cls.good = {'SetVersion': V.APRIL, 'CandidateVersion': DECEMBER_ENTRY, 'ListedSet': V.ListedSet(*LISTED_SET_VALUES),
+                    'CandidateSetList': candidate,
+                    # April's registered list with a checkout; without one, the unregistered December list stands in
+                    'SetList': port_built() if ROOT else V.SetList(*candidate._replace(version=unregistered(DECEMBER_ENTRY, index=1)))}
+
+    def refuses(self, call, label):
+        with self.subTest(label):
+            try:
+                returned = call()
+            except V.SetVersionError as error:
+                self.assertIs(type(error), V.SetVersionError, label)
+            except Exception as error:   # noqa: BLE001 - any other exception is a failure of the module
+                self.fail(f'{label}: raised {type(error).__name__}: {error}')
+            else:
+                self.fail(f'{label}: returned {returned!r:.80}')
+
+    def unbound(self, cls, name):
+        attr = vars(cls)[name]
+        return attr.fget if isinstance(attr, property) else attr
+
+    def test_foreign_receivers_refuse_and_foreign_operands_are_never_equal(self):
+        other_kinds = list(self.good.values())
+        for type_name, good in self.good.items():
+            cls = getattr(V, type_name)
+            foreign = [None, object(), 1, 'x', (), [], tuple(good)] + [v for v in other_kinds if type(v) is not cls]
+            for name in RECORD_METHODS[type_name] + DUNDERS:
+                method = self.unbound(cls, name)
+                for value in foreign:
+                    label = f'{type_name}.{name} on a {type(value).__name__} receiver'
+                    if name in ('__eq__', '__ne__'):
+                        self.refuses(lambda: method(value, good), f'{label}, a valid right operand')
+                        self.refuses(lambda: method(value, value), f'{label}, the same foreign right operand')
+                        self.refuses(lambda: method(value, None), f'{label}, None on the right')
+                    else:
+                        self.refuses(lambda: method(value), label)
+            for value in foreign:   # a valid receiver: a record-shaped foreign operand refuses; anything else is unequal
+                label = f'{type_name} equality with a {type(value).__name__} on the right'
+                if isinstance(value, tuple):
+                    self.refuses(lambda: cls.__eq__(good, value), label)
+                    self.refuses(lambda: cls.__ne__(good, value), label.replace('equality', 'inequality'))
+                else:
+                    with self.subTest(label):
+                        self.assertIs(cls.__eq__(good, value), False)
+                        self.assertIs(cls.__ne__(good, value), True)
+
+    def test_an_overriding_subclass_gets_nothing_through_inherited_methods(self):
+        """For each record type and each of its public methods, properties, __eq__ and __hash__: a subclass overriding
+        that one to return a forged value (the genuine record's own answer) is driven through every other method and
+        property, bound (inherited) and unbound (the defining class's), and in both operand orders of equality."""
+        for type_name, good in self.good.items():
+            cls = getattr(V, type_name)
+            names = RECORD_METHODS[type_name] + DUNDERS
+            for overridden in names:
+                genuine = self.unbound(cls, overridden)
+                if overridden == '__hash__':
+                    forged = {'__hash__': lambda self: 0}
+                elif overridden in ('__eq__', '__ne__'):
+                    forged = {overridden: lambda self, other: overridden == '__eq__'}
+                    if overridden == '__eq__':   # defining __eq__ alone would set __hash__ to None; keep the inherited one
+                        forged['__hash__'] = vars(cls)['__hash__']
+                else:
+                    try:
+                        answer = genuine(good)   # the genuine record's own answer, which the subclass forges
+                    except Exception:   # noqa: BLE001 - the stand-in list without a checkout is not registered
+                        answer = 'forged'
+
+                    value = answer
+                    forged = {overridden: (property(lambda self: value) if isinstance(vars(cls)[overridden], property)
+                                           else (lambda self: value))}
+                Forged = type(f'Forged{type_name}', (cls,), forged)
+                record = Forged(*good)
+                for name in names:
+                    if name == overridden:
+                        continue
+                    label = f'{type_name} overriding {overridden}: {name}'
+                    method = self.unbound(cls, name)
+                    if name in ('__eq__', '__ne__'):
+                        self.refuses(lambda: method(record, good), f'{label} (unbound, forged receiver)')
+                        self.refuses(lambda: method(good, record), f'{label} (unbound, forged right operand)')
+                        self.refuses(lambda: getattr(record, name)(good), f'{label} (inherited, bound)')
+                    else:
+                        self.refuses(lambda: method(record), f'{label} (unbound)')
+                        bound = (lambda: getattr(record, name)) if isinstance(vars(cls)[name], property) else (
+                            lambda: getattr(record, name)())
+                        self.refuses(bound, f'{label} (inherited, bound)')
+
+
 class PortRefusalTests(unittest.TestCase):
     """Each check of the port build refuses with its own message. The builders it calls are replaced by stand-ins, so
     no checkout is needed; the stand-ins pass every earlier check and fail only the one under test."""
