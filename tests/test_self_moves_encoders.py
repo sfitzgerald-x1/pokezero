@@ -23,7 +23,6 @@ from unittest import mock
 APRIL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 
 from _showdown_root import requires_showdown, showdown_root_str
-from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 SHOWDOWN = requires_showdown('the self-moves fixture compiles its dex and source from a pokemon-showdown checkout')
 
@@ -300,12 +299,12 @@ class B2SelfMovesTests(unittest.TestCase):
         compiled = public_belief.compile_source(f['source'])
         with mock.patch.dict(os.environ, {'OBS_SELF_MOVES': ''}):
             cls.catalogs = {on: v4_encoder.compile_encoder(compiled, f['dex'], f['vocab'], checkpoint_sha256='a' * 64,
-                feature_masks=dict(masks, self_moves=True) if on else masks, simulator_revision=ENGINE_MECHANICS_REVISION) for on in (False, True)}
+                feature_masks=dict(masks, self_moves=True) if on else masks, simulator_revision=APRIL) for on in (False, True)}
 
     def adapter(self, on, *, spite=False):
         from pokezero.recorded_encoder_runner import JaxRecordedAdapter
         lines, final = history(spite=spite)
-        adapter = JaxRecordedAdapter(self.catalogs[on], simulator_revision=APRIL)
+        adapter = JaxRecordedAdapter(self.catalogs[on])   # replays the catalog's (April) world
         adapter.reset(stream_id=1, battle_id='self-moves-fixture')
         adapter.feed(tuple(x for x in lines if not x.startswith('|request|')))
         return adapter, lines, final
@@ -373,9 +372,8 @@ class B2SelfMovesTests(unittest.TestCase):
         catalog = self.catalogs[True]
         constructor = module.ProtocolConstructor(catalog=catalog, source=NS(binding_sha256='binding'),
             metadata={}, owning_config=object(), count=16, saved_root_admission=False)
-        adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions, simulator_revision=APRIL)
-        reference = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions,
-                                       simulator_revision=APRIL)
+        adapter = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
+        reference = JaxRecordedAdapter(catalog, owner_side=0, compiled_functions=constructor.functions)
         reference.reset(stream_id=1, battle_id='self-moves-fixture')  # pre-merge #1972 reset ordering
         encode = adapter.encode; actual = []; expected_lines = None
         def record(packet, **kwargs):
