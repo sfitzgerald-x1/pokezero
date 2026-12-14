@@ -176,6 +176,216 @@
     "effect_probes/a2_rb_seat_spikes_ko_control/base"
    ],
    "census_ref": null
+  },
+  {
+   "branch": "item.knockoff_strip_at_drag_in",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_item_knockoff_strip_dragin/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "item.berry_consumed_not_knocked",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_item_lum_consumed/base",
+    "effect_probes/a2_rb_item_salac_substitute/base",
+    "effect_probes/a2_rb_item_petaya_substitute/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "item.whiteherb_trick_receipt",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_item_whiteherb_trick_receipt/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "a1.cutecharm_infatuation_source_trajectories",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_cc_drag/base",
+    "effect_probes/a2_rb_cc_hazard_chain_source_return/cant=0",
+    "effect_probes/a2_rb_cc_hazard_chain_source_return/cant=1",
+    "effect_probes/a2_rb_cc_holder_batonpass/base",
+    "effect_probes/a2_rb_cc_holder_switch/base",
+    "effect_probes/a2_rb_cc_perish_source_replacement/base",
+    "effect_probes/a2_rb_cc_pursuit_source_ko/base",
+    "effect_probes/a2_rb_cc_same_hit_ko/base",
+    "effect_probes/a2_rb_cc_source_faint/base",
+    "effect_probes/a2_rb_cc_source_residual_faint/base",
+    "effect_probes/a2_rb_cc_source_return_drag/cant=0",
+    "effect_probes/a2_rb_cc_source_return_drag/cant=1",
+    "effect_probes/a2_rb_cc_source_return_drag_mirror/cant=0",
+    "effect_probes/a2_rb_cc_source_return_drag_mirror/cant=1",
+    "effect_probes/a2_rb_cc_source_return_switch/cant=0",
+    "effect_probes/a2_rb_cc_source_return_switch/cant=1",
+    "effect_probes/a2_rb_cc_source_return_switch_mirror/cant=0",
+    "effect_probes/a2_rb_cc_source_return_switch_mirror/cant=1",
+    "effect_probes/a2_rb_cc_source_switch/cant=0",
+    "effect_probes/a2_rb_cc_source_switch/cant=1",
+    "effect_probes/a2_rb_cc_source_switch_mirror/cant=0",
+    "effect_probes/a2_rb_cc_source_switch_mirror/cant=1",
+    "effect_probes/a2_rb_cc_terminal/base",
+    "effect_probes/a2_rb_cc_third_replacement/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "a1.cutecharm_source_baton_pass",
+   "status": "absent",
+   "cases": [],
+   "census_ref": {
+    "census_sha256": "8ae767becd42c0a45fa470550890c7d2efb0ea8e10e49fb37bb660e3ef0118a3",
+    "token": "abilities:cutecharm+moves:batonpass",
+    "rows": 0,
+    "note": "15 Cute Charm rows in sets-24c80eef; 0 carry Baton Pass"
+   }
+  },
+  {
+   "branch": "transform.own_pp_clamp_and_revert",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_tf_once_pressure/base",
+    "effect_probes/a2_rb_tf_once_plain/base",
+    "effect_probes/a2_rb_tf_ditto_once_pressure/base",
+    "effect_probes/a2_rb_tf_recopy/base",
+    "effect_probes/a2_rb_tf_dragged_plain/base",
+    "effect_probes/a2_rb_tf_dragged_pressure/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "transform.sleep_turns_not_copied",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_tf_sleep_not_copied/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.refund_at_drag_departure",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_refund_drag/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.no_refund_plain_blocked",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_no_refund_blocked/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.early_bird_two_units",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_earlybird_rest/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.induced_timer_same_turn_attempt",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_clause_induced/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.wake_known_ability_reveal_then_rest",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_wake_known_reveal_rest/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.wake_known_induced",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_clause_induced/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.clause_holder_and_victims",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_clause_induced/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "belief.masks_pins_tail_and_intersection",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_legal_belief_strike/base",
+    "effect_probes/a2_legal_belief_knockoff/base",
+    "effect_probes/a2_legal_belief_salac/base",
+    "effect_probes/a2_legal_belief_tail/base",
+    "effect_probes/a2_legal_belief_intersect/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "request.hyperbeam_recharge",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_hyperbeam_pressure/base",
+    "effect_probes/a2_rb_pp_plain_drag/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "request.struggle",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_struggle_drain/base",
+    "effect_probes/a2_rb_pp_plain_drag/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "request.solarbeam_charge_release",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_solarbeam_pressure/base",
+    "effect_probes/a2_rb_pp_plain_drag/base",
+    "effect_probes/a2_rb_pp_solarbeam_batonpass/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "forecast.weather_forme_and_types",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_forecast_weather/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "truant.skip_flip_and_control",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_failbefore_volatile/base",
+    "effect_probes/a2_rb_pp_truant_control/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "encore.elapsed_turns_and_state",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_legal_y_lock/base"
+   ],
+   "census_ref": null
   }
  ]
 }
