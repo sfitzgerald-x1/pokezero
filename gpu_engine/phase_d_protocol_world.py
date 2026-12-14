@@ -244,16 +244,31 @@ def _removed_items(payload,detached,metadata,lines):
     return _public_removals(detached,metadata)
 
 
-def _sleep_origins(lines):
+def _sleep_refund_at_departure(simulator_revision):
+    """The protocol world's sleep-refund rule, from the revision of the world whose wire it reads."""
+    from pokezero.belief import sleep_refund_at_departure
+    return sleep_refund_at_departure(simulator_revision)
+
+
+def _refund_skipped(value):
+    """One skippedTime refund: the trailing Sleep Talk/Snore run goes back to the timer, one unit per attempt."""
+    value['refunded']+=value['skipped'];value['skipped']=0;value['pending']=False
+
+
+def _sleep_origins(lines,*,simulator_revision):
     """Public attempt/refund history for either origin, with no hidden clock.
 
-    Gen3 refunds one skippedTime unit at entry; Early Bird consumes two on
+    Gen3 refunds one skippedTime unit per skipped attempt; Early Bird consumes two on
     each attempt. Keep these separate (the B2 net count alone loses that
     distinction). Normal prefixes reduce exactly to the declared count rule.
+    The refund happens when the sleeper next enters at f76228a1 and when a living
+    sleeper departs at 24c80eef (data/mods/gen3/conditions.ts:20-23), read from
+    simulator_revision, the world whose wire these lines are.
     """
     from .phase_d_constructor_rules import _identity,_move_key
     from pokezero.belief import _called_move_source
-    identities={};origins={};abilities={}
+    at_departure=_sleep_refund_at_departure(simulator_revision)
+    identities={};origins={};abilities={};active={}
     def settle():
         for value in origins.values():
             if value['pending']:value['pending']=False;value['skipped']=0
@@ -267,10 +282,18 @@ def _sleep_origins(lines):
         elif kind in ('switch','drag','replace') and len(p)>4:
             identity=(p[2][:2],_identity(p[2]));name=normalize_id(p[3].split(',')[0]);identities[identity]=name
             key=(identity[0],name);abilities.pop(key,None)
+            # 24c80eef slp.onSwitchOut: the living sleeper this line replaces is refunded as it leaves (a fainted
+            # one was already dropped). A pending cant saw no sleepUsable move: its run is cleared, nothing refunds.
+            leaving=active.get(identity[0])
+            if at_departure and leaving is not None and leaving!=key and leaving in origins:
+                value=origins[leaving]
+                if value['pending']:value['skipped']=0
+                _refund_skipped(value)
+            active[identity[0]]=key
             if key in origins:
                 if 'slp' not in p[4].split():origins.pop(key)
-                else:
-                    value=origins[key];value['refunded']+=value['skipped'];value['skipped']=0;value['pending']=False
+                elif not at_departure:_refund_skipped(origins[key])
+                else:origins[key]['pending']=False
         if len(p)<3:continue
         key=(p[2][:2],identities.get((p[2][:2],_identity(p[2]))))
         if kind in ('-ability','-endability') and len(p)>3:abilities[key]=normalize_id(p[3]) if kind=='-ability' else ''
@@ -288,6 +311,16 @@ def _sleep_origins(lines):
                     or kind=='cant' or(kind=='-activate' and len(p)>3 and normalize_id(p[3]) in ('confusion','moveattract'))):
                 value['skipped']+=1;value['pending']=False
     return origins
+
+
+def _sleep_stints(lines):
+    """The (side, species) keys of the current public sleep stints. The refund rule moves units between a stint's
+    counts but never adds or drops a stint, so this is the same under every registered rule; both are run and must
+    agree (no revision is assumed)."""
+    from pokezero.belief import REGISTERED_SIMULATOR_REVISIONS
+    keys={frozenset(_sleep_origins(lines,simulator_revision=revision)) for revision in REGISTERED_SIMULATOR_REVISIONS}
+    if len(keys)!=1:raise ValueError('PUBLIC_SLEEP_STINTS_DEPEND_ON_REVISION')
+    return keys.pop()
 
 
 def _defer_sleep(payload):
@@ -602,6 +635,23 @@ def _write_foe_meanlook(physical,detached,meanlook,owner):
     return physical._replace(trap_source=tail._put(physical.trap_source,(0,foe,at),int(physical.active[0,owner])))
 
 
+def _engine_sleep_refunds_at_departure():
+    """The engine's sleep-refund rule (the world is written for the engine, whatever wire it was read from)."""
+    from pokezero.belief import sleep_refund_at_departure
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+
+
+def _engine_sleep_leaves(counter,skipped,*,rest,benched):
+    """(status_counter, sleep_skipped) as the engine stores a sleeper. An engine that refunds at departure
+    (entry.depart) never refunds a benched sleeper again, so a run still stored for one (a wire whose refund waits
+    for the next entry) is folded into its timer now, as entry.depart does (Rest capped at 3). An active sleeper
+    keeps its run for the departure refund."""
+    if not benched or not skipped or not _engine_sleep_refunds_at_departure():return counter,skipped
+    refunded=counter+skipped
+    return (min(3,refunded) if rest else refunded),0
+
+
 def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilities,*,diagnostics=None):
     """Restore known status and draw hidden clock; no partial world escapes."""
     carry=detached.public;public_species=np.asarray(carry.species);present=np.asarray(carry.present)
@@ -631,6 +681,7 @@ def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilitie
             rates=tuple(2 if (ability if ability is not None else base)=='earlybird' else 1 for ability in attempts)
             support=sleep_support(count,rest,early_bird=early,skipped=skipped,pending=evidence['pending'],refunded=refunded,attempt_rates=rates,attempt_refunds=evidence['attempt_refunds'])
             counter=support[0] if len(support)==1 else rng.choice(support)
+            counter,skipped=_engine_sleep_leaves(counter,skipped,rest=rest,benched=at!=int(physical.active[0,side]))
             restored=restored._replace(status=tail._put(restored.status,(0,side,at),5),status_counter=tail._put(restored.status_counter,(0,side,at),counter),
                 rest_origin=tail._put(restored.rest_origin,(0,side,at),rest),sleep_skipped=tail._put(restored.sleep_skipped,(0,side,at),skipped))
             restored_slots.add((side,at))
@@ -1156,7 +1207,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         _preflight(root.materialization_payload,removed)
         projected,sleepers,yawns,own_rooted,own_meanlook,wrapped,foe_meanlook = _range_fact(
             inputs,root,_project_effects,root.materialization_payload,tail_facts,inputs.lines,detached,owner)
-        origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines))
+        origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines,simulator_revision=state.belief_engine.simulator_revision))
         law=_law(inputs)
         # Under the law the root's public posterior is the law's (its ladder can fall back to the pool, past a zero or
         # law-emptied legacy mask): _revealed keeps its view checks without the legacy refusals (device_public_worlds #9).
@@ -1426,7 +1477,7 @@ def diagnostic_inputs(public,detached,*,lines,metadata,pressure_species):
                 and check.get('blockers') and all(str(x).startswith('item-state-removed:') for x in check['blockers'])):
             check={**check,'status':'NOT_EVALUABLE','reason':'Public removal facts unavailable; matching discharge cannot be evaluated'}
         checks.append(check)
-    try:_defer_sleep(public.materialization_payload);_sleep_origins(lines)
+    try:_defer_sleep(public.materialization_payload);_sleep_origins(lines,simulator_revision=public.context.public_materialization_state.belief_engine.simulator_revision)
     except (ValueError,KeyError,IndexError,TypeError) as error:checks.append(dict(kind=str(error),status='TRIGGERED',fatal=True))
     checks.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='NOT_EVALUABLE',fatal=True,reason='Requires actual sampled/effective ability and typed world slots; no surrogate world generated'))
     return tuple(checks)

@@ -17,6 +17,8 @@ from . import engine_device_public_port as port
 from . import engine_device_visible_belief as visible_belief
 from . import lane_index as _li
 from pokezero.replay_rules import engine_rules
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero.belief import sleep_refund_at_departure
 
 # Same-write HP notification classes for the separate public negative-item
 # updater. These are static provenance labels, not an event/witness roster.
@@ -245,7 +247,29 @@ def strip_knocked_on_arrival(t,state,side,use):
     return _write(t,'item_removed',side,p,j.ones_like(use),use&knocked&holding)
 
 
+def _sleep_refund_at_departure():
+    """These hooks' sleep-refund rule: the ENGINE's mechanics revision's (they mirror only the engine), True
+    refunding skippedTime when the sleeper departs (24c80eef, entry.depart), False at its next arrival."""
+    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+
+
+def _refund_skipped_on_departure(c,state,side,use):
+    """24c80eef slp.onSwitchOut, as entry.depart applies it: the living sleeper this install replaces gives its
+    trailing Sleep Talk/Snore attempts back, one per attempt (Early Bird included), before it reaches the bench. A
+    pending cant saw no sleepUsable move, so its run is already cleared: refund nothing (upkeep retires the count).
+    `state` is the arrival's: the departing mon is the trackers' active, its engine status and HP are unchanged."""
+    t=c.trackers;b=len(t.error);use=_mask(use,b);r=j.arange(b);old=_li.take(t.active_physical,r,side);at=j.clip(old,0,5)
+    slot=j.clip(_li.take(t.physical_to_public,r,side,at),0,5);facts=t.mon_features
+    count=_li.take(facts['sleep_turns'],r,side,slot);skipped=_li.take(facts['sleep_skipped_turns'],r,side,slot)
+    refund=(use&(old>=0)&(old<6)&(old!=_li.take(state.active,r,side))&(_li.take(state.hp,r,side,at)>0)
+            &(_li.take(state.status,r,side,at)==5)&(_li.take(facts['sleep_cant_pending'],r,side,slot)==0)&(skipped>0))
+    c=feature(c,side,old,'sleep_turns',j.maximum(0,count-skipped),refund)
+    return feature(c,side,old,'sleep_skipped_turns',j.zeros(b,j.int32),refund)
+
+
 def install(c,state,side,use,*,initial=False):
+    departure_refund=_sleep_refund_at_departure()
+    if departure_refund and not initial:c=_refund_skipped_on_departure(c,state,side,use)
     t=c.trackers;b=len(t.error);use=_mask(use,b);r=j.arange(b);p=_li.take(state.active,r,side)
     history=j.zeros((b,2),bool) if t.type_changed is None else t.type_changed
     t=t._replace(type_changed=_li.put(history,r,(side,),j.where(use,False,_li.take(history,r,side))))
@@ -293,9 +317,11 @@ def install(c,state,side,use,*,initial=False):
             c=c._replace(trackers=_write(c.trackers,'shown_types',side,p,j.where(known[:,None],types,0),use))
     # switch resets public volatiles, not cumulative shown move/PP knowledge.
     t=c.trackers;at=j.clip(_li.take(t.active_slot,r,side),0,5)
-    count=_li.take(t.mon_features['sleep_turns'],r,side,at)
-    skipped=_li.take(t.mon_features['sleep_skipped_turns'],r,side,at)
-    c=feature(c,side,p,'sleep_turns',j.maximum(0,count-skipped),use&(_get(state,'status',side)==5))
+    if not departure_refund:
+        # f76228a1 slp.onSwitchIn: the arriving sleeper's stored run goes back to its timer now.
+        count=_li.take(t.mon_features['sleep_turns'],r,side,at)
+        skipped=_li.take(t.mon_features['sleep_skipped_turns'],r,side,at)
+        c=feature(c,side,p,'sleep_turns',j.maximum(0,count-skipped),use&(_get(state,'status',side)==5))
     for name in ('turns_active','confusion_turns','encore_turns','stall_counter','sub_present','meanlook_trap',
                  'sleep_skipped_turns','sleep_cant_pending','sleep_usable_pending','toxic_stage'):
         c=feature(c,side,p,name,j.zeros(b,j.int32),use)

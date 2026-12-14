@@ -787,6 +787,24 @@ def _native_wire(raw):
     return result
 
 
+def _engine_refunds_sleep_at_departure():
+    """The JAX engine's sleep-refund rule (canonical futures are compared against that engine)."""
+    from pokezero.belief import sleep_refund_at_departure
+    from .mechanics_pin import ENGINE_MECHANICS_REVISION
+    return sleep_refund_at_departure(ENGINE_MECHANICS_REVISION)
+
+
+def _fold_bench_rest_refund(mon):
+    """Native credits a Rest sleeper's pending Sleep Talk/Snore refund when it next enters; an engine that refunds
+    at departure (entry.depart) has already credited a benched sleeper and stores no refund. No attempt can happen on
+    the bench, so the two agree before every attempt: the canonical (engine-convention) bench member carries the
+    refund in its timer, capped at 3 as entry.depart caps it. The raw native wire is kept unchanged."""
+    if (_engine_refunds_sleep_at_departure() and mon["status"] == "sleep" and mon["rest_turns"] > 0
+            and mon["rest_sleep_pending_refund"] > 0):
+        mon["rest_turns"] = min(3, mon["rest_turns"] + mon["rest_sleep_pending_refund"])
+        mon["rest_sleep_pending_refund"] = 0
+
+
 def canonical_native_future(native_state, certificate):
     """Parse complete bound wire state; unknown live native-only fields refuse."""
     return _canonical_native_future(native_state, certificate)
@@ -856,6 +874,8 @@ def _canonical_native_future(native_state, certificate, *, boundary="ordinary"):
                     gaps.append(Gap(f"{name}.pokemon[{p}].base_ability", "NATIVE_BASE_ABILITY_CHANGED", "Retained original ability changed"))
                 if mon["pre_transform"]:
                     gaps.append(Gap(f"{name}.pokemon[{p}].pre_transform", "NATIVE_LIVE_FUTURE_FIELD", repr(mon["pre_transform"])))
+                if p != int(side["active_index"]):
+                    _fold_bench_rest_refund(mon)
                 rest,elapsed,refund=mon["rest_turns"],mon["sleep_turns"],mon["rest_sleep_pending_refund"]
                 if mon["status"] == "sleep" and rest > 0:
                     if not 1 <= rest <= 3 or elapsed != 0 or not 0 <= refund <= 3:

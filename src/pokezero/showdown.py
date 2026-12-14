@@ -1578,6 +1578,15 @@ class ShowdownReplayState:
     # Per Rest sleeper, skippedTime refunds already applied by a public switch-in. Keep this
     # history separate from attempts: after the switch the live Showdown field is zero, but an
     # Early Bird world still needs the one-unit refund to reconstruct its timer exactly.
+    #
+    # Revision note. The wire is the same at both registered simulator revisions; only the hidden
+    # moment of the refund differs (f76228a1: the sleeper's next switch-in; 24c80eef: its
+    # departure, data/mods/gen3/conditions.ts:20-23). This ledger records the public facts in the
+    # f76228a1 chronology and is bound by its consumers: the poke-engine world folds a benched
+    # sleeper's stored run into its timer (engine_world._rest_turns_from_row) and credits an
+    # active one's at its next switch, so its timer agrees with both revisions before every attempt;
+    # the reference Rest/sleep bridges, which store the run on a benched sleeper, refuse any
+    # revision but f76228a1 (local_showdown._require_reference_sleep_revisions).
     rest_sleep_refunded_turns: Mapping[str, int] = field(default_factory=dict)
     # Per Rest sleeper, the trailing run of public Sleep Talk/Snore attempts currently stored
     # in Showdown's hidden ``statusState.skippedTime``. It is public because every relevant

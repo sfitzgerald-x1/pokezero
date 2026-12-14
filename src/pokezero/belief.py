@@ -13,7 +13,8 @@ from dataclasses import dataclass, replace
 import math
 import random
 import re
-from typing import Any, Mapping, Optional, Protocol, Sequence
+from types import MappingProxyType
+from typing import Any, Mapping, NamedTuple, Optional, Protocol, Sequence
 
 from . import replay_rules as _replay_rules
 
@@ -26,6 +27,20 @@ class SimulatorRevisionError(ValueError):
 # record per described simulator revision. A ledger knows only the revision of the world it reads and looks its
 # rules up from the registry; it keeps no rule of its own. The registered revisions are the registry's.
 REGISTERED_SIMULATOR_REVISIONS: tuple[str, ...] = _replay_rules.DESCRIBED_REVISIONS
+
+# When a sleeping Pokemon's trailing Sleep Talk/Snore attempts (slp ``skippedTime``) are given back
+# to its wake timer (``time += skippedTime``; one unit per attempt, even under Early Bird), per
+# registered revision. True: at departure. f76228a1 data/mods/gen3/conditions.ts:20-23 refunds in
+# slp.onSwitchIn, when the sleeper next enters; 24c80eef data/mods/gen3/conditions.ts:20-23 in
+# slp.onSwitchOut, when a living sleeper departs (a switch, a drag or Baton Pass;
+# sim/battle-actions.ts:100 runs SwitchOut for each). Kept beside _SIMULATOR_RULES rather than in
+# its rows, whose arity other readers check; read only through sleep_refund_at_departure.
+_SLEEP_REFUND_AT_DEPARTURE = MappingProxyType({
+    "f76228a1354b5d0f307ca2d16101294ad3a2308b": False,
+    "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7": True,
+})
+if tuple(_SLEEP_REFUND_AT_DEPARTURE) != REGISTERED_SIMULATOR_REVISIONS:
+    raise ImportError("the sleep refund rule must name exactly the registered simulator revisions")
 
 
 def _registered_simulator_revision(revision: Any) -> Optional[str]:
@@ -53,6 +68,14 @@ def replay_rules_of(revision: Any, *, needed_for: str) -> "_replay_rules.ReplayR
             "engine with the simulator_revision of the world it replays"
         )
     return _replay_rules.described_rules(_registered_simulator_revision(revision))
+
+
+def sleep_refund_at_departure(revision: Any) -> bool:
+    """The sleep-refund rule of ``revision``: True refunds skippedTime when the sleeper departs,
+    False when it next enters. The one lookup every reader of this rule calls; refuses a missing or
+    unregistered revision."""
+
+    return _SLEEP_REFUND_AT_DEPARTURE[_simulator_rules(revision, needed_for="The sleep skippedTime refund").revision]
 
 
 @dataclass(frozen=True)
@@ -134,10 +157,11 @@ class RevealedPokemonBelief:
     sleep_turns: int = 0
     rest_sleep: bool = False
     # gen3 sleep ``skippedTime``: the count of TRAILING contiguous Sleep-Talk/Snore (``sleepUsable``)
-    # turns immediately before this mon last switched out. Those turns did not advance the wake
-    # timer once the mon returns — gen3 refunds them on switch-in (``time += skippedTime``) — so
-    # ``_on_switch_in`` subtracts this from ``sleep_turns``. Resets to 0 on a non-sleepUsable sleep
-    # turn (matching the sim) and on switch-in (once consumed).
+    # attempts. Gen 3 gives them back to the wake timer (``time += skippedTime``), so they are
+    # subtracted from ``sleep_turns`` when the refund happens: on the sleeper's next switch-in at
+    # f76228a1 (``_on_switch_in``), on its departure at 24c80eef (``_record_switch_out_state``);
+    # ``sleep_refund_at_departure`` selects the rule from the ledger's simulator revision. Resets
+    # to 0 on a non-sleepUsable sleep turn (matching the sim) and once refunded.
     sleep_skipped_turns: int = 0
     # Turns this mon has been active in its current stint (reset on entry).
     turns_active: int = 0
@@ -1715,11 +1739,30 @@ class PublicBattleBeliefEngine:
         outgoing = self._active_belief(showdown_slot)
         if outgoing is None or outgoing.condition == "0 fnt":
             return
+        # A living sleeper departs (a fainted mon runs no SwitchOut).
+        changes = self._refund_skipped_on_departure(outgoing)
         self._replace_belief(
             outgoing,
             status_on_exit=outgoing.status,
             cure_all_count_on_exit=self._cure_all_count.get(showdown_slot, 0),
+            **changes,
         )
+
+    def _refund_skipped_on_departure(self, outgoing: RevealedPokemonBelief) -> dict[str, Any]:
+        """The belief changes of 24c80eef slp.onSwitchOut for a living departing mon: its trailing
+        Sleep Talk/Snore run goes back to the timer now, one attempt each. A |cant|...|slp still
+        pending here saw no sleepUsable move, so the simulator already cleared skippedTime: nothing
+        to refund (upkeep retires the stale count, as at f76228a1). No change at f76228a1."""
+
+        skipped = 0 if outgoing.key in self._sleep_cant_pending else outgoing.sleep_skipped_turns
+        if outgoing.status != "slp" or not skipped or not self._sleep_refund_at_departure():
+            return {}
+        return {"sleep_turns": max(0, outgoing.sleep_turns - skipped), "sleep_skipped_turns": 0}
+
+    def _sleep_refund_at_departure(self) -> bool:
+        """This ledger's sleep-refund rule, from the revision of the world it replays."""
+
+        return sleep_refund_at_departure(self._simulator_revision)
 
     def _on_switch_in(
         self,
@@ -1756,10 +1799,15 @@ class PublicBattleBeliefEngine:
             changes["rest_sleep"] = False
         elif condition_status is not None:
             changes["status"] = condition_status
-            if condition_status == "slp":
-                # gen3 refunds the sleep turns spent on Sleep Talk / Snore before this pivot
+            if (
+                condition_status == "slp"
+                and belief.sleep_skipped_turns
+                and not self._sleep_refund_at_departure()
+            ):
+                # f76228a1 refunds the sleep turns spent on Sleep Talk / Snore before this pivot
                 # (``time += skippedTime`` in ``slp.onSwitchIn``): those turns did not advance the
                 # wake timer, so subtract them from the observed sleep count on re-entry.
+                # (24c80eef refunded them at departure, so the count is already net.)
                 changes["sleep_turns"] = max(0, belief.sleep_turns - belief.sleep_skipped_turns)
         if belief.key in self._knocked_off and not belief.item_removed:
             # A knocked-off Pokemon holding an item again (Trick, Thief or Covet gave it one).
@@ -1770,7 +1818,8 @@ class PublicBattleBeliefEngine:
             if rules.knocked_off_item == "stripped_on_switch_in":
                 changes["item_removed"] = True
                 changes["current_public_item"] = None
-        # skippedTime is consumed on switch-in in the sim; clear it regardless of the return status.
+        # skippedTime is consumed by the refund (on switch-in, or already at departure); clear it
+        # regardless of the return status.
         changes["sleep_skipped_turns"] = 0
         changes["status_on_exit"] = None
         changes["cure_all_count_on_exit"] = -1
