@@ -8,16 +8,17 @@ Not in any CI selection: the gate replays the games through the public engine st
 runner; it runs on an accelerator. tests/test_table_gate.py is the nightly encoder-only subset over a stored fixture of
 these states.
 
-Base versus head, on a common recording: the games are recorded once (in the base tree), and the same decision
-coordinates, actions and actor parameters are replayed in each tree:
+Base versus head, on a common recording, inside ONE supervised job (docs/table_gate.md): the supervisor launches the
+base tree's ``record`` (which also encodes) and the changed tree's ``replay`` twice, in separate processes, on one
+device, with a fresh job-private compile cache, and writes the job's manifest; then, in the changed tree:
 
-    # base tree (the base commit, with this change's new gate files copied in)
-    python -m gpu_engine.table_gate_world record recording.npz
-    python -m gpu_engine.table_gate_world replay recording.npz base.npz
-    # changed tree
-    POKEZERO_TABLE_GATE_RECORDING=recording.npz POKEZERO_TABLE_GATE_BASE=base.npz python -m unittest tests.test_table_gate_full
+    python -m gpu_engine.table_gate_world supervise JOB --base-tree BASE --head-tree HEAD --mode replay --device D
+    POKEZERO_TABLE_GATE_MANIFEST=JOB/manifest.json POKEZERO_TABLE_GATE_RECORDING=JOB/recording.npz \
+        python -B -m unittest tests.test_table_gate_full
 
-Without POKEZERO_TABLE_GATE_BASE the base-versus-head test skips; a run that is to count must have it run.
+The base-versus-head test calls table_gate_job.verdict on the manifest and the job's three files (JOB/base.npz,
+JOB/head-1.npz, JOB/head-2.npz), the only qualifying comparison; a refusal fails it. Without
+POKEZERO_TABLE_GATE_MANIFEST it skips; a run that is to count must have it run.
 
 Fixture: gpu_engine/table_gate_world.py. The 32 corpus games (CorpusWorld; POKEZERO_TABLE_GATE_CORPUS=0 for the eight
 games, whose recording does not match the stored fixture) played on the device engine by a seeded uniform-random legal policy for
@@ -92,7 +93,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
         a = self.encoded('a', self.full_bundle_a() if full else self.bundle_a, full=full)
         b = self.gate.encode(self.recording, bundle_b, progress=_progress,
                              **(dict(params=self.params(), config=self.config()) if full else {}))
-        report = self.gate.compare(a, b, profile='complete' if full else 'encoder-only')
+        report = self.gate._byte_diff(a, b, profile='complete' if full else 'encoder-only')   # in-process test aid
         _emit(name, report)
         return report
 
@@ -233,16 +234,29 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
     # ------------------------------------------------------------------------------------------- base versus head
 
     def test_base_versus_head_on_a_common_recording(self):
-        """The gate: the base tree's encoding of the common recording (table_gate_world replay, in the base tree) against
-        this tree's, under the 'complete' profile: encoder, calculator and actor, the same decision coordinates, actions
-        and actor parameters. 0 differing bytes."""
-        base = os.environ.get('POKEZERO_TABLE_GATE_BASE')
-        if not base:
-            self.skipTest('POKEZERO_TABLE_GATE_BASE (the base tree\'s replay of the common recording) is not set')
-        head = self.encoded('a', self.full_bundle_a(), full=True)
-        base = self.gate.load_encoded(base)
-        self.assertEqual(base.header.get('states_from'), self.gate.recording_digest(self.recording))
-        report = self.gate.compare(base, head, profile='complete')
+        """The gate, through table_gate_job.verdict only: the job's manifest (POKEZERO_TABLE_GATE_MANIFEST) and its three
+        files. The verdict refuses unless the files are the ones the supervisor recorded, on the trees it names, the
+        head's two launches are on one device and runtime and byte-identical over the complete recording, and base ran
+        on that device and runtime; a refusal fails this test, never passes it. This process must run in the manifest's
+        head tree, on the manifest's recording. Then base against head-1, 'complete' profile: 0 differing bytes."""
+        from gpu_engine import table_gate_job as J
+        path = os.environ.get('POKEZERO_TABLE_GATE_MANIFEST')
+        if not path:
+            self.skipTest('POKEZERO_TABLE_GATE_MANIFEST (the supervised job\'s manifest) is not set')
+        job = Path(path).absolute().parent
+        try:
+            m = J.load_manifest(path)
+            self.assertEqual(J.tree_digest(Path(__file__).resolve().parents[1]), m.head_tree,
+                             'this test does not run in the manifest\'s head tree')
+            recording = os.environ.get('POKEZERO_TABLE_GATE_RECORDING')
+            self.assertEqual(m.mode, 'replay')
+            self.assertTrue(recording and J.file_digest(recording) == m.states, 'not the manifest\'s recording')
+            files = dict({role: str(job / f'{role}.npz') for role in J.ROLES}, recording=str(recording))
+            report, receipt = J.verdict(m, files)
+        except J.Refused as refusal:
+            self.fail(f'the verdict refused (never a pass): {refusal}')
+        print('TABLE_GATE ' + json.dumps(dict(case='verdict', receipt=json.loads(J.receipt_json(receipt))),
+                                         sort_keys=True), file=sys.stderr, flush=True)
         _emit('base_versus_head', report)
         self.assertEqual(report.states, self.recording.states)
         for channel, c in report.channels.items():

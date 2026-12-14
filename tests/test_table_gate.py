@@ -11,7 +11,7 @@ Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests, Origi
 - one flipped byte in every field the 'complete' profile admits is found in its channel, counted once and located;
   0.0 against -0.0 is a difference; a comparison of nothing is never identical; the digests the gate carries across
   runs cover integer, boolean and categorical bytes only (a float moved by one ulp leaves them unchanged);
-- the command line's compare refuses, through main(), absent arrays, a missing channel or field, a row count that
+- the command line's diagnose (a diagnostic: exit 4 or 5, never 0) refuses, through main(), absent arrays, a missing channel or field, a row count that
   differs from the state count, duplicate or malformed decision coordinates, zero states and headers that do not name
   the same states and actor parameters;
 - the leaf manifest records every leaf's rank, dtype and whole shape, and nothing else;
@@ -182,7 +182,7 @@ def copy(e, **changes):
 
 
 class ComparatorTests(unittest.TestCase):
-    """table_gate.compare on synthetic encodings (no engine, no tables)."""
+    """table_gate._byte_diff (the private, admission-free diff) on synthetic encodings (no engine, no tables)."""
 
     def test_every_field_one_flipped_byte_is_found_counted_and_located(self):
         a = synthetic(n=3)
@@ -197,7 +197,7 @@ class ComparatorTests(unittest.TestCase):
                 view = flat.view(np.uint8).reshape(flat.shape + (flat.dtype.itemsize,))
                 view[position + (flat.dtype.itemsize - 1,)] ^= 1
                 getattr(b, group)[name] = flat
-                report = G.compare(a, b, profile='complete')
+                report = G._byte_diff(a, b, profile='complete')
                 channel = _channel(group, name)
                 self.assertEqual(report.differing_bytes, 1, name)
                 self.assertEqual(report.channels[channel]['differing_bytes'], 1, name)
@@ -220,7 +220,7 @@ class ComparatorTests(unittest.TestCase):
         b = copy(a)
         b.observation['numeric_features'][1, 3, 7] = np.float32(-0.0)
         self.assertTrue(np.array_equal(a.observation['numeric_features'], b.observation['numeric_features']))
-        report = G.compare(a, b, profile='complete')
+        report = G._byte_diff(a, b, profile='complete')
         self.assertEqual(report.channels['numeric_features']['differing_bytes'], 1)
         self.assertEqual(report.differences[0]['position'], [3, 7])
         self.assertFalse(report.identical)
@@ -260,17 +260,17 @@ class ComparatorTests(unittest.TestCase):
 
     def test_identical_needs_a_measurement(self):
         a = synthetic(n=2)
-        self.assertTrue(G.compare(a, copy(a), profile='complete').identical)
+        self.assertTrue(G._byte_diff(a, copy(a), profile='complete').identical)
         self.assertFalse(G.Report(0, {}, [], {}).identical)
         self.assertFalse(G.Report(3, dict(x=dict(bytes=0, differing_bytes=0, differing_states=0)), [], {}).identical)
 
     def test_encoder_only_profile_takes_the_observation_alone(self):
         a = synthetic(n=2)
         with self.assertRaises(Exception) as caught:
-            G.compare(a, copy(a), profile='encoder-only')
+            G._byte_diff(a, copy(a), profile='encoder-only')
         self.assertIn('the profile takes no calculator channel', str(caught.exception))
         bare = copy(a, calc=None, outputs=None)
-        report = G.compare(bare, copy(bare), profile='encoder-only')
+        report = G._byte_diff(bare, copy(bare), profile='encoder-only')
         self.assertEqual(set(report.channels), set(G.CHANNELS))
         self.assertTrue(report.identical)
 
@@ -289,7 +289,8 @@ class ComparatorTests(unittest.TestCase):
 # ------------------------------------------------------------------------------------------------ the command line
 
 class CommandLineTests(unittest.TestCase):
-    """``python -m gpu_engine.table_gate_world compare`` through main(), on files written as the command writes them."""
+    """``python -m gpu_engine.table_gate_world diagnose`` through main(), on files written as the command writes them: it
+    admits only what the 'complete' profile admits, and it is a diagnostic (exit 4 or 5, never 0)."""
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -308,22 +309,33 @@ class CommandLineTests(unittest.TestCase):
 
     def compare(self, a, b):
         from gpu_engine.table_gate_world import main
-        return main(['compare', self.write(a), self.write(b)])
+        return main(['diagnose', self.write(a), self.write(b)])
 
     def refused(self, a, b, message):
         with self.assertRaises(Exception) as caught:
             self.compare(a, b)
         self.assertIn(message, str(caught.exception))
 
-    def test_compare_measures_valid_encodings(self):
+    def test_diagnose_measures_but_never_exits_0(self):
+        """Probe 8 (raw compare exited 0): ``compare`` is gone; ``diagnose`` prints that it is a diagnostic first and
+        exits 4 when identical and 5 on a difference, never 0, so no packet can read it as a pass."""
+        import contextlib, io
         a = synthetic(n=3)
-        self.assertEqual(self.compare(a, copy(a)), 0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.compare(a, copy(a)), 4)
+        self.assertEqual(out.getvalue().splitlines()[0], 'diagnostic, not a qualifying comparison')
         b = copy(a)
         b.outputs['value'][1] += 1
-        self.assertEqual(self.compare(a, b), 1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.compare(a, b), 5)
         from gpu_engine.table_gate_world import _entry
         empty = copy(a, game=a.game[:0], step=a.step[:0], seat=a.seat[:0])
-        self.assertEqual(_entry(['compare', self.write(empty), self.write(empty)]), 2)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(_entry(['diagnose', self.write(empty), self.write(empty)]), 2)
+            with self.assertRaises(SystemExit) as gone:
+                _entry(['compare', self.write(a), self.write(a)])
+        self.assertEqual(gone.exception.code, 2)
 
     def test_refuses_absent_arrays(self):
         a = synthetic(n=3)
@@ -370,7 +382,7 @@ class CommandLineTests(unittest.TestCase):
         raw = dict(game=a.game, step=a.step)
         with self.assertRaises(Exception) as caught:
             from gpu_engine.table_gate_world import main
-            main(['compare', self.write(raw=raw), self.write(raw=raw)])
+            main(['diagnose', self.write(raw=raw), self.write(raw=raw)])
         self.assertIn('no decision coordinates', str(caught.exception))
         other = copy(a, step=np.asarray([0, 1, 3], np.int32))
         self.refused(a, other, 'not of the same decision states')
@@ -1646,7 +1658,7 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         a = self.encoded('a', self.full_bundle_a() if full else self.bundle_a, full=full)
         b = self.gate.encode_snapshot(self.snap, self.engine_tables, bundle_b,
                                       **(dict(params=self.params(), config=self.config()) if full else {}))
-        report = self.gate.compare(a, b, profile='complete' if full else 'encoder-only')
+        report = self.gate._byte_diff(a, b, profile='complete' if full else 'encoder-only')   # in-process test aid
         _emit('fixture:' + name, report)
         return report
 
@@ -1858,6 +1870,950 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         self.assertGreater(report.channels['categorical_ids']['differing_bytes'], 0)
         self.assertGreater(report.channels['policy_logits']['differing_bytes'], 0)
         self.assertGreater(report.channels['value']['differing_bytes'], 0)
+
+
+# ------------------------------------------------------------------------------------------------ the supervised job
+
+from gpu_engine import table_gate_job as J   # noqa: E402
+
+# Values spelled out here, independently of the module (rule: the expected value is constructed independently).
+JOB_CACHE = '/job/compile-cache'
+XLA_CACHES = 'xla_gpu_per_fusion_autotune_cache_dir'
+FLAGS = '--xla_cpu_parallel_codegen_split_count=1'
+RUNTIME = dict(python='CPython 3.13.0', jax='0.12.0', jaxlib='0.12.0', numpy='2.5.4', platform='linux x86_64',
+               cpu='a cpu model', backend='cpu', device_kind='cpu', device_count=1, device_uuid='absent',
+               visible_devices='', jax_visible_devices='all', default_device='none', matmul_precision='default',
+               x64=False, default_prng='default', xla_flags=FLAGS, tf32_override='0', cublas_workspace_config=':4096:8',
+               driver='absent', cuda_driver_api='absent', cuda_runtime='absent', cublas='absent', cudnn='absent',
+               cuda_plugin='absent', cuda_compiler='absent', cache_enabled=True, compile_cache=JOB_CACHE,
+               cache_min_compile_secs='0.0', cache_min_entry_bytes=-1, xla_caches=XLA_CACHES)
+ENVIRONMENT = tuple(sorted(dict(
+    JAX_ENABLE_COMPILATION_CACHE='true', JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS='0',
+    JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES='-1', JAX_PERSISTENT_CACHE_ENABLE_XLA_CACHES=XLA_CACHES,
+    JAX_COMPILATION_CACHE_DIR=JOB_CACHE, XLA_FLAGS=FLAGS, NVIDIA_TF32_OVERRIDE='0', CUBLAS_WORKSPACE_CONFIG=':4096:8',
+    CUDA_VISIBLE_DEVICES='', JAX_PLATFORMS='cpu', PYTHONDONTWRITEBYTECODE='1', PATH='/usr/bin').items()))
+BASE_TREE, HEAD_TREE, GATE, RECORDING_FILE, RECORDING = 'b' * 64, 'c' * 64, 'e' * 64, 'f' * 64, 'a' * 64
+NONCE = '0123456789abcdef' * 2
+ROLES = ('base', 'head-1', 'head-2')
+MODULES = ('1' * 64, '2' * 64)
+COMPILES = {'base': (('key-1', MODULES[0], 'miss'), ('key-2', MODULES[1], 'miss')),
+            'head-1': (('key-1', MODULES[0], 'hit'), ('key-2', MODULES[1], 'hit')),
+            'head-2': (('key-1', MODULES[0], 'hit'), ('key-2', MODULES[1], 'hit'))}
+SEATS = np.asarray([0, 1, 0], np.int32)
+
+
+def _sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _coordinates(game, step, seat):
+    rows = np.stack([np.asarray(step), np.asarray(game), np.asarray(seat)], 1).astype('<i8')
+    return hashlib.sha256(rows.tobytes()).hexdigest()
+
+
+def job_encoding(seed=0, kind='replay', states_from=RECORDING):
+    """A synthetic encoding of the job's recording: three decision states at steps 0, 1 and 2 of game 0."""
+    e = synthetic(n=3, seed=seed)
+    return copy(e, seat=SEATS.copy(), header=dict(kind=kind, states_from=states_from, params='p' * 64))
+
+
+class JobCase(unittest.TestCase):
+    """A job written as the supervisor writes it, on synthetic encodings: three tagged files and a manifest naming
+    them."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.k = 0
+
+    def save(self, encoded, tag=None, name=None):
+        self.k += 1
+        path = Path(self.folder.name) / (name or f'{self.k}.npz')
+        G.save_encoded(path, encoded, tag=tag)
+        return str(path)
+
+    def child_fields(self, index, role, path, tag, **changes):
+        launched = 10 ** 18 + index * 10 ** 9
+        fields = dict(role=role, pid=4000 + index, launched_ns=launched, exited_ns=launched + 5 * 10 ** 8, exit_code=0,
+                      tree=BASE_TREE if role == 'base' else HEAD_TREE, gate=GATE, tag=tag, gpu_uuid='absent',
+                      visible_devices='', runtime=J.runtime(**RUNTIME), compiles=COMPILES[role],
+                      cache_before=[0, 2, 2][index], cache_after=2, encoding=_sha(path))
+        fields.update(changes)
+        return fields
+
+    def job(self, base=None, head1=None, head2=None, *, children=None, **changes):
+        """(manifest, files): base, head-1 and head-2 saved with their tags (default: one encoding for all three), the
+        manifest built through the constructors with the files' digests; ``children`` maps a role to field changes."""
+        a = job_encoding()
+        encodings = dict(zip(ROLES, (base or a, head1 or a, head2 or head1 or a)))
+        tags = {role: f'{i + 1:x}' * 32 for i, role in enumerate(ROLES)}
+        files = {role: self.save(e, tags[role]) for role, e in encodings.items()}
+        files['recording'] = self.recording()
+        kids = tuple(J.child(**self.child_fields(i, role, files[role], tags[role], **(children or {}).get(role, {})))
+                     for i, role in enumerate(ROLES))
+        fields = dict(schema='pokezero.table_gate.manifest.v1', nonce=NONCE, mode='replay', evidence='cpu-replay',
+                      image='absent', base_tree=BASE_TREE, head_tree=HEAD_TREE, gate=GATE,
+                      recording_file=_sha(files['recording']),
+                      recording_digest=RECORDING, decisions=3, coordinates=_coordinates(a.game, a.step, a.seat),
+                      environment=ENVIRONMENT, cache=J.cache(path=JOB_CACHE, empty_at_start=True, entries_at_end=2),
+                      children=kids)
+        fields.update(changes)
+        return J.manifest(**fields), files
+
+    def recording(self, requested=None, logical=RECORDING):
+        """A recording file as ``table_gate.save_recording`` lays one out (decision masks and its metadata)."""
+        self.k += 1
+        path = Path(self.folder.name) / f'recording-{self.k}.npz'
+        meta = np.frombuffer(json.dumps(dict(recording_sha256=logical)).encode(), np.uint8)
+        with open(path, 'xb') as stream:
+            np.savez(stream, requested=np.asarray(REQUESTED if requested is None else requested, bool), meta=meta)
+        return str(path)
+
+    def refuses(self, message, call, *args, **kwargs):
+        with self.assertRaises(J.Refused) as caught:
+            call(*args, **kwargs)
+        self.assertIs(type(caught.exception), J.Refused)
+        self.assertIn(message, str(caught.exception))
+        return caught.exception
+
+    def replaced(self, m, role, **changes):
+        """The manifest with one child's fields changed, rebuilt through the constructors."""
+        kids = tuple(J.child(**dict(c._asdict(), **(changes if c.role == role else {}))) for c in m.children)
+        return J.manifest(**dict(m._asdict(), children=kids))
+
+    def rewrite(self, path, encoded, tag):
+        Path(path).unlink()
+        G.save_encoded(path, encoded, tag=tag)
+
+
+class VerdictTests(JobCase):
+    """table_gate_job.verdict, the only qualifying comparison, and check_receipt, on jobs written as the supervisor
+    writes them; the reviewer's substitution probes and the one-interpreter probe, each a named test."""
+
+    def test_a_job_gives_its_verdict_and_a_receipt_bound_to_its_manifest_and_files(self):
+        m, files = self.job()
+        report, receipt = J.verdict(m, files)
+        self.assertTrue(report.identical)
+        self.assertIs(type(receipt), J.Receipt)
+        self.assertEqual((receipt.verdict, receipt.differing_bytes), ('identical', 0))
+        self.assertEqual((receipt.evidence, receipt.qualifying, receipt.cache_reuse, receipt.head_2_cache_hits),
+                         ('cpu-replay', False, 'shown', 2))
+        self.assertEqual(receipt.manifest, hashlib.sha256(J.manifest_json(m).encode()).hexdigest())
+        self.assertEqual((receipt.base, receipt.head_1, receipt.head_2), tuple(_sha(files[r]) for r in ROLES))
+        self.assertEqual(receipt.bytes_compared, report.bytes_compared)
+        self.assertEqual(receipt.self_bytes_compared, report.bytes_compared)
+        self.assertIs(J.check_receipt(receipt, m, files), receipt)
+        other = job_encoding()
+        other.outputs['value'][1] += 1
+        m, files = self.job(base=other)
+        report, receipt = J.verdict(m, files)
+        self.assertEqual(receipt.verdict, 'different')
+        self.assertGreater(receipt.differing_bytes, 0)
+        J.check_receipt(receipt, m, files)
+
+    def test_only_gpu_replay_evidence_qualifies(self):
+        m, files = self.job()
+        self.assertFalse(J.verdict(m, files)[1].qualifying)
+        self.refuses('is not the class of this job', J.manifest, **dict(m._asdict(), evidence='gpu-replay'))
+        self.refuses('is not the class of this job', J.manifest, **dict(m._asdict(), evidence='cpu-fixture'))
+        _, receipt = J.verdict(m, files)
+        self.refuses('only gpu-replay qualifies', J.receipt, **dict(receipt._asdict(), qualifying=True))
+
+    def test_the_verdict_requires_exactly_the_recording_and_the_three_files(self):
+        m, files = self.job()
+        for bad in ({k: v for k, v in files.items() if k != 'head-2'}, dict(files, extra=files['base']),
+                    list(files.values()), dict(files, base=Path(files['base'])), dict(files, base='')):
+            self.refuses('files:', J.verdict, m, bad)
+
+    def test_r1_a_file_that_is_not_the_recorded_encoding_refuses(self):
+        m, files = self.job()
+        other = self.save(job_encoding(seed=5), m.children[0].tag)
+        for role in ROLES:
+            self.refuses(f'{role}: the file is not the encoding the supervisor recorded', J.verdict, m,
+                         dict(files, **{role: other}))
+
+    def test_r1_a_file_without_its_roles_tag_refuses(self):
+        m, files = self.job()
+        untagged = self.save(job_encoding())
+        m2 = self.replaced(m, 'head-2', encoding=_sha(untagged))
+        self.refuses("head-2: the file does not carry this role's per-launch tag", J.verdict, m2,
+                     dict(files, **{'head-2': untagged}))
+        other = self.save(job_encoding(), m.children[1].tag)          # head-1's tag in head-2's file
+        m3 = self.replaced(m, 'head-2', encoding=_sha(other))
+        self.refuses("head-2: the file does not carry this role's per-launch tag", J.verdict, m3,
+                     dict(files, **{'head-2': other}))
+
+    def test_r1_head_files_swapped_refuse(self):
+        """Byte-identical encodings differ in their tags, so head-1 and head-2 cannot be swapped or duplicated."""
+        m, files = self.job()
+        self.refuses('head-1: the file is not', J.verdict, m, dict(files, **{'head-1': files['head-2'], 'head-2': files['head-1']}))
+        self.refuses('head-2: the file is not', J.verdict, m, dict(files, **{'head-2': files['head-1']}))
+
+    def test_r1_a_recording_altered_under_its_retained_digest_refuses(self):
+        m, files = self.job()
+        self.refuses('recording: the file is not the recording the supervisor measured', J.verdict, m,
+                     dict(files, recording=self.recording(requested=[[[True, False]], [[False, True]], [[False, True]]])))
+        Path(files['recording']).write_bytes(Path(files['recording']).read_bytes()[:-1] + b'\0')
+        self.refuses('recording: the file is not the recording the supervisor measured', J.verdict, m, files)
+
+    def test_r3_the_recording_is_recomputed_from_its_bytes(self):
+        """Rule 8: the manifest's decision count, coordinates and (replay) logical digest are claims; the verdict
+        recomputes them from the recording it is given."""
+        for label, path in (('other masks', self.recording(requested=[[[True, True]], [[False, True]], [[True, False]]])),
+                            ('another logical digest', self.recording(logical='9' * 64))):
+            with self.subTest(label):
+                m, files = self.job()
+                m = J.manifest(**dict(m._asdict(), recording_file=_sha(path)))
+                self.refuses('recording: its decisions, coordinates or logical digest', J.verdict, m,
+                             dict(files, recording=path))
+
+    def test_r2_a_child_on_another_tree_or_gate_refuses(self):
+        m, files = self.job()
+        self.refuses('base: not launched on the tree', J.verdict, self.replaced(m, 'base', tree=HEAD_TREE), files)
+        self.refuses('head-2: not launched on the tree', J.verdict, self.replaced(m, 'head-2', tree=BASE_TREE), files)
+        swapped = J.manifest(**dict(m._asdict(), base_tree=HEAD_TREE, head_tree=BASE_TREE))
+        self.refuses('base: not launched on the tree', J.verdict, swapped, files)
+        self.refuses("head-1: not launched with the job's gate implementation", J.verdict,
+                     self.replaced(m, 'head-1', gate='9' * 64), files)
+
+    def test_equal_base_and_head_trees_are_admitted(self):
+        m, files = self.job(children={'base': dict(tree=HEAD_TREE)}, base_tree=HEAD_TREE)
+        self.assertTrue(J.verdict(m, files)[0].identical)
+
+    def test_r3_every_encoding_must_be_of_the_measured_recording(self):
+        """Three identically truncated, relabelled or reordered encodings cannot pass: each is checked against the
+        recording the supervisor measured (kind, logical digest, decision count, ordered coordinates)."""
+        a = job_encoding()
+        for label, e, message in (
+                ('another recording', job_encoding(states_from='9' * 64), 'kind or states_from'),
+                ('another kind', job_encoding(kind='fixture'), 'kind or states_from'),
+                ('truncated', copy(a, game=a.game[:2], step=a.step[:2], seat=a.seat[:2],
+                                   observation={k: v[:2] for k, v in a.observation.items()},
+                                   calc={k: v[:2] for k, v in a.calc.items()},
+                                   outputs={k: v[:2] for k, v in a.outputs.items()}), '2 decision states where'),
+                ('other coordinates', copy(a, seat=np.asarray([0, 0, 1], np.int32)), 'decision coordinates are not')):
+            with self.subTest(label):
+                m, files = self.job(e, e, e)
+                self.refuses(message, J.verdict, m, files)
+
+    def test_r4_the_launches_must_be_ordered(self):
+        m, files = self.job()
+        h1 = m.children[1]
+        for changes in (dict(launched_ns=h1.launched_ns, exited_ns=h1.exited_ns),
+                        dict(launched_ns=h1.launched_ns + 1, exited_ns=h1.exited_ns + 10 ** 9),
+                        dict(launched_ns=10 ** 18 - 10 ** 9, exited_ns=10 ** 18 - 1)):
+            with self.subTest(changes):
+                self.refuses('the launches are not one after another', J.verdict, self.replaced(m, 'head-2', **changes), files)
+        self.refuses('the launches are not one after another', J.verdict,
+                     self.replaced(m, 'base', exited_ns=h1.launched_ns + 1), files)
+        reused = self.replaced(m, 'head-2', pid=h1.pid)               # pid reuse across ordered launches is fine
+        self.assertTrue(J.verdict(reused, files)[0].identical)
+
+    def test_r4_every_runtime_field_must_be_equal(self):
+        changed = dict(python='CPython 3.12.0', jax='0.11.0', jaxlib='0.11.0', numpy='2.4.0', platform='linux aarch64',
+                       cpu='another cpu', device_kind='another device', matmul_precision='highest', x64=True,
+                       default_prng='rbg', driver='999.1', cuda_driver_api='12090', cuda_runtime='12090',
+                       cublas='120900', cudnn='91000', cuda_plugin='jax-cuda12-plugin 0.12.0',
+                       cuda_compiler='nvidia-cuda-nvcc-cu12 12.9')
+        guarded = dict(backend='gpu', device_count=2, device_uuid='GPU-1111', visible_devices='0',
+                       jax_visible_devices='0', default_device='cuda:0', xla_flags='', tf32_override='1',
+                       cublas_workspace_config=':16:8', cache_enabled=False, compile_cache='/elsewhere',
+                       cache_min_compile_secs='1.0', cache_min_entry_bytes=0, xla_caches='none')
+        self.assertEqual(set(changed) | set(guarded), set(J.Runtime._fields))
+        for name, value in changed.items():
+            with self.subTest(field=name):
+                m, files = self.job(children={'head-2': dict(runtime=J.runtime(**dict(RUNTIME, **{name: value})))})
+                self.refuses(f'they differ in {name}', J.verdict, m, files)
+        for name, value in guarded.items():           # refused when the manifest is made (R0), before any verdict
+            with self.subTest(guarded=name):
+                with self.assertRaises(J.Refused):
+                    self.job(children={'head-2': dict(runtime=J.runtime(**dict(RUNTIME, **{name: value})))})
+
+    def test_r4_and_r7_a_child_given_another_device_refuses(self):
+        gpu = dict(gpu_uuid='GPU-1111', visible_devices='GPU-1111',
+                   runtime=J.runtime(**dict(RUNTIME, backend='gpu', device_uuid='GPU-1111', visible_devices='GPU-1111')))
+        self.refuses("head-2 was not given the job's device", self.job, children={'head-2': gpu})
+        self.refuses('is not the class of this job', self.job, children={'base': gpu})   # a GPU base in a CPU job
+
+    def test_r5_head_2_must_run_head_1s_compiled_programs_from_the_cache(self):
+        hits = COMPILES['head-2']
+        for changes, message in (
+                (dict(compiles=()), 'head-2 requested no compile'),
+                (dict(compiles=hits[:1]), "did not request head-1's compile keys"),
+                (dict(compiles=(hits[1], hits[0])), "did not request head-1's compile keys"),
+                (dict(compiles=(('key-1', MODULES[1], 'hit'), hits[1])), 'lowered programs are not head-1'),
+                (dict(compiles=(hits[0], ('key-2', MODULES[1], 'miss'))), 'head-2 missed the job cache (1 of 2')):
+            with self.subTest(changes):
+                m, files = self.job(children={'head-2': changes})
+                self.refuses(message, J.verdict, m, files)
+
+    def test_r5_cache_reuse_not_observable_on_cpu_is_recorded_not_shown_and_refused_on_gpu(self):
+        none = {role: dict(compiles=tuple((k, s, 'uncached') for k, s, _ in COMPILES[role])) for role in ROLES}
+        m, files = self.job(children=none)
+        _, receipt = J.verdict(m, files)
+        self.assertEqual((receipt.cache_reuse, receipt.head_2_cache_hits, receipt.qualifying),
+                         ('not observable on cpu', 0, False))
+        self.refuses('reuse not shown is admitted for CPU evidence only', J.receipt,
+                     **dict(receipt._asdict(), evidence='cpu-replay', head_2_cache_hits=1))
+        uuid = 'GPU-01234567-89ab-cdef-0123-456789abcdef'
+        gpu = J.runtime(**dict(RUNTIME, backend='gpu', device_kind='a gpu', device_uuid=uuid, visible_devices=uuid))
+        kids = {role: dict(none[role], gpu_uuid=uuid, visible_devices=uuid, runtime=gpu) for role in ROLES}
+        environment = tuple(sorted(dict(ENVIRONMENT, CUDA_VISIBLE_DEVICES=uuid, JAX_PLATFORMS='cuda').items()))
+        m, files = self.job(children=kids, environment=environment, evidence='gpu-replay')
+        self.refuses('head-2 missed the job cache (2 of 2', J.verdict, m, files)
+        kids = {role: dict(kids[role], compiles=COMPILES[role]) for role in ROLES}
+        m, files = self.job(children=kids, environment=environment, evidence='gpu-replay')
+        _, receipt = J.verdict(m, files)
+        self.assertEqual((receipt.evidence, receipt.qualifying, receipt.cache_reuse), ('gpu-replay', True, 'shown'))
+
+    def test_r6_a_non_identical_self_comparison_refuses(self):
+        a = job_encoding()
+        moved = copy(a)
+        moved.observation['numeric_features'].reshape(-1).view(np.uint32)[7] ^= 1
+        m, files = self.job(a, a, moved)
+        self.refuses("the head's self-comparison is not bit-identical (1 of", J.verdict, m, files)
+
+    def test_r7_base_on_another_runtime_refuses(self):
+        m, files = self.job(children={'base': dict(runtime=J.runtime(**dict(RUNTIME, matmul_precision='highest')))})
+        self.refuses("base: not run on the head's device and runtime: matmul_precision", J.verdict, m, files)
+
+    def test_base_of_another_actor_refuses(self):
+        a = job_encoding()
+        other = copy(a, header=dict(a.header, params='q' * 64))
+        m, files = self.job(other, a)
+        self.refuses('differ in their header params', J.verdict, m, files)
+
+    def test_the_refusals_come_in_order(self):
+        """R1 before R2 before R3 before R4 before R5 before R6 before R7: a job failing all of them refuses at the
+        first, then at each next one as the earlier failures are removed."""
+        a = job_encoding()
+        moved = copy(a)
+        moved.observation['numeric_features'].reshape(-1).view(np.uint32)[0] ^= 1
+        other_runtime = J.runtime(**dict(RUNTIME, x64=True))
+        m, files = self.job(a, a, moved, children={
+            'base': dict(tree=HEAD_TREE, runtime=other_runtime),
+            'head-2': dict(launched_ns=10 ** 18 + 10 ** 9 + 1, compiles=COMPILES['head-2'][:1])},
+            decisions=4)
+        stranger = self.save(job_encoding(seed=9), m.children[1].tag)
+        self.refuses('head-1: the file is not', J.verdict, m, dict(files, **{'head-1': stranger}))
+        self.refuses('base: not launched on the tree', J.verdict, m, files)
+        m = self.replaced(m, 'base', tree=BASE_TREE)
+        self.refuses('3 decision states where the recording has 4', J.verdict, m, files)
+        m = J.manifest(**dict(m._asdict(), decisions=3))
+        self.refuses('the launches are not one after another', J.verdict, m, files)
+        m = self.replaced(m, 'head-2', launched_ns=10 ** 18 + 2 * 10 ** 9)
+        self.refuses("did not request head-1's compile keys", J.verdict, m, files)
+        m = self.replaced(m, 'head-2', compiles=COMPILES['head-2'])
+        self.refuses('not bit-identical', J.verdict, m, files)
+        m2, files2 = self.job(a, a, a, children={'base': dict(runtime=other_runtime)})
+        self.refuses("base: not run on the head's device and runtime: x64", J.verdict, m2, files2)
+
+    def test_the_cache_must_be_the_jobs_fresh_one_and_every_child_must_succeed(self):
+        m, files = self.job()
+        self.refuses('not empty at the start of the job', J.manifest,
+                     **dict(m._asdict(), cache=J.cache(path=JOB_CACHE, empty_at_start=False, entries_at_end=2)))
+        self.refuses("did not run with the job's own compile cache", self.replaced, m, 'head-1',
+                     runtime=J.runtime(**dict(RUNTIME, compile_cache='/earlier/job/cache')))
+        self.refuses('head-2 exited 1', self.replaced, m, 'head-2', exit_code=1)
+        env = dict(ENVIRONMENT)
+        for name, value in (('JAX_PERSISTENT_CACHE_ENABLE_XLA_CACHES', 'none'), ('JAX_COMPILATION_CACHE_DIR', '/elsewhere')):
+            with self.subTest(name):
+                with self.assertRaises(J.Refused):
+                    J.manifest(**dict(m._asdict(), environment=tuple(sorted(dict(env, **{name: value}).items()))))
+        self.refuses('variables outside the fixed set', J.manifest,
+                     **dict(m._asdict(), environment=tuple(sorted(dict(env, JAX_DEFAULT_MATMUL_PRECISION='highest').items()))))
+        self.refuses('tags are not distinct', self.replaced, m, 'head-2', tag=m.children[1].tag)
+
+    # ---------------------------------------------------------------------------- the reviewer's probes
+
+    def test_probe_1_two_base_encodings_as_the_head_control_refuse(self):
+        other = job_encoding()
+        other.outputs['value'][0] += 1
+        m, files = self.job(base=other)
+        self.refuses('head-1: the file is not the encoding the supervisor recorded', J.verdict, m,
+                     dict(files, **{'head-1': files['base'], 'head-2': files['base']}))
+        twin = self.save(other, m.children[0].tag)              # a byte-identical second base encoding
+        self.refuses('head-2: the file is not the encoding the supervisor recorded', J.verdict, m,
+                     dict(files, **{'head-2': twin}))
+
+    def test_probe_2_a_control_of_other_coordinates_and_floats_with_the_same_row_count_refuses(self):
+        a = job_encoding()
+        control = job_encoding(seed=3)
+        control.step = np.asarray([0, 2, 4], np.int32)
+        m, files = self.job(a, a, a)
+        self.refuses('head-2: the file is not', J.verdict, m,
+                     dict(files, **{'head-2': self.save(control, m.children[2].tag)}))
+        m, files = self.job(a, a, control)             # even recorded by the supervisor: not the recording's states
+        self.refuses("head-2: its decision coordinates are not the recording's", J.verdict, m, files)
+        floats = job_encoding(seed=3)
+        m, files = self.job(a, a, floats)              # same coordinates, other floats: the self-comparison refuses
+        self.refuses('not bit-identical', J.verdict, m, files)
+
+    def test_probe_3_a_receipt_with_base_and_head_swapped_refuses(self):
+        other = job_encoding()
+        other.outputs['value'][0] += 1
+        m, files = self.job(base=other)
+        _, receipt = J.verdict(m, files)
+        swapped = dict(files, base=files['head-1'], **{'head-1': files['base']})
+        self.refuses('base: the file is not', J.check_receipt, receipt, m, swapped)
+
+    def test_probe_4_base_supplied_twice_refuses(self):
+        other = job_encoding()
+        other.outputs['value'][0] += 1
+        m, files = self.job(base=other)
+        _, receipt = J.verdict(m, files)
+        self.refuses('head-1: the file is not', J.check_receipt, receipt, m, dict(files, **{'head-1': files['base']}))
+        self.refuses('head-1: the file is not', J.verdict, m, dict(files, **{'head-1': files['base']}))
+
+    def test_probe_5_both_sides_replaced_identically_refuses(self):
+        m, files = self.job()
+        _, receipt = J.verdict(m, files)
+        replacement = job_encoding(seed=11)
+        for role, kid in zip(ROLES, m.children):
+            self.rewrite(files[role], replacement, kid.tag)
+        self.refuses('base: the file is not', J.verdict, m, files)
+        self.refuses('base: the file is not', J.check_receipt, receipt, m, files)
+
+    def test_probe_6_no_in_memory_encoding_is_admitted(self):
+        """The in-process exception is deleted (P1c): nothing admits an encoding object, and an in-place edit of a file's
+        floats changes its bytes."""
+        for name in ('compare', 'compare_in_process', 'computed_here', '_COMPUTED', '_register', 'same_job',
+                     'check_job', 'current_job', 'PROCESS', 'JOB_ENV', 'self_comparison', 'verdict', 'check_receipt',
+                     'gate'):
+            self.assertFalse(hasattr(G, name), name)
+        m, files = self.job()
+        encoded = G.load_encoded(files['head-1'])
+        self.refuses('files:', J.verdict, m, dict(files, **{'head-1': encoded}))
+        encoded.observation['numeric_features'][0, 0, 0] += 1
+        self.rewrite(files['head-1'], encoded, m.children[1].tag)
+        self.refuses('head-1: the file is not', J.verdict, m, files)
+        self.assertEqual(set(G.load_encoded(files['base']).header), {'kind', 'states_from', 'params'},
+                         'an encoding declares nothing about its job or process')
+
+    def test_probe_7_another_nonce_carries_no_receipt_and_the_environment_is_not_read(self):
+        import os
+        from unittest import mock
+        m, files = self.job()
+        _, receipt = J.verdict(m, files)
+        with mock.patch.dict(os.environ, {'POKEZERO_TABLE_GATE_JOB': '{"nonce": "ff"}', J.REPORT_ENV: '/nowhere',
+                                          J.TAG_ENV: 'f' * 32}):
+            self.assertEqual(J.verdict(m, files)[1], receipt)
+        other = J.manifest(**dict(m._asdict(), nonce='f' * 32))
+        self.refuses('the receipt is not of this manifest', J.check_receipt, receipt, other, files)
+        self.assertNotEqual(J.verdict(other, files)[1], receipt)
+
+    def test_probe_8_malformed_records_refuse_at_load(self):
+        m, files = self.job()
+        good = json.loads(J.manifest_json(m))
+        path = Path(self.folder.name) / 'manifest.json'
+
+        def load(data, raw=None):
+            path.write_text(raw if raw is not None else json.dumps(data))
+            return J.load_manifest(path)
+        self.assertEqual(load(good), m)
+        kid = good['children'][1]
+        others = good['children']
+        for label, data in (
+                ('unknown key', dict(good, report=None)),
+                ('missing key', {k: v for k, v in good.items() if k != 'coordinates'}),
+                ('wrong schema', dict(good, schema='pokezero.table_gate.manifest.v0')),
+                ('children of other types', dict(good, children=[{}, 1, kid])),
+                ('a bool in an int field', dict(good, children=[others[0], dict(kid, pid=True), others[2]])),
+                ('a float in an int field', dict(good, children=[others[0], dict(kid, pid=4001.0), others[2]])),
+                ('None in a str field', dict(good, nonce=None)),
+                ('an unknown runtime key', dict(good, children=[others[0], dict(kid, runtime=dict(kid['runtime'], extra='x')), others[2]])),
+                ('compiles of objects', dict(good, children=[others[0], dict(kid, compiles=[{}]), others[2]])),
+                ('an int in a bool field', dict(good, cache=dict(good['cache'], empty_at_start=1)))):
+            with self.subTest(label):
+                self.refuses('manifest', load, data)
+        text = J.manifest_json(m)
+        self.refuses('duplicate JSON keys', load, None, raw=text[:-1] + ',"nonce":"' + 'f' * 32 + '"}')
+        self.refuses('not JSON', load, None, raw=text.replace('"decisions":3', '"decisions":NaN'))
+        _, receipt = J.verdict(m, files)
+        rgood = json.loads(J.receipt_json(receipt))
+        for label, data in (('unknown key', dict(rgood, report=None)), ('bytes as a bool', dict(rgood, bytes_compared=True)),
+                            ('channels as objects', dict(rgood, channels=[{}])), ('missing key', {k: v for k, v in rgood.items() if k != 'base'}),
+                            ('a channel renamed', dict(rgood, channels=[['zz'] + c[1:] for c in rgood['channels']])),
+                            ('a channel count changed', dict(rgood, channels=[[c[0], c[1] + 1, c[2]] for c in rgood['channels']]))):
+            with self.subTest(receipt=label):
+                path.write_text(json.dumps(data))
+                self.refuses('receipt', J.load_receipt, path)
+
+    def test_one_interpreter_probe_one_launch_cannot_be_both_head_runs(self):
+        m, files = self.job()
+        h1 = m.children[1]
+        self.refuses('the launches are not one after another', J.verdict,
+                     self.replaced(m, 'head-2', pid=h1.pid, launched_ns=h1.launched_ns, exited_ns=h1.exited_ns), files)
+        self.refuses('the launches are not one after another', J.verdict,
+                     self.replaced(m, 'head-2', launched_ns=h1.launched_ns + 1, exited_ns=h1.exited_ns + 10 ** 9), files)
+
+    # ---------------------------------------------------------------------------- the receipt
+
+    def test_check_receipt_recomputes_everything_from_the_files(self):
+        other = job_encoding()
+        other.outputs['value'][0] += 1
+        m, files = self.job(base=other)
+        _, receipt = J.verdict(m, files)
+        fields = receipt._asdict()
+        same = tuple((c, b, 0) for c, b, _ in receipt.channels)
+        for name, changes in (('base', dict(base='e' * 64)), ('head_2', dict(head_2='e' * 64)),
+                              ('verdict', dict(verdict='identical', differing_bytes=0, channels=same)),
+                              ('hits', dict(head_2_cache_hits=1))):
+            with self.subTest(field=name):
+                self.refuses('the receipt does not match', J.check_receipt, J.receipt(**dict(fields, **changes)), m, files)
+        self.refuses('the receipt is not of this manifest', J.check_receipt,
+                     J.receipt(**dict(fields, manifest='e' * 64)), m, files)
+
+    # ---------------------------------------------------------------------------- immutability (rules 1-6)
+
+    def test_records_are_immutable_values(self):
+        m, files = self.job()
+        _, receipt = J.verdict(m, files)
+        for value in (m, m.cache, m.children[0], m.children[0].runtime, receipt):
+            with self.subTest(record=type(value).__name__):
+                before = J.digest(value)
+                first = type(value)._fields[0]
+                with self.assertRaises(TypeError):
+                    vars(value).update({first: 'x'})
+                with self.assertRaises((AttributeError, TypeError)):
+                    object.__setattr__(value, first, 'x')
+                with self.assertRaises(AttributeError):
+                    setattr(value, first, 'x')
+                with self.assertRaises(TypeError):
+                    value[0] = 'x'
+                value.__init__(*value)            # re-initialisation changes nothing
+                self.assertEqual(J.digest(value), before)
+                self.refuses('', J.digest, value._replace(**{first: None}))
+                self.refuses('', J.digest, type('Sub', (type(value),), {})(*value))
+                self.refuses('', J.digest, tuple(value))
+                self.refuses('', J.digest, tuple.__new__(type(value), (*value, 'extra')))
+                self.refuses('', J.digest, tuple.__new__(type(value), tuple(value)[:-1]))
+
+    def test_sha_fields_are_exactly_64_lowercase_hex(self):
+        m, files = self.job()
+        _, receipt = J.verdict(m, files)
+        upper, short, other = 'A' * 64, 'a' * 63, 'g' * 64
+        cases = [(J.manifest, m._asdict(), name) for name in ('base_tree', 'head_tree', 'gate', 'recording_file',
+                                                               'recording_digest', 'coordinates')]
+        cases += [(J.child, m.children[1]._asdict(), name) for name in ('tree', 'gate', 'encoding')]
+        cases += [(J.receipt, receipt._asdict(), name) for name in ('manifest', 'base', 'head_1', 'head_2')]
+        for constructor, fields, name in cases:
+            for bad in (upper, short, other, ' ' + 'a' * 63):
+                with self.subTest(field=name, value=bad[:3]):
+                    self.refuses('64 lower-case hex', constructor, **dict(fields, **{name: bad}))
+        for constructor, fields, name in ((J.manifest, m._asdict(), 'nonce'), (J.child, m.children[1]._asdict(), 'tag')):
+            for bad in ('A' * 32, 'a' * 31, 'a' * 64):
+                with self.subTest(field=name, value=bad[:3]):
+                    self.refuses('128 bits of lower-case hex', constructor, **dict(fields, **{name: bad}))
+        compile_ = (('key-1', 'A' * 64, 'hit'),) + COMPILES['head-1'][1:]
+        self.refuses('a module sha256', J.child, **dict(m.children[1]._asdict(), compiles=compile_))
+
+    def test_equality_and_hashing_check_both_records_first(self):
+        """Rule 9: a forged record (True for 1, a str-like, an over-long instance) never compares or hashes equal to
+        a checked one; ==, != and hash refuse it."""
+        m, _ = self.job()
+        runtime = m.children[1].runtime
+        forged = tuple.__new__(J.Runtime, tuple(True if name == 'device_count' else value
+                                                for name, value in zip(J.Runtime._fields, tuple.__iter__(runtime))))
+        self.assertTrue(tuple.__eq__(forged, runtime), 'the forgery is tuple-equal (True == 1)')
+        self.refuses('device_count', lambda: forged == runtime)
+        self.refuses('device_count', lambda: runtime == forged)
+        self.refuses('device_count', lambda: runtime != forged)
+        self.refuses('device_count', hash, forged)
+        self.assertEqual(hash(runtime), hash(J.runtime(**RUNTIME)))
+        self.assertTrue(runtime == J.runtime(**RUNTIME))
+
+    def test_constructors_refuse_an_omitted_or_unknown_field(self):
+        for name in J.Runtime._fields:
+            with self.subTest(omitted=name):
+                self.refuses('exactly the fields', J.runtime, **{k: v for k, v in RUNTIME.items() if k != name})
+        self.refuses('exactly the fields', J.runtime, **dict(RUNTIME, extra='x'))
+
+
+# ------------------------------------------------------------------------------------------------ rule 7
+
+import collections   # noqa: E402
+import dataclasses   # noqa: E402
+import inspect       # noqa: E402
+
+# Public callables of table_gate_job that receive no record from their caller, each with the reason.
+ADVERSARY_EXEMPT = {
+    'load_manifest': 'takes a path; the file is parsed into exact keys and types (test_probe_8_malformed_records_refuse_at_load)',
+    'load_receipt': 'takes a path; as load_manifest',
+    'measure_runtime': 'takes nothing; returns a Runtime built by its constructor',
+    'begin_measurement': 'takes nothing; installs the compile recorder in a supervised child',
+    'end_measurement': 'takes nothing; writes the measured runtime and compiles',
+    'launch_tag': 'takes nothing; reads the per-launch tag',
+    'file_digest': 'takes a path; returns a digest of bytes',
+    'tree_digest': 'takes a path; returns a digest of bytes',
+    'gate_digest': 'takes a path; returns a digest of bytes',
+    'coordinate_digest': 'takes arrays; returns a digest of their bytes',
+    'supervise': 'takes paths and options; every record it builds goes through the constructors (SupervisorTests)',
+}
+CONSTRUCTORS = {'runtime': J.Runtime, 'child': J.Child, 'cache': J.Cache, 'manifest': J.Manifest, 'receipt': J.Receipt}
+# Rule 8: every public callable that takes a record from its caller, by name, with the arguments that carry one (the
+# constructors take every field). Classified here, explicitly: not by name or annotation.
+TAKERS = {'runtime': ('**fields',), 'child': ('**fields',), 'cache': ('**fields',), 'manifest': ('**fields',),
+          'receipt': ('**fields',), 'manifest_json': ('m',), 'receipt_json': ('r',), 'digest': ('record',),
+          'verdict': ('m',), 'check_receipt': ('r', 'm')}
+
+
+class _EqualToAnything(type):
+    """A metaclass whose classes compare equal to every class: ``type(x) in kinds`` would admit its instances."""
+    def __eq__(cls, other):
+        return True
+
+    __hash__ = type.__hash__
+
+
+class ListPosingAsTuple(list, metaclass=_EqualToAnything):
+    """A mutable list whose class compares equal to tuple (rule 9's forgery)."""
+
+
+class AdversaryTests(JobCase):
+    """Rule 7: every public callable of table_gate_job and every public method and property of its records, fed every
+    malformed form of each record-typed argument (self, nested children and row tuples included), refuses with
+    table_gate_job.Refused: never another exception, never a returned value."""
+
+    def public_callables(self):
+        return {n: f for n, f in vars(J).items() if not n.startswith('_') and inspect.isfunction(f)
+                and f.__module__ == J.__name__}
+
+    def test_every_public_callable_is_classified(self):
+        callables = self.public_callables()
+        self.assertEqual(set(TAKERS) & set(ADVERSARY_EXEMPT), set())
+        self.assertEqual(set(callables), set(TAKERS) | set(ADVERSARY_EXEMPT), 'an unclassified public callable')
+        for name, args in TAKERS.items():
+            parameters = inspect.signature(callables[name]).parameters
+            for arg in args:
+                self.assertIn(arg.lstrip('*'), parameters, (name, arg))
+
+    def rows(self, name, item):
+        """Malformed forms of a tuple-of-rows field."""
+        out = [(f'{name} as a list', list(item)), (f'{name} a foreign entry', item[:-1] + (1,) if item else (1,))]
+        if item and name != 'compiles':   # any number of compile records, repeated or none, is a well-formed record
+            out += [(f'{name} empty', ()), (f'{name} an entry removed', item[:-1]), (f'{name} duplicated', item + item[:1])]
+        if item:
+            out += [
+                    (f'{name} a short row', (item[0][:-1],) + item[1:]),
+                    (f'{name} a long row', (item[0] + (item[0][-1],),) + item[1:]),
+                    (f'{name} a str-like element', ((collections.UserString(item[0][0]),) + item[0][1:],) + item[1:]),
+                    (f'{name} a row as a list', (list(item[0]),) + item[1:])]
+            if type(item[0][-1]) is int:
+                out.append((f'{name} a bool count', (item[0][:-1] + (True,),) + item[1:]))
+        return out
+
+    def malformed(self, value):
+        """Every malformed form of a record (label, value)."""
+        cls = type(value)
+        items = tuple(tuple.__iter__(value))
+        extra = []
+        out = [('over-long', tuple.__new__(cls, items + (extra,))), ('shortened', tuple.__new__(cls, items[:-1])),
+               ('subclass', tuple.__new__(type('Sub', (cls,), {}), items)), ('plain tuple', items), ('a list', list(items))]
+        for i, (name, item) in enumerate(zip(cls._fields, items)):
+            def put(x, i=i):
+                return tuple.__new__(cls, items[:i] + (x,) + items[i + 1:])
+            out.append((f'_replace({name}=None)', value._replace(**{name: None})))
+            if type(item) is str:
+                out.append((f'str-like {name}', put(collections.UserString(item))))
+            elif type(item) is bool:
+                out.append((f'int in bool {name}', put(int(item))))
+            elif type(item) is int:
+                out.append((f'bool in int {name}', put(True)))
+                out.append((f'float in int {name}', put(float(item))))
+            elif type(item) in CONSTRUCTORS.values():
+                wrong = J.cache(path=JOB_CACHE, empty_at_start=True, entries_at_end=1) if type(item) is not J.Cache else J.runtime(**RUNTIME)
+                out.append((f'wrong record in {name}', put(wrong)))
+                out += [(f'{name}: {label}', put(x)) for label, x in self.malformed(item)]
+            elif type(item) is tuple and item and type(item[0]) is J.Child:
+                out += [(f'{name} empty', put(())), (f'{name} as a list', put(list(item))),
+                        (f'{name} as a list posing as a tuple', put(ListPosingAsTuple(item))),
+                        (f'{name} an entry removed', put(item[:-1])), (f'{name} a foreign entry', put(item[:-1] + (1,))),
+                        (f'{name} out of order', put((item[1], item[0]) + item[2:])),
+                        (f'{name} duplicated', put(item[:1] + item[:2]))]
+                for k, kid in enumerate(item):
+                    out += [(f'{name}[{k}]: {label}', put(item[:k] + (x,) + item[k + 1:])) for label, x in self.malformed(kid)]
+            elif type(item) is tuple:
+                out += [(label, put(x)) for label, x in self.rows(name, item)]
+                out.append((f'{name} as a list posing as a tuple', put(ListPosingAsTuple(item))))
+        long_after = tuple.__new__(cls, items + (extra,))
+        extra.append('mutated')
+        out.append(('over-long, extra mutated', long_after))
+        return out
+
+    def check(self, label, call, failures):
+        try:
+            call()
+        except J.Refused:
+            return 1
+        except Exception as error:  # noqa: BLE001 - every other outcome is a failure of the rule
+            failures.append(f'{label}: raised {type(error).__name__}: {error}')
+        else:
+            failures.append(f'{label}: returned a value')
+        return 1
+
+    def test_every_public_callable_refuses_every_malformed_record(self):
+        m, files = self.job()
+        _, receipt = J.verdict(m, files)
+        valid = {J.Manifest: m, J.Receipt: receipt, J.Cache: m.cache, J.Child: m.children[1],
+                 J.Runtime: m.children[1].runtime}
+        callables = self.public_callables()
+        self.assertEqual(set(callables), set(TAKERS) | set(ADVERSARY_EXEMPT), 'an unclassified public callable')
+        failures, cases = [], 0
+        record_args = dict(manifest_json=dict(m=m), receipt_json=dict(r=receipt), verdict=dict(m=m, files=files),
+                           check_receipt=dict(r=receipt, m=m, files=files))
+        self.assertEqual({n for n, a in TAKERS.items() if a != ('**fields',) and n != 'digest'}, set(record_args))
+        for name, kwargs in record_args.items():
+            for arg in TAKERS[name]:
+                value = kwargs[arg]
+                variants = self.malformed(value)
+                try:
+                    variants.append(('dataclasses.replace', dataclasses.replace(value, **{type(value)._fields[0]: None})))
+                except TypeError:
+                    pass               # a NamedTuple is not a dataclass: dataclasses.replace cannot make one
+                for label, bad in variants:
+                    cases += self.check(f'{name}({arg}: {label})', lambda: callables[name](**dict(kwargs, **{arg: bad})),
+                                        failures)
+        for value in valid.values():
+            cls = type(value)
+            for label, bad in self.malformed(value):
+                cases += self.check(f'digest({cls.__name__}: {label})', lambda: J.digest(bad), failures)
+                cases += self.check(f'{cls.__name__}.__eq__({label}, valid)', lambda: cls.__eq__(bad, value), failures)
+                cases += self.check(f'{cls.__name__}.__eq__(valid, {label})', lambda: cls.__eq__(value, bad), failures)
+                cases += self.check(f'{cls.__name__}.__ne__(valid, {label})', lambda: cls.__ne__(value, bad), failures)
+                cases += self.check(f'{cls.__name__}.__hash__({label})', lambda: cls.__hash__(bad), failures)
+        for name, cls in CONSTRUCTORS.items():
+            fields = dict(zip(cls._fields, tuple.__iter__(valid[cls])))
+            for field_name, item in fields.items():
+                variants = [('None', None)]
+                if type(item) is str:
+                    variants.append(('str-like', collections.UserString(item)))
+                elif type(item) is bool:
+                    variants.append(('int', int(item)))
+                elif type(item) is int:
+                    variants += [('bool', True), ('float', float(item))]
+                elif type(item) in CONSTRUCTORS.values():
+                    variants += self.malformed(item)
+                elif type(item) is tuple and item and type(item[0]) is J.Child:
+                    variants += [('empty', ()), ('list', list(item)), ('entry removed', item[:-1]),
+                                 ('foreign entry', item[:-1] + (1,)), ('list posing as a tuple', ListPosingAsTuple(item))]
+                elif type(item) is tuple:
+                    variants += self.rows(field_name, item) + [('list posing as a tuple', ListPosingAsTuple(item))]
+                for label, x in variants:
+                    cases += self.check(f'{name}({field_name}: {label})',
+                                        lambda: callables[name](**dict(fields, **{field_name: x})), failures)
+            cases += self.check(f'{name}(an omitted field)', lambda: callables[name](**dict(list(fields.items())[1:])), failures)
+            cases += self.check(f'{name}(an unknown field)', lambda: callables[name](**dict(fields, extra='x')), failures)
+        self.assertEqual(failures, [])
+        self.assertGreater(cases, 1500)
+
+    def test_records_define_no_public_method_or_property_of_their_own(self):
+        """A record's public attributes are its fields and tuple's count and index, which compute no identity; the
+        records define nothing else, so no record method can emit an unchecked identity."""
+        for cls in J.RECORDS:
+            self.assertEqual({n for n in dir(cls) if not n.startswith('_')}, set(cls._fields) | {'count', 'index'},
+                             cls.__name__)
+
+
+# ------------------------------------------------------------------------------------------------ the supervisor
+
+STUB_WORLD = r"""
+import json, os, sys
+from pathlib import Path
+import numpy as np
+from gpu_engine import table_gate_job
+CANONICAL_CORPUS = dict(fixture_sha256=%(fixture)r, snapshot_sha256=%(snapshot)r)
+config = json.loads(Path('stub.json').read_text())
+argv = sys.argv[1:]
+out = argv[argv.index('--encoded') + 1] if '--encoded' in argv else argv[-1] if argv[0] == 'encode' else argv[2]
+role = Path(out).stem
+behaviour = config.get(role, '')
+if behaviour == 'fail':
+    sys.exit(1)
+if behaviour == 'touch':
+    Path('touched.txt').write_text('x')
+if behaviour == 'measure':
+    table_gate_job.begin_measurement()
+    import jax, jax.numpy as jnp
+    jax.jit(lambda x: x * 2 + 1)(jnp.arange(4.0)).block_until_ready()
+if argv[0] == 'record':
+    meta = np.frombuffer(json.dumps(dict(recording_sha256=config['recording'])).encode(), np.uint8)
+    with open(argv[1], 'xb') as stream:
+        np.savez(stream, requested=np.asarray(config['requested'], bool), meta=meta)
+with np.load(config['source'], allow_pickle=False) as data:
+    arrays = {k: data[k] for k in data.files}
+if behaviour == 'alias':
+    os.link(config['source'], out)
+else:
+    arrays['tag'] = np.frombuffer(table_gate_job.launch_tag().encode(), np.uint8)
+    with open(out, 'xb') as stream:
+        np.savez(stream, **arrays)
+if behaviour == 'measure':
+    table_gate_job.end_measurement()
+elif behaviour != 'silent':
+    runtime = dict(config['runtime'], compile_cache=os.environ.get('JAX_COMPILATION_CACHE_DIR', 'absent'))
+    pid = os.getppid() if behaviour == 'wrong-pid' else os.getpid()
+    compiles = [['key-1', '1' * 64, 'miss' if role == 'base' else 'hit']]
+    with open(os.environ[table_gate_job.REPORT_ENV], 'x') as stream:
+        json.dump(dict(pid=pid, runtime=runtime, compiles=compiles), stream)
+"""
+REQUESTED = [[[True, False]], [[False, True]], [[True, False]]]   # steps 0, 1, 2 of game 0: seats 0, 1, 0
+
+
+class SupervisorTests(JobCase):
+    """table_gate_job.supervise on stub trees (a table_gate_world that measures or reports and writes a prepared
+    encoding with its tag): one child per role, each its own process, its pid as launched and reported, the job's
+    fresh cache and fixed environment, the recording measured by the supervisor, and no manifest from a job that
+    fails."""
+
+    def tree(self, name, behaviours, source, fixture):
+        root = Path(self.folder.name) / name
+        (root / 'gpu_engine').mkdir(parents=True)
+        (root / 'gpu_engine' / '__init__.py').write_text('')
+        (root / 'gpu_engine' / 'table_gate_job.py').write_text(Path(J.__file__).read_text())
+        (root / 'gpu_engine' / 'table_gate.py').write_text('# stub\n')
+        snapshot = 'a' * 64
+        (root / 'gpu_engine' / 'table_gate_world.py').write_text(STUB_WORLD % dict(fixture=_sha(fixture), snapshot=snapshot))
+        (root / 'tests' / 'fixtures' / 'table_gate').mkdir(parents=True)
+        (root / 'tests' / 'fixtures' / 'table_gate' / 'states.npz').write_bytes(Path(fixture).read_bytes())
+        runtime = dict(RUNTIME, xla_flags='', tf32_override='0')
+        (root / 'stub.json').write_text(json.dumps(dict(behaviours, source=source, runtime=runtime, recording=RECORDING,
+                                                        requested=REQUESTED)))
+        return root
+
+    def run_job(self, mode='replay', head=None, base=None):
+        import os
+        from unittest import mock
+        fixture = Path(self.folder.name) / 'fixture.npz'
+        with open(fixture, 'xb') as stream:
+            np.savez(stream, steps=np.asarray([0, 1, 2], np.int32), requested=np.asarray(REQUESTED, bool))
+        states_from = RECORDING if mode == 'replay' else 'a' * 64
+        source = self.save(job_encoding(kind=KIND[mode], states_from=states_from), name='source.npz')
+        base_tree = self.tree('base', base or {}, source, fixture)
+        head_tree = self.tree('head', head or {}, source, fixture)
+        job = Path(self.folder.name) / 'job'
+        inherited = {'JAX_COMPILATION_CACHE_DIR': str(Path(self.folder.name) / 'an-earlier-cache'),
+                     'XLA_FLAGS': '--an-inherited-flag', 'JAX_DEFAULT_MATMUL_PRECISION': 'highest'}
+        with mock.patch.dict(os.environ, inherited):
+            m = J.supervise(job, base_tree=base_tree, head_tree=head_tree, mode=mode, device='cpu', timeout=600,
+                            gate_root=head_tree)
+        return m, job, base_tree, head_tree
+
+    def test_each_role_is_its_own_launched_process_and_the_job_gives_a_verdict(self):
+        import os
+        m, job, base, head = self.run_job()
+        self.assertEqual(J.load_manifest(job / 'manifest.json'), m)
+        self.assertFalse((job / 'manifest.json.partial').exists())
+        pids = [c.pid for c in m.children]
+        self.assertNotIn(os.getpid(), pids)
+        self.assertEqual([c.role for c in m.children], list(ROLES))
+        self.assertTrue(m.children[0].exited_ns <= m.children[1].launched_ns and m.children[1].exited_ns <= m.children[2].launched_ns)
+        self.assertEqual((m.base_tree, m.head_tree), (J.tree_digest(base), J.tree_digest(head)))
+        self.assertEqual(m.recording_file, _sha(job / 'recording.npz'))
+        self.assertEqual((m.recording_digest, m.decisions), (RECORDING, 3))
+        self.assertEqual(m.coordinates, _coordinates([0, 0, 0], [0, 1, 2], [0, 1, 0]))
+        self.assertEqual(m.cache.path, str(job / 'compile-cache'))
+        self.assertTrue(m.cache.empty_at_start)
+        env = dict(m.environment)
+        self.assertEqual(env['JAX_COMPILATION_CACHE_DIR'], m.cache.path, 'the inherited cache is overridden')
+        self.assertEqual(env['XLA_FLAGS'], '', 'XLA_FLAGS is fixed by the supervisor, not inherited')
+        self.assertNotIn('JAX_DEFAULT_MATMUL_PRECISION', env)
+        self.assertEqual(len({c.tag for c in m.children}), 3)
+        for c in m.children:
+            self.assertEqual(c.runtime.compile_cache, m.cache.path)
+            self.assertEqual(c.encoding, _sha(job / f'{c.role}.npz'))
+            self.assertEqual((c.gpu_uuid, c.visible_devices), ('absent', ''))
+        report, receipt = J.verdict(m, dict({role: str(job / f'{role}.npz') for role in ROLES},
+                                            recording=str(job / 'recording.npz')))
+        self.assertTrue(report.identical)
+        self.assertEqual((receipt.manifest, receipt.evidence, receipt.qualifying), (J.digest(m), 'cpu-replay', False))
+
+    def test_fixture_mode_measures_the_canonical_fixture(self):
+        m, job, _, head = self.run_job(mode='fixture')
+        self.assertEqual((m.mode, m.evidence, m.recording_digest, m.decisions), ('fixture', 'cpu-fixture', 'a' * 64, 3))
+        J.verdict(m, dict({role: str(job / f'{role}.npz') for role in ROLES},
+                          recording=str(head / 'tests' / 'fixtures' / 'table_gate' / 'states.npz')))
+
+    def test_a_child_measures_its_runtime_and_compiles(self):
+        behaviours = dict.fromkeys(ROLES, 'measure')
+        m, job, _, _ = self.run_job(mode='fixture', head=behaviours, base=behaviours)
+        for c in m.children:
+            self.assertEqual(c.runtime.compile_cache, m.cache.path)
+            self.assertEqual((c.runtime.backend, c.runtime.device_count, c.runtime.cache_enabled), ('cpu', 1, True))
+            self.assertEqual((c.runtime.cublas, c.runtime.driver, c.runtime.device_uuid), ('absent', 'absent', 'absent'))
+            self.assertEqual((c.runtime.cache_min_compile_secs, c.runtime.cache_min_entry_bytes, c.runtime.xla_caches),
+                             ('0.0', -1, 'xla_gpu_per_fusion_autotune_cache_dir'))
+            self.assertGreater(len(c.compiles), 0)
+        print('TABLE_GATE ' + json.dumps(dict(case='supervised_cpu_compiles', outcomes={
+            c.role: [o for _, _, o in c.compiles] for c in m.children}), sort_keys=True), file=sys.stderr, flush=True)
+
+    def test_no_manifest_from_a_failed_or_unproven_child(self):
+        for behaviours, message in ((dict(**{'head-2': 'fail'}), 'head-2: exited 1'),
+                                    (dict(**{'head-1': 'silent'}), 'head-1 measurement: not written'),
+                                    (dict(**{'head-1': 'wrong-pid'}), 'not from the process the supervisor launched'),
+                                    (dict(**{'head-2': 'alias'}), 'head-2 encoding: not a regular file of its own')):
+            with self.subTest(behaviours):
+                with self.assertRaises(J.Refused) as caught:
+                    self.run_job(head=behaviours)
+                self.assertIn(message, str(caught.exception))
+                self.assertFalse((Path(self.folder.name) / 'job' / 'manifest.json').exists())
+                self.folder.cleanup()
+                self.folder = tempfile.TemporaryDirectory()
+        with self.assertRaises(J.Refused) as caught:
+            self.run_job(base=dict(base='touch'))
+        self.assertIn('base: its tree changed while it ran', str(caught.exception))
+
+    def test_trees_without_the_supervisors_gate_and_bad_arguments_refuse(self):
+        (Path(self.folder.name) / 'job').mkdir()
+        with self.assertRaises(FileExistsError):
+            self.run_job()
+        with self.assertRaises(J.Refused):
+            J.supervise(Path(self.folder.name) / 'job2', base_tree=self.folder.name, head_tree=self.folder.name,
+                        mode='replay', device='GPU-not-on-this-host')
+        with self.assertRaises(J.Refused):
+            J.supervise(Path(self.folder.name) / 'job3', base_tree=self.folder.name, head_tree=self.folder.name,
+                        mode='replay', device='cpu', xla_flags='--xla_gpu_per_fusion_autotune_cache_dir=/x')
+        with self.assertRaises(J.Refused) as caught:
+            J.supervise(Path(self.folder.name) / 'job4', base_tree=self.folder.name, head_tree=self.folder.name,
+                        mode='replay', device='cpu', gate_root=ROOT)
+        self.assertIn("does not carry the supervisor's gate implementation", str(caught.exception))
+
+
+KIND = dict(replay='replay', fixture='fixture')
+
+
+class JobCommandLineTests(JobCase):
+    """``verdict`` (0 identical, 3 different, 2 refused) and ``check-receipt`` (0 or 2) through the entry point."""
+
+    def entry(self, *argv):
+        import contextlib, io
+        from gpu_engine.table_gate_world import _entry
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            code = _entry(list(argv))
+        return code, err.getvalue()
+
+    def manifest_file(self, m):
+        self.k += 1
+        path = Path(self.folder.name) / f'manifest-{self.k}.json'
+        path.write_text(J.manifest_json(m))
+        return str(path)
+
+    def test_verdict_and_check_receipt_exit_codes(self):
+        m, files = self.job()
+        mf = self.manifest_file(m)
+        receipt = str(Path(self.folder.name) / 'receipt.json')
+        rec = files['recording']
+        self.assertEqual(self.entry('verdict', mf, rec, files['base'], files['head-1'], files['head-2'], '--json', receipt)[0], 0)
+        self.assertEqual(self.entry('check-receipt', receipt, mf, rec, files['base'], files['head-1'], files['head-2'])[0], 0)
+        code, err = self.entry('check-receipt', receipt, mf, rec, files['head-1'], files['base'], files['head-2'])
+        self.assertEqual(code, 2)
+        self.assertIn('refused', err)
+        self.assertEqual(self.entry('verdict', mf, rec, files['base'], files['base'], files['head-2'])[0], 2)
+        other = job_encoding()
+        other.outputs['value'][0] += 1
+        m, files = self.job(base=other)
+        self.assertEqual(self.entry('verdict', self.manifest_file(m), files['recording'], files['base'], files['head-1'],
+                                    files['head-2'])[0], 3)
 
 
 if __name__ == '__main__':
