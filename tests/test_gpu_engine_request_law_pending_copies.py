@@ -73,7 +73,7 @@ class PendingCopyTests(unittest.TestCase):
         rows = {path: table.HAND.get(('request', path)) for path in paths}
         if all(row is not None and row[0] == READS for row in rows.values()):
             for path, row in rows.items():
-                self.assertTrue(_test_exists(row[2]), f'{path}: its migration names no existing test')
+                self.assertTrue(len(row) == 3 and _test_exists(row[2]), f'{path}: its migration names no existing test: {row}')
             return True
         if 'part 2' in landed_parts():
             pending = sorted(path for path, row in rows.items() if row is None or row[0] != READS)

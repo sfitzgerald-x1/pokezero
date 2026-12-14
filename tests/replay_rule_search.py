@@ -259,7 +259,19 @@ REVISION_TOKEN = re.compile(r'f76228a1|24c80eef')
 REVISION_NAMES = re.compile(r'^(?:[A-Z][A-Z0-9_]*_REVISION|showdown_revision|simulator_revision|ENGINE_REVISION)$')
 
 
+def _is_presence_test(node):
+    """`x is None` / `x is not None`: whether a revision was given, not which one."""
+    return (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot))
+            and isinstance(node.comparators[0], ast.Constant) and node.comparators[0].value is None)
+
+
 def _reads_revision(node):
+    if _is_presence_test(node):
+        return False
+    if isinstance(node, ast.BoolOp):
+        return any(_reads_revision(v) for v in node.values)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return _reads_revision(node.operand)
     for sub in ast.walk(node):
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and REVISION_TOKEN.search(sub.value):
             return True
@@ -311,6 +323,21 @@ def _stale_values(node):
         elif isinstance(o, (ast.Tuple, ast.List, ast.Set)):
             literals.extend(e.value for e in o.elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
     return [(f, v) for f in fields for v in literals if v not in specs[f].choices]
+
+
+def rule_constants(text):
+    """String constants in a module's code that spell a current rule value (a value of its own), sorted."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    choices = _choices()
+    docs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            docs.add(id(node.value))
+    return sorted({n.value for n in ast.walk(tree)
+                   if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in choices and id(n) not in docs})
 
 
 def guard(text):

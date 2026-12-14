@@ -63,6 +63,14 @@ def _hand():
     return replay_rule_enrolment.HAND, replay_rule_enrolment.REQUIRED_PRESENT
 
 
+def _test_oracles():
+    """Test modules declared as oracles: each states every revision's expectation by name, so it may branch on one."""
+    from tests import replay_rule_enrolment
+    oracles = tuple(getattr(replay_rule_enrolment, 'TEST_ORACLES', ()))
+    assert all(type(o) is str and o.startswith('tests/') for o in oracles), 'TEST_ORACLES lists test modules only'
+    return oracles
+
+
 def _declared_landed():
     from tests import replay_rule_enrolment
     return tuple(getattr(replay_rule_enrolment, 'LANDED_PARTS', ()))
@@ -80,12 +88,45 @@ def hand_problems(row):
     elif kind == READS:
         if len(row) != 3 or not _test_exists(row[2]):
             return ['a migrated reader names an existing test']
+    elif kind == WIRE and len(row) == 3:
+        if type(row[2]) is not str or not row[2].endswith(('.py', '.js', '.mjs', '.cjs')):
+            return ['a wire fold names its upstream module by path']
     elif len(row) != 2:
         return ['a hand row gives one reason']
-    reason = row[-2] if kind == READS else row[-1]
+    reason = row[1] if kind in (READS, WIRE) else row[-1]
     if type(reason) is not str or len(reason.strip()) < 12:
         return ['a hand row needs a reason']
     return []
+
+
+def landed_site_problem(pair, row, hand, enrolled, read):
+    """Why a required site whose part has landed is not acceptable, or None.
+
+    Accepted: 'reads the registry or the law' naming an existing witness test; or a wire fold that
+    (i) names, as its third element, the upstream module whose decision it folds;
+    (ii) has no revision branch, no rule-value comparison and no rule value constant of its own (structural guard);
+    (iii) folds a module that is itself enrolled under the same key as 'reads the registry or the law' with an
+         existing witness test, so a wire fold never points at another wire fold or at nothing.
+    `enrolled` is the set of enrolled pairs; `read(path)` returns a module's source text."""
+    if row is not None and row[0] == READS:
+        return None if (len(row) == 3 and _test_exists(row[2])) else 'reads the law but names no existing witness test'
+    if row is None or row[0] != WIRE:
+        return 'the site must read the registry or the law, or be a wire fold of a module that does'
+    if len(row) != 3 or type(row[2]) is not str or not row[2]:
+        return 'a wire fold names nothing: it must name the upstream module whose decision it folds'
+    upstream = row[2]
+    if (pair[0], upstream) not in enrolled:
+        return f'a wire fold names {upstream}, which is not an enrolled {pair[0]} module'
+    up = hand.get((pair[0], upstream))
+    if up is None or up[0] != READS or len(up) != 3 or not _test_exists(up[2]):
+        kind = None if up is None else up[0]
+        return f'a wire fold names {upstream}, whose row is {kind!r}, not one that reads the law with a witness test'
+    text = read(pair[1])
+    findings = rs.guard(text) if pair[1].endswith('.py') else []
+    constants = rs.rule_constants(text) if pair[1].endswith('.py') else []
+    if findings or constants:
+        return f'a wire fold has a rule of its own: {findings[:2] or constants[:2]}'
+    return None
 
 
 def _test_exists(test_id):
@@ -170,9 +211,11 @@ class EnrolmentTests(unittest.TestCase):
                 continue
             row = hand.get(pair)
             if need.get('part') in landed:
-                # The part that owned the site has landed: the site must now read the registry, named with its test.
-                if row is None or row[0] != READS:
-                    problems[pair] = f'{need["part"]} has landed; the site must read the registry or the law'
+                # The part that owned the site has landed: the site reads the law (naming its witness test) or is a
+                # wire fold of a module that does (landed_site_problem lists the conditions).
+                problem = landed_site_problem(pair, row, hand, result().pairs, lambda path: result().texts[path])
+                if problem:
+                    problems[pair] = f'{need["part"]} has landed: {problem}'
                 continue
             if row is None or row[0] != need['kind'] or (need.get('part') and row[1] != need['part']):
                 problems[pair] = f'needs a hand row {need}'
@@ -181,10 +224,19 @@ class EnrolmentTests(unittest.TestCase):
                     problems[pair] = f'the search no longer hits lines {first}-{last}'
         self.assertEqual(problems, {})
 
-    def test_the_engine_request_copies_are_pending_on_part_two(self):
+    def test_the_engine_request_copies_follow_the_landed_parts(self):
+        # Before part 2 lands each engine request copy is pending on it. Once it lands each reads the request law and
+        # names its behavioural test.
         hand, _ = _hand()
+        landed = 'part 2' in _declared_landed()
         for path in PART2_REQUEST_COPIES:
-            self.assertEqual(hand.get((rs.REQUEST_KEY, path), (None,))[:2], (PENDING, 'part 2'), path)
+            row = hand.get((rs.REQUEST_KEY, path))
+            with self.subTest(path=path):
+                if landed:
+                    self.assertTrue(row is not None and row[0] == READS and len(row) == 3, row)
+                    self.assertTrue(_test_exists(row[2]), row)
+                else:
+                    self.assertEqual((row or (None,))[:2], (PENDING, 'part 2'))
 
     def test_a_landed_part_leaves_no_pending_migration(self):
         hand, _ = _hand()
@@ -203,7 +255,7 @@ class EnrolmentTests(unittest.TestCase):
             row = hand.get(pair)
             if row is not None and row[0] == PENDING:
                 continue                        # the pending part removes it; its witness names the case
-            if row is not None and row[0] == AUDIT and pair[1].startswith('tests/'):
+            if pair[1].startswith('tests/') and ((row is not None and row[0] == AUDIT) or pair[1] in _test_oracles()):
                 continue                        # a test oracle that states each revision's expectation by name
             findings[pair] = v
         self.assertEqual(findings, {})
@@ -217,6 +269,45 @@ def fold(line, rules):
         raise ValueError('wrong world')
     return 0
 '''
+
+
+class LandedSiteTests(unittest.TestCase):
+    """The conditions on a landed required site, each refused by name."""
+    LAW = 'tests.test_gpu_engine_request_law.TruthTableTests'
+    SITE = ('pressure_extra_pp', 'gpu_engine/site.py')
+    UP = ('pressure_extra_pp', 'gpu_engine/upstream.py')
+    CLEAN = 'def fold(view):\n    return view.charge\n'
+
+    def _problem(self, row, hand=None, enrolled=None, text=None):
+        hand = dict({self.UP: (READS, 'reads the registry for the charge', self.LAW)} if hand is None else hand)
+        hand[self.SITE] = row
+        enrolled = {self.SITE, self.UP} if enrolled is None else enrolled
+        return landed_site_problem(self.SITE, row, hand, enrolled, lambda path: self.CLEAN if text is None else text)
+
+    def test_a_site_reading_the_law_with_its_test_is_accepted(self):
+        self.assertIsNone(self._problem((READS, 'reads the registry for the charge', self.LAW)))
+
+    def test_a_wire_fold_of_a_law_reading_module_is_accepted(self):
+        self.assertIsNone(self._problem((WIRE, 'encodes the charge the upstream decided', self.UP[1])))
+
+    def test_a_wire_fold_naming_nothing_is_refused(self):
+        self.assertIn('names nothing', self._problem((WIRE, 'encodes the charge the upstream decided')))
+
+    def test_a_wire_fold_naming_another_wire_fold_is_refused(self):
+        hand = {self.UP: (WIRE, 'folds something else entirely', 'gpu_engine/other.py')}
+        self.assertIn("'wire fold, no rule of its own'", self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), hand=hand))
+
+    def test_a_wire_fold_naming_a_module_that_is_not_enrolled_is_refused(self):
+        self.assertIn('not an enrolled', self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), enrolled={self.SITE}))
+
+    def test_a_wire_fold_with_a_rule_of_its_own_is_refused(self):
+        text = "def fold(view, rules):\n    return 1 if rules.pressure_extra_pp == 'charged_to_called_move' else 0\n"
+        self.assertIn('rule of its own', self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), text=text))
+        text = "CHOICE = 'charged_to_called_move'\n"
+        self.assertIn('rule of its own', self._problem((WIRE, 'encodes the upstream charge', self.UP[1]), text=text))
+
+    def test_any_other_kind_is_refused(self):
+        self.assertIn('must read the registry', self._problem((AUDIT, 'an audit of the charge stream')))
 
 
 class GuardTests(unittest.TestCase):
@@ -241,6 +332,15 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(rs.guard("def f(rules):\n    return rules.pressure_extra_pp in ('pp_bearing_caller',)\n"))
         current = "def f(rules):\n    return rules.pressure_extra_pp == 'charged_to_pp_bearing_caller'\n"
         self.assertEqual(rs.guard(current), [])
+
+    def test_a_presence_test_on_a_revision_is_not_a_branch_on_one(self):
+        text = "def f(r, a, b):\n    return a if simulator_revision is None else b\n"
+        self.assertEqual(rs.guard(text), [])
+        self.assertTrue(rs.guard("def f(a, b):\n    return a if simulator_revision is None or simulator_revision == CHAMPION_REVISION else b\n"))
+
+    def test_only_listed_test_modules_are_oracles(self):
+        from tests import replay_rule_enrolment as table
+        self.assertTrue(all(o.startswith('tests/') for o in getattr(table, 'TEST_ORACLES', ())))
 
     def test_a_bare_rule_value_comparison_is_found(self):
         self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))
