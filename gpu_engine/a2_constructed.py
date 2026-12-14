@@ -124,14 +124,19 @@ def w_constructed(readers):
     out['catalog_parts'] = catalog_parts
     vocabulary = readers.catalog.vocabulary
     lineage = _lineage(readers)
-    verdict = (readers.constructors or {}).get('vocabulary_binding')
-    if isinstance(verdict, dict):
-        verdict = verdict.get('verdict')
+    # prepare_readers' own check (real-source runs only): {'binding', 'registered', 'verified'}; a mismatch refused
+    # there (REFUSE_VOCABULARY_BINDING), so a record that reaches here unverified names that verdict.
+    checked = (readers.constructors or {}).get('vocabulary_binding')
+    verdict = None
+    if isinstance(checked, dict):
+        verdict = 'ok' if checked.get('verified') is True else 'REFUSE_VOCABULARY_BINDING'
     lineage_rows = getattr(lineage, 'category_vocabulary_sha256', None)
     out['vocabulary_sha256'] = D.vocabulary_sha256(vocabulary)
     out['vocabulary_aliases_sha256'] = D.vocabulary_aliases_sha256(vocabulary)
-    out['vocabulary_binding'] = dict(verdict=verdict, binding_sha256=D.vocabulary_binding(vocabulary),
-                                     lineage_binding_sha256=getattr(lineage, 'category_vocabulary_binding', None))
+    out['vocabulary_binding'] = dict(
+        verdict=verdict, binding_sha256=D.vocabulary_binding(vocabulary),
+        lineage_binding_sha256=(checked or {}).get('registered') if isinstance(checked, dict)
+        else getattr(lineage, 'category_vocabulary_binding', None))
     out['vocabulary_verified'] = bool(verdict == 'ok' and lineage_rows is not None
                                       and out['vocabulary_sha256'] == lineage_rows
                                       and out['vocabulary_binding']['binding_sha256']
