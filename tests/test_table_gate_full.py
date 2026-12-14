@@ -250,7 +250,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
                              'this test does not run in the manifest\'s head tree')
             recording = os.environ.get('POKEZERO_TABLE_GATE_RECORDING')
             self.assertEqual(m.mode, 'replay')
-            self.assertTrue(recording and J.file_digest(recording) == m.states, 'not the manifest\'s recording')
+            self.assertTrue(recording and J.file_digest(recording) == m.recording_file, 'not the manifest\'s recording')
             files = dict({role: str(job / f'{role}.npz') for role in J.ROLES}, recording=str(recording))
             report, receipt = J.verdict(m, files)
         except J.Refused as refusal:

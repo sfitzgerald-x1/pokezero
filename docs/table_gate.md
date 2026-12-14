@@ -226,7 +226,9 @@ launched from an arbitrary tree can report an invented runtime. Digests in a man
 job only; nothing pins them across jobs. The offline verifier (`verdict`, `check-receipt`) cannot establish freshness:
 an old, consistent manifest and its files reproduce an old verdict, which is historical revalidation, not qualification;
 a job's own receipt binds its nonce, its verified endpoints and the manifest digest. A recording whose stated and
-recomputed logical digests agree is still only as good as the engine that recomputed it.
+recomputed logical digests agree is still only as good as the engine that recomputed it. The logical recording digest
+each child recomputes goes through the gate's snapshot digest, whose added-leaf handling is being corrected in the
+engine sprint's second pull request; on main today no added leaves exist.
 
 XLA's CPU float output differs between x86_64 and ARM64 by up to 1 ulp. No digest in S0 that is carried across runs
 covers float bytes:

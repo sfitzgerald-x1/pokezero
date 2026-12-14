@@ -3,8 +3,12 @@ that must then fail. ``python -m gpu_engine.table_gate_mutations [--out REPORT.j
 temporary copy of the source tree (one subprocess per break) and runs its tests there; ``m0-control`` runs them unbroken.
 A break is detected only when each of its expected tests (``expect``) was collected, ran and failed by assertion, and
 its other tests passed; an import, collection or setup error makes the row broken, and an expected test that raises
-instead of failing makes it errored. Outcomes are read from the test results, not the exit code. Needs what the tests
-need (the pinned Showdown checkout and node).
+instead of failing makes it errored. Outcomes are read from the test results, not the exit code. Every failing test
+and subtest is kept IN FULL (``details``): its outcome, the class, message and traceback frames (file:line) of each
+exception in its chain (``__cause__``/``__context__``), and the whole formatted traceback; collection and driver
+failures are kept in full too; nothing is sliced. A failure whose exception indicates a broken mutant (SUSPECT: a
+syntax, indentation, import or name error, or an AttributeError raised from a mutated file) makes the row ``suspect``,
+to be classified by hand, never counted as detected. Needs what the tests need (the pinned Showdown checkout and node).
 """
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = 'gpu_engine/table_gate.py'
@@ -125,11 +130,14 @@ V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ = (V + t for t in (
     'test_sha_fields_are_exactly_64_lowercase_hex', 'test_equality_and_hashing_check_both_records_first'))
 A_CLASSIFIED = A + 'test_every_public_callable_is_classified'
 V_RECOMPUTED = V + 'test_r3_every_child_must_have_recomputed_the_recordings_logical_digest'
+DRIVER = 'tests.test_table_gate.MutationDriverTests.'
+D_FULL, D_SUSPECT = DRIVER + 'test_every_failure_is_kept_in_full', DRIVER + 'test_a_broken_mutant_is_suspect_never_detected'
+SELF_FILE = 'gpu_engine/table_gate_mutations.py'
 DIAGNOSE = K + 'test_diagnose_measures_but_never_exits_0'
 ALL = ALL + (V_OK, V_QUAL, V_FILES, V_R1, V_TAG, V_SWAP, V_R2, V_EQUAL, V_R3, V_ORDER, V_RUNTIME, V_DEVICE, V_R5,
              V_CPU_REUSE, V_R6, V_R7, V_ACTOR, V_SEQUENCE, V_CACHE, P1, P2, P3, P4, P5, P6, P7, P8, P_ONE, V_RECHECK,
              V_IMMUTABLE, V_OMITTED, ADVERSARY, A_METHODS, S_RUN, S_FIXTURE, S_MEASURE, S_FAILED, S_ARGS, JC_CODES,
-             V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ, A_CLASSIFIED, V_RECOMPUTED)
+             V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ, A_CLASSIFIED, V_RECOMPUTED, D_FULL, D_SUSPECT)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -599,6 +607,15 @@ MUTATIONS = (
     dict(id='m119-other-recomputation-admitted', property="R3: every child recomputed the logical digest the recording states",
          change='the recomputed-digest equality check removed', file=JOB,
          old="        if kids[role].recording != m.recording_digest:", new="        if False:", tests=(V_RECOMPUTED,), expect=(V_RECOMPUTED,)),
+    dict(id='m120-traceback-truncated', property='the driver keeps every failure in full (no traceback slicing)',
+         change="the formatted traceback sliced to its last 800 characters", file=SELF_FILE,
+         old="    return dict(exceptions=chain, traceback=''.join(traceback.format_exception(" "exc_type, value, tb)), suspect=suspect)",
+         new="    return dict(exceptions=chain, traceback=''.join(traceback.format_exception(" "exc_type, value, tb))[-800:], suspect=suspect)",
+         tests=(D_FULL,), expect=(D_FULL,)),
+    dict(id='m121-broken-mutant-counted-detected', property='a failure that indicates a broken mutant is suspect, never detected',
+         change='the suspect class removed from the verdict', file=SELF_FILE,
+         old="    if any(t in suspect for t in outcome) or any(any(t.endswith('.' + s.rsplit('.', 1)[-1]) " "for s in suspect) for t in outcome):",
+         new="    if False:", tests=(D_SUSPECT,), expect=(D_SUSPECT,)),
 )
 
 def edits(m):
@@ -619,23 +636,49 @@ def site_line(edit, root=ROOT):
     return text[:text.index(old)].count('\n') + 1
 
 
-def drive(names):
-    """Run the named tests in this process and classify each by its result, not the exit code: passed, failed (an
-    assertion failed), errored (the test raised another exception), skipped, or not_run (not collected, or its class
-    setup failed). Printed as one JSON line."""
+SUSPECT = ('SyntaxError', 'IndentationError', 'TabError', 'ImportError', 'ModuleNotFoundError', 'NameError',
+           'UnboundLocalError')
+MUTATED_ENV = 'TABLE_GATE_MUTATED'
+
+
+def exception_record(err, mutated=()):
+    """One failing test's exception, IN FULL: each exception in the chain (class, message, every traceback frame as
+    file, line and function, and how it links to the previous one), the whole formatted traceback, and whether it
+    indicates a broken mutant (SUSPECT, or an AttributeError raised in a mutated file)."""
+    exc_type, value, tb = err
+    chain, seen, link, e = [], set(), 'raised', value
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        frames = [dict(file=f.filename, line=f.lineno, function=f.name)
+                  for f in traceback.extract_tb(tb if e is value else e.__traceback__)]
+        chain.append(dict(type=f'{type(e).__module__}.{type(e).__qualname__}', message=str(e), link=link, frames=frames))
+        if e.__cause__ is not None:
+            e, link = e.__cause__, 'cause'
+        elif e.__context__ is not None and not e.__suppress_context__:
+            e, link = e.__context__, 'context'
+        else:
+            e = None
+    suspect = any(c['type'].rsplit('.', 1)[-1] in SUSPECT for c in chain) or any(
+        c['type'].rsplit('.', 1)[-1] == 'AttributeError' and c['frames']
+        and any(c['frames'][-1]['file'].replace(os.sep, '/').endswith(f) for f in mutated) for c in chain)
+    return dict(exceptions=chain, traceback=''.join(traceback.format_exception(exc_type, value, tb)), suspect=suspect)
+
+
+def classify(suite, names, collection, mutated=()):
+    """Run ``suite`` and classify each named test by its result, not the exit code: passed, failed (an assertion
+    failed), errored (the test raised another exception), skipped, or not_run (not collected, or its class setup
+    failed); ``details`` keeps every failing test and subtest in full (``exception_record``)."""
     import unittest
-    loader = unittest.TestLoader()
-    suite, collection = unittest.TestSuite(), {}
-    for name in names:
-        try:
-            suite.addTests(loader.loadTestsFromName(name))
-        except Exception as error:  # noqa: BLE001 - a collection error is a result
-            collection[name] = repr(error)[-600:]
 
     def flat(s):
         for t in s:
             yield from (flat(t) if isinstance(t, unittest.TestSuite) else (t,))
     collected = {t.id(): t for t in flat(suite) if type(t).__name__ not in ('_FailedTest', 'ModuleImportFailure')}
+    records = []
+
+    def record(test, subtest, kind, err):
+        records.append(dict(test=getattr(test, 'test_case', test).id() if subtest is None else test.id(),
+                            subtest=None if subtest is None else str(subtest), kind=kind, **exception_record(err, mutated)))
 
     class Result(unittest.TestResult):
         def __init__(self):
@@ -645,6 +688,19 @@ def drive(names):
         def addSuccess(self, test):
             super().addSuccess(test)
             self.passed.append(test.id())
+
+        def addFailure(self, test, err):
+            super().addFailure(test, err)
+            record(test, None, 'failure', err)
+
+        def addError(self, test, err):
+            super().addError(test, err)
+            record(test, None, 'error', err)
+
+        def addSubTest(self, test, subtest, err):
+            super().addSubTest(test, subtest, err)
+            if err is not None:
+                record(test, subtest, 'failure' if issubclass(err[0], test.failureException) else 'error', err)
     result = Result()
     suite.run(result)
     owner = lambda t: getattr(t, 'test_case', t).id()   # a subtest's result belongs to its test
@@ -666,17 +722,35 @@ def drive(names):
             outcome[name] = 'passed'
         else:
             outcome[name] = 'not_run'   # e.g. its class setup raised
-    details = [[t.id(), tb[-800:]] for t, tb in result.failures + result.errors]
-    print(json.dumps(dict(outcome=outcome, collection=collection, details=details)), flush=True)
+    suspect = sorted({r['test'] for r in records if r['suspect']})
+    return dict(outcome=outcome, collection=collection, details=records, suspect=suspect)
 
 
-def verdict(m, outcome):
-    """Four classes (plus the control's clean and a residual mixed): detected: every expected test ran and failed by
-    assertion and every other named test passed; broken: a named test was not run (import, syntax, collection or setup
-    error); errored: an expected test ran but raised another exception; survived: an expected test passed; clean: the
-    control's tests all passed; otherwise mixed."""
+def drive(names):
+    """Load the named tests in this process and classify them (``classify``); printed as one JSON line."""
+    import unittest
+    loader = unittest.TestLoader()
+    suite, collection = unittest.TestSuite(), {}
+    for name in names:
+        try:
+            suite.addTests(loader.loadTestsFromName(name))
+        except Exception as error:  # noqa: BLE001 - a collection error is a result, kept in full
+            collection[name] = dict(type=f'{type(error).__module__}.{type(error).__qualname__}',
+                                    traceback=''.join(traceback.format_exception(error)))
+    mutated = tuple(json.loads(os.environ.get(MUTATED_ENV, '[]')))
+    print(json.dumps(classify(suite, names, collection, mutated)), flush=True)
+
+
+def verdict(m, outcome, suspect=()):
+    """Four classes (plus suspect, the control's clean and a residual mixed): broken: a named test was not run (import,
+    syntax, collection or setup error); suspect: a named test's failure indicates a broken mutant (``SUSPECT``), to be
+    classified by hand, never counted as detected; detected: every expected test ran and failed by assertion and every
+    other named test passed; errored: an expected test ran but raised another exception; survived: an expected test
+    passed; clean: the control's tests all passed; otherwise mixed."""
     if any(v == 'not_run' for v in outcome.values()):
         return 'broken'
+    if any(t in suspect for t in outcome) or any(any(t.endswith('.' + s.rsplit('.', 1)[-1]) for s in suspect) for t in outcome):
+        return 'suspect'
     if not m['expect']:
         return 'clean' if all(v == 'passed' for v in outcome.values()) else 'mixed'
     expected = [outcome[t] for t in m['expect']]
@@ -701,18 +775,20 @@ def run(m, *, timeout=1800):
             path = work / edit[0]
             path.write_text(path.read_text().replace(edit[1], edit[2]))
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(work / p) for p in ('src', '.', 'tests', 'scripts')))
+        env[MUTATED_ENV] = json.dumps(sorted({edit[0] for edit in edits(m)}))
         started = time.monotonic()
         p = subprocess.run([sys.executable, '-m', 'gpu_engine.table_gate_mutations', '--driver', *m['tests']], cwd=work,
                            env=env, capture_output=True, text=True, timeout=timeout)
     try:
         driven = json.loads(p.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        driven = dict(outcome={t: 'not_run' for t in m['tests']}, collection={'driver': (p.stdout + p.stderr)[-1500:]},
-                      details=[])
+    except (ValueError, IndexError):   # the driver itself failed: its whole output is kept
+        driven = dict(outcome={t: 'not_run' for t in m['tests']}, details=[], suspect=[],
+                      collection={'driver': dict(type='driver failure', exit=p.returncode, stdout=p.stdout, stderr=p.stderr)})
     return dict(id=m['id'], property=m['property'], change=m['change'], sites=line,
-                expect=list(m['expect']), outcome=driven['outcome'], verdict=verdict(m, driven['outcome']),
+                expect=list(m['expect']), outcome=driven['outcome'],
+                verdict=verdict(m, driven['outcome'], driven.get('suspect', ())),
                 seconds=round(time.monotonic() - started, 1), collection=driven['collection'], details=driven['details'],
-                gate_lines=[l for l in p.stderr.splitlines() if l.startswith('TABLE_GATE ')])
+                suspect=driven.get('suspect', []), gate_lines=[l for l in p.stderr.splitlines() if l.startswith('TABLE_GATE ')])
 
 
 def main(argv=None):

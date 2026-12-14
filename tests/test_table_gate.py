@@ -2564,13 +2564,22 @@ class AdversaryTests(JobCase):
         return out
 
     def check(self, label, call, failures):
+        """One probe: it must raise table_gate_job.Refused, raised inside table_gate_job.py. Every probe's exception
+        class and raising origin (file:function:line) is recorded (``self.probes``); a failing probe keeps its whole
+        exception, chain and traceback."""
+        import traceback
+        probes = self.__dict__.setdefault('probes', [])
         try:
             call()
-        except J.Refused:
-            return 1
-        except Exception as error:  # noqa: BLE001 - every other outcome is a failure of the rule
-            failures.append(f'{label}: raised {type(error).__name__}: {error}')
+        except Exception as error:  # noqa: BLE001 - every outcome is recorded and classified
+            frames = traceback.extract_tb(error.__traceback__)
+            origin = f'{Path(frames[-1].filename).name}:{frames[-1].name}:{frames[-1].lineno}' if frames else 'no frame'
+            probes.append((label, f'{type(error).__module__}.{type(error).__qualname__}', origin))
+            if type(error) is not J.Refused or not origin.startswith('table_gate_job.py:'):
+                failures.append(f'{label}: raised {type(error).__module__}.{type(error).__qualname__} at {origin}\n'
+                                + ''.join(traceback.format_exception(error)))
         else:
+            probes.append((label, 'returned', 'none'))
             failures.append(f'{label}: returned a value')
         return 1
 
@@ -2626,6 +2635,10 @@ class AdversaryTests(JobCase):
                                         lambda: callables[name](**dict(fields, **{field_name: x})), failures)
             cases += self.check(f'{name}(an omitted field)', lambda: callables[name](**dict(list(fields.items())[1:])), failures)
             cases += self.check(f'{name}(an unknown field)', lambda: callables[name](**dict(fields, extra='x')), failures)
+        origins = collections.Counter((kind, origin.rsplit(':', 1)[0]) for _, kind, origin in self.probes)
+        print('TABLE_GATE ' + json.dumps(dict(case='adversary', probes=len(self.probes),
+                                              by_class_and_origin=sorted([list(k) + [n] for k, n in origins.items()]),
+                                              failing=failures), sort_keys=True), file=sys.stderr, flush=True)
         self.assertEqual(failures, [])
         self.assertGreater(cases, 1500)
 
@@ -2635,6 +2648,69 @@ class AdversaryTests(JobCase):
         for cls in J.RECORDS:
             self.assertEqual({n for n in dir(cls) if not n.startswith('_')}, set(cls._fields) | {'count', 'index'},
                              cls.__name__)
+
+
+# ------------------------------------------------------------------------------------------------ the mutation driver
+
+class MutationDriverTests(unittest.TestCase):
+    """The mutation table's driver keeps every failing test and subtest IN FULL (exception chain, frames, the whole
+    traceback; nothing sliced), and a failure that indicates a broken mutant makes the row suspect, never detected."""
+
+    def run_probes(self, mutated=()):
+        from gpu_engine import table_gate_mutations as M
+
+        def deep(n):
+            if n == 0:
+                raise KeyError('the innermost frame')
+            return deep(n - 1)
+
+        class Probes(unittest.TestCase):
+            def test_long(self):
+                try:
+                    deep(60)
+                except KeyError as error:
+                    raise AssertionError('chained assertion') from error
+
+            def test_syntax(self):
+                compile('def broken(:\n', '<mutant>', 'exec')
+
+            def test_subtests(self):
+                for k in range(3):
+                    with self.subTest(k=k):
+                        self.assertEqual(k, 0)
+
+            def test_passes(self):
+                pass
+        names = [f'{__name__}.Probes.{n}' for n in ('test_long', 'test_syntax', 'test_subtests', 'test_passes')]
+        suite = unittest.TestSuite(Probes(n.rsplit('.', 1)[-1]) for n in names)
+        for test in suite:
+            test.id = (lambda name: (lambda: name))(f'{__name__}.Probes.{test._testMethodName}')
+        return M, M.classify(suite, names, {}, mutated), names
+
+    def test_every_failure_is_kept_in_full(self):
+        M, driven, names = self.run_probes()
+        self.assertEqual([driven['outcome'][n] for n in names], ['failed', 'errored', 'failed', 'passed'])
+        long = next(r for r in driven['details'] if r['test'].endswith('test_long'))
+        self.assertIn('the innermost frame', long['traceback'])
+        self.assertGreater(len(long['traceback']), 4000, 'the whole traceback (60 frames deep), not a tail')
+        self.assertEqual([c['type'] for c in long['exceptions']], ['builtins.AssertionError', 'builtins.KeyError'])
+        self.assertEqual(long['exceptions'][1]['link'], 'cause')
+        self.assertGreaterEqual(len(long['exceptions'][1]['frames']), 60)
+        self.assertTrue(all(set(f) == {'file', 'line', 'function'} for f in long['exceptions'][1]['frames']))
+        subtests = [r for r in driven['details'] if r['test'].endswith('test_subtests')]
+        self.assertEqual(len(subtests), 2, 'every failing subtest kept, not one per test id')
+        self.assertTrue(all(r['subtest'] for r in subtests))
+
+    def test_a_broken_mutant_is_suspect_never_detected(self):
+        M, driven, names = self.run_probes()
+        syntax = next(r for r in driven['details'] if r['test'].endswith('test_syntax'))
+        self.assertEqual(syntax['exceptions'][0]['type'], 'builtins.SyntaxError')
+        self.assertTrue(syntax['suspect'])
+        row = dict(expect=(names[1],), tests=(names[1],))
+        self.assertEqual(M.verdict(row, {names[1]: 'failed'}, driven['suspect']), 'suspect')
+        self.assertEqual(M.verdict(row, {names[1]: 'failed'}, ()), 'detected')
+        attribute = M.exception_record((AttributeError, AttributeError('x'), None), mutated=('gpu_engine/table_gate_job.py',))
+        self.assertFalse(attribute['suspect'], 'an AttributeError not raised in a mutated file is not suspect by itself')
 
 
 # ------------------------------------------------------------------------------------------------ the supervisor
