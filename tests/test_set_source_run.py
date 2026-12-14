@@ -46,12 +46,6 @@ def _past(what):
     return AssertionError(f'{what}: the code went past the guard under test')
 
 
-class _Strict(dict):
-    """A mapping whose absent keys fail the test by assertion when read (the code went past the guard under test)."""
-    def __missing__(self, key):
-        raise AssertionError(f'read {key!r}: the code went past the guard under test')
-
-
 class _Stop(Exception):
     pass
 
@@ -660,7 +654,8 @@ class ConstructorTruthTests(unittest.TestCase):
 class EvaluatorTests(unittest.TestCase):
     def test_the_evaluator_refuses_a_runtime_on_another_set_source_than_the_archive(self):
         from pokezero import v5_evaluation as evaluation
-        runtime = _Strict(showdown=dict(node=dict(path='/unit/node'), root='/unit/showdown', compiled_tree_sha256='t'))
+        # a plain dict, as Artifact.document() returns (json.load): runtime_declaration accepts exactly a dict
+        runtime = dict(showdown=dict(node=dict(path='/unit/node'), root='/unit/showdown', compiled_tree_sha256='t'))
         with (mock.patch.object(evaluation.Artifact, 'document', return_value=runtime),
               mock.patch('pokezero.v5_worker.declared_tables', side_effect=_past('declared tables built')),
               mock.patch('pokezero.v5_worker._source'), mock.patch('pokezero.v5_worker._probe'),
