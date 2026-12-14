@@ -63,6 +63,11 @@ def _hand():
     return replay_rule_enrolment.HAND, replay_rule_enrolment.REQUIRED_PRESENT
 
 
+def _declared_landed():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'LANDED_PARTS', ()))
+
+
 def hand_problems(row):
     if row is None:
         return ['unclassified']
@@ -156,6 +161,7 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_required_present_sites_are_found_and_labelled(self):
         hand, required = _hand()
+        landed = landed_parts()
         problems = {}
         for pair, need in required.items():
             entry = result().pairs.get(pair)
@@ -163,6 +169,11 @@ class EnrolmentTests(unittest.TestCase):
                 problems[pair] = 'not enrolled'
                 continue
             row = hand.get(pair)
+            if need.get('part') in landed:
+                # The part that owned the site has landed: the site must now read the registry, named with its test.
+                if row is None or row[0] != READS:
+                    problems[pair] = f'{need["part"]} has landed; the site must read the registry or the law'
+                continue
             if row is None or row[0] != need['kind'] or (need.get('part') and row[1] != need['part']):
                 problems[pair] = f'needs a hand row {need}'
             for first, last in need.get('lines', ()):
@@ -180,9 +191,10 @@ class EnrolmentTests(unittest.TestCase):
         landed = landed_parts()
         self.assertEqual(sorted(p for p, row in hand.items() if row and row[0] == PENDING and row[1] in landed), [])
 
-    def test_no_part_has_landed_on_this_tree(self):
-        # The signals read the tree; this tree carries none of the parts.
-        self.assertEqual(landed_parts(), [])
+    def test_the_landed_parts_are_the_declared_ones(self):
+        # The signals read the tree. A part that lands declares itself in LANDED_PARTS, so a landing can be neither
+        # silent nor claimed without its tree signal.
+        self.assertEqual(tuple(landed_parts()), _declared_landed())
 
     def test_the_structural_guard_holds_for_every_enrolled_module(self):
         hand, _ = _hand()

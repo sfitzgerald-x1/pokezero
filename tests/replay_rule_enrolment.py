@@ -843,6 +843,9 @@ HAND = {
     ('white_herb_entry_drop', 'src/pokezero/v5_calc_reference.py'): ('unrelated match', "ko_case (line 70) models White Herb on a repeated move's drops; not the entry drop"),
 }
 
+# The stack parts that have landed on this tree, in order; each part adds itself when it lands.
+LANDED_PARTS = ()
+
 REQUIRED_PRESENT = {
     ('encore_without_queued_move', 'gpu_engine/phase_d_protocol_world.py'): {'kind': 'pending migration', 'part': 'part 1'},
     ('entry_ability_after_hazard_ko', 'gpu_engine/public_context.py'): {'kind': 'pending migration', 'part': 'part 2'},
