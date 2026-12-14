@@ -15,6 +15,7 @@ exemption that touches only allowlisted, non-search attributes of the crate.
 from __future__ import annotations
 
 import ast
+import json
 import os
 from pathlib import Path
 import re
@@ -308,12 +309,18 @@ class RealCallerTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp(prefix='n90-'))
         for name in ('checkpoint.pt', 'model.ts'):
             (folder / name).write_text('{}')
-        (folder / 'tables.json').write_text('{"layout": {"default_feature_masks": {}}}')
+        config = MagicMock()   # the checkpoint's contract fields are fixed; anything else the constructor reads stays a stand-in
+        config.configure_mock(observation_schema_version='n90-fixture', token_count=4, categorical_feature_count=2,
+                                       numeric_feature_count=3, stats_block_enabled=False, exact_state_enabled=False,
+                                       transition_token_budget=0, tier2_residuals=False, tier2_investment=False)
+        layout = {'schema_version': 'n90-fixture', 'token_count': 4, 'categorical_feature_count': 2,
+                  'numeric_feature_count': 3, 'default_feature_masks': {}}
+        (folder / 'tables.json').write_text(json.dumps({'layout': layout}))
         env = {'POKEZERO_SHOWDOWN_ROOT': str(root), 'POKEZERO_BELIEF_SET_SOURCE': '1'}
         spec = f'engine-mcts:{folder}/checkpoint.pt?depth=1&sims=4&batch=1&model={folder}/model.ts&tables={folder}/tables.json'
         with patch.dict(os.environ, env), \
                 patch.object(neural_policy, 'load_transformer_checkpoint_payload', lambda path: {}), \
-                patch.object(neural_policy, 'parse_transformer_model_config', lambda payload: MagicMock()), \
+                patch.object(neural_policy, 'parse_transformer_model_config', lambda payload: config), \
                 patch.object(engine_search, '_fence_calibration_seam', lambda *a, **k: None):
             return policy_from_spec(spec)()
 
