@@ -1,6 +1,7 @@
 """Schema and citation check of the hand-authored witness expectations (`*.a2_expect.json`).
 
-Each expectation file sits beside its scenario (gpu_engine/effect_probes/ or gpu_engine/pin_gate_scenarios/) and holds
+Each expectation file lives in gpu_engine/a2_expect/<dir>/, mirroring its scenario directory (effect_probes or
+pin_gate_scenarios), never inside a scenario directory, and holds
 sparse expected public facts at the scenario's consequential request boundaries. The values are written by hand from
 the December simulator source and the scenario's actions; every fact cites the simulator source lines it rests on.
 This test checks the structure and the citations only (stdlib, no simulator run). When POKEZERO_ENGINE_SHOWDOWN_ROOT
@@ -28,7 +29,10 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRS = (ROOT / 'gpu_engine' / 'effect_probes', ROOT / 'gpu_engine' / 'pin_gate_scenarios')
+SCENARIO_DIRS = ('effect_probes', 'pin_gate_scenarios')
+# expectation files live outside the scenario directories (the effect probe loads every *.json in those)
+EXPECT_ROOT = ROOT / 'gpu_engine' / 'a2_expect'
+DIRS = tuple(EXPECT_ROOT / d for d in SCENARIO_DIRS)
 SCHEMA = 'pokezero.a2.expect.v1'
 SIMULATOR = '24c80eef'
 AUTHORED_BY = 'hand-authored from simulator source'
@@ -72,6 +76,10 @@ class A2WitnessExpectationTest(unittest.TestCase):
     def test_files_exist(self):
         self.assertTrue(expectation_files(), 'no expectation files found')
 
+    def test_no_expectation_file_in_a_scenario_directory(self):
+        for d in SCENARIO_DIRS:
+            self.assertEqual(sorted((ROOT / 'gpu_engine' / d).glob('*.a2_expect.json')), [])
+
     def test_schema_and_scenario_binding(self):
         for path in expectation_files():
             with self.subTest(path=path.name):
@@ -86,7 +94,7 @@ class A2WitnessExpectationTest(unittest.TestCase):
                 self.assertEqual(doc['schema'], SCHEMA)
                 self.assertEqual(doc['simulator'], SIMULATOR)
                 self.assertEqual(doc['authored_by'], AUTHORED_BY)
-                scenario_path = path.parent / f"{doc['scenario']}.json"
+                scenario_path = ROOT / 'gpu_engine' / doc['dir'] / f"{doc['scenario']}.json"
                 self.assertTrue(scenario_path.exists(), scenario_path)
                 scenario = json.loads(scenario_path.read_text())
                 self.assertEqual(scenario['move'], doc['scenario'])
