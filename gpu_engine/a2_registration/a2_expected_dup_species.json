@@ -1,6 +1,46 @@
 {
  "authored_from": [
   [
+   "a2_witnesses/a2_belief_h3b.json",
+   "c873701ef63d368b67efc8275efbb0cabf00b20a7d348aeee57d88ddeeee6ef8"
+  ],
+  [
+   "a2_witnesses/a2_belief_h5.json",
+   "7885bf60684f44db3141afad40b8e44cdbdc1561f5be0ab25b72348f59e2009b"
+  ],
+  [
+   "a2_witnesses/a2_belief_hard_only.json",
+   "41f0e27b59ac36816725828e27ff2a7f4683c1440240ed5fe5da631811a8b04d"
+  ],
+  [
+   "a2_witnesses/a2_belief_inconsistent.json",
+   "3d9db5ffcb89ff0a087d2200bad2a41d21d6cf7e9a44ef59e737bce1c6ab6ad5"
+  ],
+  [
+   "a2_witnesses/a2_belief_salac.json",
+   "e1604e51447474ffd7609260f4d676ded461ac7f28f83f831a3b0ca824647647"
+  ],
+  [
+   "a2_witnesses/a2_belief_strike.json",
+   "e4d2a4aa53c506094beec4b0b268a00fb177212085da4be70c974892a9458b0a"
+  ],
+  [
+   "a2_witnesses/a2_belief_unknown_species.json",
+   "137d81b5e4216c1aebf9d2638674cdec560f6b7e7ba08bdb7367491900460464"
+  ],
+  [
+   "a2_witnesses/a2_belief_variants.json",
+   "6a577108fddeb80e3bf4ea01a69e1b467c297cb41eac40e33920c196b34907c9"
+  ],
+  [
+   "a2_witnesses/a2_truant_after_upkeep.json",
+   "589067ee722a9601f63926b8f5d645c5f028855a24a5905aa1f95d60de657287"
+  ],
+  [
+   "a2_witnesses/a2_truant_before_upkeep.json",
+   "5eef7b272b797a1502d3f65faa466dc50dbc07c6c68ca55157f868113a579754"
+  ],
+  [
    "effect_probes/a2_item_consumed_berry.json",
    "0bcb051f7a0ac4565cce31af4f4228663324733e0e86ccdfa37a95bffe3f44b6"
   ],
@@ -18,7 +58,7 @@
   ],
   [
    "effect_probes/a2_rb_pp_pressure_sleeptalk.json",
-   "78cc130c9a49b08094aefd1a76d33fcb9791e3bf60cd209b887a4fb3f44c42ae"
+   "8e06cc85265275d5b8e3d0346d3426382da5c842e3f9f10439d9e67ec85503e8"
   ],
   [
    "effect_probes/a2_rb_slp_refund.json",
@@ -1581,6 +1621,10 @@
    "b1a275f2b4d72bea73aaefc8d573a7363b01aa55d98dc0c5a020cdd528fe34d6"
   ],
   [
+   "effect_probes/twin_pin_attract_switch_spikes_ko_chain_source_returns.json",
+   "f0865381d108f5df9e964c77ddac464741edc4a43aeabb75a349834c1ec33caa"
+  ],
+  [
    "effect_probes/twin_pin_n2_encore_slower_locked_recharge.json",
    "bb33e8bb06ec86b9441a387edce5ed007e68b9d7088341331cfa0f223830b082"
   ],
@@ -2245,6 +2289,10 @@
    "98791d92d2d27604c1ea4f26e02ce11ed7f73f1d08dfe85d0d1b45fa2a0883dc"
   ],
   [
+   "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "23a6711516111b0e27b1caa119795a33f24ca5a4aa12ef50dc49c540210db9ab"
+  ],
+  [
    "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_eff_0.json",
    "aa9df8387ea433a56d9eba07b9446f088c10bb551f026d6a6e09078e54cdbcea"
   ],
@@ -2293,9 +2341,20 @@
    "aa115ca179aca9b3b311bcc73caa25f9db5d0dc5b63317f65cc6268d6560036a"
   ]
  ],
- "authored_from_sha256": "0f3c8f324859b0a69b43da03620287a811bb848337055e99f3873efe43dbeb61",
- "event_count": 70,
+ "authored_from_sha256": "82c3034b0de152d0e5c5f7303fafede6bc97b017c90947234e4476c2a0046b11",
+ "event_count": 71,
  "events": [
+  {
+   "admitted_positive": null,
+   "case": "a2_witnesses/a2_belief_salac/base",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "ambiguous own species",
+   "scenario": "a2_witnesses/a2_belief_salac.json",
+   "species": [
+    "electrode"
+   ]
+  },
   {
    "admitted_positive": "effect_probes/twin_counter/foe_crit=15,foe_roll=0",
    "case": "effect_probes/counter/foe_crit=15,foe_roll=0",
@@ -2660,7 +2719,7 @@
    ]
   },
   {
-   "admitted_positive": null,
+   "admitted_positive": "effect_probes/twin_pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
    "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
    "first_step": 0,
    "owner": 0,
@@ -2671,7 +2730,7 @@
    ]
   },
   {
-   "admitted_positive": null,
+   "admitted_positive": "effect_probes/twin_pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
    "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
    "first_step": 0,
    "owner": 0,
@@ -2682,7 +2741,7 @@
    ]
   },
   {
-   "admitted_positive": null,
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
    "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
    "first_step": 0,
    "owner": 0,
@@ -2693,7 +2752,7 @@
    ]
   },
   {
-   "admitted_positive": null,
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
    "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
    "first_step": 0,
    "owner": 0,
@@ -2704,7 +2763,7 @@
    ]
   },
   {
-   "admitted_positive": null,
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
    "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
    "first_step": 0,
    "owner": 0,
@@ -2715,7 +2774,7 @@
    ]
   },
   {
-   "admitted_positive": null,
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
    "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
    "first_step": 0,
    "owner": 0,
@@ -3069,17 +3128,10 @@
  ],
  "missing_positive": [
   {
-   "owner": 0,
-   "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns",
+   "owner": 1,
+   "scenario": "a2_witnesses/a2_belief_salac",
    "species": [
-    "shedinja"
-   ]
-  },
-  {
-   "owner": 0,
-   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns",
-   "species": [
-    "shedinja"
+    "electrode"
    ]
   }
  ],
