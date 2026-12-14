@@ -1,0 +1,406 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_shape_spikes_ko",
+ "note": "Spikes paid, then the user faints before its next request. Snorlax (Immunity) Body Slams Qwilfish three times while Qwilfish lays Spikes and uses Sludge Bomb; with Qwilfish low, it lays a second layer of Spikes and Snorlax's slower Body Slam knocks it out in the same turn. Every member is one concrete variant of the December gen-3 random battle source (exact moves, ability, item and level; variant ids recorded), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-608 set them (Hidden Power IVs from data/typechart.ts), and distinct species on each side.",
+ "teams": [
+  [
+   {
+    "species": "Snorlax",
+    "level": 71,
+    "ability": "Immunity",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "curse",
+     "earthquake",
+     "selfdestruct"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Starmie",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "psychic",
+     "recover",
+     "surf",
+     "thunderbolt"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   }
+  ],
+  [
+   {
+    "species": "Qwilfish",
+    "level": 81,
+    "ability": "Poison Point",
+    "item": "Leftovers",
+    "moves": [
+     "destinybond",
+     "hydropump",
+     "sludgebomb",
+     "spikes"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "spikes",
+     "toxic",
+     "whirlwind"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "aromatherapy",
+     "seismictoss",
+     "softboiled",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Sableye",
+    "level": 92,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "knockoff",
+     "recover",
+     "seismictoss",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Heracross",
+    "level": 76,
+    "ability": "Guts",
+    "item": "Choice Band",
+    "moves": [
+     "brickbreak",
+     "earthquake",
+     "megahorn",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Venusaur",
+    "level": 80,
+    "ability": "Overgrow",
+    "item": "Leftovers",
+    "moves": [
+     "leechseed",
+     "sleeppowder",
+     "sludgebomb",
+     "substitute"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 4"
+  ],
+  [
+   "",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ],
+ "randbat_variants": [
+  [
+   "snorlax-1-variant-1",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6",
+   "metagross-2-variant-4",
+   "machamp-1-variant-2"
+  ],
+  [
+   "qwilfish-1-variant-1",
+   "skarmory-2-variant-2",
+   "blissey-1-variant-1",
+   "sableye-1-variant-1",
+   "heracross-1-variant-1",
+   "venusaur-1-variant-2"
+  ]
+ ],
+ "a2_semantic_keys": []
+}
