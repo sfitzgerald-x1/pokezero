@@ -26,9 +26,10 @@ Narrowing A adds opt-in strike callbacks while preserving the default transition
 #2087 adds Swagger's primary confusion (and Own Tempo's reveal on the device public path) at f9ab54bc.
 The mechanics pin move to Showdown 24c80eef (Encore's duration, Pressure on Sleep Talk's caller, Knock Off then Trick) at d3ffbec6.
 The pin move's switch-in rework (White Herb, weather and Forecast on entry, the Spikes-KO replacement queue, tied-sort timing, the sleep refund on departure) at 4b4f2b94.
-The pin move's PR 3 (the Truant departure defect fix, the target's two-state Truant check, Pursuit with Destiny Bond before the win check) at b6ec782d.
+The pin move's PR 3 (the Truant departure defect fix, the target's two-state Truant check, Pursuit with Destiny Bond before the win check,
+the terminal infatuation and infatuation's recorded source with the simulator's Update rule) at 12d20550.
 """
-CURRENT_TRANSITION = '4b4f2b94147e50208afaf36d79f19418839b0c6c'
+CURRENT_TRANSITION = '12d20550c3bc0996a6ccbccf273afcdb67561c58'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'

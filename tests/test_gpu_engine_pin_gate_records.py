@@ -441,7 +441,7 @@ class HonestRecordTests(unittest.TestCase):
             # covers the new schema string; the encoding itself is unchanged.
             (pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (random_entry,), ()),
              'a0557f4594d43804125e2e7b0c3b411bbabc12d7dd74998665b2c04af4a7e9e6'),
-            (pgr.CAUSES, '33dd8f1378fe3110291552f62e002c0266b669e16cb5d495f087e0df42d72e90'),
+            (pgr.CAUSES, 'a0d9f5d0ba7358982417a1754a69893fb51e5790fbeeceeceb814f927ab8b23a'),
         )
         for record, digest in cases:
             with self.subTest(record=type(record).__name__):
