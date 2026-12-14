@@ -38,6 +38,9 @@ from gpu_engine import table_gate_fixture as F
 from gpu_engine import table_gate_rule as rule
 from gpu_engine import table_gate_tables as tt
 
+# The gate's in-process byte diff of two encodings, under its current name (``compare`` before the rename).
+_BYTE_DIFF = getattr(G, '_byte_diff', None) or getattr(G, 'compare')
+
 
 # Independently spelled-out profile expectations (never derived from F's constructors).
 EXPECTED_APRIL_COMMIT = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
@@ -1262,7 +1265,7 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
                 snapshot_digest = staticmethod(G.snapshot_digest)
                 discrete_digest = staticmethod(G.discrete_digest)
                 encode_snapshot = staticmethod(G.encode_snapshot)
-                compare = staticmethod(G.compare)
+                _byte_diff = staticmethod(_BYTE_DIFF)
 
                 @staticmethod
                 def snapshot(recording, bundle, steps):
@@ -1351,32 +1354,34 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
 # ------------------------------------------------------------------------------------------------ stored states across a mechanics revision
 
 # Independently spelled out (never derived from F): the committed fixture's stored steps, the sha256 of the empty
-# allow-list's canonical JSON ('[]'), and the per-field expectation of this tree's encoding of the stored states.
+# allow-list's canonical JSON ('[]'), and the per-field expectation of this tree's encoding of the stored states. The
+# integer, boolean and categorical fields are bound BY VALUE (name, shape, dtype name, little-endian values): the same
+# digests on any backend and architecture (CPU x86_64, an aarch64 GPU host); the float field by name, shape and dtype.
 EXPECTED_STORED_STEPS = [0, 2, 5, 9, 14, 20, 28, 38, 50, 64, 80, 98, 118, 140, 165]
 EXPECTED_ALLOW_LIST_SHA256 = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
 EXPECTED_STORED_STATE_FIELDS = (
-    ('game', 'bytes',
-         '19582e9ffbfadb65028b2ba5bcce639e8fcbc37c24d705fb93b5823103e4252f'),
-    ('step', 'bytes',
-         '22bad4719108fa6f9bfe6a84fed1361178a80eba3e45aabc2a167e47e0f75f17'),
-    ('seat', 'bytes',
-         '158460ba7ee9566919519c9029b7727fce8bc986bbdb38308e3c4cd4eea2afdb'),
-    ('attention_mask', 'bytes',
-         '59ff8fa0f4a1e2ff3153ac98bd84cf357f0bda4cffe1e74d75d0b31c63b075c3'),
-    ('categorical_ids', 'bytes',
-         '9dce6f0ca0280e2e929ff22078c4ad09669c2e102a8e7c4a5d4197bff7ce1912'),
-    ('error', 'bytes',
-         'c89596504ce8d83dc29c8599ebd28bc1c4d96c19b62c267621dd5ff04b771008'),
-    ('legal_action_mask', 'bytes',
-         '5c23825a807dc08903aff2670f25af1fa88d8482dcca3391bd2711c779a4e2b1'),
-    ('move_targets', 'bytes',
-         '81207f8d7f8e313c680fe1c41f47b3677b3665398ea06c42f07d685815848a25'),
+    ('game', 'value',
+         'd2b77ecb5590a7512f4ad07f252253a108494b3e9fa198b7e22ce26f24340576'),
+    ('step', 'value',
+         'd7bffb8300ff43a98498c8f48e12f7413de885bc185b800ed46429bec5bea8f9'),
+    ('seat', 'value',
+         'b2326a6a288158345bb05268568838230c8d1707e8c4f1da1ce4f7c8123f61fb'),
+    ('attention_mask', 'value',
+         'dff2def2506224aa61e2896acc099fde4f7fa8f869b2a8786de884f2562abd93'),
+    ('categorical_ids', 'value',
+         'bb8f3c93db863c7698f1b654c2dce5004d22262a7c4adad62d6e9ab738c860d9'),
+    ('error', 'value',
+         '91d14e46bfb21049fce463999355e0765752d63d3f99323185703d883b749315'),
+    ('legal_action_mask', 'value',
+         'fe099dc3d41eb27d78fada88ff1e15e1512629c644ecf5d43969c2e4e3158dae'),
+    ('move_targets', 'value',
+         'fcf034174b832c01314bc1c8d8c27f336987efda9106b9c7b6d97d404d71e7d8'),
     ('numeric_features', 'layout',
-         '31037198861daebed4480b6cdc80c067e3b62bdd10b5eced81f1e16ead7cbdbf'),
-    ('switch_targets', 'bytes',
-         '95b0ab2861c33dfc2ec44a00970f2a9b93925f3ccec03bba40b98e9f00a153e9'),
-    ('token_type_ids', 'bytes',
-         'fa8ef6e57a187fd2a2d8344eb2c221d1113caa73bfa1b77ac532d535b2a92eb6'),
+         'f3f1eb978f82f56edfb4262c9c636833b9a214e28625aa54d2502fc994ce6b94'),
+    ('switch_targets', 'value',
+         'f9bca1b65eda3036460c0cf8857cf71762a02f8e86fe013078dcd157f8bf9131'),
+    ('token_type_ids', 'value',
+         'a609dc2b4471c82d29a777e3bde2176bc40efc7762cfc1e7800bbd06b97bdea2'),
 )
 # The December recording of the corpus games ends after 158 steps: it does not reach stored step 165.
 DECEMBER_RECORDED_STEPS = 158
@@ -1439,7 +1444,7 @@ def _stored_fixture_harness(world, prepared, *, recording_steps, replay_enc=None
         snapshot_digest = staticmethod(G.snapshot_digest)
         discrete_digest = staticmethod(G.discrete_digest)
         encode_snapshot = staticmethod(G.encode_snapshot)
-        compare = staticmethod(G.compare)
+        _byte_diff = staticmethod(_BYTE_DIFF)
         snapshot = staticmethod(refused('snapshot') if poison_fresh else (lambda recording, bundle, steps: snap_for_recording))
         record = staticmethod(refused('record') if poison_fresh else (lambda *a, **k: h.recording))
         encode = staticmethod(refused('replay') if poison_fresh else (lambda recording, bundle, **k: replay_enc))
@@ -1582,7 +1587,7 @@ class StoredStatesAcrossMechanicsTests(unittest.TestCase):
             return a
         for name, kind, _ in EXPECTED_STORED_STATE_FIELDS:
             with self.assertRaises(F.RegressionFixtureError, msg=f'one changed {name} was not refused'):
-                F.compare_stored_state_encoding(changed(name, flipped if kind == 'bytes'
+                F.compare_stored_state_encoding(changed(name, flipped if kind == 'value'
                                                         else (lambda a: a.astype(np.float64))))
         # One differing field: refused unless allow-listed under a matching hash; then reported.
         cats = changed('categorical_ids', flipped)
@@ -1617,6 +1622,53 @@ class StoredStatesAcrossMechanicsTests(unittest.TestCase):
                 F.compare_stored_state_encoding(encoding)
 
 
+    def test_the_check_is_by_value_on_any_architecture_and_backend(self):
+        """The integer, boolean and categorical fields are compared by value and the float field by layout, on any
+        backend and architecture: an architecture or backend label (the machine, the default backend, labels in the
+        encoding's header) never changes the check, never refuses and never skips; the same values in the other byte
+        order give the same digests; a float moved by one ulp leaves them unchanged; and the comparison's source reads no
+        architecture, backend or byte-order label."""
+        import ast
+        import inspect
+        import platform
+        import jax
+        import numpy as np
+
+        def checked(encoding, label):
+            try:
+                return F.compare_stored_state_encoding(encoding)
+            except F.RegressionFixtureError as refusal:
+                self.fail(f'{label}: refused ({refusal})')
+        reference = checked(self.stored, 'reference')
+        for machine in ('x86_64', 'aarch64', 'arm64', 'AMD64'):
+            for backend in ('cpu', 'gpu', 'cuda', 'tpu'):
+                with mock.patch.object(platform, 'machine', return_value=machine), \
+                        mock.patch.object(jax, 'default_backend', return_value=backend):
+                    self.assertEqual(checked(self.stored, f'{machine}/{backend}'), reference, f'{machine}/{backend}')
+        labelled = replace(self.stored, header=dict(self.stored.header, machine='aarch64', backend='gpu',
+                                                    discrete_digest_architecture='aarch64'))
+        self.assertEqual(checked(labelled, 'header labels'), reference)
+        swapped = replace(
+            self.stored, observation={k: np.asarray(v).astype(np.asarray(v).dtype.newbyteorder('>'))
+                                      for k, v in self.stored.observation.items()},
+            **{k: np.asarray(getattr(self.stored, k)).astype(np.asarray(getattr(self.stored, k)).dtype.newbyteorder('>'))
+               for k in ('game', 'step', 'seat')})
+        self.assertEqual(F.stored_state_field_digests(swapped), F.stored_state_field_digests(self.stored),
+                         'the same values in the other byte order')
+        numeric = np.array(self.stored.observation['numeric_features'], copy=True)
+        numeric.reshape(-1)[numeric.size // 2] = np.nextafter(numeric.reshape(-1)[numeric.size // 2], np.float32(np.inf))
+        moved = replace(self.stored, observation=dict(self.stored.observation, numeric_features=numeric))
+        self.assertEqual(checked(moved, 'one float ulp'), reference)
+        forbidden = {'platform', 'machine', 'processor', 'default_backend', 'devices', 'backend', 'byteorder',
+                     'skipTest', 'SkipTest', 'uname'}
+        for fn in (F.compare_stored_state_encoding, F.stored_state_field_digests, F._stored_state_field_digest,
+                   F._validate_stored_state_allow_list):
+            tree = ast.parse(inspect.getsource(fn))
+            found = sorted({n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in forbidden}
+                           | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in forbidden})
+            self.assertEqual(found, [], fn.__name__)
+
+
 # ------------------------------------------------------------------------------------------------ mutation rows
 
 # Each row breaks one property of the trajectory-free comparison in a fresh copy of the source tree (its own
@@ -1624,13 +1676,14 @@ class StoredStatesAcrossMechanicsTests(unittest.TestCase):
 # pass. ``python tests/test_table_gate_fixture.py --mutations [--out REPORT.json] [--jobs N] [IDS...]``.
 _S = 'test_table_gate_fixture.StoredStatesAcrossMechanicsTests.'
 _R = 'test_table_gate_fixture.RealAprilFixtureAndNegativeEvidenceTests.'
-S_FRESH, S_SOURCE, S_EXPECT = (_S + t for t in (
+S_FRESH, S_SOURCE, S_EXPECT, S_ARCH = (_S + t for t in (
     'test_the_stored_state_comparison_reads_no_fresh_recording',
     'test_the_different_branch_source_reads_no_fresh_steps_before_the_round_trip',
-    'test_the_registered_expectation_and_the_allow_list_hash'))
+    'test_the_registered_expectation_and_the_allow_list_hash',
+    'test_the_check_is_by_value_on_any_architecture_and_backend'))
 R_BRANCHES = _R + 'test_stored_fixture_equal_and_different_branches_on_real_corpus'
 _FULL, _FIX = 'tests/test_table_gate_full.py', 'gpu_engine/table_gate_fixture.py'
-_ROW_TESTS = (S_FRESH, S_SOURCE, S_EXPECT, R_BRANCHES)
+_ROW_TESTS = (S_FRESH, S_SOURCE, S_EXPECT, S_ARCH, R_BRANCHES)
 STORED_FIXTURE_MUTATIONS = (
     dict(id='sf0-control', change='no mutation', tests=_ROW_TESTS, expect=()),
     dict(id='sf1-stored-steps-from-fresh-length', change='the stored comparison keeps only the stored steps the fresh '
@@ -1681,6 +1734,16 @@ STORED_FIXTURE_MUTATIONS = (
          old='    if stale:\n        raise',
          new='    if False:\n        raise',
          tests=_ROW_TESTS, expect=(S_EXPECT,)),
+    dict(id='sf9-refused-off-x86-64', change='the comparison refuses on any machine but x86_64', file=_FIX,
+         old="    allowed = _validate_stored_state_allow_list()\n    header = getattr(encoded, 'header', None)",
+         new="    import platform\n    if platform.machine() != 'x86_64':\n"
+             "        raise _refuse('compare_stored_state_encoding: reference architecture only')\n"
+             "    allowed = _validate_stored_state_allow_list()\n    header = getattr(encoded, 'header', None)",
+         tests=_ROW_TESTS, expect=(S_ARCH,)),
+    dict(id='sf10-native-byte-order', change='value fields hashed in their native byte order, not by value', file=_FIX,
+         old="        h.update(np.ascontiguousarray(a, dtype=a.dtype.newbyteorder('<')).tobytes())",
+         new="        h.update(np.ascontiguousarray(a).tobytes())",
+         tests=_ROW_TESTS, expect=(S_ARCH,)),
 )
 
 

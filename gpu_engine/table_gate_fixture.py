@@ -624,24 +624,26 @@ def require_identical_committed_fixtures(base_tree: Any, head_tree: Any) -> str:
 # snapshot digest STORED_STATE_SNAPSHOT_SHA256) are encoded with this tree's tables (bundle A, encoder only) and compared,
 # field by field, with this registered expectation. It never reads a fresh recording, its length or its steps, or a fresh
 # replay's rows: a fresh replay under other mechanics neither reaches every stored step nor holds the stored states.
-# Integer, boolean and categorical fields (and the decision coordinates): sha256 over name, shape, dtype and bytes.
-# Float fields: name, shape and dtype only; their bytes are compared in-process against an independently compiled
-# bundle, never through a digest carried across runs. Reference architecture: x86_64.
+# Integer, boolean and categorical fields (and the decision coordinates) are compared BY VALUE: sha256 over the field's
+# name, shape and dtype name and its values as little-endian bytes, whatever the backend, architecture or byte order
+# that computed them (the observation discrete pin is the same on x86_64 and ARM64). Float fields: name, shape and dtype
+# only; their bytes are compared in-process against an independently compiled bundle, never through a digest carried
+# across runs. The check reads no architecture or backend label, and neither refuses nor skips on any.
 STORED_STATE_SNAPSHOT_SHA256: str = '45f096f307a1efd6d7e3c044cca62ff9574fb4fb954ae92259a1bfe6ca50d5ff'
 STORED_STATE_STEPS: tuple[int, ...] = (0, 2, 5, 9, 14, 20, 28, 38, 50, 64, 80, 98, 118, 140, 165)
 STORED_STATE_COUNT: int = 657
 STORED_STATE_FIELDS: tuple[tuple[str, str, str], ...] = (
-    ('game', 'bytes', '19582e9ffbfadb65028b2ba5bcce639e8fcbc37c24d705fb93b5823103e4252f'),
-    ('step', 'bytes', '22bad4719108fa6f9bfe6a84fed1361178a80eba3e45aabc2a167e47e0f75f17'),
-    ('seat', 'bytes', '158460ba7ee9566919519c9029b7727fce8bc986bbdb38308e3c4cd4eea2afdb'),
-    ('attention_mask', 'bytes', '59ff8fa0f4a1e2ff3153ac98bd84cf357f0bda4cffe1e74d75d0b31c63b075c3'),
-    ('categorical_ids', 'bytes', '9dce6f0ca0280e2e929ff22078c4ad09669c2e102a8e7c4a5d4197bff7ce1912'),
-    ('error', 'bytes', 'c89596504ce8d83dc29c8599ebd28bc1c4d96c19b62c267621dd5ff04b771008'),
-    ('legal_action_mask', 'bytes', '5c23825a807dc08903aff2670f25af1fa88d8482dcca3391bd2711c779a4e2b1'),
-    ('move_targets', 'bytes', '81207f8d7f8e313c680fe1c41f47b3677b3665398ea06c42f07d685815848a25'),
-    ('numeric_features', 'layout', '31037198861daebed4480b6cdc80c067e3b62bdd10b5eced81f1e16ead7cbdbf'),
-    ('switch_targets', 'bytes', '95b0ab2861c33dfc2ec44a00970f2a9b93925f3ccec03bba40b98e9f00a153e9'),
-    ('token_type_ids', 'bytes', 'fa8ef6e57a187fd2a2d8344eb2c221d1113caa73bfa1b77ac532d535b2a92eb6'),
+    ('game', 'value', 'd2b77ecb5590a7512f4ad07f252253a108494b3e9fa198b7e22ce26f24340576'),
+    ('step', 'value', 'd7bffb8300ff43a98498c8f48e12f7413de885bc185b800ed46429bec5bea8f9'),
+    ('seat', 'value', 'b2326a6a288158345bb05268568838230c8d1707e8c4f1da1ce4f7c8123f61fb'),
+    ('attention_mask', 'value', 'dff2def2506224aa61e2896acc099fde4f7fa8f869b2a8786de884f2562abd93'),
+    ('categorical_ids', 'value', 'bb8f3c93db863c7698f1b654c2dce5004d22262a7c4adad62d6e9ab738c860d9'),
+    ('error', 'value', '91d14e46bfb21049fce463999355e0765752d63d3f99323185703d883b749315'),
+    ('legal_action_mask', 'value', 'fe099dc3d41eb27d78fada88ff1e15e1512629c644ecf5d43969c2e4e3158dae'),
+    ('move_targets', 'value', 'fcf034174b832c01314bc1c8d8c27f336987efda9106b9c7b6d97d404d71e7d8'),
+    ('numeric_features', 'layout', 'f3f1eb978f82f56edfb4262c9c636833b9a214e28625aa54d2502fc994ce6b94'),
+    ('switch_targets', 'value', 'f9bca1b65eda3036460c0cf8857cf71762a02f8e86fe013078dcd157f8bf9131'),
+    ('token_type_ids', 'value', 'a609dc2b4471c82d29a777e3bde2176bc40efc7762cfc1e7800bbd06b97bdea2'),
 )
 # Fields whose head encoding may differ from the expectation, and the sha256 of their canonical JSON (a sorted list of
 # field names). Empty: every field equals the expectation. An entry whose field is equal is stale and refuses.
@@ -651,10 +653,14 @@ STORED_STATE_ALLOWED_DIFFERENCES_SHA256: str = '4f53cda18c2baa0c0354bb5f9a3ecbe5
 
 def _stored_state_field_digest(name: str, kind: str, value: Any) -> str:
     import numpy as np
-    a = np.ascontiguousarray(np.asarray(value))
-    h = hashlib.sha256(f'{name}{a.shape}{a.dtype.str}'.encode())
-    if kind == 'bytes':
-        h.update(a.tobytes())
+    a = np.asarray(value)
+    if kind == 'value' and a.dtype.kind not in 'biu':
+        raise _refuse(f'stored_state_field_digests: {name} is compared by value but is {a.dtype.name}')
+    if kind == 'layout' and a.dtype.kind != 'f':
+        raise _refuse(f'stored_state_field_digests: {name} is compared by layout but is {a.dtype.name}')
+    h = hashlib.sha256(f'{name}|{a.shape}|{a.dtype.name}'.encode())
+    if kind == 'value':
+        h.update(np.ascontiguousarray(a, dtype=a.dtype.newbyteorder('<')).tobytes())
     return h.hexdigest()
 
 
