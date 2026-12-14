@@ -357,5 +357,23 @@ class DrawnGenderTests(unittest.TestCase):
         self.assertEqual(G.drawn_genders(None, battle)[0], [0, 1, 2, 0, 1, 2])
 
 
+class A1SourceRowTests(unittest.TestCase):
+    def test_rows_where_a_bit_is_set_mapped_by_stable_index(self):
+        import numpy as np
+        volatile = np.zeros((1, 2, 6), np.int32); volatile[0, 0, 2] = G.ATTRACT_BIT
+        source = np.full((1, 2, 6), -1, np.int32); source[0, 0, 2] = 4
+        # side 1's current order puts stable member 4 at position 0 ('p2a').
+        battle = {'sides': [
+            {'id': 'p1', 'pokemon': [dict(pzIndex=2, volatiles={'attract': {'source': '[Pokemon:p2a]'}})]
+                                    + [dict(pzIndex=i, volatiles={}) for i in (0, 1, 3, 4, 5)]},
+            {'id': 'p2', 'pokemon': [dict(pzIndex=i, volatiles={}) for i in (4, 0, 1, 2, 3, 5)]}]}
+        rows = G.a1_source_rows('c', 3, dict(volatile=volatile, attract_source=source), battle)
+        self.assertEqual(rows, [dict(schema='pokezero.a2.a1_source.v1', case='c', step=3, side=0, physical=2,
+                                     engine_source=4, sim_source=4, bit=True)])
+        self.assertEqual(G.a1_source_rows('c', 3, dict(volatile=np.zeros((1, 2, 6), np.int32)), battle)[0]['bit'], False)
+        self.assertEqual(G.a1_source_rows('c', 3, dict(volatile=np.zeros((1, 2, 6), np.int32)),
+                                          {'sides': [{'id': 'p1', 'pokemon': []}, {'id': 'p2', 'pokemon': []}]}), [])
+
+
 if __name__ == '__main__':
     unittest.main()

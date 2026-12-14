@@ -734,7 +734,56 @@ def _sha(value):
 
 
 def _host_state(state):
-    return {name: np.asarray(getattr(state, name)) for name in ('active', 'moves', 'species', 'done', 'turn', 'hp')}
+    out = {name: np.asarray(getattr(state, name)) for name in ('active', 'moves', 'species', 'done', 'turn', 'hp')}
+    for name in ('volatile', 'attract_source'):          # attract_source exists on heads with the infatuation leaf
+        if hasattr(state, name):
+            out[name] = np.asarray(getattr(state, name))
+    return out
+
+
+ATTRACT_BIT = 128      # the engine's ATTRACT volatile bit (effect_probe's attract check)
+POSITIONS = 'abcdef'   # sim/state.ts toRef: a Pokemon reference is '[Pokemon:<side id><position letter>]'
+
+
+def _sim_attract_source(battle, side, physical):
+    """The simulator's recorded infatuation source for the Pokemon at stable physical index `physical` of `side`,
+    mapped to the stable physical index on the opposing side (via the reference's current position and that
+    Pokemon's pzIndex), or -1."""
+    mons = battle['sides'][side]['pokemon']
+    mon = next((m for m in mons if int(m.get('pzIndex', -1)) == physical), None)
+    attract = ((mon or {}).get('volatiles') or {}).get('attract') if mon else None
+    ref = (attract or {}).get('source')
+    if not isinstance(ref, str) or not ref.startswith('[Pokemon:') or not ref.endswith(']'):
+        return -1
+    slot = ref[len('[Pokemon:'):-1]
+    other = next((s for s in battle['sides'] if s.get('id') == slot[:2]), None)
+    if other is None or len(slot) != 3 or slot[2] not in POSITIONS:
+        return -1
+    position = POSITIONS.index(slot[2])
+    return int(other['pokemon'][position].get('pzIndex', -1)) if position < len(other['pokemon']) else -1
+
+
+def a1_source_rows(case, step, host, battle, lane=0):
+    """Rows 'pokezero.a2.a1_source.v1' at a boundary where an infatuation bit is set on either side (engine bit or
+    simulator volatile): engine_source = state.attract_source at the stable physical index (None on heads without the
+    leaf), sim_source = the simulator's recorded source mapped to the stable physical index (-1: none), bit = the
+    engine's ATTRACT bit."""
+    if 'volatile' not in host or battle is None:
+        return []
+    volatile = host['volatile'][lane]
+    rows = []
+    for side in (0, 1):
+        for physical in range(6):
+            bit = bool(int(volatile[side, physical]) & ATTRACT_BIT)
+            sim = _sim_attract_source(battle, side, physical)
+            if bit or sim != -1:
+                engine = int(host['attract_source'][lane][side, physical]) if 'attract_source' in host else None
+                rows.append(dict(schema='pokezero.a2.a1_source.v1', case=case, step=int(step), side=side,
+                                 physical=physical, engine_source=engine, sim_source=sim, bit=bit))
+    if not rows:
+        return []
+    # A boundary with any bit set: every infatuated member on either side is listed above.
+    return rows
 
 
 class PairObserver:
@@ -767,6 +816,7 @@ class PairObserver:
         self.last_snapshot = None
         self.hook_rows = []
         self.boundary_list = []
+        self.a1_rows = []
         self.started = time.monotonic()
 
     _counter = 0
@@ -954,6 +1004,7 @@ class PairObserver:
             tuple(R.DEV_KINDS.index(r['dev']['kind']) if r['dev']['kind'] in R.DEV_KINDS else -1 for r in rows),
             tuple(tuple(r['dev']['legal']) for r in rows), {'D': facts_d, 'W': tuple(facts_w)}, None)
         self.boundary_list.append(boundary)
+        self.a1_rows.extend(a1_source_rows(self.case, index, pending['state'], battle))
 
     def run_hooks(self, first_ineligible):
         """Hand every boundary before the first post-divergence step to the hooks, in step order (the anchors replay
@@ -991,6 +1042,7 @@ class PairObserver:
                               tuple(bool(x) for x in np.asarray(requested)[0]), (-1, -1), ((), ()),
                               {'D': tuple(facts_d), 'W': tuple(facts_w)}, None)
         self.boundary_list.append(boundary)
+        self.a1_rows.extend(a1_source_rows(self.case, step, _host_state(carry.state), battle))
         return boundary
 
 
@@ -1578,6 +1630,7 @@ def main(argv=None):
     cases_out = (out / 'cases.jsonl').open('x')
     anchors_out = (out / 'anchors.jsonl').open('x')
     facts_out = (out / 'facts.jsonl').open('x')
+    a1_out = (out / 'a1_source.jsonl').open('x')
     import gzip
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
@@ -1599,7 +1652,12 @@ def main(argv=None):
                                          source_tree=source_tree, **extra),
                 a2_anchors_more.MoreAnchorTracker(case, manifest, fault=a.fault, source_tree=source_tree)]
 
+
     def flush_boundaries(observer):
+        for row in observer.a1_rows:
+            a1_out.write(R.canonical_line(row))
+        observer.a1_rows = []
+        a1_out.flush()
         for b in observer.boundary_list:
             facts_out.write(R.canonical_line(dict(schema='pokezero.a2.boundary_facts.v1', source=b.source, case=b.case,
                                                   step=b.step, facts=R.to_jsonable(b.facts))))
