@@ -260,5 +260,37 @@ class PressureSharedTests(unittest.TestCase):
         self.assertEqual(self.clean['python'].get('icebeam'), 4)
 
 
+def _has_sleep_fix():
+    try:
+        from gpu_engine import public_sleep
+    except Exception:
+        return False
+    return hasattr(public_sleep, 'refund_at_departure')
+
+
+@unittest.skipUnless(importlib.util.find_spec('jax') and _has_sleep_fix(), 'requires JAX and the departure refund fix')
+class SleepSharedTests(unittest.TestCase):
+    """Under sleep_shared all three readers show the April form on the departure-refund witness; clean, the December."""
+    @classmethod
+    def setUpClass(cls):
+        run = lambda name: subprocess.run([sys.executable, '-B', str(ROOT / 'tests' / 'a2_faults_sleep_child.py'), name],
+            capture_output=True, text=True, timeout=1200, env=dict(os.environ, JAX_PLATFORMS='cpu',
+            PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / 'src'), str(ROOT / 'tests')])))
+        cls.out = {}
+        for name in ('none', 'sleep_shared'):
+            p = run(name)
+            if p.returncode:raise AssertionError(f'{name}: {p.stderr[-3000:]}')
+            cls.out[name] = json.loads(p.stdout.strip().splitlines()[-1])
+
+    def test_clean_readers_refund_at_departure(self):
+        r = self.out['none']
+        self.assertEqual(r['D'], r['december']);self.assertEqual(r['W'], r['december']);self.assertEqual(r['P'], r['december'])
+
+    def test_fault_gives_the_april_form_identically_in_all_three_readers(self):
+        r = self.out['sleep_shared']
+        self.assertEqual(r['D'], r['april']);self.assertEqual(r['W'], r['april']);self.assertEqual(r['P'], r['april'])
+        self.assertNotEqual(r['april'], r['december'])
+
+
 if __name__ == '__main__':
     unittest.main()
