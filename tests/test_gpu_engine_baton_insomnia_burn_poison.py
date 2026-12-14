@@ -9,7 +9,7 @@ import numpy as np
 import test_gpu_engine_baton_outgoing_dormant_ability as original
 from gpu_engine import engine_baton_pass_callbacks as cb,engine_kernel_frame_risk as risk
 from gpu_engine import engine_outcome_diagnostics as diag,public_active
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
 
 BASE='fd3256d2305a0770764e737640fc80157156cb29'
@@ -103,7 +103,7 @@ for(const [id,hook]of[['insomnia','onUpdate'],['naturalcure','onSwitchOut']])for
 }
 console.log(JSON.stringify({abilities,rows}));
 """
-  value=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(len(value['abilities']),81);self.assertEqual(value['abilities'][26],'insomnia');self.assertEqual(value['abilities'][38],'naturalcure')
+  value=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(len(value['abilities']),81);self.assertEqual(value['abilities'][26],'insomnia');self.assertEqual(value['abilities'][38],'naturalcure')
   for row in value['rows']:
    self.assertEqual((row['hp'],row['maxhp'],row['pp'],row['boosts']),(71,100,[4,5,6,7],{'atk':1}))
    self.assertEqual(row['sha'],cb.INSOMNIA_UPDATE_SHA256 if row['id']=='insomnia'else cb.NATURAL_CURE_SWITCH_OUT_SHA256)

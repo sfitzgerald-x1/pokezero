@@ -5,7 +5,7 @@ prefix entry): the same fixtures and assertions, with the full public fold and t
 per class (every input an argument) instead of called eagerly, and ChanceInputs built by keyword. Its static-capability/AST/source-pin
 test (test_canonical_static_capability_default_ast_and_original_source_order) certifies transition.py at gpu_engine_transition_certification.CURRENT_TRANSITION.
 """
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root
 import ast,hashlib,json,os,shutil,subprocess,unittest
 from copy import deepcopy
 from dataclasses import replace
@@ -147,6 +147,6 @@ class CalmMindComponentTests(unittest.TestCase):
   before=normalize(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True),as_tree=True);after=normalize(Path('gpu_engine/transition.py').read_text(),as_tree=True);baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
   node=shutil.which('node')
   if not node:self.skipTest('node unavailable')
-  root=Path(os.environ.get('POKEZERO_SHOWDOWN_ROOT',showdown_root_str()));self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN)
+  root=engine_showdown_root();self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN)
   script="const root=process.argv[1];const {Dex}=require(root+'/dist/sim/dex.js');const {Battle}=require(root+'/dist/sim/battle.js');const m=Dex.mod('gen3').moves.get('calmmind');const lines=[];const p={hp:100,isActive:true,boosts:{spa:0,spd:0},getCappedBoost:x=>x,boostBy(x){const k=Object.keys(x)[0];this.boosts[k]+=x[k];return x[k]},toString:()=> 'p1a: Snorlax'};Battle.prototype.boost.call({gen:3,runEvent:(event,t,s,e,x)=>x,add:(...x)=>lines.push(x.map(String).join('|'))},m.boosts,p,p,m);process.stdout.write(JSON.stringify(lines));"
   self.assertEqual(json.loads(subprocess.check_output([node,'-e',script,str(root)],text=True)),['-boost|p1a: Snorlax|spa|1','-boost|p1a: Snorlax|spd|1'])

@@ -10,7 +10,7 @@ import numpy as np
 from test_gpu_engine_baton_toxic_status import (
     BatonToxicStatusTests as OriginalFixture, cb, direct, ex, risk, life, public,
     request, ordering, full, v4, public_wire, state, source_provenance, baton,
-    entry, private_requests, showdown_root)
+    entry, private_requests, engine_showdown_root)
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
 BASE = '3a1655ad73da6f61fa5cbe5961c40600587162dc'
 
@@ -57,7 +57,7 @@ d.moves.get('batonpass').self.onHit.call({},s);
 copy.call(t,s,'copyvolatile');clear.call(s);
 console.log(JSON.stringify({clear:H(clear),copy:H(copy),par:H(par.onBeforeMove),hooks:['onBeforeSwitchOut','onSwitchOut','onSwitchIn'].map(n=>typeof par[n]),outgoing:[s.status,s.statusState,s.hp],incoming:[t.status,t.statusState,t.hp],boost:t.boosts.spa}));
 """
-        v=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+        v=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
         self.assertEqual(v['clear'],cb.CLEAR_VOLATILE_SHA256)
         self.assertEqual(v['copy'],cb.COPY_VOLATILE_SHA256)
         self.assertEqual(v['par'],cb.PAR_BEFORE_MOVE_SHA256)

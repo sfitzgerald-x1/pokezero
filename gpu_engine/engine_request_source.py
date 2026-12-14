@@ -112,12 +112,27 @@ def _compile_rules(metadata, payload):
     return rules
 
 
+class EngineShowdownRevisionError(ValueError):
+    """Showdown checkout or metadata revision does not match ENGINE_MECHANICS_REVISION."""
+
+
 def load_source_rules(showdown_root, metadata, *, node='node'):
     """Read only the pinned static Dex; never construct a team or a Battle."""
     if isinstance(jnp.zeros((),jnp.int32),jax.core.Tracer):
         raise ValueError('verified source rule loader must remain outside outer JIT')
+    root = Path(showdown_root).resolve()
+    head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+        text=True, capture_output=True)
+    if head.returncode == 0 and head.stdout.strip() != ENGINE_MECHANICS_REVISION:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision mismatch: checkout HEAD {head.stdout.strip()} '
+            f'!= ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
+    if isinstance(metadata, dict) and metadata.get('source_commit_label') != ENGINE_MECHANICS_REVISION:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision mismatch: metadata source_commit_label '
+            f'{metadata.get("source_commit_label")!r} != ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
     script = Path(__file__).with_name('request_source_rules.cjs')
-    result = subprocess.run([node,str(script),str(Path(showdown_root).resolve())],
+    result = subprocess.run([node,str(script),str(root)],
         input=json.dumps(metadata,allow_nan=False),text=True,capture_output=True,check=True)
     payload = json.loads(result.stdout)
     if payload.get('generator_sha256') != hashlib.sha256(script.read_bytes()).hexdigest():

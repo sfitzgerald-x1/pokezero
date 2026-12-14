@@ -199,6 +199,50 @@ class BothDirectionRefusalTests(unittest.TestCase):
                 stream_id=4,
             )
 
+    def test_load_source_rules_refuses_april_root_with_named_error_and_accepts_engine_root(self):
+        import json
+        from gpu_engine import engine_request_source as req
+
+        self.assertTrue(issubclass(req.EngineShowdownRevisionError, ValueError))
+        base = Path(req.__file__).parent
+        tree = json.loads(subprocess.check_output(
+            ['node', '-e',
+             'console.log(JSON.stringify(require(process.argv[1]).compiledTree(process.argv[2])))',
+             str(base / 'gender_policy.cjs'), str(self.dec_root / 'dist')],
+            text=True, timeout=30,
+        ))
+        metadata = dict(
+            schema='mechanics-pin-split-test',
+            source_commit_label=ENGINE_MECHANICS_REVISION,
+            compiled_tree=tree,
+            vocabulary=dict(
+                species=['_none', 'pikachu'],
+                moves=['_none', 'surf'],
+                types=['_none', 'normal', 'electric', 'water'],
+                abilities=['_none', 'static'],
+                items=['_none', 'leftovers'],
+            ),
+            moves=[None, dict(id='surf', base_power=95, type=3, source_type='Water',
+                              category='Special', pp=15, accuracy=100, priority=0, flags={})],
+            type_chart=[[1] * 4 for _ in range(4)],
+        )
+        # Positive control: engine root passes.
+        rules = req.load_source_rules(self.dec_root, metadata)
+        self.assertIsInstance(rules, req.SourceRules)
+        # Refusal: April root raises the named EngineShowdownRevisionError, not CalledProcessError.
+        with self.assertRaises(Exception) as ctx:
+            req.load_source_rules(self.april_root, metadata)
+        self.assertIs(type(ctx.exception), req.EngineShowdownRevisionError)
+        self.assertIn(EXPECTED_CHAMPION_REVISION, str(ctx.exception))
+        self.assertIn(ENGINE_MECHANICS_REVISION, str(ctx.exception))
+        # Refusal: April metadata label on engine root also raises the named error.
+        april_meta = dict(metadata, source_commit_label=EXPECTED_CHAMPION_REVISION)
+        with self.assertRaises(Exception) as ctx_meta:
+            req.load_source_rules(self.dec_root, april_meta)
+        self.assertIs(type(ctx_meta.exception), req.EngineShowdownRevisionError)
+        self.assertIn(EXPECTED_CHAMPION_REVISION, str(ctx_meta.exception))
+        self.assertIn(ENGINE_MECHANICS_REVISION, str(ctx_meta.exception))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,7 +5,7 @@ prefix entry): the same fixtures and assertions, with the full public fold and t
 per class (every input an argument) instead of called eagerly, and ChanceInputs built by keyword. Its AST/source-pin
 test (test_default_ast_and_original_pinned_source_callbacks) certifies transition.py at gpu_engine_transition_certification.CURRENT_TRANSITION.
 """
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root
 import ast,json,os,shutil,subprocess,unittest
 from copy import deepcopy
 from dataclasses import replace
@@ -153,7 +153,7 @@ class SpikesComponentTests(unittest.TestCase):
   # Keep the whole normalized AST and HP/RNG mutation controls exact.
   normalize=__import__('test_gpu_engine_v5_hypothetical_profile').normalized_hypothetical_default
   before=normalize(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True),as_tree=True);after=normalize(Path('gpu_engine/transition.py').read_text(),as_tree=True);baseline=dump_default_program(before);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
-  root=Path(showdown_root_str());self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN)
+  root=engine_showdown_root();self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN)
   node=shutil.which('node');self.assertIsNotNone(node)
   script="const {Dex}=require(process.argv[1]+'/dist/sim/dex.js');const {Battle}=require(process.argv[1]+'/dist/sim/battle.js');const m=Dex.mod('gen3').moves.get('spikes');const foe={toString:()=> 'p2a: Absol'};const p={side:{foe:{active:[foe]}}};const target=Battle.prototype.getRandomTarget.call({dex:Dex.mod('gen3'),gameType:'singles'},p,m);const rows=[];for(const n of [0,1,2,3]){const lines=[];const ctx={effectState:{layers:n},add:(...x)=>lines.push(x.map(String))};const side={toString:()=> 'p2: Player'};const ret=(n?m.condition.onSideRestart:m.condition.onSideStart).call(ctx,side);rows.push({lines,layers:ctx.effectState.layers,blocked:ret===false})}console.log(JSON.stringify({target:String(target),rows}));"
   d=json.loads(subprocess.check_output([node,'-e',script,str(root)],text=True));self.assertEqual(d['target'],'p2a: Absol');self.assertEqual([r['layers'] for r in d['rows']],[1,2,3,3]);self.assertEqual([len(r['lines']) for r in d['rows']],[1,1,1,0]);self.assertTrue(d['rows'][3]['blocked'])

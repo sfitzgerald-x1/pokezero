@@ -204,9 +204,10 @@ def compile_catalog(metadata, engine_table, *, public_moves, dex, exposure):
                 or normalize_id(info.name) != normalize_id(name)):
             raise ValueError('dex move identity drift: ' + name)
         # The engine's variable_moves treats Hidden Power suffixes as metadata
-        # aliases, not public move names. Pinned dex-data BasicEffect.realMove
-        # canonicalizes their runtime ID; Gen3 scripts.ts163-166 then prints
-        # literal 'Hidden Power', hiding type/power from both owners' MOVE.
+        # aliases, not public move names. Pinned dex-moves DataMove placeholderFor
+        # (renamed from BasicEffect.realMove in Showdown 7fb9fe8c4) canonicalizes
+        # their runtime ID; Gen3 scripts.ts:181-182 then prints literal 'Hidden
+        # Power', hiding type/power from both owners' MOVE.
         key=normalize_id(name)
         wire_key='hiddenpower' if key.startswith('hiddenpower') else key
         wire_info=dex.move_info(wire_key) if wire_key!=key else info

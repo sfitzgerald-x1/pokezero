@@ -1,7 +1,7 @@
 """Prospective exact conditional ability inputs; no engine turn or game."""
 import ast, hashlib, json, re, subprocess, unittest
 from pathlib import Path
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import ast, json, subprocess, unittest
 from copy import deepcopy
 from pathlib import Path
@@ -17,7 +17,7 @@ from gpu_engine import engine_lifecycle_callbacks as life, engine_public_events 
 from gpu_engine import engine_full_v4_event_device as full, engine_leftovers_callbacks as leftovers, engine_source_frame_witness as witness
 from gpu_engine import transition as tr, public_belief, v4_encoder as v4, public_wire, state
 from gpu_engine_default_observer_ast import dump_default_program, assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
 import test_gpu_engine_self_destruct_static_noncontact as old_fixture
@@ -33,7 +33,7 @@ own.onUpdate.call({add:(...v)=>out.push(['activate',v[0],v[2]])},{volatiles:{con
 for(const id of ['explosion','selfdestruct'])point.onDamagingHit.call({randomChance(){throw Error('noncontact must not draw')}},100,{}, {trySetStatus(){throw Error('unexpected status')}},d.moves.get(id));
 point.onDamagingHit.call({randomChance:(n,m)=>{out.push(['chance',n,m]);return false}},100,{}, {},d.moves.get('bodyslam'));
 console.log(JSON.stringify(out));'''
-        self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True)),[['activate','-activate','ability: Own Tempo'],['remove','confusion'],['chance',1,3]])
+        self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True)),[['activate','-activate','ability: Own Tempo'],['remove','confusion'],['chance',1,3]])
         tree=ast.parse(Path('gpu_engine/engine_self_destruct_callbacks.py').read_text());fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef)and n.name=='compile_data')
         check=next(n for n in fn.body if isinstance(n,ast.If)and any(isinstance(c,ast.Constant)and c.value=='original conditional OwnTempo/PoisonPoint callbacks required'for c in ast.walk(n)))
         expected=cb.CONDITIONAL_ABILITIES
@@ -47,7 +47,7 @@ console.log(JSON.stringify(out));'''
         source=ast.literal_eval(next(n.value for n in fn.body if isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id=='script'for t in n.targets)))
         expression=re.search(r"own_tempo:(meta\.vocabulary\.abilities\.map\(n=>d\.abilities\.get\(n\)\.id==='owntempo'\))",source).group(1)
         script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),meta={vocabulary:{abilities:['owntempo','Own Tempo','poisonpoint','static']}};console.log(JSON.stringify("+expression+"));"
-        self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True)),[True,True,False,False])
+        self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True)),[True,True,False,False])
 
 class ConditionalAbilityInputTests(unittest.TestCase):
     extra_abilities=('owntempo','poisonpoint')

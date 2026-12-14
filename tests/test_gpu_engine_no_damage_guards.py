@@ -18,8 +18,8 @@ class NoDamageGuards(unittest.TestCase):
   from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
   from gpu_engine import public_belief,engine_public_events as events,engine_request_source as request,engine_own_facts as own
   from gpu_engine import engine_direct_hit_controls as hit,engine_leftovers_callbacks as leftovers,engine_retained_encoder_driver as driver
-  from _showdown_root import showdown_root
-  f=cls.f;original=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves)
+  from _showdown_root import engine_showdown_root
+  f=cls.f;original=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves)
   moves.update({name:original.move_info(name)for name in ('hiddenpower','hiddenpowerice')})
   dex=ShowdownDex(moves,f.dex.species,f.dex.type_chart)
   variants={name:Gen3RandbatSpeciesUniverse(name,80,tuple(Gen3RandbatVariant(name+str(i),'authored',name,'authored',80,

@@ -9,7 +9,7 @@ from gpu_engine import engine_kernel_frame_risk as risk,engine_lifecycle_callbac
 from gpu_engine import engine_full_v4_event_device as full,engine_source_frame_witness as witness
 from gpu_engine import transition as tr,public_wire,state,v4_encoder as v4
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_move_owning as old
 BASE='2dbb27e8f61123ca75a0ef570bb4f9f8eea7fe72'
 
@@ -81,7 +81,7 @@ class RestSuccessTests(unittest.TestCase):
   self.assertEqual(dump_default_program(new),baseline);assert_hp_rng_mutations_detected(self,new,baseline)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   script=r"""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),{Battle}=require(process.argv[1]+'/dist/sim/battle.js'),lines=[],p={hp:186,maxhp:288,status:'',isActive:true,hasAbility:()=>false,toString:()=> 'p1a: Actor',statusState:{},removeVolatile:()=>false,getHealth:()=>`${p.hp}/${p.maxhp} slp`},b={effectState:p.statusState,random:()=>4,trunc:Math.trunc,runEvent:(...x)=>x.at(-1),add:(...x)=>lines.push(x.map(v=>typeof v==='function'?v():String(v)).join('|'))};p.heal=x=>{const old=p.hp;p.hp=Math.min(p.maxhp,p.hp+x);return p.hp-old};p.setStatus=(x,s,m)=>{p.status=x;d.conditions.get(x).onStart.call(b,p,s,m);return true};b.heal=x=>Battle.prototype.heal.call(b,x,p,p,move);const move=d.moves.get('rest');move.onHit.call(b,p,p,move);console.log(JSON.stringify({lines,time:p.statusState.time,start:p.statusState.startTime}));"""
-  got=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(got['lines'],['-status|p1a: Actor|slp|[from] move: Rest','-heal|p1a: Actor|288/288 slp|[silent]']);self.assertEqual((got['time'],got['start']),(3,3))
+  got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(got['lines'],['-status|p1a: Actor|slp|[from] move: Rest','-heal|p1a: Actor|288/288 slp|[silent]']);self.assertEqual((got['time'],got['start']),(3,3))
   for modules in [('benchmark_retained_games','engine_lifecycle_event_device','engine_full_v4_event_device'),('engine_full_v4_event_device','engine_lifecycle_event_device','benchmark_retained_games')]:subprocess.run([__import__('sys').executable,'-c',';'.join('import gpu_engine.'+n for n in modules)],check=True,capture_output=True)
 
  def test_both_full_original_rest_status_then_silent_heal(self):

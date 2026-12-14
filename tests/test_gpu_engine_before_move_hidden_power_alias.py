@@ -59,13 +59,14 @@ process.stdout.write(vm.runInNewContext(code,{require,ROOT:process.argv[2]}));
   self.assertFalse(self.lookup[0]['old_sleep']);self.assertEqual(self.lookup[0]['old_par_frz'],[False,False]);self.assertTrue(self.lookup[1]['old_sleep']);self.assertEqual(self.lookup[1]['old_par_frz'],[True,True])
   source=Path('gpu_engine/generate_teams.cjs').read_text();literal=source.split('const TYPES = ',1)[1].split(';',1)[0];types=ast.literal_eval(literal);self.assertEqual(slp.HIDDEN_POWER_TYPES,tuple(x for x in types if x!='Normal'))
   names=self.metadata['vocabulary']['moves']
-  script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>{const m=d.moves.get(n);return{requested:n,id:m.id,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable}})));"
+  script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>{const m=d.moves.get(n);return{requested:n,id:m.id,placeholderFor:m.placeholderFor||null,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable}})));"
   rows=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()),json.dumps(names)],text=True))
   for name in slp.HIDDEN_POWER_ALIASES:
-   i=names.index(name);self.assertEqual(rows[i]['id'],'hiddenpower');self.assertEqual(rows[i]['gen'],2);self.assertFalse(rows[i]['sleepUsable']);self.assertTrue(bool(self.sleep.moves[i]));self.assertEqual(self.blocked.moves[:,i].tolist(),[True,True]);self.assertEqual(self.producer.ids[i],self.producer.ids[names.index('hiddenpower')])
+   i=names.index(name);self.assertEqual(rows[i]['id'],'hiddenpower');self.assertEqual(rows[i]['placeholderFor'],'Hidden Power');self.assertIsNone(rows[i]['realMove']);self.assertEqual(rows[i]['gen'],2);self.assertFalse(rows[i]['sleepUsable']);self.assertTrue(bool(self.sleep.moves[i]));self.assertEqual(self.blocked.moves[:,i].tolist(),[True,True]);self.assertEqual(self.producer.ids[i],self.producer.ids[names.index('hiddenpower')])
   i=134
-  for key,value in [('id','hiddenpowerfighting'),('requested','hiddenpowerbug'),('realMove','Other'),('type','Bug'),('gen',3),('sleepUsable',True),('exists',False)]:
-   bad=copy.deepcopy(rows);bad[i][key]=value;self.assertFalse(bool(slp.canonical_move_rows(self.producer,names,bad)[i]),key)
+  for key,value in [('id','hiddenpowerfighting'),('requested','hiddenpowerbug'),('placeholderFor','Other'),('placeholderFor',None),('realMove','Other'),('realMove','Hidden Power'),('type','Bug'),('gen',3),('gen',2.0),('gen',True),('sleepUsable',True),('sleepUsable',0),('exists',False),('exists',1),('extra','x')]:
+   bad=copy.deepcopy(rows);bad[i][key]=value;self.assertFalse(bool(slp.canonical_move_rows(self.producer,names,bad)[i]),(key,value))
+  april_row=copy.deepcopy(rows);april_row[i]['placeholderFor']=None;april_row[i]['realMove']='Hidden Power';self.assertTrue(bool(slp.canonical_move_rows(self.producer,names,april_row)[i]))
   for unknown in('hiddenpowernormal','hiddenpowerfairy','hiddenpowerevil','hiddenpowerfightingextra'):
    badnames=list(names);badnames[i]=unknown;bad=copy.deepcopy(rows);bad[i]['requested']=unknown;self.assertFalse(bool(slp.canonical_move_rows(self.producer,badnames,bad)[i]),unknown)
   # All nonalias rows retain the old candidates, including defrost filtering.

@@ -11,7 +11,7 @@ from gpu_engine import engine_execution_completeness as ex,engine_lifecycle_call
 from gpu_engine import engine_request_source as request,engine_own_facts as own,engine_retained_encoder_driver as driver
 from gpu_engine import engine_leftovers_callbacks as leftovers,engine_full_v4_event_device as full
 from gpu_engine import engine_source_frame_witness as witness,public_wire,v4_encoder as v4,public_active,state,baton,entry,private_requests
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 BASE='5e038e81a779ada0d442b4f723e40c2afbeeb8a5'
 COMPACT='/tmp/pokezero-baton-substitute-original-both-full-compact.json'
 
@@ -29,7 +29,7 @@ class BatonSubstituteGuards(unittest.TestCase):
   self.assertEqual(cb.PRIVATE_FIELDS[-1],'substitute_hp')
  def test_original_inert_copy_default_bytes_and_cold_imports(self):
   script="""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,c=d.conditions.get('substitute'),out=[];for(const hp of[1,13,25]){const s={volatiles:{substitute:{hp}},boosts:{spa:2},clearVolatile(){this.boosts={};this.volatiles={}}},t={volatiles:{},clearVolatile(){this.volatiles={}},battle:{dex:d,initEffectState:x=>x,singleEvent(){}} ,getVolatile:n=>d.conditions.get(n)};P.prototype.copyVolatileFrom.call(t,s,'copyvolatile');out.push({hp:t.volatiles.substitute.hp,old:s.volatiles,boosts:t.boosts});}console.log(JSON.stringify({noCopy:c.noCopy,onCopy:typeof c.onCopy,out}));"""
-  value=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(value,dict(noCopy=False,onCopy='undefined',out=[dict(hp=n,old={},boosts=dict(spa=2))for n in(1,13,25)]))
+  value=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(value,dict(noCopy=False,onCopy='undefined',out=[dict(hp=n,old={},boosts=dict(spa=2))for n in(1,13,25)]))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components; entry, state, baton, the driver, full_v4_event_device and kernel_frame_risk: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
   for n in ('public_active.py',):
    self.assertEqual(Path('gpu_engine',n).read_bytes(),subprocess.check_output(['git','show','3cfa43c75571912d016e929410c4a81fd2462cae:gpu_engine/'+n]),n)

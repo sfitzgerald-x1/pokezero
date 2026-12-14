@@ -7,7 +7,7 @@ from gpu_engine import engine_sleep_blocked_callbacks as cb,engine_execution_com
 from gpu_engine import engine_kernel_frame_risk as risk,engine_lifecycle_callbacks as life,engine_public_events as public
 from gpu_engine import engine_full_v4_event_device as full,mechanics as m,sleep_talk as talking,v4_encoder as v4,public_wire,state
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_heal_owning as fixtures
 BASE='72980b7cf0315962a109d78c33f9666708892d4a'
 
@@ -25,7 +25,7 @@ class SleepBlockedOwningTests(unittest.TestCase):
 for(const [time,early,sleepUsable]of [[3,false,false],[2,false,false],[2,true,false],[4,true,false],[3,false,true]]){
  const lines=[],p={statusState:{time},hasAbility:id=>id==='earlybird'&&early,cureStatus(){lines.push('cure')},toString:()=> 'p2a: Actor'},b={effectState:{skippedTime:0},add:(...a)=>lines.push(a.map(String).join('|'))};
  const v=f.call(b,p,null,{sleepUsable});out.push({time:p.statusState.time,lines,blocked:v===false,skipped:b.effectState.skippedTime});}process.stdout.write(JSON.stringify(out));'''
-  got=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(got[0],dict(time=2,lines=['cant|p2a: Actor|slp'],blocked=True,skipped=0));self.assertEqual(got[1]['time'],1);self.assertEqual(got[2]['lines'],['cure']);self.assertEqual(got[3]['time'],2);self.assertEqual(got[4]['skipped'],1);self.assertFalse(got[4]['blocked'])
+  got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(got[0],dict(time=2,lines=['cant|p2a: Actor|slp'],blocked=True,skipped=0));self.assertEqual(got[1]['time'],1);self.assertEqual(got[2]['lines'],['cure']);self.assertEqual(got[3]['time'],2);self.assertEqual(got[4]['skipped'],1);self.assertFalse(got[4]['blocked'])
  def component(self):
   b=8;rows=j.arange(b);yes=j.ones(b,bool);z=j.zeros(b,j.int32);side=rows%2;active=j.stack((z+3,z+4),axis=1);physical=active[rows,side]
   s=state.empty_state(b)._replace(active=active,gender=j.ones((b,2,6),j.int32),hp=j.full((b,2,6),100,j.int32),max_hp=j.full((b,2,6),100,j.int32),species=j.broadcast_to(j.array([1,2])[None,:,None],(b,2,6)),level=j.full((b,2,6),80,j.int32))

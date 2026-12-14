@@ -5,7 +5,7 @@ folds and the full consumers are compiled once each (at B=2 and B=8; every input
 module's) instead of running eagerly, and each birth is built once per batch and reused read-only. The
 instrumented steps and their plain references stay eager, as before.
 """
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root
 import ast,json,subprocess,shutil,unittest,os
 from copy import deepcopy
 from dataclasses import replace
@@ -167,7 +167,7 @@ class SeismicTossComponentTests(unittest.TestCase):
   node=shutil.which('node')
   if not node:self.skipTest('node unavailable')
   script="const root=process.argv[1];const {Dex}=require(root+'/dist/sim/dex.js');const {BattleActions}=require(root+'/dist/sim/battle-actions.js');const move=Dex.mod('gen3').moves.get('seismictoss');const self=new Proxy({},{get:()=>{throw Error('unused damage/critical/annotation hook read')}});const source=new Proxy({level:73},{get:(x,k)=>{if(k!=='level')throw Error('unexpected source read');return x[k]}});const target={runImmunity:()=>true};const amount=BattleActions.prototype.getDamage.call(self,source,target,move);process.stdout.write(JSON.stringify([move.id,move.basePower,move.damage,move.type,move.category,amount]));"
-  root=Path(os.environ.get('POKEZERO_SHOWDOWN_ROOT',showdown_root_str()))
+  root=engine_showdown_root()
   self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),events.SHOWDOWN);self.assertTrue((root/'dist/sim/dex.js').is_file())
   result=json.loads(subprocess.check_output([node,'-e',script,str(root)],text=True));self.assertEqual(result,['seismictoss',0,'level','Fighting','Physical',73])
 

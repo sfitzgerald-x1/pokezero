@@ -7,7 +7,7 @@ import jax.numpy as j
 import numpy as np
 from gpu_engine import engine_thunder_wave_callbacks as cb,engine_execution_completeness as ex
 from gpu_engine import engine_kernel_frame_risk as risk,engine_lifecycle_callbacks as life,engine_public_events as public
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_thunder_wave_ground_immunity as original
 from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
 
@@ -40,7 +40,7 @@ for(const name of['thunderwave','hydropump'])for(const hp of[75,100]){
 }
 console.log(JSON.stringify({sha:require('crypto').createHash('sha256').update(String(a.onTryHit)).digest('hex'),rows}));
 """
-  result=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(result['sha'],cb.WATER_ABSORB_TRY_HIT_SHA256)
+  result=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(result['sha'],cb.WATER_ABSORB_TRY_HIT_SHA256)
   for row in result['rows'][:2]:self.assertEqual((row['heals'],row['lines'],row['unchanged'],row['value']),(0,[],True,'undefined'))
   self.assertEqual(result['rows'][2]['heals'],1);self.assertEqual(result['rows'][2]['after'],100);self.assertIsNone(result['rows'][2]['value']);self.assertEqual(result['rows'][3]['lines'],['|-immune|p2a: Target|[from] ability: Water Absorb'])
   wa=self.metadata['vocabulary']['abilities'].index('waterabsorb');self.assertTrue(bool(self.thunder.device.ground_immunity.abilities[wa]));self.assertIsNone(self.legacy.device.ground_immunity)
@@ -58,7 +58,7 @@ console.log(JSON.stringify({sha:require('crypto').createHash('sha256').update(St
   # Exactly this one source-qualified mask bit changed. Electric absorption
   # (Volt Absorb), Flash Fire and every other old hook exclusion stay closed.
   script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),hooks=['onTryHit','onTryPrimaryHit','onTryMove','onPrepareHit','onModifyMove','onAnyModifyMove','onAllyModifyMove','onNegateImmunity','onAnyTryHit','onAllyTryHit','onFoeTryHit','onSourceTryHit','onDeductPP'];console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>{const e=d.abilities.get(n);return e.exists&&e.gen<=3&&!hooks.some(k=>e[k]!==undefined)})));"
-  old=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root()),json.dumps(self.metadata['vocabulary']['abilities'])],text=True));new=self.thunder.device.ground_immunity.abilities.tolist();self.assertEqual([i for i,(a,b)in enumerate(zip(old,new))if a!=b],[wa])
+  old=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()),json.dumps(self.metadata['vocabulary']['abilities'])],text=True));new=self.thunder.device.ground_immunity.abilities.tolist();self.assertEqual([i for i,(a,b)in enumerate(zip(old,new))if a!=b],[wa])
 
  def test_current_mixed_ground_receipt_and_all_other_private_predicates_unchanged(self):
   s,t,_,actor,phys,target,move,attempt,ticket,p=self.literal();index=t.count-1;c=t.execution.thunder_wave_immunity[0];self.assertEqual(cb.owned_ground_immunity(t,index).tolist(),[True]*8)

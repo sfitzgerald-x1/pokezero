@@ -25,11 +25,23 @@ def canonical_move_rows(catalog,names,rows):
             expected_engine_binding=np.asarray(catalog.engine_binding,np.uint32))
         actual=catalog.public_moves;canonical=actual.ids.get('hiddenpower',0)
         canonical_ok=type(canonical)is int and 0<canonical<len(actual.names)and actual.names[canonical]=='hiddenpower'
+        allowed_keys={'requested','id','placeholderFor','realMove','type','exists','gen','sleepUsable','defrost'}
+        required_keys={'requested','id','type','exists','gen','sleepUsable'}
         for i in aliases:
             row=rows[i]
-            matches[i]=bool(canonical_ok and catalog.ids[i]==canonical and row.get('requested')==names[i]and row['id']=='hiddenpower'
-                and row.get('realMove')=='Hidden Power'and row.get('type')==HIDDEN_POWER_ALIASES[names[i]]
-                and row['exists']and row['gen']==2 and not row['sleepUsable'])
+            if type(row) is not dict or not (required_keys <= set(row) <= allowed_keys):
+                matches[i]=False;continue
+            req=row['requested'];mid=row['id'];mtype=row['type'];exists=row['exists'];gen=row['gen'];usable=row['sleepUsable']
+            placeholder=row.get('placeholderFor');real_move=row.get('realMove')
+            types_ok=(type(req) is str and type(mid) is str and type(mtype) is str
+                and type(exists) is bool and type(gen) is int and type(usable) is bool
+                and (placeholder is None or type(placeholder) is str)
+                and (real_move is None or type(real_move) is str))
+            alias_ok=((type(placeholder) is str and placeholder=='Hidden Power' and real_move is None)
+                or (type(real_move) is str and real_move=='Hidden Power' and placeholder is None))
+            matches[i]=bool(types_ok and canonical_ok and catalog.ids[i]==canonical and req==names[i]and mid=='hiddenpower'
+                and alias_ok and mtype==HIDDEN_POWER_ALIASES[names[i]]
+                and exists and gen==2 and not usable)
     return matches
 
 class Data(NamedTuple):
@@ -63,7 +75,7 @@ def compile_data(catalog,metadata,rules):
     script=r"""
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),root=process.argv[1],meta=JSON.parse(fs.readFileSync(0,'utf8'));
 const verified=require(process.argv[2]).build(root,meta),d=require(path.join(root,'dist/sim/dex.js')).Dex.mod('gen3'),c=d.conditions.get('slp');
-const rows=meta.vocabulary.moves.map(id=>{const m=d.moves.get(id);return {requested:id,id:m.id,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable}});
+const rows=meta.vocabulary.moves.map(id=>{const m=d.moves.get(id);return {requested:id,id:m.id,placeholderFor:m.placeholderFor||null,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable}});
 process.stdout.write(JSON.stringify({rows,sha:crypto.createHash('sha256').update(c.onBeforeMove.toString()).digest('hex'),priority:c.onBeforeMovePriority,source_tree:verified.source_tree,compiled_tree:verified.compiled_tree}));"""
     descriptor=json.loads(subprocess.run([origin.node,'-e',script,origin.root,str(Path(request.__file__).with_name('request_source_rules.cjs'))],input=json.dumps(metadata,allow_nan=False),capture_output=True,text=True,check=True,timeout=30).stdout)
     if descriptor['sha']!=SOURCE_SHA or descriptor['priority']!=10 or json.dumps(descriptor['source_tree'],sort_keys=True)!=origin.source_tree_json or json.dumps(descriptor['compiled_tree'],sort_keys=True)!=origin.compiled_tree_json:raise ValueError('original Gen3 sleep callback changed')
