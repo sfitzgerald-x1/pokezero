@@ -821,7 +821,10 @@ def main(argv=None):
     except Exception as error:
         header['w_constructed'] = dict(error=f'{type(error).__name__}: {error}'[:500])
     _P_CONSTRUCTED['root'] = a.showdown_root
-    p_lifecycle = opg.open_p_lifecycle(out, True) if hasattr(opg, 'open_p_lifecycle') else None
+    from . import a2_python_view as _pv
+    # P's lifecycle sink exists only where the Python view records its lifecycle; elsewhere none is opened.
+    p_lifecycle = (opg.open_p_lifecycle(out, True)
+                   if hasattr(opg, 'open_p_lifecycle') and hasattr(_pv, 'LIFECYCLE_SINK') else None)
     rows_f = (out / 'rows.jsonl').open('x')
     games_f = (out / 'games.jsonl').open('x')
     anchors_f = (out / 'anchors.jsonl').open('x')
