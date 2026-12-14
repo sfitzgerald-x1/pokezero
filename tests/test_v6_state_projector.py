@@ -172,10 +172,20 @@ class RefusalAssertions:
             self.fail(f'{getattr(call, "__name__", call)} raised {error!r}')
 
     def assertRefuses(self, error, message, call, *args, **kwargs):
-        with self.assertRaises(Exception) as caught:
+        """The call raises, the exception is an ``error`` and its message contains ``message``. Any other outcome is an
+        assertion failure. A different exception is kept with its traceback (assertRaises would clear it) and chained
+        into the failure, so mutation evidence can see what was raised and where."""
+        try:
             call(*args, **kwargs)
-        self.assertIsInstance(caught.exception, error, repr(caught.exception))
-        self.assertIn(message, str(caught.exception))
+        except Exception as error_raised:
+            raised = error_raised
+        else:
+            self.fail(f'{getattr(call, "__name__", call)} did not raise')
+        try:
+            self.assertIsInstance(raised, error, repr(raised))
+            self.assertIn(message, str(raised))
+        except AssertionError as failure:
+            raise failure from raised
 
     def projectors(self):
         """(name, project_declaration) for the reference and, with JAX, the device projector eager and under jit."""
@@ -187,6 +197,14 @@ class RefusalAssertions:
             def jitted(declaration, facts, active=None, *, batch):
                 return jax.jit(lambda f, a: device().project_declaration(declaration, f, a, batch=batch))(facts, active)
             out.append(('device-jit', jitted))
+        return out
+
+    def plan_calls(self):
+        """(name, call) that derives the catalogue's plan: the reference's ``projectable`` and, with JAX, the device
+        projector over the catalogue (both through the shared derivation)."""
+        out = [('reference', ref.projectable)]
+        if HAS_JAX:
+            out.append(('device', lambda: device().project_declaration(ref._CATALOGUE, {}, batch=1)))
         return out
 
     def canonical(self):
@@ -323,6 +341,203 @@ class DerivationTests(RefusalAssertions, unittest.TestCase):
                                    with_blocks(**{key: dict(v6_tokens=tokens)}), {}, batch=1)
         self.built(ref.project_declaration, with_blocks(state_stockpile_v1=dict(v6_tokens=mon)), {}, batch=1)
 
+    def test_the_scope_metadata_is_three_separate_parts(self):
+        """Each scope's token placement, input shape per row and mask rule, spelled out here."""
+        self.assertEqual({name: tuple(scope) for name, scope in ref.SCOPES.items()}, {
+            'field': ((0,), (), None), 'tendency': ((22,), (), None),
+            'mon': (tuple(range(1, 13)), (12,), (0, 12)), 'move': ((13, 14, 15, 16), (4,), None),
+            'opponent_mon': ((7, 8, 9, 10, 11, 12), (6,), (6, 12))})
+        self.assertTrue(all(type(scope) is ref.Scope for scope in ref.SCOPES.values()))
+        self.assertIs(type(ref.SCOPES), MappingProxyType)
+        for block in ref._plan(ref._CATALOGUE):
+            for column in block.columns:
+                scope = ref.SCOPES[column.scope]
+                self.assertEqual((column.tokens, column.input_shape, column.mask), tuple(scope), column.fact)
+
+    def test_scope_parts_are_exact_ints(self):
+        """The two exact-int guard cases from #2097's review, on the scope metadata: a field scope of (False,) for (0,)
+        and a Pokemon scope of (True, 2, ..., 12) for (1, ..., 12). Both compare equal to the declared tokens, so only
+        the exact-int check refuses them. The opponent-Pokemon scope (7, ..., 12) has no equal-valued bool, so an int
+        subclass of value 7 and a NumPy int64 7 play that role there. Every refusal comes from the registry check,
+        with the private cache cleared, on the reference and the device projector."""
+        class Int(int):
+            pass
+        cases = ((ref.FIELD, 'tokens', (False,)), (ref.MON, 'tokens', (True, *range(2, 13))),
+                 (ref.OPPONENT_MON, 'tokens', (Int(7), *range(8, 13))),
+                 (ref.OPPONENT_MON, 'tokens', (np.int64(7), *range(8, 13))),
+                 (ref.MOVE, 'input_shape', (np.int64(4),)), (ref.MON, 'mask', (False, 12)),
+                 (ref.OPPONENT_MON, 'mask', (6, Int(12))))
+        for scope, part, value in cases:
+            original = ref.SCOPES[scope]
+            self.assertEqual(value, getattr(original, part))   # equal in value: only the exact-int check can refuse
+            changed = MappingProxyType({**ref.SCOPES, scope: original._replace(**{part: value})})
+            for name, call in self.plan_calls():
+                with self.subTest(scope=scope, part=part, value=repr(value), projector=name):
+                    with mock.patch.object(ref, 'SCOPES', changed), mock.patch.dict(ref._PLANS, clear=True):
+                        self.assertRefuses(ValueError, ref.EXACT_INT_REFUSAL, call)
+
+    def test_malformed_scope_records_are_refused(self):
+        """Generated over every scope in the registry: an over-long or shortened record, a subclass, a plain tuple, and
+        each part's wrong shape. The registry itself must be an exact mapping proxy."""
+        class SubScope(ref.Scope):
+            pass
+        for name, scope in ref.SCOPES.items():
+            tokens, shape, mask = scope
+            forms = {'over-long': tuple.__new__(ref.Scope, (*scope, None)),
+                     'shortened': tuple.__new__(ref.Scope, tuple(scope)[:2]),
+                     'subclass': SubScope(*scope), 'plain tuple': tuple(scope),
+                     'tokens as a list': ref.Scope(list(tokens), shape, mask),
+                     'a repeated token': ref.Scope(tokens + tokens[:1], shape, mask),
+                     'a token out of range': ref.Scope(tokens[:-1] + (29,), shape, mask),
+                     'a shape for another width': ref.Scope(tokens, (len(tokens) + 1,), mask),
+                     'a mask of another width': ref.Scope(tokens, shape, (0, 1) if mask != (0, 1) else (0, 2))}
+            for form, value in forms.items():
+                changed = MappingProxyType({**ref.SCOPES, name: value})
+                with self.subTest(scope=name, form=form):
+                    with mock.patch.object(ref, 'SCOPES', changed), mock.patch.dict(ref._PLANS, clear=True):
+                        self.assertRefuses(ValueError, '', ref.projectable)
+        with mock.patch.object(ref, 'SCOPES', dict(ref.SCOPES)), mock.patch.dict(ref._PLANS, clear=True):
+            self.assertRefuses(ValueError, 'SCOPES is an exact mapping proxy', ref.projectable)
+        # The registry as a whole: exactly the five scopes, each with its own meaning.
+        scopes = dict(ref.SCOPES)
+        without = lambda name: {k: v for k, v in scopes.items() if k != name}
+        registries = {
+            'empty': ({}, "missing ['field', 'mon', 'move', 'opponent_mon', 'tendency']"),
+            'the opponent scope omitted': (without(ref.OPPONENT_MON), "missing ['opponent_mon']"),
+            'a used scope removed': (without(ref.MON), "missing ['mon']"),
+            'an extra alias': ({**scopes, 'pokemon': scopes[ref.MON]}, "extra [\"'pokemon'\"]"),
+            'an empty key': ({**scopes, '': scopes[ref.FIELD]}, "extra [\"''\"]"),
+            'the whole Pokemon scope as the opponent scope': ({**scopes, ref.OPPONENT_MON: scopes[ref.MON]},
+                                                             'writes exactly its own tokens with its own mask'),
+            'two opponent tokens read as one scalar': ({**scopes, ref.OPPONENT_MON: ref.Scope((7, 8), (), None)},
+                                                       'one value per row for exactly one token'),
+            'a field scalar spread over two tokens': ({**scopes, ref.FIELD: ref.Scope((0, 22), (), None)},
+                                                      'one value per row for exactly one token'),
+            'the own half as the opponent scope': ({**scopes, ref.OPPONENT_MON: ref.Scope((1, 2, 3, 4, 5, 6), (6,), (0, 6))},
+                                                   'writes exactly its own tokens with its own mask')}
+        for label, (registry, message) in registries.items():
+            with self.subTest(registry=label):
+                with mock.patch.object(ref, 'SCOPES', MappingProxyType(registry)), mock.patch.dict(ref._PLANS, clear=True):
+                    for name, call in self.plan_calls():
+                        self.assertRefuses(ValueError, message, call)
+
+    def test_scope_equality_and_hashing_check_both_operands(self):
+        """Worker rule 9 on the private Scope record: (False,) compares equal to (0,) as a plain tuple, so a Scope compares
+        and hashes only after both operands are checked; a plain tuple is never equal to a Scope."""
+        good, bad = ref.Scope((0,), (), None), ref.Scope((False,), (), None)
+        self.assertTrue(tuple(good) == tuple(bad) and hash(tuple(good)) == hash(tuple(bad)))   # the collision
+        for call in (lambda: good == bad, lambda: bad == good, lambda: bad != good, lambda: hash(bad),
+                     lambda: {good: 1}[bad]):
+            self.assertRefuses(ValueError, ref.EXACT_INT_REFUSAL, call)
+        self.assertEqual({good: 1}[ref.Scope((0,), (), None)], 1)   # control
+        for plain_compare, expected in ((lambda: tuple(good) == good, False), (lambda: good == tuple(good), False),
+                                        (lambda: good != tuple(good), True)):
+            self.assertIs(plain_compare(), expected)
+
+    def test_the_refusal_helper_keeps_a_wrong_exception_in_the_failure(self):
+        """assertRefuses chains a refusal of the wrong type, with its traceback, into its failure."""
+        def refuse_wrongly():
+            raise TypeError('the wrong refusal')
+        try:
+            self.assertRefuses(ValueError, 'the wrong refusal', refuse_wrongly)
+        except AssertionError as failure:
+            cause = failure.__cause__
+        else:
+            self.fail('assertRefuses accepted a TypeError for a ValueError')
+        self.assertIs(type(cause), TypeError)
+        tb = cause.__traceback__
+        while tb.tb_next is not None:
+            tb = tb.tb_next
+        self.assertEqual(tb.tb_frame.f_code.co_name, 'refuse_wrongly')
+
+    def test_scope_methods_refuse_a_foreign_or_subclass_receiver(self):
+        """Worker rule 9b: no Scope method answers for a receiver that is not an intact, exact Scope. Unbound calls with
+        foreign receivers, in both operand orders, and a subclass that overrides equality, asked through every
+        inherited comparison and hash, are refused; an intact Scope is unequal to a foreign operand."""
+        good = ref.Scope((0,), (), None)
+
+        class Overriding(ref.Scope):
+            __slots__ = ()
+
+            def __eq__(self, other):
+                return True
+            __hash__ = ref.Scope.__hash__
+        sub = Overriding((0,), (), None)
+        for receiver in (None, (0,), ((0,), (), None), sub):
+            with self.subTest(receiver=type(receiver).__name__):
+                for call in (lambda: ref.Scope.__eq__(receiver, good), lambda: ref.Scope.__ne__(receiver, good),
+                             lambda: ref.Scope.__eq__(receiver, receiver), lambda: ref.Scope.__hash__(receiver)):
+                    self.assertRefuses(ValueError, 'a scope is an exact Scope of three fields', call)
+        for call in (lambda: sub != good, lambda: hash(sub)):
+            self.assertRefuses(ValueError, 'a scope is an exact Scope of three fields', call)
+        for operand in (None, (0,), ((0,), (), None)):
+            self.assertIs(ref.Scope.__eq__(good, operand), False)
+            self.assertIs(ref.Scope.__ne__(good, operand), True)
+
+    def test_scope_representation_refuses_a_record_that_is_not_intact(self):
+        """Worker rule 9b on the representation: Scope.__repr__ checks the record before formatting it. A foreign tuple,
+        None, a subclass that overrides __class__ as a property (the property is never run), the Boolean collision, a
+        shortened and an overlong record are refused; a valid scope formats as before."""
+        executed = []
+
+        class Sub(ref.Scope):
+            __slots__ = ()
+
+            @property
+            def __class__(self):
+                executed.append(True)
+                return ref.Scope
+        forms = {'a foreign tuple': (((0,), (), None), 'a scope is an exact Scope of three fields'),
+                 'None': (None, 'a scope is an exact Scope of three fields'),
+                 'a subclass': (Sub((False,), (), None), 'a scope is an exact Scope of three fields'),
+                 'the Boolean collision': (ref.Scope((False,), (), None), ref.EXACT_INT_REFUSAL),
+                 'shortened': (tuple.__new__(ref.Scope, ((0,), ())), 'a scope is an exact Scope of three fields'),
+                 'overlong': (tuple.__new__(ref.Scope, ((0,), (), None, 1)), 'a scope is an exact Scope of three fields')}
+        for label, (record, message) in forms.items():
+            with self.subTest(form=label):
+                self.assertRefuses(ValueError, message, ref.Scope.__repr__, record)
+        self.assertRefuses(ValueError, ref.EXACT_INT_REFUSAL, repr, ref.Scope((False,), (), None))
+        self.assertEqual(executed, [])
+        self.assertEqual(repr(ref.Scope((0,), (), None)), 'Scope(tokens=(0,), input_shape=(), mask=None)')
+        self.assertEqual(repr(ref.SCOPES[ref.OPPONENT_MON]),
+                         'Scope(tokens=(7, 8, 9, 10, 11, 12), input_shape=(6,), mask=(6, 12))')
+
+    def test_declared_blocks_partition_into_projected_written_elsewhere_and_not_projectable_yet(self):
+        """Every catalogue block is in exactly one of three sets, so a new block cannot be added without landing in
+        one; the not-yet set is computed, never listed by hand. Spelled out here for the catalogue."""
+        keys = [b.v6_key for b in v6.V0_CATALOGUE]
+        projected, elsewhere, pending = set(ref.projectable()), set(ref.WRITTEN_ELSEWHERE), set(ref.not_projectable_yet())
+        self.assertFalse(projected & elsewhere or projected & pending or elsewhere & pending)
+        self.assertEqual(projected | elsewhere | pending, set(keys))
+        self.assertEqual(dict(ref.WRITTEN_ELSEWHERE), {})
+        self.assertEqual(ref.not_projectable_yet(), ('rows.universe.v1', 'rows.unknown.v1', 'labels.appended.v1',
+                                                     'property.v1', 'slot.v1', 'rows.charge.v1', 'bag.overflow.v1',
+                                                     'bag.disabled_move.v1'))
+        reopened = reopened_declaration()   # a reopened STATE block is not written either
+        self.assertEqual(set(ref.not_projectable_yet(reopened)) & set(REOPENED), set(REOPENED))
+        with mock.patch.object(ref, 'WRITTEN_ELSEWHERE', MappingProxyType({'bag.overflow.v1': 'a test-only writer'})):
+            self.assertNotIn('bag.overflow.v1', ref.not_projectable_yet())   # computed from the table, not listed
+        with mock.patch.object(ref, 'WRITTEN_ELSEWHERE', {'bag.overflow.v1': 'a test-only writer'}):
+            self.assertRefuses(ValueError, 'WRITTEN_ELSEWHERE is an exact mapping proxy', ref.not_projectable_yet)
+        with mock.patch.object(ref, 'PENDING_FACTS', dict(ref.PENDING_FACTS)):
+            self.assertRefuses(ValueError, 'PENDING_FACTS is an exact mapping proxy', ref.refuse_pending, ref._CATALOGUE, {})
+        for bad in ({'bag.disabled_move.v1': ()}, {'bag.disabled_move.v1': ('',)}, {'bag.disabled_move.v1': (1,)},
+                    {'bag.disabled_move.v1': 'opponent_disabled_move'},   # a bare string, never read letter by letter
+                    {'bag.disabled_move.v1': ['opponent_disabled_move']}):
+            with mock.patch.object(ref, 'PENDING_FACTS', MappingProxyType(bad)):
+                self.assertRefuses(ValueError, 'PENDING_FACTS maps block keys to a non-empty tuple of exact non-empty strings',
+                                   ref.refuse_pending, ref._CATALOGUE, {})
+        for bad in ({'bag.overflow.v1': ('a writer',)}, {'bag.overflow.v1': ''}, {'': 'a writer'}):
+            with mock.patch.object(ref, 'WRITTEN_ELSEWHERE', MappingProxyType(bad)):
+                self.assertRefuses(ValueError, 'WRITTEN_ELSEWHERE maps', ref.not_projectable_yet)
+
+    def test_the_admission_condition_is_pinned_and_documented(self):
+        self.assertEqual(ref.ADMISSION_CONDITION, 'no v6 declaration may be admitted for training or serving while '
+                                                  'v6_state_projector.not_projectable_yet(declaration) is non-empty')
+        doc = (REPO / 'docs/v6_contract.md').read_text()
+        self.assertIn('`v6_state_projector.not_projectable_yet(declaration)` is non-empty', doc)
+        self.assertIn('v6_state_projector.ADMISSION_CONDITION', doc)
+
     def test_divisors_must_be_whole_numbers_up_to_64(self):
         for divisor in (2.5, 0.5, 65.0, 1e6):
             for name, project in self.projectors()[:2]:
@@ -422,8 +637,10 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
     def test_writes_follow_the_derived_tokens(self):
         """A permuted token assignment (Pokemon tokens in reverse order; a test-only rebinding with the private cache
         cleared) is followed by both projectors: Pokemon fact index 0 lands on token 12."""
-        permuted = MappingProxyType({**ref.SCOPE_TOKENS, ref.MON: tuple(reversed(ref.SCOPE_TOKENS[ref.MON]))})
-        with mock.patch.object(ref, 'SCOPE_TOKENS', permuted), mock.patch.dict(ref._PLANS, clear=True):
+        mon = ref.SCOPES[ref.MON]
+        permuted = MappingProxyType({**ref.SCOPES, ref.MON: ref.Scope(tuple(reversed(mon.tokens)), mon.input_shape,
+                                                                       mon.mask)})
+        with mock.patch.object(ref, 'SCOPES', permuted), mock.patch.dict(ref._PLANS, clear=True):
             value = np.zeros((1, 12), np.int32)
             value[0, 0] = 3
             active = np.zeros((1, 12), bool)
@@ -433,6 +650,38 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
                 written = np.asarray(blocks['state.stockpile.v1'])[0, :, 0]
                 self.assertEqual(np.flatnonzero(written).tolist(), [12], name)
                 self.assertEqual(written[12], np.float32(1), name)
+
+    def test_the_opponent_only_scope_reads_the_opponent_half_of_the_mask(self):
+        """No catalogue block uses the opponent-only scope yet, so a test-local STATE block does: its fact [B, 6] is
+        written to tokens 7-12 only where the OPPONENT half of the active mask is set, with own and opponent halves
+        deliberately different. Reference, device and device under jit."""
+        block = v6.v0_catalogue_block('state.stockpile.v1')._replace(
+            v6_name='state.test_opponent_only', v6_tokens=(7, 8, 9, 10, 11, 12), v6_columns=('opponent_only_count',),
+            v6_divisors=(5.0,))
+        declaration = v6.V6Declaration((block,))
+        facts = MappingProxyType({**ref.FACTS, 'state.test_opponent_only.v1':
+                                  (('opponent_only_count', 'opponent_only_count', ref.OPPONENT_MON),)})
+        value = np.array([[1, 2, 3, 4, 5, 2], [5, 4, 3, 2, 1, 0]], np.int32)   # within 0..5 where active
+        value[1, 5] = 9   # out of range, but on an inactive opponent slot: never marks the row bad
+        active = np.zeros((2, 12), bool)
+        active[0, :6] = True                       # own half all active in row 0 ...
+        active[0, 6:] = [True, False, True, False, False, True]
+        active[1, :6] = [False, True, False, True, False, True]
+        active[1, 6:] = [False, True, True, False, True, False]
+        table = ref.quotient_table()
+        want = np.zeros((2, 29), np.float32)
+        for row in range(2):
+            for slot in range(6):
+                if active[row, 6 + slot]:
+                    want[row, 7 + slot] = table[5, value[row, slot]]
+        with mock.patch.object(ref, 'FACTS', facts), mock.patch.dict(ref._PLANS, clear=True):
+            for name, project in self.projectors():
+                with self.subTest(projector=name):
+                    blocks, bad = project(declaration, {'opponent_only_count': value}, active, batch=2)
+                    got = np.asarray(blocks['state.test_opponent_only.v1'])[:, :, 0]
+                    self.assertEqual(got.tobytes(), want.tobytes())
+                    self.assertEqual(np.asarray(bad).tolist(), [False, False])
+                    self.assertTrue((got[:, :7] == 0).all() and (got[:, 13:] == 0).all())
 
     def test_bad_counts_mark_only_their_row(self):
         for poison, written in ((-1, 0.0), (-2 ** 31, 0.0), (6, 1.0), (2 ** 31 - 1, 1.0)):
@@ -471,6 +720,24 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
                     self.assertRefuses(ValueError, ref.OPEN_REFUSAL, project, reopened, {fact: value}, active, batch=1)
             for name, project in self.canonical():   # control: the catalogue's filled block projects it
                 project({fact: value}, active, batch=1)
+
+    def test_a_fact_of_a_block_declared_but_not_projectable_yet_is_refused(self):
+        """The opponent's disabled move is declared but no component writes it yet: its fact is refused by every
+        projector, under the catalogue and under any declaration containing the block; under a declaration without
+        the block the key is an unknown key and is ignored, as every unknown key is."""
+        value = {'opponent_disabled_move': np.zeros((1, 6), np.int32)}
+        small = v6.V6Declaration((v6.v0_catalogue_block('state.hail.v1'), v6.v0_catalogue_block('bag.disabled_move.v1')))
+        for declaration in (ref._CATALOGUE, small):
+            for name, project in self.projectors():
+                with self.subTest(declaration=len(declaration.v6_blocks), projector=name):
+                    self.assertRefuses(ValueError, ref.PENDING_REFUSAL, project, declaration, value,
+                                       np.ones((1, 12), bool), batch=1)
+        for name, project in self.canonical():
+            self.assertRefuses(ValueError, 'declared but not projectable yet: opponent_disabled_move', project, value,
+                               np.ones((1, 12), bool), batch=1)
+        without = v6.V6Declaration(tuple(b for b in v6.V0_CATALOGUE if b.v6_key != 'bag.disabled_move.v1'))
+        for name, project in self.projectors():   # control: no such block, so an ignored unknown key
+            project(without, value, np.ones((1, 12), bool), batch=1)
 
     def test_float_and_other_non_int32_inputs_are_refused(self):
         """Under jit, JAX converts the arguments first (int64 to int32 with x64 off, Python ints to int32); the
