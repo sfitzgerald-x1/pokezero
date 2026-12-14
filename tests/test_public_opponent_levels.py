@@ -339,7 +339,9 @@ class ModePlumbing(unittest.TestCase):
         self.assertIn('NOT SUFFICIENT FOR PLAY', option.help)
         self.assertIn('screens or ladder', option.help)
         self.assertIn('experimental_public_level_worlds', server.CONSTRUCTOR_ARGUMENTS)
-        args = NS(rung='DN2W16', seed=1, saved_root_admission=True, experimental_public_level_worlds=True)
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        args = NS(rung='DN2W16', seed=1, saved_root_admission=True, experimental_public_level_worlds=True,
+                  set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)
         with patch.object(pc, 'load_inputs', return_value=(None, None, {}, None)), patch.object(pc, 'ProtocolConstructor') as construct:
             server.build_constructor(args)
             self.assertIs(construct.call_args.kwargs['experimental_public_level_worlds'], True)
