@@ -582,11 +582,12 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     declared_mechanics.require_equal(mechanics,declared_mechanics.read_declaration(runtime,context='runtime'),
         context='evaluation runtime')
     vocabulary=Artifact(**runtime['category_vocabulary']).document();original=ActorContract.for_set_source(set_source,mechanics)
-    from .live_protocol_actor import require_contract_simulator_revision
-    require_contract_simulator_revision(original,showdown_root=runtime['showdown']['root'],context='v5_evaluation')
     if mechanics is not None and runtime['showdown']['commit']!=original.showdown_revision:
         raise ValueError(f"evaluation runtime: the mechanics checkout is at {runtime['showdown']['commit']!r}, but the "
                          f"archive is built on mechanics revision {mechanics}")
+    # The checkout's derived revision binds the Python replay too (after the runtime's own commit check above).
+    from .live_protocol_actor import require_contract_simulator_revision
+    require_contract_simulator_revision(original,showdown_root=runtime['showdown']['root'],context='v5_evaluation')
     v=CategoryVocabulary(tuple(vocabulary['tokens']),vocabulary['oov_buckets'],vocabulary['aliases'])
     if _vocab_sha(v)!=original.category_vocab_sha256:raise ValueError('original categorical row order required')
     if set_source is None:
