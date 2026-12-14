@@ -226,10 +226,12 @@ def _issued_catalog(catalog,contract):
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
         expected_category_vocabulary_sha256,expected_label_vocabulary_sha256,compute_dtype='float32',
         learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None,
-        expected_mechanics_revision=None,expected_v5_calc_sha256=None):
+        expected_mechanics_revision=None,expected_v5_calc_sha256=None,expected_set_posterior_law=model.UNSTATED):
     """Load only the externally digest-bound explicit v5 archive, never legacy. ``expected_set_source``: the declared set
     source the catalog and contract are built on (None = the default); the archive must declare exactly it.
-    ``expected_mechanics_revision`` likewise (None = the champion's)."""
+    ``expected_mechanics_revision`` likewise (None = the champion's). ``expected_set_posterior_law``: the run's law
+    version (None = off), which a declared archive requires and is compared with (v5_model.load); unstated, only an
+    undeclared archive loads, exactly as before."""
     _host()
     if enable_v5 is not True:raise ValueError('explicit v5 protocol enablement required')
     if (type(contract) is not live.ActorContract or type(deterministic) is not bool or compute_dtype not in ('float32','bfloat16')
@@ -242,7 +244,8 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source,
         expected_mechanics_revision=expected_mechanics_revision,
-        **({} if expected_v5_calc_sha256 is None else dict(expected_v5_calc_sha256=expected_v5_calc_sha256)))
+        **({} if expected_v5_calc_sha256 is None else dict(expected_v5_calc_sha256=expected_v5_calc_sha256)),
+        **({} if expected_set_posterior_law is model.UNSTATED else dict(expected_set_posterior_law=expected_set_posterior_law)))
     # Duck-typed contracts of existing callers and tests carry no set_source: they are undeclared, exactly as before.
     declared=getattr(contract,'set_source',None)
     if declared!=expected_set_source:
@@ -251,6 +254,10 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     if mechanics!=expected_mechanics_revision:
         raise ValueError(f"v5 factory: the contract's mechanics revision {mechanics!r} is not the expected "
                          f"{expected_mechanics_revision!r}")
+    if (declared is not None or mechanics is not None) and expected_set_posterior_law is not model.UNSTATED \
+            and contract.set_posterior_law!=expected_set_posterior_law:
+        raise ValueError(f"v5 factory: the contract's set_posterior_law {contract.set_posterior_law!r} is not the "
+                         f"expected {expected_set_posterior_law!r}")
     if declared is not None or mechanics is not None:
         live.ActorContract.require_set_source_fields(contract)   # a contract changed after construction is refused here
         # ...and is served only on a catalog this module compiled from verified inputs and issued for that contract

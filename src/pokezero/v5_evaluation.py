@@ -725,7 +725,9 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
         deterministic=protocol['deterministic'],enable_v5=True,
         allow_maybe_trapped_switches=allow_maybe_trapped_switches,expected_set_source=set_source,
         expected_mechanics_revision=mechanics,
-        **({} if v5_calc is None else dict(expected_v5_calc_sha256=v5_calc)))
+        **({} if v5_calc is None else dict(expected_v5_calc_sha256=v5_calc)),
+        # a declared evaluation states the RUN's law (its version; the hash is recomputed from the run's own inputs)
+        **({} if agreed is None else dict(expected_set_posterior_law=agreed['law'][0])))
     if run._sha(factory.config.metadata())!=protocol['model_sha256']:raise ValueError('exact frozen evaluation model configuration differs')
     return factory
 

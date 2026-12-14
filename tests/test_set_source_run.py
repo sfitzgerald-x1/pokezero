@@ -731,6 +731,14 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             load(issued, contract=replace(contract, set_posterior_law=3))
         self.assertIn('the declared catalog was issued for another contract', str(caught.exception))
+        # a contract whose law is not the run's stated law: refused before the catalog is looked at
+        with self.assertRaises(ValueError) as caught:
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})):
+                protocol.load_factory('/unit/a.npz', catalog=issued, contract=contract, expected_archive_sha256='a' * 64,
+                                      expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                                      expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=DEC,
+                                      expected_set_posterior_law=3)
+        self.assertIn("the contract's set_posterior_law None is not the expected 3", str(caught.exception))
         # its dex changed after issue: refused
         issued.dex = 'OTHER_DEX'
         with self.assertRaises(ValueError) as caught:
@@ -1610,6 +1618,9 @@ class EvaluatorBindingTests(unittest.TestCase):
             self.assertIs(kwargs.get('expected_set_source'), runtime['set_source']['name'])
             self.assertIs(kwargs.get('expected_mechanics_revision'), runtime['mechanics_revision'])
             self.assertEqual((kwargs['contract'].set_source, kwargs['contract'].mechanics_revision), (DEC, REV))
+            # the run's law (off here) is stated to the loader, so a declared archive's law is compared, never skipped
+            self.assertIn('expected_set_posterior_law', kwargs)
+            self.assertIsNone(kwargs['expected_set_posterior_law'])
 
     def test_an_undeclared_runtime_refuses_an_archive_that_declares_a_set_source(self):
         from pokezero import v5_evaluation as evaluation
