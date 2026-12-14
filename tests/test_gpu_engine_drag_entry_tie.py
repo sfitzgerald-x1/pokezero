@@ -193,15 +193,19 @@ for (const bit of [0, 1]) {
 }
 
 // 6. Captain audit Case 2: fresh 96-Speed Quick Claw Snorlax with battle.quickClawRoll forced true (24 cases: 12/12).
+// Since the bench Quick Claw fix, a Quick Claw holder anywhere in the party makes the battle-start end-of-turn roll
+// unresolved: the battle refuses to start under the coupled tape (fail closed). The raw-Speed tie for this case was
+// measured against the simulator alone (no tape) when the case was added; under the tape it can only refuse.
 for (let i = 0; i < 24; i++) {
   const bit = i % 2;
-  const b = startBattle(
-    [snorlax96(['splash', 'roar'])],
-    [mon('Shuckle', 'Sturdy', ['splash']), snorlax96(['splash'], {item: 'Quick Claw'})]
-  );
-  b.quickClawRoll = true;
-  const r = step(b, 'move 2', 'move 1', makeTape(6, {entryTie1: bit, drawTie: 1 - bit}));
-  out.quick_claw_forced.push({bit, ...r});
+  let error = null; events = [];
+  try {
+    startBattle(
+      [snorlax96(['splash', 'roar'])],
+      [mon('Shuckle', 'Sturdy', ['splash']), snorlax96(['splash'], {item: 'Quick Claw'})]
+    );
+  } catch (e) { error = String(e && e.message || e); }
+  out.quick_claw_forced.push({bit, error, events: events.slice()});
 }
 
 // 7. Captain audit Case 3: fresh equal-raw-Speed (96) unequal-effective-Speed entrants:
@@ -329,17 +333,16 @@ class DragEntryTieHookTests(unittest.TestCase):
                 # Exactly 2 tied sorts: drag_entry_tie in runSwitch + 1 Update before updateSpeed() sets 24.
                 self._assert_drag_tie(r, r['bit'], expected_updates=1)
 
-    def test_captain_audit_case2_quick_claw_forced_true_ties_then_refuses_endturn(self):
+    def test_captain_audit_case2_quick_claw_holder_refuses_under_the_tape(self):
         rows = self.out['quick_claw_forced']
         self.assertEqual(len(rows), 24)
         self.assertEqual(sum(r['bit'] == 0 for r in rows), 12)
         self.assertEqual(sum(r['bit'] == 1 for r in rows), 12)
         for r in rows:
-            self.assertEqual((r['p1Speed'], r['p2RawSpeed'], r['p2Speed']), (96, 96, 65535))
-            # Exactly 2 tied sorts before updateSpeed() sets 65535, then QUICK_CLAW refusal at endTurn.
-            self._assert_drag_tie(r, r['bit'], expected_updates=1)
-            self.assertIn('SPIKE_UNRESOLVED:QUICK_CLAW', r['error'])
-            self.assertTrue(any(e['kind'] == 'UNRESOLVED' and e['role'] == 'QUICK_CLAW' for e in r['events']))
+            # A Quick Claw holder in the party (here on the bench) makes the battle-start roll unresolved: fail closed.
+            self.assertIsNotNone(r['error'], r)
+            self.assertIn('SPIKE_UNRESOLVED', r['error'])
+            self.assertTrue(any(e['kind'] == 'UNRESOLVED' for e in r['events']), r)
 
     def test_captain_audit_case3_unequal_effective_speed_ties_on_raw_speed(self):
         specs = (
