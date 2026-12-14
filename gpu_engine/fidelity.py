@@ -191,10 +191,13 @@ def _attract_source(battle,original,side,relation):
     return original[owner].index(toid(rows[current]['set']['species']))
 
 
-def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
+def compare(state,snapshot,original,vocab,*,initial=False,full_state=False,checked=None):
+    """Differences between the reference and the tensor state. ``checked``, when a list, receives the name of
+    every field this call compared (whether or not it differed); the comparison itself is unchanged."""
     battle,parties,active=native_view(snapshot,original,vocab)
     differences=[]
     def check(field,native,gpu):
+        if checked is not None:checked.append(field)
         if native!=gpu:differences.append(dict(field=field,showdown=native,gpu=gpu))
     check('active_party_indices',active,np.asarray(state.active)[0].tolist())
     if initial or full_state:
@@ -385,7 +388,10 @@ def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,adva
             snapshot=env.snapshot()
             if step_observer is not None:
                 step_observer.on_initial(game,snapshot,initial_events,original,metadata['vocabulary'])
-            diff=compare(state,snapshot,original,metadata['vocabulary'],initial=True,full_state=full_state)
+            checked=[]
+            diff=compare(state,snapshot,original,metadata['vocabulary'],initial=True,full_state=full_state,checked=checked)
+            compared=getattr(step_observer,'on_compared',None)
+            if compared is not None:compared(game,-1,state,None,initial_events,checked)
             if any(e['kind']=='INITIAL_RANDOM' for e in initial_events):
                 row.update(status='UNRESOLVED_INITIAL_CHANCE',first_divergence=diff or None)
                 if compact:row['initial_chance_audit']=initial_events
@@ -448,7 +454,10 @@ def run_one_game(state,packed_p1,packed_p2,metadata,showdown,node,format_id,adva
                     prev_log_len=len(full_log)
                     if step_observer is not None:
                         step_observer.on_step(game,index,pre_snapshot,snapshot,step_log,native,events,original,metadata['vocabulary'])
-                    diff=compare(state,snapshot,original,metadata['vocabulary'],full_state=full_state)
+                    checked=[]
+                    diff=compare(state,snapshot,original,metadata['vocabulary'],full_state=full_state,checked=checked)
+                    compared=getattr(step_observer,'on_compared',None)
+                    if compared is not None:compared(game,index,state,maps,events,checked)
                     if not compact:
                         row['post_boundary']=boundary_projection(state,snapshot,original,metadata['vocabulary'])
                         row['native_log_tail']=full_log[-80:]

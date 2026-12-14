@@ -40,6 +40,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import MappingProxyType
 
 import numpy as np
 
@@ -88,6 +89,65 @@ DIRECTED_TRIGGER_NOT_OBSERVED = 'DIRECTED_TRIGGER_NOT_OBSERVED'
 # Directed checks the detector has no cause for: their cases are counted as run, not as observed triggers.
 DETECTOR_BLIND_CHECKS = ('additional directed check groups (check_group)',)
 DIRECTED_MISMATCH_STATUSES = frozenset({'MISMATCH', 'INITIAL_MISMATCH'})
+
+# Per-pair random-play row (written by _worker_run_slice, one JSON line per pair). The first six keys are the earlier
+# row; the rest let a verdict, its trigger floors and a later re-execution be derived from the rows alone.
+RANDOM_ROW_KEYS = (
+    'game_id', 'status', 'ordinary_turns', 'request_steps', 'attributed_cause', 'first_divergence',
+    'mismatch_step', 'triggers', 'order_counts', 'unresolved_roles', 'comparison_digest', 'digest_steps', 'firings',
+)
+FIRING_KEYS = ('cause', 'step', 'count', 'observed', 'fields')
+COMPARISON_DIGEST_SCHEMA = 'pokezero.pin_gate_comparison_digest.v1'
+# Where each cause's consequence lands among the fields gpu_engine.fidelity.compare checks (the field name after its
+# last ':'). A firing is OBSERVED when the comparator checked one of these at the firing step. Truant's two-state
+# volatile is not a compared field, so its firings are never observed here: a directed witness covers it.
+CONSEQUENTIAL_FIELDS = MappingProxyType({
+    'pressure_sleep_talk': ('pp',),
+    'white_herb_intimidate': ('boosts', 'item'),
+    'encore_slower_after_moved': ('encore_counter', 'encore_move'),
+    'simultaneous_weather_switch_in': ('initial_weather', 'weather'),
+    'forecast_vs_air_lock_double_faint': ('types', 'weather'),
+    'spikes_ko_simultaneous_replacement': ('active_party_indices', 'fainted', 'hp'),
+    'faster_entrant_ability_on_replacement': ('ability', 'boosts'),
+    'knock_off_then_trick': ('item', 'item_knocked'),
+    'equal_speed_switch_in': ('active_party_indices',),
+    'grudge_recoil_ko': ('pp',),
+    'sleep_skipped_time_switch_out': ('status_counter',),
+    'pursuit_destiny_bond_win_check': ('active_party_indices', 'fainted', 'hp'),
+    'truant_two_state': (),
+})
+
+
+def state_digest(state) -> str:
+    """sha256 over every leaf of a one-game tensor state: field name, dtype, shape and bytes, in field order."""
+    h = hashlib.sha256()
+    for name in state._fields:
+        value = getattr(state, name)
+        if value is None:
+            h.update(f'{name}\0none\n'.encode())
+            continue
+        arr = np.ascontiguousarray(np.asarray(value))
+        h.update(f'{name}\0{arr.dtype.str}\0{arr.shape}\n'.encode())
+        h.update(arr.tobytes())
+    return h.hexdigest()
+
+
+def legal_map_digest(maps) -> str:
+    """sha256 of the comparator's legal-action identity map before a step (per player, sorted [reference action,
+    engine action] pairs; the comparator has already required its engine side to equal the engine's legal mask)."""
+    body = None if maps is None else {
+        str(player): sorted([int(a), int(b)] for a, b in mapping.items()) for player, mapping in sorted(maps.items())}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def chance_roles(events) -> list:
+    """The chance roles one request consumed, in audit order: [kind, role, side, raw] per audit event."""
+    out = []
+    for e in events or ():
+        raw = e.get('raw')
+        out.append([str(e.get('kind')), e.get('role'), e.get('side'),
+                    raw if raw is None or type(raw) in (int, str, bool) else str(raw)])
+    return out
 
 
 def toid(name: str) -> str:
@@ -812,25 +872,85 @@ class GameStepObserver:
         self._last_triggers: dict[str, int] = empty_trigger_counts()
         self._last_audit: list[dict] = []
 
+        self.begin_game()
+
     def reset_game(self):
         self._game_state = new_game_tracker_state()
         self._last_triggers = empty_trigger_counts()
         self._last_audit = []
 
-    def _merge(self, found: dict):
+    def begin_game(self):
+        """Start one pair's own record (its triggers, orders, firings and comparison digest). The worker calls it
+        before each game, so a game that fails before its initial snapshot never inherits the previous record."""
+        self._pair_triggers = empty_trigger_counts()
+        self._pair_orders = dict(empty_order_counts(), drag_p1_first=0, drag_p2_first=0)
+        self._pending: dict[str, int] = {}
+        self._pending_step = None
+        self._firings: list[dict] = []
+        self._digest = hashlib.sha256(COMPARISON_DIGEST_SCHEMA.encode() + b'\n')
+        self._digest_steps = 0
+
+    def _merge(self, found: dict, step: int | None = None):
         self._last_triggers = found['triggers']
         for k, v in found['triggers'].items():
             self.triggers[k] += v
+            self._pair_triggers[k] += v
         for k, v in found['order_counts'].items():
             self.order_counts[k] += v
+            self._pair_orders[k] = self._pair_orders.get(k, 0) + v
         for k, v in found['role_counts'].items():
             self.role_counts[k] += v
+        self._flush_pending()
+        self._pending = {k: v for k, v in found['triggers'].items() if v}
+        self._pending_step = step
+
+    def _count_drag_orders(self, events):
+        # Drag (phazing) entry ties by order, read from the same audit events the detector reads.
+        for e in events or ():
+            if e.get('kind') == 'COUPLED' and e.get('role') == 'drag_entry_tie' and e.get('raw') in (0, 1):
+                self._pair_orders['drag_p1_first' if e['raw'] == 0 else 'drag_p2_first'] += 1
+
+    def _flush_pending(self, checked=None):
+        kinds = None if checked is None else {str(f).rsplit(':', 1)[-1] for f in checked}
+        for cause, count in sorted(self._pending.items()):
+            fields = [] if kinds is None else sorted(kinds & set(CONSEQUENTIAL_FIELDS.get(cause, ())))
+            self._firings.append(dict(cause=cause, step=self._pending_step, count=count,
+                                      observed=bool(fields), fields=fields))
+        self._pending = {}
+
+    def on_compared(self, game, index, state, maps, events, checked):
+        """Called by fidelity.run_one_game after each comparison (index -1: the initial one): extends the pair's
+        comparison digest with (state digest, legal-map digest, chance roles consumed) and settles the step's
+        firings as observed or not by the fields the comparator checked."""
+        if self._pending_step == index:
+            self._flush_pending(checked)
+        record = [index, state_digest(state), legal_map_digest(maps), chance_roles(events)]
+        self._digest.update(json.dumps(record, sort_keys=True, separators=(',', ':')).encode() + b'\n')
+        self._digest_steps += 1
+
+    def game_record(self, row: dict) -> dict:
+        """The pair's row fields beyond the earlier six (RANDOM_ROW_KEYS). Firings whose step never reached a
+        comparison are kept as not observed."""
+        self._flush_pending()
+        unresolved = [e.get('role') for e in (row.get('last_step') or {}).get('chance_audit', ())
+                      if e.get('kind') == 'UNRESOLVED']
+        unresolved += [e.get('role') for e in row.get('initial_chance_audit') or () if e.get('kind') == 'INITIAL_RANDOM']
+        step = row.get('mismatch_step')
+        return dict(
+            mismatch_step=step if type(step) is int else None,
+            triggers=dict(self._pair_triggers),
+            order_counts=dict(self._pair_orders),
+            unresolved_roles=[str(r) for r in unresolved],
+            comparison_digest=self._digest.hexdigest(),
+            digest_steps=self._digest_steps,
+            firings=list(self._firings),
+        )
 
     def on_initial(self, game, snapshot, initial_events, original, vocab):
         self.reset_game()
         self._last_audit = list(initial_events or ())
         battle = snapshot.bridge_snapshot['battle']
-        self._merge(detect_initial_triggers(battle, initial_events))
+        self._merge(detect_initial_triggers(battle, initial_events), step=-1)
 
     def on_step(self, game, index, pre_snapshot, post_snapshot, step_log, native, events, original, vocab):
         self._last_audit = list(events or ())
@@ -840,7 +960,8 @@ class GameStepObserver:
         found = detect_step_triggers(
             pre_battle, post_battle, step_log, native, events, self._game_state, pre_requests=pre_requests
         )
-        self._merge(found)
+        self._merge(found, step=index)
+        self._count_drag_orders(events)
 
     def on_step_error(self, game, index, pre_snapshot, native, events, failure, original, vocab):
         self._last_audit = list(events or ())
@@ -1082,6 +1203,7 @@ def _worker_run_slice(args: dict) -> dict:
                 offset = lo_offset + local_idx
                 game = first_game + offset
                 state = jax.tree.map(lambda x: x[local_idx:local_idx + 1], base)
+                observer.begin_game()
                 row, needs_reset = F.run_one_game(
                     state,
                     packed_slice[2 * local_idx]['packed'],
@@ -1140,6 +1262,7 @@ def _worker_run_slice(args: dict) -> dict:
                     request_steps=row.get('request_steps'),
                     attributed_cause=row.get('attributed_cause'),
                     first_divergence=row.get('first_divergence'),
+                    **observer.game_record(row),
                 )) + '\n')
                 if (local_idx + 1) % 50 == 0 or local_idx + 1 == n:
                     stream.flush()
