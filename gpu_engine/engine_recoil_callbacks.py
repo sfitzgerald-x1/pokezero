@@ -95,7 +95,7 @@ def compile_recoil(*,engine_catalog,metadata,source_rules=None):
     ko_source=False;source=None;rock_head_source=False;rock_head_descriptor=None
     if source_rules is not None:
         from . import engine_request_source as request
-        origin=request._rules_origin(source_rules)
+        origin=request.require_engine_origin(request._rules_origin(source_rules))
         if not np.array_equal(source_rules.device.engine_binding,engine_catalog.engine_binding):raise ValueError('same original recoil rules required')
         script=r"""const path=require('path'),c=require('crypto'),d=require(path.join(process.argv[1],'dist/sim/dex.js')).Dex.mod('gen3'),{Battle}=require(path.join(process.argv[1],'dist/sim/battle.js')),h=x=>c.createHash('sha256').update(x.toString()).digest('hex');console.log(JSON.stringify({tryMoveHit:h(d.data.Scripts.actions.tryMoveHit),applyRecoilDamage:h(d.data.Scripts.actions.applyRecoilDamage),spreadDamage:h(Battle.prototype.spreadDamage),resolveFaints:h(Battle.prototype.resolveFaints),runAction:h(Battle.prototype.runAction),recoil:d.moves.get('doubleedge').recoil}));"""
         source=json.loads(subprocess.run([origin.node,'-e',script,origin.root],capture_output=True,text=True,check=True,timeout=30).stdout)

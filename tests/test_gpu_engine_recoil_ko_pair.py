@@ -1,5 +1,7 @@
 """Literal prospective helper transactions only; no engine/world/game execution."""
-from _showdown_root import engine_showdown_root_str
+from _showdown_root import engine_showdown_root_str,showdown_root_str
+import dataclasses
+from unittest.mock import patch
 import ast
 from pathlib import Path
 from types import SimpleNamespace
@@ -128,6 +130,30 @@ class RecoilKOPairTests(unittest.TestCase):
  # The default-source and separate-capability pins this module carried are covered by maintained checks: transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components;
  # engine_execution_completeness and engine_direct_hit_controls: byte-exact against reviewed SOURCE_PINS in
  # transition_observer_wiring's source-binding subtests.
+
+ def test_recoil_reader_refuses_a_non_engine_origin_by_name_before_running_it(self):
+  # The verified origin re-pointed at the April checkout: the reader must refuse with the named revision error
+  # before it runs any code from that checkout (no node process starts).
+  origin=request._rules_origin(self.rules);april=dataclasses.replace(origin,root=showdown_root_str())
+  ran=[]
+  real=subprocess.run
+  def run(*args,**kwargs):
+   # subprocess.run is one shared module attribute: the revision check's own git call passes through.
+   if list(args[0][:1])==['git']:return real(*args,**kwargs)
+   ran.append(args[0]);raise AssertionError('reader ran a process from a non-engine origin')
+  with patch.object(request,'_rules_origin',return_value=april),patch.object(recoil.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),request.EngineShowdownRevisionError)
+  self.assertIn('f76228a1354b5d0f307ca2d16101294ad3a2308b',str(ctx.exception));self.assertEqual(ran,[])
+  # The same origin with only its recorded revision changed is refused by name too.
+  stale=dataclasses.replace(origin,source_tree_json=json.dumps(dict(json.loads(origin.source_tree_json),revision='f76228a1354b5d0f307ca2d16101294ad3a2308b'),sort_keys=True))
+  with patch.object(request,'_rules_origin',return_value=stale),patch.object(recoil.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),request.EngineShowdownRevisionError);self.assertEqual(ran,[])
+  # Positive control: the engine origin still compiles.
+  self.assertIsNotNone(recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules))
 
  def test_worker_forwards_same_rules_to_recoil_and_thunder_wave(self):
   tree=ast.parse(Path('src/pokezero/v5_worker.py').read_text())
