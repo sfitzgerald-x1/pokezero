@@ -28,7 +28,7 @@ import json
 import math
 import re
 import struct
-from typing import Mapping, NamedTuple
+from typing import NamedTuple
 
 from . import v5_contract as _v5
 
@@ -158,7 +158,7 @@ def _descriptor_view(value):
     if tuple.__len__(value) != len(_DESCRIPTOR_TYPES):
         raise ValueError(DESCRIPTOR_REFUSAL + ': it holds the wrong number of fields')
     for index, (name, kinds) in enumerate(_DESCRIPTOR_TYPES):
-        if type(tuple.__getitem__(value, index)) not in kinds:
+        if not any(type(tuple.__getitem__(value, index)) is kind for kind in kinds):   # identity, never == or isinstance
             raise ValueError(f'{_TYPE_MESSAGES[name]} ({DESCRIPTOR_REFUSAL}: {name} is a '
                              f'{type(tuple.__getitem__(value, index)).__name__})')
     view = tuple.__new__(_DescriptorFields, tuple(tuple.__getitem__(value, i) for i in range(len(_DESCRIPTOR_TYPES))))
@@ -309,12 +309,20 @@ class V6BlockDescriptor(_DescriptorFields):
         return type(self).__name__ + tuple.__repr__(self)   # never raises, even for a record that is not intact
 
     def __eq__(self, other):
-        return type(self) is V6BlockDescriptor and type(other) is V6BlockDescriptor and tuple.__eq__(self, other)
+        """Equal only to an exact descriptor with the same fields; both operands are checked first, so a record that is
+        not intact is refused rather than compared."""
+        if type(self) is not V6BlockDescriptor or type(other) is not V6BlockDescriptor:
+            return False
+        _descriptor_view(self)
+        _descriptor_view(other)
+        return tuple.__eq__(self, other)
 
     def __ne__(self, other):
         return not self.__eq__(other)
 
-    __hash__ = tuple.__hash__
+    def __hash__(self):
+        _descriptor_view(self)
+        return tuple.__hash__(self)
 
     @property
     def _v6_bytes(self):
@@ -374,6 +382,8 @@ def _checked_base_text(base):
         raise ValueError(DECLARATION_REFUSAL + ': its v5 base does not have the three base fields')
     for value in parsed.values():
         _ascii(value, 'v5 base field')
+    if re.fullmatch('[0-9a-f]{64}', parsed['contract_descriptor_sha256']) is None:
+        raise ValueError(DECLARATION_REFUSAL + ': its v5 base digest is not 64 lowercase hex characters')
     if _canonical(parsed).decode('ascii') != base:
         raise ValueError(DECLARATION_REFUSAL + ': its v5 base is not canonical JSON')
 
@@ -482,12 +492,20 @@ class V6Declaration(_DeclarationFields):
         return type(self).__name__ + tuple.__repr__(self)   # never raises, even for a record that is not intact
 
     def __eq__(self, other):
-        return type(self) is V6Declaration and type(other) is V6Declaration and tuple.__eq__(self, other)
+        """Equal only to an exact declaration with the same blocks and v5 base; both operands are checked first, so a
+        record that is not intact is refused rather than compared."""
+        if type(self) is not V6Declaration or type(other) is not V6Declaration:
+            return False
+        _declaration_view(self)
+        _declaration_view(other)
+        return tuple.__eq__(self, other)
 
     def __ne__(self, other):
         return not self.__eq__(other)
 
-    __hash__ = tuple.__hash__
+    def __hash__(self):
+        _declaration_view(self)
+        return tuple.__hash__(self)
 
     @property
     def _v6_bytes(self):
@@ -607,14 +625,14 @@ def _tensor(value, shape, dtype, key):
     def build(node, depth):
         if depth == len(shape):
             return _leaf(node, dtype, key)
-        if type(node) not in (tuple, list) or len(node) != shape[depth]:
+        if not (type(node) is tuple or type(node) is list) or len(node) != shape[depth]:
             raise ValueError('block tensor shape differs from its declaration: ' + key)
         return tuple(build(item, depth + 1) for item in node)
     return build(value, 0)
 
 
 def _flat(tensor):
-    if isinstance(tensor, tuple):
+    if type(tensor) is tuple:
         for item in tensor:
             yield from _flat(item)
     else:
@@ -640,11 +658,11 @@ class V6Observation:
         if type(self.v6_schema_version) is not str or self.v6_schema_version != OBSERVATION_SCHEMA_VERSION_V6:
             raise ValueError('v6 observation schema required')
         data = self.v6_block_data
-        if isinstance(data, Mapping):
+        if type(data) is dict:
             data = tuple(data.items())
-        if type(data) not in (tuple, list):
-            raise ValueError('block data is a mapping or a sequence of (key, tensor) pairs')
-        if any(type(pair) not in (tuple, list) or len(pair) != 2 for pair in data):
+        if not (type(data) is tuple or type(data) is list):
+            raise ValueError('block data is a dict or a sequence of (key, tensor) pairs')
+        if any(not (type(pair) is tuple or type(pair) is list) or len(pair) != 2 for pair in data):
             raise ValueError('block data is (key, tensor) pairs')
         for key, _ in data:
             _ascii(key, 'block key')
