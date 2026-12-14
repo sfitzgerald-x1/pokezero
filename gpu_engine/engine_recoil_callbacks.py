@@ -99,11 +99,11 @@ def compile_recoil(*,engine_catalog,metadata,source_rules=None):
         if not np.array_equal(source_rules.device.engine_binding,engine_catalog.engine_binding):raise ValueError('same original recoil rules required')
         script=r"""const path=require('path'),c=require('crypto'),d=require(path.join(process.argv[1],'dist/sim/dex.js')).Dex.mod('gen3'),{Battle}=require(path.join(process.argv[1],'dist/sim/battle.js')),h=x=>c.createHash('sha256').update(x.toString()).digest('hex');console.log(JSON.stringify({tryMoveHit:h(d.data.Scripts.actions.tryMoveHit),applyRecoilDamage:h(d.data.Scripts.actions.applyRecoilDamage),spreadDamage:h(Battle.prototype.spreadDamage),resolveFaints:h(Battle.prototype.resolveFaints),runAction:h(Battle.prototype.runAction),recoil:d.moves.get('doubleedge').recoil}));"""
         source=json.loads(subprocess.run([origin.node,'-e',script,origin.root],capture_output=True,text=True,check=True,timeout=30).stdout)
-        if source!=KO_SOURCE:raise ValueError('original target KO/recoil/faint source changed')
+        if not _exact_decoded(source,KO_SOURCE):raise ValueError('original target KO/recoil/faint source changed')
         ko_source=True
         rock_script=r"""const path=require('path'),c=require('crypto'),d=require(path.join(process.argv[1],'dist/sim/dex.js')).Dex.mod('gen3'),a=d.abilities.get('rockhead');console.log(JSON.stringify({id:a.id,exists:a.exists,gen:a.gen,callbacks:Object.keys(a).filter(k=>/^on/.test(k)&&a[k]!==undefined),onDamage:c.createHash('sha256').update(a.onDamage.toString()).digest('hex')}));"""
         rock_head_descriptor=json.loads(subprocess.run([origin.node,'-e',rock_script,origin.root],capture_output=True,text=True,check=True,timeout=30).stdout)
-        if rock_head_descriptor!={'id':'rockhead','exists':True,'gen':3,'callbacks':['onDamage'],'onDamage':'93f86584c39c6ffe0a2a36792751f9e88f304762eb8e48befecd1ee630b9ef1d'}:raise ValueError('canonical original silent Rock Head recoil source required')
+        if not _exact_decoded(rock_head_descriptor,{'id':'rockhead','exists':True,'gen':3,'callbacks':['onDamage'],'onDamage':'93f86584c39c6ffe0a2a36792751f9e88f304762eb8e48befecd1ee630b9ef1d'}):raise ValueError('canonical original silent Rock Head recoil source required')
         rock_head_source=bool(np.count_nonzero(rock)==1)
     raw=dict(schema='pokezero.literal_doubleedge_pair.v3',immune_source=source is not None,ko_source=source,rock_head=rock_head_descriptor,move=move,engine=engine_catalog.engine_binding,
         source=engine_catalog.source_binding,moves=engine_catalog.move_binding,producer=engine_catalog.binding,rock_head_abilities=rock.tolist())
@@ -284,6 +284,13 @@ def record_device(tape,pending,write):
         no_output_binding=ledger.no_output_binding.at[rows,slot].set(jnp.where(use[:,None],pending.context.data.binding[None,:],ledger.no_output_binding[rows,slot])))
     tape=execution._put_context(tape,ledger,original)
     return tape._replace(refusal=tape.refusal|jnp.where(pending.requested&(~good|~inside),UNKNOWN_RECOIL,0))
+
+def _exact_decoded(value,expected):
+    """Decoded JSON equal to expected with exact keys, lengths and primitive types (bool is not int, 1.0 is not 1)."""
+    if type(value)is not type(expected):return False
+    if type(expected)is dict:return value.keys()==expected.keys() and all(_exact_decoded(value[k],expected[k])for k in expected)
+    if type(expected)is list:return len(value)==len(expected) and all(_exact_decoded(a,b)for a,b in zip(value,expected))
+    return value==expected
 
 # Separate source capability; legacy compiler calls never enable target-KO.
 KO_SOURCE=dict(tryMoveHit='6a569a811b6a572db24b87fbd6e15017e9111ad665c5d43e07f1ed2c9ea33493',applyRecoilDamage='4540af02ccd49380f75e529d2c4b0245de51cd47dc1eb343ffb039c09a82017d',spreadDamage='09a8b470f2e4ddee59f59391f1f2370b7a61b3fc151c80bf1c8fa9d724e54062',resolveFaints='0b91de41a53324b21267f40a9f31d29dfea1e6410cbccb704ce62b9cbad18255',runAction='faeea4f18454d5f11a179d6e561955aa99851cff2b13357dfb1f293b7b701b3a',recoil=[1,3])

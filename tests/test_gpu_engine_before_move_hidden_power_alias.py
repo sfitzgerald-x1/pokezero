@@ -14,6 +14,7 @@ from gpu_engine import engine_leftovers_callbacks as leftovers,engine_retained_e
 from gpu_engine import engine_lifecycle_callbacks as life,engine_execution_completeness as ex,engine_kernel_frame_risk as risk,state,mechanics
 from _showdown_root import engine_showdown_root
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from _decoded_edit import decoded_edit,setting,DELETE
 BASE='fd3256d2305a0770764e737640fc80157156cb29'
 RECORDED_TREE='13de5b98dd15c5ee6332b8096044f79fe6dc1058'
 
@@ -94,5 +95,48 @@ process.stdout.write(vm.runInNewContext(code,{require,ROOT:process.argv[2]}));
    # Historical no-physics-change assertion belongs to the alias patch.
    # The current device engine has since changed; this grants it no capture admission.
    self.assertEqual(subprocess.check_output(['git','show',RECORDED_TREE+':gpu_engine/'+file]),subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
+
+ def test_sleep_reader_rows_have_its_exact_keys_and_primitive_types(self):
+  # A decoded row is canonical only with exactly the sleep reader's keys, each of its exact primitive type.
+  names=self.metadata['vocabulary']['moves'];i=134;o=309
+  script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>{const m=d.moves.get(n);return{requested:n,id:m.id,placeholderFor:m.placeholderFor||null,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable}})));"
+  rows=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()),json.dumps(names)],text=True))
+  good=slp.canonical_move_rows(self.producer,names,rows);self.assertTrue(bool(good[i]));self.assertTrue(bool(good[o]))
+  for at in(i,o):
+   for key,value in[('defrost',1),('defrost','false'),('defrost',None),('defrost',False),('gen',True),('exists',1),('sleepUsable',0.0),('id',None)]:
+    with self.subTest(row=names[at],key=key,value=value):
+     bad=copy.deepcopy(rows);bad[at][key]=value;self.assertFalse(bool(slp.canonical_move_rows(self.producer,names,bad)[at]))
+  # The before-move reader's rows carry a boolean defrost flag and nothing else extra.
+  with_defrost=copy.deepcopy(rows)
+  for row in with_defrost:row['defrost']=False
+  good=slp.canonical_move_rows(self.producer,names,with_defrost,blocked.MOVE_ROW_TYPES);self.assertTrue(bool(good[i]));self.assertTrue(bool(good[o]))
+  for at in(i,o):
+   for value in(1,0,'false',None,DELETE):
+    with self.subTest(row=names[at],defrost=repr(value)):
+     bad=copy.deepcopy(with_defrost);setting((at,'defrost'),value)(bad);self.assertFalse(bool(slp.canonical_move_rows(self.producer,names,bad,blocked.MOVE_ROW_TYPES)[at]))
+
+ def test_sleep_reader_refuses_inexact_decoded_descriptor(self):
+  same=lambda v:v
+  with decoded_edit(slp,same):control=slp.compile_data(self.producer,self.metadata,self.rules)
+  np.testing.assert_array_equal(np.asarray(control.moves),np.asarray(self.sleep.moves));np.testing.assert_array_equal(np.asarray(control.binding),np.asarray(self.sleep.binding))
+  i=134;o=309
+  for label,edit in[('priority 10.0',setting(('priority',),10.0)),('priority True',setting(('priority',),True)),('extra key',setting(('extra',),0)),
+    ('alias row defrost 1',setting(('rows',i,'defrost'),1)),('alias row defrost null',setting(('rows',i,'defrost'),None)),('alias row gen 2.0',setting(('rows',i,'gen'),2.0)),
+    ('ordinary row gen True',setting(('rows',o,'gen'),True)),('ordinary row exists 1',setting(('rows',o,'exists'),1)),('ordinary row sleepUsable 0',setting(('rows',o,'sleepUsable'),0)),
+    ('ordinary row missing realMove',setting(('rows',o,'realMove'),DELETE))]:
+   with self.subTest(label):
+    with decoded_edit(slp,edit),self.assertRaisesRegex(ValueError,'exact decoded Gen3 sleep callback descriptor required'):slp.compile_data(self.producer,self.metadata,self.rules)
+
+ def test_before_move_reader_refuses_inexact_decoded_descriptor(self):
+  same=lambda v:v
+  with decoded_edit(blocked,same):control=blocked.compile_data(self.producer,self.metadata,self.rules)
+  np.testing.assert_array_equal(np.asarray(control.moves),np.asarray(self.blocked.moves));np.testing.assert_array_equal(np.asarray(control.binding),np.asarray(self.blocked.binding))
+  i=134;o=309
+  for label,edit in[('par priority True',setting(('status',0,'priority'),True)),('par priority 1.0',setting(('status',0,'priority'),1.0)),('frz priority 10.0',setting(('status',1,'priority'),10.0)),
+    ('status extra key',setting(('status',0,'extra'),0)),('alias row defrost 1',setting(('moves',i,'defrost'),1)),('alias row defrost string',setting(('moves',i,'defrost'),'false')),
+    ('alias row defrost null',setting(('moves',i,'defrost'),None)),('alias row defrost missing',setting(('moves',i,'defrost'),DELETE)),('ordinary row defrost 0',setting(('moves',o,'defrost'),0)),
+    ('ordinary row gen 3.0',setting(('moves',o,'gen'),3.0)),('ordinary row exists 1',setting(('moves',o,'exists'),1)),('ability flag 1',setting(('abilities',1),1)),('item flag 0',setting(('items',0),0))]:
+   with self.subTest(label):
+    with decoded_edit(blocked,edit),self.assertRaisesRegex(ValueError,'exact decoded Gen3 cant descriptor required'):blocked.compile_data(self.producer,self.metadata,self.rules)
 
 if __name__=='__main__':unittest.main()

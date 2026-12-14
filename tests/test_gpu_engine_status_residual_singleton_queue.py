@@ -1,5 +1,6 @@
 """SAME queue operands + original writers only; no engine step/game/model."""
 from _showdown_root import engine_showdown_root_str
+from _decoded_edit import decoded_edit,setting
 import ast,json,subprocess,unittest
 from pathlib import Path
 import jax
@@ -52,6 +53,15 @@ class SingletonStatusQueueTests(unittest.TestCase):
   out=status.record_status_residual_device(t,side,physical,j.full(b,341,j.int32),j.full(b,new,j.int32),j.full(b,341,j.int32),j.full(b,4,j.int32),j.zeros(b,j.int32),j.ones(b,j.int32),self.helper.device,eligible=j.ones(b,bool),_defer_own_unknown=good)
   ledger=ex.unhandled(out.execution.ledger,ticket,active=~good,tables=self.account.device);out=ex._put_context(out,ledger,out.execution)
   return ex.capture_status_residual_write(out,ticket,requested=good,positive_write=j.full(b,new>0,bool))
+ def test_source_reader_refuses_inexact_decoded_types(self):
+  # Positive control: the unedited simulator descriptor compiles to the same capability.
+  with decoded_edit(status,lambda v:v):control=status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+  for name in self.helper.device._fields:np.testing.assert_array_equal(np.asarray(getattr(control.device,name)),np.asarray(getattr(self.helper.device,name)),name)
+  for label,edit in[('burn order 10.0',setting(('conditions','brn',0),10.0)),('poison priority False',setting(('conditions','psn',1),False)),
+    ('toxic suborder 6.0',setting(('conditions','tox',2),6.0)),('burn priority 0.0',setting(('conditions','brn',1),0.0))]:
+   with self.subTest(label):
+    with decoded_edit(status,edit),self.assertRaisesRegex(ValueError,'original residual queue/source changed'):status.compile_status_residual(self.f.metadata,engine_catalog=self.f.producer,source_rules=self.rules)
+
  def test_same_queue_singleton_guards_global_lifetime_and_legacy_closed(self):
   t,q,side,physical,ticket=self.queue();self.assertTrue(bool(self.matches(t,q,side,physical).all()));self.assertFalse(bool(self.matches(t,q,side,physical,data=self.legacy.device).any()))
   out=self.emit(t,q,side,physical,ticket);self.assertEqual(out.refusal.tolist(),[1]*8);self.assertEqual(out.execution.ledger.stage[:,0].tolist(),[2]*8)

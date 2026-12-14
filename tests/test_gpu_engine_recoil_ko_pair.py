@@ -1,5 +1,6 @@
 """Literal prospective helper transactions only; no engine/world/game execution."""
 from _showdown_root import engine_showdown_root_str
+from _decoded_edit import decoded_edit,setting,when
 import ast
 from pathlib import Path
 from types import SimpleNamespace
@@ -72,6 +73,16 @@ class RecoilKOPairTests(unittest.TestCase):
   if faint:out=events.faint(out,1-p.actor,p.target_physical,eligible=p.requested)
   party=p.target_party_before.at[j.arange(len(p.actor)),p.target_physical].set(0)
   return ko.finish_device(out,p,w.new_hp,party,w.actor_physical,w.target_physical,recoil_after=w)
+ def test_source_reader_refuses_inexact_decoded_types(self):
+  # Positive control: the unedited simulator descriptors compile to the same capability.
+  with decoded_edit(recoil,lambda v:v):control=recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  for name in self.helper.device._fields:np.testing.assert_array_equal(np.asarray(getattr(control.device,name)),np.asarray(getattr(self.helper.device,name)),name)
+  ko=lambda path,value:when('applyRecoilDamage',setting(path,value));rock=lambda path,value:when('onDamage',setting(path,value))
+  for label,edit in[('recoil numerator True',ko(('recoil',0),True)),('recoil numerator 1.0',ko(('recoil',0),1.0)),('recoil denominator 3.0',ko(('recoil',1),3.0)),
+    ('Rock Head exists 1',rock(('exists',),1)),('Rock Head gen 3.0',rock(('gen',),3.0))]:
+   with self.subTest(label):
+    with decoded_edit(recoil,edit),self.assertRaises(ValueError):recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+
  def test_literal_pending_final_partition_negative_guards_and_legacy_closed(self):
   t,p,r=self.pending();self.assertTrue(bool(recoil.matches_pending(t,r).all()));self.assertEqual(t.execution.ledger.stage[:,:2].tolist(),[[1,1]]*8)
   outcome=risks.Outcome(p.write.power,p.write.critical,p.write.hit,p.write.immune,p.write.numerator,p.write.denominator,j.zeros(8,bool),p.write.substitute,p.write.protected,p.write.enduring,r.recoil,j.zeros(8,bool))
