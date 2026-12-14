@@ -160,7 +160,7 @@ class BackendReference(Reference):
     lifecycle control exactly as the live owning actor); the last own request seen is kept for view()."""
     def __init__(self,backend,capture,append,owner_side):
         super().__init__(backend.adapter,capture,append,owner_side)
-        self.backend=backend
+        self.backend=backend;self.history=[];self.request_line=None;self.backend_encodes=0
 
     @property
     def terminal_line(self):
@@ -183,4 +183,42 @@ class BackendReference(Reference):
         try:self.backend.ingest(list(lines))
         except Exception as error:return self._refuse(error)
         self.request=request
+        self.history.extend(lines)
+        for line in lines:
+            if line.startswith('|request|'):self.request_line=line
         return None
+
+    def view(self):
+        """The W view through the production backend's OWN encode path (live_protocol_actor.JaxBackend.encode: the
+        namespace check, the no-encode-after-terminal rule, the request packet, the adapter's encode and the
+        request-derived legal-mask agreement), never the adapter called directly; the captured B2 state then gets the
+        public29 append. Returns (arrays, None) or (None, refusal)."""
+        if self.refusal is not None:return None,dict(self.refusal)
+        if self.request is None or self.request_line is None:
+            return None,dict(source='B2_PROTOCOL',kind='request',column='ALL',reason='MISSING_OWN_REQUEST')
+        try:
+            import numpy as np
+            from pokezero.live_protocol_actor import OwnerSnapshot
+            before=self.capture.calls
+            snapshot=OwnerSnapshot(self.backend.contract.namespace,self.backend.adapter.battle_id,self.backend.owner,0,
+                                   int(np.asarray(self.backend.adapter.stream_ids)[0]),0,tuple(self.history),
+                                   self.prefix.hexdigest(),self.request_count,self.request_line)
+            _,targets=self.backend.encode(snapshot)
+            self.backend_encodes+=1
+            if self.capture.calls!=before+1 or self.capture.captured is None:
+                raise ValueError('one original B2 encode result required')
+            state,encoded,side,post=self.capture.captured
+            if (post is None)!=(getattr(self.capture.catalog.masks,'set_posterior_law',None) is None):
+                raise ValueError('set_posterior_law encode capture differs from the catalog')
+            if post is not None and post is not self.adapter.last_law_inputs:
+                raise ValueError('law inputs changed during encode')
+            result=self.append(encoded,state,side) if post is None else self.append(encoded,state,side,post)
+            arrays={name:np.asarray(getattr(result,name))[0]for name in
+                ('numeric_features','categorical_ids','token_type_ids','attention_mask','legal_action_mask','switch_targets')}
+            arrays['admitted']=bool(np.asarray(result.admitted)[0])
+            if tuple(int(x) for x in arrays['switch_targets'])!=tuple(targets):
+                raise ValueError('public29 switch targets differ from the backend encode\'s request targets')
+            if not arrays['admitted']:
+                return None,self._refuse(ValueError('public29 append refused'),'APPEND_PUBLIC29')
+            return arrays,None
+        except Exception as error:return None,self._refuse(error)

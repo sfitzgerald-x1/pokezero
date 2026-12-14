@@ -368,7 +368,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     if hasattr(ActorContract, 'for_set_source') and recipe.get('mechanics_revision'):
         # Heads with declared mechanics revisions: the contract declares the run's mechanics revision through the
         # production constructor (a replaced showdown_revision is refused there).
-        base_contract = ActorContract.for_set_source(None, recipe['mechanics_revision'])
+        base_contract = ActorContract.for_set_source(recipe['set_source'], recipe['mechanics_revision'])
     else:
         base_contract = ActorContract.champion()
     contract = replace(base_contract, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
@@ -2422,7 +2422,6 @@ def main(argv=None):
         _PERSIST['dir'].mkdir()
     replay_out = (out / 'replay.jsonl').open('x')
     games_out = gzip.open(out / 'games.jsonl.gz', 'xt')
-    import gzip
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
     manifest = None

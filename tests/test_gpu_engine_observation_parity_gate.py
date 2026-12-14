@@ -445,5 +445,53 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(D.leaves_digest({'n': {'x': a}}), D.leaves_digest({'n': {'x': a.copy()}}))
 
 
+class BackendViewTests(unittest.TestCase):
+    """W's view comes from the production backend's own encode path, never the adapter called directly."""
+
+    def test_view_goes_through_backend_encode(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from gpu_engine import device_protocol_reference as DPR
+        calls = dict(backend=0, adapter_direct=0)
+        capture = SimpleNamespace(calls=0, captured=None, catalog=SimpleNamespace(masks=SimpleNamespace(set_posterior_law=None)))
+
+        class Adapter:
+            battle_id, stream_ids, last_law_inputs = 'b', np.asarray([7]), None
+            def encode(self, packet, owner_side):
+                calls['adapter_direct'] += 1      # only the backend may reach this
+                capture.calls += 1
+                capture.captured = ('state', 'encoded', owner_side, None)
+
+        adapter = Adapter()
+
+        class Backend:
+            contract = SimpleNamespace(namespace='ns')
+            owner, terminal_lifecycle_line = 'p1', None
+            def __init__(self):
+                self.adapter = adapter
+            def ingest(self, lines):
+                pass
+            def encode(self, snapshot):
+                calls['backend'] += 1
+                calls['adapter_direct'] -= 1      # the backend's own call does not count as a bypass
+                self.adapter.encode(None, owner_side=0)
+                return {}, (1, 2, -1, -1, -1)
+
+        def append(encoded, state, side):
+            arr = lambda *shape: np.zeros((1,) + shape)
+            return SimpleNamespace(numeric_features=arr(29, 132), categorical_ids=arr(29, 41), token_type_ids=arr(29),
+                                   attention_mask=arr(29), legal_action_mask=arr(9),
+                                   switch_targets=np.asarray([[1, 2, -1, -1, -1]]), admitted=np.asarray([True]))
+
+        ref = DPR.BackendReference(Backend(), capture, append, 0)
+        ref.request = {'side': {}}
+        ref.request_line = '|request|{}'
+        arrays, refusal = ref.view()
+        self.assertIsNone(refusal)
+        self.assertEqual(calls['backend'], 1)
+        self.assertEqual(calls['adapter_direct'], 0)
+        self.assertEqual(ref.backend_encodes, 1)
+
+
 if __name__ == '__main__':
     unittest.main()
