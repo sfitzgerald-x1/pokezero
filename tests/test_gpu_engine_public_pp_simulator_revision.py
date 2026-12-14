@@ -135,8 +135,15 @@ class PublicPpSimulatorRevisionTests(unittest.TestCase):
         state, beliefs, mons = self.initial(tables)
         class Forged(tuple):
             pass
-        forged_rules = [None, (APRIL,), Forged((APRIL,)), tuple.__new__(self.p.PressureLedgerRule, (APRIL, True)),
-                        tuple.__new__(self.p.PressureLedgerRule, ('0' * 40,)), tuple.__new__(self.p.PressureLedgerRule, ())]
+        class Lookalike(str):
+            pass
+        class Overriding(self.p.PressureLedgerRule):
+            pass
+        rule = self.p.PressureLedgerRule
+        forged_rules = [None, (APRIL,), Forged((APRIL,)), tuple.__new__(rule, (APRIL, True)),
+                        tuple.__new__(rule, ('0' * 40,)), tuple.__new__(rule, ()),
+                        tuple.__new__(rule, (Lookalike(APRIL),)), tuple.__new__(rule, (APRIL.encode(),)),
+                        tuple.__new__(Overriding, (APRIL,))]
         for index, rule in enumerate(forged_rules):
             with self.subTest(forged=index):
                 with self.assertRaises(ValueError) as caught:
