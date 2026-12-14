@@ -190,54 +190,59 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     # itself (set_source.load_source) and every run is labelled MISMATCH and non-qualifying.
     from pokezero import set_source as SS
     import pokezero.live_protocol_actor as live
-    lineage = SS.lineage(recipe['set_source'])
-    constructors = {}
-    try:
-        from pokezero import v5_worker
-        declared = getattr(v5_worker, 'declared_tables', None)
-    except ImportError:
-        declared = None
-    if declared is not None and hasattr(ActorContract, 'for_set_source'):
-        runtime = {'set_source': {'name': lineage.pin, 'root': str(recipe['set_source_root'] or showdown_root)},
-                   'showdown': {'root': str(showdown_root)}}
-        tables = declared(runtime, doc)
-        real = tables.world.source
-        if not recipe.get('mechanics_revision'):
-            raise ValueError('the declared reader path needs the recipe mechanics_revision (never None)')
-        base = ActorContract.for_set_source(lineage.pin, recipe['mechanics_revision'])
-        contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
-        binding = 'DECLARED'
-        constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
-    elif recipe.get('development_source') == 'from-root':
-        # DEVELOPMENT ONLY, where no verified set-source checkout exists: the simulator root's own randbat source and
-        # the recipe's vocabulary file, with no lineage check. Labelled MISMATCH and non-qualifying.
-        from pokezero.randbat import load_gen3_randbat_source_cached
-        real = load_gen3_randbat_source_cached(showdown_root)
-        contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
-                           category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
-        binding = 'MISMATCH'
-        constructors.update(source=_where(load_gen3_randbat_source_cached), contract='runner (development)')
-        lineage = None
+    real = None
+    if source is not None:
+        # A witness run: the literal source of its authored sets, with the recipe's masks and vocabulary; the real
+        # set source is neither loaded nor verified.
+        binding, constructors = 'WITNESS_LITERAL', dict(source='gpu_engine/effect_probe_device.py literal_source')
     else:
-        set_root = recipe['set_source_root'] or showdown_root
-        real = SS.load_source(recipe['set_source'], set_root)
-        declared_vocabulary = SS.category_vocabulary(set_root, showdown_root)
-        if (live._vocab_sha(declared_vocabulary) != lineage.category_vocabulary_sha256
-                or live._vocab_sha(vocabulary) != live._vocab_sha(declared_vocabulary)
-                or vocabulary.size != declared_vocabulary.size):
+        lineage = SS.lineage(recipe['set_source'])
+        constructors = {}
+        try:
+            from pokezero import v5_worker
+            declared = getattr(v5_worker, 'declared_tables', None)
+        except ImportError:
+            declared = None
+        if declared is not None and hasattr(ActorContract, 'for_set_source'):
+            runtime = {'set_source': {'name': lineage.pin, 'root': str(recipe['set_source_root'] or showdown_root)},
+                       'showdown': {'root': str(showdown_root)}}
+            tables = declared(runtime, doc)
+            real = tables.world.source
+            if not recipe.get('mechanics_revision'):
+                raise ValueError('the declared reader path needs the recipe mechanics_revision (never None)')
+            base = ActorContract.for_set_source(lineage.pin, recipe['mechanics_revision'])
+            contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
+            binding = 'DECLARED'
+            constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
+        elif recipe.get('development_source') == 'from-root':
+            # DEVELOPMENT ONLY, where no verified set-source checkout exists: the simulator root's own randbat source and
+            # the recipe's vocabulary file, with no lineage check. Labelled MISMATCH and non-qualifying.
+            from pokezero.randbat import load_gen3_randbat_source_cached
+            real = load_gen3_randbat_source_cached(showdown_root)
+            contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
+                               category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
+            binding = 'MISMATCH'
+            constructors.update(source=_where(load_gen3_randbat_source_cached), contract='runner (development)')
+            lineage = None
+        else:
+            set_root = recipe['set_source_root'] or showdown_root
+            real = SS.load_source(recipe['set_source'], set_root)
+            declared_vocabulary = SS.category_vocabulary(set_root, showdown_root)
+            if (live._vocab_sha(declared_vocabulary) != lineage.category_vocabulary_sha256
+                    or live._vocab_sha(vocabulary) != live._vocab_sha(declared_vocabulary)
+                    or vocabulary.size != declared_vocabulary.size):
+                raise ValueError('category vocabulary differs from the set-source lineage')
+            vocabulary = declared_vocabulary
+            contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
+                               category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
+            binding = 'MISMATCH'
+            constructors.update(source=_where(SS.load_source), contract='runner (champion contract replaced)')
+        if lineage is not None and real.metadata.source_hash != lineage.source_hash:
+            raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
+        if lineage is not None and live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
             raise ValueError('category vocabulary differs from the set-source lineage')
-        vocabulary = declared_vocabulary
-        contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
-                           category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
-        binding = 'MISMATCH'
-        constructors.update(source=_where(SS.load_source), contract='runner (champion contract replaced)')
-    if lineage is not None and real.metadata.source_hash != lineage.source_hash:
-        raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
-    if lineage is not None and live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
-        raise ValueError('category vocabulary differs from the set-source lineage')
-    from . import device_set_posterior
-    device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
-    if source is None:
+        from . import device_set_posterior
+        device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
         source = real
     import inspect
     extra = {}
@@ -293,7 +298,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     observe = scoped(jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables)))
     return Readers(catalog, contract, source, metadata, engine, tables, adapter, model_config, labels, bindings,
                    factory, python_config, observe, recipe, law_prior, law_sha,
-                   binding if source is real else 'WITNESS_LITERAL',
+                   binding,
                    dict(constructors, catalog=_where(v4_encoder.compile_encoder), device_tables=_where(encoder.compile_tables),
                         w_reference=_where(Factory), w_adapter=_where(JaxRecordedAdapter),
                         w_ingest='pokezero/live_protocol_actor.py JaxBackend.ingest',
