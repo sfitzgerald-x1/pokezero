@@ -400,5 +400,26 @@
   "item_knocked",
   "destiny_bond",
   "effect"
+ ],
+ "randbat_variants": [
+  [
+   "skarmory-2-variant-2",
+   "machamp-1-variant-2",
+   "aipom-2-variant-9",
+   "snorlax-1-variant-1",
+   "heracross-1-variant-1",
+   "metagross-2-variant-4"
+  ],
+  [
+   "clefable-1-variant-5",
+   "shedinja-1-variant-1",
+   "wigglytuff-3-variant-4",
+   "delcatty-2-variant-3",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5"
+  ]
+ ],
+ "a2_semantic_keys": [
+  "A1_CUTECHARM_SOURCE"
  ]
 }
