@@ -133,6 +133,7 @@ V_RECOMPUTED = V + 'test_r3_every_child_must_have_recomputed_the_recordings_logi
 DRIVER = 'tests.test_table_gate.MutationDriverTests.'
 V_FALLBACK, V_UNOBSERVED = (V + t for t in ('test_r5_a_failed_compile_identity_measurement_never_qualifies',
                                             'test_r5_an_unobserved_first_head_refuses'))
+V_GPU_MISS = V + 'test_r5_a_head_2_miss_on_gpu_evidence_refuses'
 D_FULL, D_SUSPECT = DRIVER + 'test_every_failure_is_kept_in_full', DRIVER + 'test_a_broken_mutant_is_suspect_never_detected'
 SELF_FILE = 'gpu_engine/table_gate_mutations.py'
 DIAGNOSE = K + 'test_diagnose_measures_but_never_exits_0'
@@ -140,7 +141,7 @@ ALL = ALL + (V_OK, V_QUAL, V_FILES, V_R1, V_TAG, V_SWAP, V_R2, V_EQUAL, V_R3, V_
              V_CPU_REUSE, V_R6, V_R7, V_ACTOR, V_SEQUENCE, V_CACHE, P1, P2, P3, P4, P5, P6, P7, P8, P_ONE, V_RECHECK,
              V_IMMUTABLE, V_OMITTED, ADVERSARY, A_METHODS, S_RUN, S_FIXTURE, S_MEASURE, S_FAILED, S_ARGS, JC_CODES,
              V_REC_ALTERED, V_REC_RECOMPUTED, V_SHA, V_EQ, A_CLASSIFIED, V_RECOMPUTED, D_FULL, D_SUSPECT, V_FALLBACK,
-             V_UNOBSERVED)
+             V_UNOBSERVED, V_GPU_MISS)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -484,7 +485,8 @@ MUTATIONS = (
          tests=(V_R5,), expect=(V_R5,)),
     dict(id='m87-cache-miss-accepted', property='R5: every compile head-2 requested was a persistent-cache hit (cache hit)',
          change='the hit count check removed', file=JOB,
-         old="        if hits != len(h2.compiles):", new="        if False:", tests=(V_R5, V_CPU_REUSE), expect=(V_R5, V_CPU_REUSE)),
+         old="        if hits != len(h2.compiles):", new="        if False:", tests=(V_R5, V_GPU_MISS, V_CPU_REUSE),
+         expect=(V_R5, V_GPU_MISS)),
     dict(id='m88-gpu-reuse-not-required', property='R5: on GPU evidence, cache reuse must be shown, never assumed',
          change='unobservable reuse accepted for GPU evidence too', file=JOB,
          old="    if observed or m.evidence[:3] == 'gpu':", new="    if observed:", tests=(V_CPU_REUSE,), expect=(V_CPU_REUSE,)),

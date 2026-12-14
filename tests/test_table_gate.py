@@ -2169,6 +2169,22 @@ class VerdictTests(JobCase):
                 m, files = self.job(children={'head-2': changes})
                 self.refuses(message, J.verdict, m, files)
 
+    def test_r5_a_head_2_miss_on_gpu_evidence_refuses(self):
+        """On GPU evidence, with head-1's compiles all observed in the job cache and head-2 requesting the same keys and
+        lowered programs, one head-2 compile that is a miss and not a hit is refused by the hit count alone."""
+        uuid = 'GPU-00000000-0000-0000-0000-000000000000'
+        gpu = J.runtime(**dict(RUNTIME, backend='gpu', device_kind='a gpu', device_uuid=uuid, visible_devices=uuid))
+        kids = {role: dict(gpu_uuid=uuid, visible_devices=uuid, runtime=gpu, compiles=COMPILES[role]) for role in ROLES}
+        environment = tuple(sorted(dict(ENVIRONMENT, CUDA_VISIBLE_DEVICES=uuid, JAX_PLATFORMS='cuda').items()))
+        self.assertTrue(all(c[2] in ('hit', 'miss') for c in COMPILES['head-1']))
+        m, files = self.job(children=kids, environment=environment, evidence='gpu-replay')
+        _, receipt = J.verdict(m, files)                                       # the unmodified GPU job qualifies
+        self.assertEqual((receipt.evidence, receipt.qualifying, receipt.cache_reuse), ('gpu-replay', True, 'shown'))
+        hits = COMPILES['head-2']
+        kids['head-2'] = dict(kids['head-2'], compiles=(hits[0], (hits[1][0], hits[1][1], 'miss')))
+        m, files = self.job(children=kids, environment=environment, evidence='gpu-replay')
+        self.refuses('head-2 missed the job cache (1 of 2', J.verdict, m, files)
+
     def test_r5_a_failed_compile_identity_measurement_never_qualifies(self):
         """A recorder whose key or module measurement failed (its fallback identity, matching on both heads, even with
         cache hits) is refused when the manifest is made: only real persistent-cache keys and module digests qualify."""

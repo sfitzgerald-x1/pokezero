@@ -408,10 +408,11 @@ class TableGateReuseTests(CorpusWorld, unittest.TestCase):
     """The direct oracle reuses the gate's compiled engine programs (lowered, not compiled; the step's lowering takes
     minutes on CPU, so not in the nightly subset). For the initialisation and the step, on the stored fixture's states:
     the oracle's lowering (OracleEngine) and the gate's (table_gate.engine_programs) are the same module, with the same
-    canonical-module digest, StableHLO text and persistent compile-cache key, under the one CompileSpec and under no
-    options; and each side's ACTUAL compile call (the gate's program called; the oracle's compile with the gate's key as
-    its expectation), stopped at the key, requests that same key, with no refusal. And the key is a real measurement:
-    it differs between the two programs and between the two specs."""
+    canonical-module digest, StableHLO text and persistent compile-cache key, under the one CompileSpec and under the
+    comparison spec below; and each side's ACTUAL compile call (the gate's program called; the oracle's compile with the
+    gate's key as its expectation), stopped at the key, requests that same key, with no refusal. And the key is a real
+    measurement: it differs between the two programs, and between the gate's spec and an explicitly different
+    comparison spec, keyed (not compiled) on every backend."""
     _cache = {}
 
     @classmethod
@@ -432,8 +433,16 @@ class TableGateReuseTests(CorpusWorld, unittest.TestCase):
         spec = low_optimization()
         oracle = OracleEngine(table, tables, spec)
         programs = self.gate.engine_programs(table, spec)
-        found = reuse_evidence(programs, oracle, args, tables, also=(('no_options', self.gate.CompileSpec()),))
-        print('TABLE_GATE ' + json.dumps(dict(case='oracle_reuse_cpu', evidence=found), sort_keys=True),
+        # A comparison CompileSpec explicitly different from the gate's, on every backend: none where the gate's spec has
+        # options (CPU); one option where it has none (an accelerator). Both lowerings are KEYED under it (a key probe,
+        # nothing compiled; the production spec is unchanged). The options are in the key, so on every backend the module
+        # digest is the same and the cache key differs.
+        comparison = (self.gate.CompileSpec() if spec != self.gate.CompileSpec()
+                      else self.gate.CompileSpec.of({'xla_backend_optimization_level': 1}))
+        self.assertNotEqual(comparison, spec)
+        found = reuse_evidence(programs, oracle, args, tables, also=(('comparison_spec', comparison),))
+        print('TABLE_GATE ' + json.dumps(dict(case='oracle_reuse_and_comparison_spec_key_probe', evidence=found),
+                                         sort_keys=True),
               file=sys.stderr, flush=True)
         for name, e in found.items():
             self.assertIsNone(e['requested']['oracle_refused'], name)
@@ -442,9 +451,12 @@ class TableGateReuseTests(CorpusWorld, unittest.TestCase):
             self.assertTrue(e['same'], f'{name}: ' + json.dumps(e, sort_keys=True))
             self.assertEqual(e['gate']['module'], 'jit_run')
             self.assertEqual(len(e['gate']['ir_sha256']), 64)
-            # The same module under two option sets: one digest, two keys (the options are in the key).
-            self.assertEqual(e['gate']['ir_sha256'], e['no_options']['gate']['ir_sha256'], name)
-            self.assertNotEqual(e['gate']['cache_key'], e['no_options']['gate']['cache_key'], name)
+            # The same module under two different option sets: one digest, two keys (the options are in the key), and the
+            # gate and the oracle agree under the comparison spec too.
+            self.assertNotEqual(e['gate']['compiler_options'], e['comparison_spec']['gate']['compiler_options'], name)
+            self.assertEqual(e['comparison_spec']['gate'], e['comparison_spec']['oracle'], name)
+            self.assertEqual(e['gate']['ir_sha256'], e['comparison_spec']['gate']['ir_sha256'], name)
+            self.assertNotEqual(e['gate']['cache_key'], e['comparison_spec']['gate']['cache_key'], name)
         self.assertNotEqual(found['initialize']['gate']['cache_key'], found['advance']['gate']['cache_key'])
         self.assertNotEqual(found['initialize']['gate']['ir_sha256'], found['advance']['gate']['ir_sha256'])
 
