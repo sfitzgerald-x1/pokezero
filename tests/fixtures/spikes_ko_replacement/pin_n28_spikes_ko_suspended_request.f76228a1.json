@@ -1,0 +1,259 @@
+{
+ "schema": "pokezero.test_fixture.spikes_ko_replacement.v1",
+ "note": "The owner's own channel and request at its forced replacement, captured from the simulator by playing the effect probe gpu_engine/effect_probes/pin_n28_spikes_ko_suspended_request.json (teams and script; randbats EVs/IVs) on the seeded PRNG; the first seed whose battle requests the owner alone after its replacement entrant fainted to Spikes. Timestamp lines removed. The payload is the minimal public materialization replacement_phase reads, built from the request (own side) and the public lines (the peer's active).",
+ "probe": "pin_n28_spikes_ko_suspended_request",
+ "simulator_revision": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+ "seed": 1,
+ "script_step": 3,
+ "owner": "p1",
+ "lines": [
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|teamsize|p1|6",
+  "|teamsize|p2|6",
+  "|start",
+  "|switch|p1a: Electrode|Electrode, L85|241/241",
+  "|switch|p2a: Forretress|Forretress, L70, F|221/221",
+  "|turn|1",
+  "|",
+  "|move|p1a: Electrode|Splash|p1a: Electrode",
+  "|-nothing",
+  "|move|p2a: Forretress|Spikes|p1a: Electrode",
+  "|-sidestart|p1: p1|Spikes",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|",
+  "|move|p1a: Electrode|Splash|p1a: Electrode",
+  "|-nothing",
+  "|move|p2a: Forretress|Explosion|p1a: Electrode",
+  "|-damage|p1a: Electrode|0 fnt",
+  "|faint|p2a: Forretress",
+  "|faint|p1a: Electrode",
+  "|",
+  "|switch|p1a: Shedinja|Shedinja, L85|1/1",
+  "|switch|p2a: Snorlax|Snorlax, M|482/482",
+  "|-damage|p1a: Shedinja|0 fnt|[from] Spikes",
+  "|faint|p1a: Shedinja"
+ ],
+ "request": {
+  "forceSwitch": [
+   true
+  ],
+  "side": {
+   "name": "p1",
+   "id": "p1",
+   "pokemon": [
+    {
+     "ident": "p1: Shedinja",
+     "details": "Shedinja, L85",
+     "condition": "0 fnt",
+     "active": true,
+     "stats": {
+      "atk": 202,
+      "def": 125,
+      "spa": 100,
+      "spd": 100,
+      "spe": 117
+     },
+     "moves": [
+      "splash",
+      "protect",
+      "shadowball",
+      "swordsdance"
+     ],
+     "baseAbility": "wonderguard",
+     "item": "",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p1: Electrode",
+     "details": "Electrode, L85",
+     "condition": "0 fnt",
+     "active": false,
+     "stats": {
+      "atk": 134,
+      "def": 168,
+      "spa": 185,
+      "spd": 185,
+      "spe": 287
+     },
+     "moves": [
+      "splash",
+      "protect",
+      "thunderbolt",
+      "explosion"
+     ],
+     "baseAbility": "soundproof",
+     "item": "",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p1: Starmie",
+     "details": "Starmie, L80",
+     "condition": "227/227",
+     "active": false,
+     "stats": {
+      "atk": 166,
+      "def": 182,
+      "spa": 206,
+      "spd": 182,
+      "spe": 230
+     },
+     "moves": [
+      "surf",
+      "splash",
+      "recover",
+      "protect"
+     ],
+     "baseAbility": "illuminate",
+     "item": "leftovers",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p1: Blissey",
+     "details": "Blissey, L76, F",
+     "condition": "513/513",
+     "active": false,
+     "stats": {
+      "atk": 59,
+      "def": 59,
+      "spa": 158,
+      "spd": 249,
+      "spe": 128
+     },
+     "moves": [
+      "splash",
+      "softboiled",
+      "protect",
+      "seismictoss"
+     ],
+     "baseAbility": "serenegrace",
+     "item": "leftovers",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p1: Skarmory",
+     "details": "Skarmory, L73, M",
+     "condition": "215/215",
+     "active": false,
+     "stats": {
+      "atk": 159,
+      "def": 247,
+      "spa": 101,
+      "spd": 145,
+      "spe": 145
+     },
+     "moves": [
+      "splash",
+      "protect",
+      "spikes",
+      "drillpeck"
+     ],
+     "baseAbility": "keeneye",
+     "item": "leftovers",
+     "pokeball": "pokeball"
+    },
+    {
+     "ident": "p1: Swampert",
+     "details": "Swampert, L78, F",
+     "condition": "284/284",
+     "active": false,
+     "stats": {
+      "atk": 217,
+      "def": 185,
+      "spa": 178,
+      "spd": 185,
+      "spe": 139
+     },
+     "moves": [
+      "splash",
+      "protect",
+      "surf",
+      "earthquake"
+     ],
+     "baseAbility": "torrent",
+     "item": "leftovers",
+     "pokeball": "pokeball"
+    }
+   ]
+  },
+  "noCancel": true
+ },
+ "other_request_wait": true,
+ "payload": {
+  "turn": 2,
+  "selfPlayer": "p1",
+  "selfRequestKind": "force-switch",
+  "pendingBatonPassSides": [],
+  "wishSetTurns": {},
+  "sides": {
+   "p1": {
+    "pokemon": [
+     {
+      "species": "Shedinja",
+      "active": true,
+      "condition": "0 fnt"
+     },
+     {
+      "species": "Electrode",
+      "active": false,
+      "condition": "0 fnt"
+     },
+     {
+      "species": "Starmie",
+      "active": false,
+      "condition": "227/227"
+     },
+     {
+      "species": "Blissey",
+      "active": false,
+      "condition": "513/513"
+     },
+     {
+      "species": "Skarmory",
+      "active": false,
+      "condition": "215/215"
+     },
+     {
+      "species": "Swampert",
+      "active": false,
+      "condition": "284/284"
+     }
+    ],
+    "volatiles": []
+   },
+   "p2": {
+    "pokemon": [
+     {
+      "species": "Snorlax",
+      "active": true,
+      "condition": "482/482"
+     }
+    ],
+    "volatiles": []
+   }
+  }
+ },
+ "continuation": [
+  "|",
+  "|switch|p1a: Starmie|Starmie, L80|227/227",
+  "|-damage|p1a: Starmie|199/227|[from] Spikes",
+  "|",
+  "|-heal|p1a: Starmie|213/227|[from] item: Leftovers",
+  "|upkeep",
+  "|turn|3",
+  "|",
+  "|move|p1a: Starmie|Surf|p2a: Snorlax",
+  "|-damage|p2a: Snorlax|418/482",
+  "|move|p2a: Snorlax|Splash|p2a: Snorlax",
+  "|-nothing"
+ ]
+}
