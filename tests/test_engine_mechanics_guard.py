@@ -1,7 +1,8 @@
 """Tests for the GPU-engine-side mechanics contract guard and positive ordinary admission.
 
 Covers:
-1. Core guard API (`gpu_engine/mechanics_guard.py`), rule 9 / rule 9b / no-allow-parameter checks.
+1. Core guard API (`gpu_engine/mechanics_guard.py`), rule 9 / rule 9b / rule 8d / rule 2b /
+   no-allow-parameter checks.
 2. Refusal by name (`EngineMechanicsMismatch`) at all 33 entry-point groups (E01-E33), including
    both April undeclared contracts/archives AND the required mixed case
    (`ActorContract.for_set_source('sets-24c80eef')` with no mechanics revision, and an archive
@@ -10,16 +11,18 @@ Covers:
    `RegressionPrepared` from `gpu_engine.table_gate_fixture` BEFORE reading any revision at all
    33 groups and all raw-table entries (placeholder fixture module test).
 4. Positive ordinary admission and the 7-row containment matrix (reconstructed `Prepared`,
-   substituted/mutated tables under retained binding, extracted raw table pairs at every external
-   raw-table entry, and matching independently admitted December preparation positive control).
+   substituted/mutated tables under retained binding including cross-Prepared substitution and
+   nested bool/int/float type distinction, extracted raw table pairs at every external raw-table
+   entry, and matching independently admitted December preparation positive control).
 5. Protocol play against a real simulator at the contract's own root is NOT refused.
 """
 from __future__ import annotations
 
-from collections import UserString
+from collections import UserString, namedtuple
 from contextlib import contextmanager
 from dataclasses import replace
 import hashlib
+import importlib
 import importlib.util
 import inspect
 import io
@@ -32,6 +35,7 @@ import types
 from types import SimpleNamespace as NS
 import unittest
 from unittest import mock
+import weakref
 
 import numpy as np
 
@@ -47,7 +51,6 @@ from gpu_engine.mechanics_guard import (
     require_admitted_tables,
     require_archive_engine_mechanics,
     require_contract_engine_mechanics,
-    require_engine_belief_source,
     require_engine_mechanics_revision,
     require_factory_engine_mechanics,
     require_metadata_engine_mechanics,
@@ -58,6 +61,8 @@ from pokezero import mechanics_revision as mr, set_source as ss
 from pokezero.live_protocol_actor import ActorContract, CHAMPION_SHOWDOWN_REVISION
 
 HAS_JAX = importlib.util.find_spec('jax') is not None
+REPO = Path(__file__).resolve().parents[1]
+HAS_SCRIPTS = (REPO / 'scripts').is_dir()
 DEC_SOURCE = 'sets-24c80eef'
 DEC_REV = ENGINE_MECHANICS_REVISION
 APRIL_REV = CHAMPION_SHOWDOWN_REVISION
@@ -114,14 +119,14 @@ def _fake_fixture_module():
             sys.modules[mod_name] = prev
 
 
+_DummyEng = namedtuple('DummyEngineTables', ('damage', 'version'))
+_DummyObs = namedtuple('DummyObsTables', ('belief', 'weights'))
+
+
 def _dummy_tables(tag: int):
-    """Lightweight structured engine + observation table pair for unit-level admission tests."""
-    from collections import namedtuple
-    Eng = namedtuple('DummyEngineTables', ('damage', 'version'))
-    Obs = namedtuple('DummyObsTables', ('belief', 'weights'))
     return (
-        Eng(np.array([tag, tag + 1], dtype=np.int32), tag),
-        Obs(np.array([tag * 2, tag * 3], dtype=np.float32), (tag,)),
+        _DummyEng(np.array([tag, tag + 1], dtype=np.int32), tag),
+        _DummyObs(np.array([tag * 2, tag * 3], dtype=np.float32), (tag,)),
     )
 
 
@@ -135,6 +140,21 @@ def _dummy_dec_pool(meta: dict):
             return dict(self._m)
 
     return _Pool(meta)
+
+
+def _minimal_v5_model_and_bindings():
+    from gpu_engine import v2_collector, v5_device_rollout as rollout
+    from pokezero.v5_contract import LabelVocabulary
+    from pokezero.v5_model import V5ModelConfig
+    labels = LabelVocabulary('a' * 64, ('tackle',), (('snorlax', 1),))
+    model = V5ModelConfig(2, 'c' * 64, labels, arm='B', width=16, layers=1,
+                          attention_heads=4, expert_width=16, value_hidden=(16, 16))
+    bindings = rollout.Bindings('c' * 64, labels, 'd' * 64, ('e' * 64, 'f' * 64), (True, False), '0' * 64)
+    roster = object.__new__(v2_collector.Roster)
+    object.__setattr__(roster, 'bindings', bindings)
+    object.__setattr__(roster, 'groups', ((0, 1),))
+    object.__setattr__(roster, 'counts', (1,))
+    return model, labels, bindings, roster
 
 
 def _make_admitted_dec_prepared(tag: int = 100):
@@ -203,21 +223,17 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
         with self.assertRaises(EngineMechanicsMismatch):
             require_contract_engine_mechanics(sets_only, context='unit')
 
-        # Subclass overriding identity / mechanics_revision -> refused by exact type (rule 9b)
+        # Subclass overriding identity & require_set_source_fields -> refused by exact type (rule 9b)
         class ForgedContract(ActorContract):
-            @property
-            def mechanics_revision(self):
-                return DEC_REV
+            def require_set_source_fields(self):
+                return None
 
             def identity(self):
                 return dict(ActorContract.identity(dec))
 
-        forged = ForgedContract(
-            dec.checkpoint_sha256, dec.category_vocab_sha256, dec.belief_set_source_hash,
-            dec.model_config_sha256, dec.feature_masks, dec.showdown_revision,
-            dec.categorical_vocab_size, dec.token_type_vocab_size,
-            dec.self_moves, dec.set_posterior_law, dec.set_source, dec.mechanics_revision,
-        )
+        forged = object.__new__(ForgedContract)
+        for k, v in dec.__dict__.items():
+            object.__setattr__(forged, k, v)
         with self.assertRaises(EngineMechanicsMismatch):
             require_contract_engine_mechanics(forged, context='unit')
 
@@ -239,7 +255,7 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
             with self.subTest(mutated=field_name, value=bad_val), self.assertRaises(EngineMechanicsMismatch):
                 require_contract_engine_mechanics(mutated, context='unit')
 
-    def test_require_metadata_and_pool_mechanics_including_required_case(self):
+    def test_require_metadata_and_pool_mechanics_including_required_case_and_rule2b(self):
         self.assertEqual(require_metadata_engine_mechanics({'mechanics_revision': DEC_REV}, context='unit'), DEC_REV)
         # REQUIRED CASE: set_source present, NO mechanics_revision key -> refused by name
         sets_only_meta = ss.write_declaration({}, DEC_SOURCE)
@@ -249,6 +265,8 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
             ('explicit None', {'mechanics_revision': None}),
             ('April revision', {'mechanics_revision': APRIL_REV}),
             ('UserString', {'mechanics_revision': UserString(DEC_REV)}),
+            ('bool', {'mechanics_revision': True}),
+            ('float', {'mechanics_revision': 1.0}),
             ('list', [('mechanics_revision', DEC_REV)]),
         ):
             with self.subTest(bad=label), self.assertRaises(EngineMechanicsMismatch):
@@ -265,6 +283,12 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
         ):
             with self.subTest(pool=label), self.assertRaises(EngineMechanicsMismatch):
                 require_pool_engine_mechanics(bad, context='unit')
+
+        # Rule 2b: nested bool vs int vs float produce distinct table content digests
+        d_int = mg._table_content_digest({'nested': {'x': 1}}, context='2b')
+        d_bool = mg._table_content_digest({'nested': {'x': True}}, context='2b')
+        d_float = mg._table_content_digest({'nested': {'x': 1.0}}, context='2b')
+        self.assertEqual(len({d_int, d_bool, d_float}), 3)
 
     def test_placeholder_fixture_exact_type_refusal_before_revision_read(self):
         with _fake_fixture_module() as (RegressionFixtureWorld, RegressionPrepared):
@@ -287,7 +311,10 @@ class GuardCoreAndRule9bTests(unittest.TestCase):
             # Exact-type check: a subclass is NOT matched by FixtureWorldNotAdmitted
             class SubWorld(RegressionFixtureWorld):
                 pass
-            refuse_regression_fixture_world(SubWorld(), context='unit')  # does not raise FixtureWorldNotAdmitted
+            try:
+                refuse_regression_fixture_world(SubWorld(), context='unit')
+            except FixtureWorldNotAdmitted as exc:
+                self.fail(f'subclass must not trigger exact-type FixtureWorldNotAdmitted: {exc}')
             with self.assertRaises(EngineMechanicsMismatch):
                 require_contract_engine_mechanics(SubWorld(), context='unit')
 
@@ -320,22 +347,25 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
             sets_only_npz = Path(tmp) / 'sets_only.npz'
             _write_npz_archive(sets_only_npz, ss.write_declaration({'schema': 'pokezero.gpu_actor.v5'}, DEC_SOURCE))
             # Even when v5_model.load raises SetSourceError first (e.g. expected_set_source=None),
-            # load_engine_v5_model checks archive_mechanics_revision and refuses with EngineMechanicsMismatch!
+            # load_engine_v5_model checks archive_mechanics_revision and refuses with EngineMechanicsMismatch.
             with mock.patch.object(v5_model, 'load', side_effect=ss.SetSourceError('wrong set source')):
-                with self.assertRaises(EngineMechanicsMismatch):
+                try:
                     load_engine_v5_model(sets_only_npz, context='unit', expected_set_source=None)
-            # When v5_model.load raises MechanicsRevisionError, it translates to EngineMechanicsMismatch.
+                except EngineMechanicsMismatch:
+                    pass
+                except ss.SetSourceError as exc:
+                    self.fail(f'expected EngineMechanicsMismatch for sets-only archive, got SetSourceError: {exc}')
+                else:
+                    self.fail('expected EngineMechanicsMismatch for sets-only archive')
             with mock.patch.object(v5_model, 'load', side_effect=mr.MechanicsRevisionError('wrong mech')):
                 with self.assertRaises(EngineMechanicsMismatch):
                     load_engine_v5_model(sets_only_npz, context='unit', expected_set_source=DEC_SOURCE)
-            # Even when v5_model.load is mocked to return undeclared metadata, metadata re-check refuses.
             with mock.patch.object(v5_model, 'load', return_value=({}, object(), ss.write_declaration({}, DEC_SOURCE))):
                 with self.assertRaises(EngineMechanicsMismatch):
                     load_engine_v5_model(sets_only_npz, context='unit', expected_set_source=DEC_SOURCE)
-            # December archive metadata passes.
             dec_meta = mr.write_declaration(ss.write_declaration({}, DEC_SOURCE), DEC_REV)
             with mock.patch.object(v5_model, 'load', return_value=({'w': 1}, 'cfg', dec_meta)):
-                p, c, m = load_engine_v5_model(sets_only_npz, context='unit', expected_set_source=DEC_SOURCE)
+                _, _, m = load_engine_v5_model(sets_only_npz, context='unit', expected_set_source=DEC_SOURCE)
             self.assertEqual(m['mechanics_revision'], DEC_REV)
 
     def test_seven_row_containment_matrix(self):
@@ -353,6 +383,7 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
             v5_device_backend,
             v5_device_rollout,
         )
+        model, labels, bindings, roster = _minimal_v5_model_and_bindings()
 
         # Row 7 (Positive control): matching independently admitted December Prepared + tables
         good_prepared, good_pool, good_catalog, good_source, good_meta = _make_admitted_dec_prepared(tag=101)
@@ -361,6 +392,9 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
             require_admitted_tables(good_prepared.engine_tables, good_prepared.observation_tables, context='pos'),
             DEC_REV,
         )
+        # Rule 8d: Prepared carries NO admitted/verdict attribute of its own.
+        self.assertFalse(hasattr(good_prepared, 'admitted'))
+        self.assertFalse(hasattr(good_prepared, 'mechanics_admitted'))
 
         # Build independent un-admitted April/regression table pair (never passed through compile_admitted_tables)
         reg_eng, reg_obs = _dummy_tables(999)
@@ -388,17 +422,17 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
                 with self.assertRaises(FixtureWorldNotAdmitted):
                     v5_device_backend.RuntimeBackend(obj, good_pool)
                 with self.assertRaises(FixtureWorldNotAdmitted):
-                    v2_collector.RefillCollector(obj, good_prepared.observation_tables, None, None, None, lanes=1)
+                    v2_collector.RefillCollector(obj, good_prepared.observation_tables, model, labels, roster, lanes=1)
                 with self.assertRaises(FixtureWorldNotAdmitted):
-                    v5_device_rollout.make_collector(obj, good_prepared.observation_tables, None, None, None, sampling_seed=1)
+                    v5_device_rollout.make_collector(obj, good_prepared.observation_tables, model, labels, bindings, sampling_seed=1)
                 with self.assertRaises(FixtureWorldNotAdmitted):
-                    v2_engine_evaluation_device.make_batch(obj, good_prepared.observation_tables, None, None, max_requests=1)
+                    v2_engine_evaluation_device.make_batch(obj, good_prepared.observation_tables, model, None, max_requests=1)
                 with self.assertRaises(FixtureWorldNotAdmitted):
                     device_public_teacher.make_executor(obj, good_prepared.observation_tables, enable_device_teacher=True)
                 with self.assertRaises(FixtureWorldNotAdmitted):
-                    v2_search_head_to_head.make_step(obj, good_prepared.observation_tables, None, sampling_seed=1, max_requests=1)
+                    v2_search_head_to_head.make_step(obj, good_prepared.observation_tables, model, sampling_seed=1, max_requests=1)
                 with self.assertRaises(FixtureWorldNotAdmitted):
-                    benchmark_device_selfplay.make_driver(None, obj, good_prepared.observation_tables, sampling_seed=1)
+                    benchmark_device_selfplay.make_driver(model, obj, good_prepared.observation_tables, sampling_seed=1)
 
         # Row 4: Ordinary-looking Prepared reconstructed directly from regression components -> EngineMechanicsMismatch
         reconstructed = v5_device_backend.Prepared(
@@ -412,9 +446,7 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
             v5_device_backend.RuntimeBackend(reconstructed, good_pool)
 
         # Row 5a: Genuine December Prepared with regression engine/obs tables substituted via replace -> refused
-        sub_eng = replace(good_prepared, engine_tables=reg_eng)
-        sub_obs = replace(good_prepared, observation_tables=reg_obs)
-        for sub in (sub_eng, sub_obs):
+        for sub in (replace(good_prepared, engine_tables=reg_eng), replace(good_prepared, observation_tables=reg_obs)):
             with self.assertRaises(EngineMechanicsMismatch):
                 require_admitted_prepared(sub, context='row5-replace')
             with self.assertRaises(EngineMechanicsMismatch):
@@ -426,7 +458,16 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
         with self.assertRaises(EngineMechanicsMismatch):
             require_admitted_prepared(victim, context='row5-setattr')
 
-        # Row 5c: Genuine December Prepared with an array leaf mutated IN PLACE under retained binding -> refused
+        # Row 5c: Cross-Prepared substitution (tables from ANOTHER admitted December Prepared swapped in place
+        # under retained binding) -> STILL refused by record.engine_digest / record.observation_digest!
+        victim_cross, _, _, _, _ = _make_admitted_dec_prepared(tag=104)
+        other_dec, _, _, _, _ = _make_admitted_dec_prepared(tag=105)
+        object.__setattr__(victim_cross, 'engine_tables', other_dec.engine_tables)
+        object.__setattr__(victim_cross, 'observation_tables', other_dec.observation_tables)
+        with self.assertRaises(EngineMechanicsMismatch):
+            require_admitted_prepared(victim_cross, context='row5-cross-prepared')
+
+        # Row 5d: Genuine December Prepared with an array leaf mutated IN PLACE under retained binding -> refused
         victim2, _, _, _, _ = _make_admitted_dec_prepared(tag=103)
         victim2.engine_tables.damage[0] = 77777
         with self.assertRaises(EngineMechanicsMismatch):
@@ -434,22 +475,22 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
 
         # Row 6: Extracted regression/un-admitted table pair passed to EVERY external raw-table entry -> refused
         with self.assertRaises(EngineMechanicsMismatch):
-            v2_collector.RefillCollector(reg_eng, reg_obs, None, None, None, lanes=1)
+            v2_collector.RefillCollector(reg_eng, reg_obs, model, labels, roster, lanes=1)
         with self.assertRaises(EngineMechanicsMismatch):
-            v5_device_rollout.make_collector(reg_eng, reg_obs, None, None, None, sampling_seed=1)
+            v5_device_rollout.make_collector(reg_eng, reg_obs, model, labels, bindings, sampling_seed=1)
         with self.assertRaises(EngineMechanicsMismatch):
-            v2_engine_evaluation_device.make_batch(reg_eng, reg_obs, None, None, max_requests=1)
+            v2_engine_evaluation_device.make_batch(reg_eng, reg_obs, model, None, max_requests=1)
         with self.assertRaises(EngineMechanicsMismatch):
             v2_engine_evaluation_device.make_batch(good_prepared.engine_tables, good_prepared.observation_tables,
-                                                   None, None, max_requests=1, opponent_tables=reg_obs)
+                                                   model, None, max_requests=1, opponent_tables=reg_obs)
         with self.assertRaises(EngineMechanicsMismatch):
             device_public_teacher.make_executor(reg_eng, reg_obs, enable_device_teacher=True)
         with self.assertRaises(EngineMechanicsMismatch):
-            v2_search_head_to_head.make_step(reg_eng, reg_obs, None, sampling_seed=1, max_requests=1)
+            v2_search_head_to_head.make_step(reg_eng, reg_obs, model, sampling_seed=1, max_requests=1)
         with self.assertRaises(EngineMechanicsMismatch):
-            benchmark_device_selfplay.make_driver(None, reg_eng, reg_obs, sampling_seed=1)
+            benchmark_device_selfplay.make_driver(model, reg_eng, reg_obs, sampling_seed=1)
         with self.assertRaises(EngineMechanicsMismatch):
-            benchmark_device_selfplay.measure_pair(None, None, reg_eng, reg_obs, None, None, None, None, None, None,
+            benchmark_device_selfplay.measure_pair(None, model, reg_eng, reg_obs, None, None, None, None, None, None,
                                                    batch=1, sampling_seed=1)
         with self.assertRaises(EngineMechanicsMismatch):
             constructor_worlds.live_executor({'source_commit_label': DEC_REV}, good_catalog,
@@ -459,23 +500,26 @@ class ArchiveAndPositiveAdmissionContainmentTests(unittest.TestCase):
                                   source=good_source, metadata=good_meta, engine_tables=reg_eng,
                                   observation_tables=reg_obs, contract=_dec_contract())
 
-        # Positive control on raw-table entries: admitted December tables pass the admission check
-        # (subsequent argument checks on fake None model_config raise plain ValueError, NOT EngineMechanicsMismatch!)
-        for call in (
-            lambda: v2_collector.RefillCollector(good_prepared.engine_tables, good_prepared.observation_tables,
-                                                 None, None, NS(bindings=None), lanes=1),
-            lambda: v5_device_rollout.make_collector(good_prepared.engine_tables, good_prepared.observation_tables,
-                                                     None, None, None, sampling_seed=1),
-            lambda: device_public_teacher.make_executor(good_prepared.engine_tables, good_prepared.observation_tables,
-                                                        enable_device_teacher=False),
-            lambda: benchmark_device_selfplay.make_driver(None, good_prepared.engine_tables,
-                                                          good_prepared.observation_tables,
-                                                          sampling_seed=1, donate_carry='not-bool'),
-        ):
-            with self.assertRaises(ValueError) as caught:
-                call()
-            self.assertNotIsInstance(caught.exception, EngineMechanicsMismatch)
-            self.assertNotIsInstance(caught.exception, FixtureWorldNotAdmitted)
+        # Positive control on raw-table entries: admitted December tables pass the admission check cleanly!
+        ex = device_public_teacher.make_executor(good_prepared.engine_tables, good_prepared.observation_tables,
+                                                 enable_device_teacher=True)
+        self.assertIsNotNone(ex)
+        step_fn = v2_search_head_to_head.make_step(good_prepared.engine_tables, good_prepared.observation_tables,
+                                                   model, sampling_seed=1, max_requests=10)
+        self.assertEqual(len(step_fn), 2)
+        drv = benchmark_device_selfplay.make_driver(model, good_prepared.engine_tables,
+                                                    good_prepared.observation_tables, sampling_seed=1)
+        self.assertTrue(callable(drv))
+        col_fn = v5_device_rollout.make_collector(good_prepared.engine_tables, good_prepared.observation_tables,
+                                                  model, labels, bindings, sampling_seed=1)
+        self.assertTrue(callable(col_fn))
+        ev_fn = v2_engine_evaluation_device.make_batch(good_prepared.engine_tables, good_prepared.observation_tables,
+                                                       model, None, max_requests=10)
+        self.assertTrue(callable(ev_fn))
+        # RefillCollector reaches its post-admission layout check without raising EngineMechanicsMismatch
+        rc = v2_collector.RefillCollector(good_prepared.engine_tables, good_prepared.observation_tables,
+                                          model, labels, roster, lanes=1, min_lanes=1)
+        self.assertIs(rc.engine_tables, good_prepared.engine_tables)
 
         # Positive control for compile_admitted_observation_tables paired with admitted engine_tables
         _, obs2 = _dummy_tables(202)
@@ -492,12 +536,15 @@ class All33EntryPointGroupsTests(unittest.TestCase):
     verification covering every single entry-point group E01-E33."""
 
     def test_E01_E02_E03_v5_worker_paths(self):
-        from pokezero import v5_worker as w
-        # E01: _runtime_metadata / load_inputs with require_engine_mechanics=True
+        from gpu_engine import public_belief, source_provenance, v4_encoder, v5_device_backend
+        from pokezero import dex, randbat, v5_worker as w
+        # E01: _runtime_metadata with require_engine_mechanics=True
         rt_april = {
             'schema': w.SCHEMA, 'source_commit': 'a' * 40, 'control_inventory': {},
-            'category_vocabulary': {}, 'constructor_pool': {}, 'gender_policy': None,
-            'showdown': {'root': '/april', 'commit': APRIL_REV, 'compiled_tree_sha256': 'b' * 64, 'node': {}},
+            'category_vocabulary': {}, 'constructor_pool': {'path': '/p.npz', 'sha256': 'p' * 64},
+            'gender_policy': None,
+            'showdown': {'root': '/april', 'commit': APRIL_REV, 'compiled_tree_sha256': 'b' * 64,
+                         'node': {'path': '/usr/bin/node', 'sha256': 'n' * 64}},
             'versions': {}, 'memory_policy': {}, 'precision_policy': {},
         }
         rt_sets_only = dict(rt_april, set_source={'name': DEC_SOURCE, 'root': '/dec'})
@@ -506,25 +553,50 @@ class All33EntryPointGroupsTests(unittest.TestCase):
         with self.assertRaises(EngineMechanicsMismatch):
             w._runtime_metadata(rt_sets_only, expected_pool_sha256='p' * 64, require_engine_mechanics=True)
 
-        # E02 (silent path #1): prepare_device_runtime refuses both April AND sets-only (no mechanics_revision)
-        for rt, plan in (
-            (rt_april, NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=None)),
-            (rt_sets_only, NS(pool_sha256='p' * 64, set_source=DEC_SOURCE, mechanics_revision=None)),
-        ):
-            inp = NS(runtime=rt, vocabulary={}, plan=plan)
+        # E02 (silent path #1): prepare_device_runtime refuses April AND sets-only (with downstream mocked
+        # so guard removal returns cleanly and fails assertRaises by assertion, never downstream error).
+        fake_vocab = {'tokens': ['pad', 'a'], 'oov_buckets': 1, 'aliases': {}}
+        fake_pool = _dummy_dec_pool({'compiled_tree': {'sha256': 'b' * 64}, 'source_commit_label': APRIL_REV})
+        april_hash = ActorContract.champion().belief_set_source_hash
+        with (mock.patch.object(w, 'declared_tables', return_value=None),
+              mock.patch.object(randbat, 'load_gen3_randbat_source_cached',
+                                return_value=NS(metadata=NS(source_hash=april_hash))),
+              mock.patch.object(dex, 'load_showdown_dex_cached', return_value=object()),
+              mock.patch.object(public_belief, 'compile_source', return_value=object()),
+              mock.patch.object(v4_encoder, 'compile_encoder', return_value=object()),
+              mock.patch.object(source_provenance, 'load_constructor_pool', return_value=fake_pool),
+              mock.patch.object(source_provenance, '_pool', return_value={'pool_sha256': 'p' * 64}),
+              mock.patch.object(v5_device_backend, 'prepare', return_value=object())):
+            inp_april = NS(runtime=rt_april, vocabulary=fake_vocab,
+                           plan=NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=None,
+                                   self_moves=False, set_posterior_law=None))
             with self.assertRaises(EngineMechanicsMismatch):
-                w.prepare_device_runtime(inp)
+                w.prepare_device_runtime(inp_april)
+        inp_sets = NS(runtime=rt_sets_only, vocabulary=fake_vocab,
+                      plan=NS(pool_sha256='p' * 64, set_source=DEC_SOURCE, mechanics_revision=None,
+                              self_moves=False, set_posterior_law=None))
+        with self.assertRaises(EngineMechanicsMismatch):
+            w.prepare_device_runtime(inp_sets)
 
         # E03: prepare_runtime, _prepare_runtime, prepare_capture_runtime refuse BEFORE request_source_rules.cjs
         for rt, plan in (
             (rt_april, NS(pool_sha256='p' * 64, set_source=None, mechanics_revision=None)),
             (rt_sets_only, NS(pool_sha256='p' * 64, set_source=DEC_SOURCE, mechanics_revision=None)),
         ):
-            inp = NS(runtime=rt, vocabulary={}, plan=plan)
+            inp = NS(runtime=rt, vocabulary=fake_vocab, plan=plan)
             with self.assertRaises(EngineMechanicsMismatch):
                 w.prepare_runtime(inp)
-            with self.assertRaises(EngineMechanicsMismatch):
-                w._prepare_runtime(rt, {}, expected_pool_sha256='p' * 64)
+        # Mock downstream of _prepare_runtime so removing the guard returns a sentinel and fails by assertion.
+        with (mock.patch.object(randbat, 'load_gen3_randbat_source_cached',
+                                side_effect=AssertionError('should refuse before loading source'))):
+            try:
+                w._prepare_runtime(rt_april, fake_vocab, expected_pool_sha256='p' * 64)
+            except EngineMechanicsMismatch:
+                pass
+            else:
+                self.fail('expected EngineMechanicsMismatch from _prepare_runtime')
+        with self.assertRaises(EngineMechanicsMismatch):
+            w._prepare_runtime(rt_sets_only, fake_vocab, expected_pool_sha256='p' * 64)
 
         with tempfile.TemporaryDirectory() as tmp:
             rt_path = Path(tmp) / 'rt.json'
@@ -554,7 +626,6 @@ class All33EntryPointGroupsTests(unittest.TestCase):
     def test_E04_E05_device_backend_and_phasec(self):
         from gpu_engine import source_provenance, v5_device_backend as db
         from pokezero import v5_phasec as pc, v5_run as runs
-        # E04: prepare refuses April pool, undeclared pool, and April source
         dec_hash = _dec_source_hash()
         source = NS(metadata=NS(source_hash=dec_hash))
         catalog = NS(source=NS(source_hash=dec_hash), vocabulary=NS(tokens=('a',), oov_buckets=0, aliases={}, size=1))
@@ -564,7 +635,6 @@ class All33EntryPointGroupsTests(unittest.TestCase):
                 with self.assertRaises(EngineMechanicsMismatch):
                     db.prepare(catalog, source, pool, source_commit='a' * 40)
 
-        # RuntimeBackend.check_plan and _actor refuse undeclared plan (including sets-only plan)
         good_prepared, good_pool, _, _, _ = _make_admitted_dec_prepared(tag=301)
         backend = db.RuntimeBackend(good_prepared, good_pool)
         for bad_plan in (NS(set_source=None, mechanics_revision=None), NS(set_source=DEC_SOURCE, mechanics_revision=None)):
@@ -574,7 +644,6 @@ class All33EntryPointGroupsTests(unittest.TestCase):
                 backend._actor({'archive_sha256': 'a' * 64, 'checkpoint_sha256': 'b' * 64, 'model_sha256': 'c' * 64},
                                NS(plan=bad_plan))
 
-        # E05: v5_phasec.build_backend refuses undeclared plan and sets-only ActorContract
         fake_plan = object.__new__(runs.Plan)
         object.__setattr__(fake_plan, 'mechanics_revision', None)
         with self.assertRaises(EngineMechanicsMismatch):
@@ -587,7 +656,6 @@ class All33EntryPointGroupsTests(unittest.TestCase):
         from gpu_engine import v5_collection as col, v5_depth1_provider as d1, v5_device_teacher as dt, v5_selfplay as sp
         from pokezero import v5_gumbel as g, v5_run as runs
         from pokezero.local_showdown import LocalShowdownConfig
-        # E06 & E07: v5_collection.load_actor & _checked (which also gates v5_selfplay.collect_paired & EngineBackend)
         dec_cat = NS(source=NS(source_hash=_dec_source_hash()), masks=NS(self_moves=False))
         with (mock.patch.object(col.driver, '_checked', return_value={'catalog': dec_cat}),
               mock.patch.object(col.driver, '_checked_witness')):
@@ -599,33 +667,32 @@ class All33EntryPointGroupsTests(unittest.TestCase):
                         col.load_actor(object(), sets_only_npz, expected_archive_sha256='a' * 64,
                                        expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
                                        expected_label_vocabulary_sha256='d' * 64, enable_v5=True)
-        # E07 via _checked: an actor carrying undeclared metadata is refused by v5_collection._checked (called by collect_paired)
-        prep_obj = object()
+
+        class _Prep:
+            pass
+        prep_obj = _Prep()
         bad_meta_str = json.dumps(ss.write_declaration({}, DEC_SOURCE))
-        bad_actor = col.Actor({}, object(), object(), bad_meta_str)
-        import weakref
+        bad_actor = col.Actor({}, NS(arm='B'), object(), bad_meta_str)
         col._ACTORS[bad_actor] = dict(prepared=weakref.ref(prep_obj), params=bad_actor.params, config=bad_actor.config,
                                       adapter=bad_actor.adapter, metadata=bad_meta_str)
         try:
             with self.assertRaises(EngineMechanicsMismatch):
                 col._checked(bad_actor, NS(prepared=prep_obj))
-            # Verify v5_selfplay.collect_paired reaches _checked and refuses with EngineMechanicsMismatch
-            session = NS(prepared=prep_obj)
-            bad_learner = NS(config=NS(arm='B'))
-            with mock.patch.object(col, '_checked', side_effect=lambda a, s: col._checked.__wrapped__(a, s) if hasattr(col._checked, '__wrapped__') else None):
-                pass
             with self.assertRaises(EngineMechanicsMismatch):
-                sp.collect_paired(session, learner=bad_actor, actors=((bad_actor, bad_actor),),
+                sp.collect_paired(NS(prepared=prep_obj), learner=bad_actor, actors=((bad_actor, bad_actor),),
                                   pool=None, team_indices=None, ledger=None, max_requests=10,
                                   sampling_seed=1, on_end=lambda *a, **k: None, check_progress=lambda: None)
         finally:
             col._ACTORS.pop(bad_actor, None)
 
-        # E08: v5_depth1_provider.Provider refuses April & sets-only ActorContract
+        # E08: v5_depth1_provider.Provider refuses April & sets-only ActorContract (mock downstream _checked
+        # so removing the guard returns/fails cleanly by assertion!)
         cfg = LocalShowdownConfig(showdown_root='/tmp')
         for bad_c in (ActorContract.champion(), _sets_only_contract()):
-            with self.assertRaises(EngineMechanicsMismatch):
-                d1.Provider(object(), cfg, bad_c, g.Recipe(1))
+            with mock.patch.object(col.driver, '_checked',
+                                   side_effect=AssertionError('should refuse contract before driver._checked')):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    d1.Provider(prep_obj, cfg, bad_c, g.Recipe(1))
 
         # E09: v5_device_teacher.Provider refuses undeclared plan and un-admitted prepared
         good_prepared, _, _, _, _ = _make_admitted_dec_prepared(tag=302)
@@ -638,6 +705,8 @@ class All33EntryPointGroupsTests(unittest.TestCase):
     def test_E10_E11_v2_fused_distributed_smoke(self):
         from gpu_engine import v2_distributed as dist, v2_fused as fused
         from pokezero import v5_device_smoke as smoke
+        model, _, _, _ = _minimal_v5_model_and_bindings()
+
         # E10: v2_fused.prepare refusal ordering on both launch paths:
         #   - set_source without mechanics_revision -> MechanicsRevisionError (require_launch first)
         #   - undeclared (neither) -> EngineMechanicsMismatch
@@ -661,11 +730,17 @@ class All33EntryPointGroupsTests(unittest.TestCase):
                     fused.prepare(NS(config=None, material=None, declaration='/d', declaration_sha256='a' * 64,
                                      runtime='/r', runtime_sha256='b' * 64, plan_arm='B0'))
 
-        # E10: v2_fused.load_actor refuses April & sets-only plans
+        # E10: v2_fused.load_actor refuses April & sets-only plans BEFORE calling load_engine_v5_model
         snap = NS(archive='a.npz', archive_sha256='a' * 64, checkpoint_sha256='b' * 64, iteration=0)
-        for bad_plan in (NS(set_source=None, mechanics_revision=None), NS(set_source=DEC_SOURCE, mechanics_revision=None)):
-            with self.assertRaises(EngineMechanicsMismatch):
-                fused.load_actor(bad_plan, snap, '/unit')
+        for bad_plan in (
+            NS(model=model, self_moves=False, set_posterior_law=None, set_source=None, mechanics_revision=None),
+            NS(model=model, self_moves=False, set_posterior_law=None, set_source=DEC_SOURCE, mechanics_revision=None),
+        ):
+            with mock.patch('gpu_engine.mechanics_guard.load_engine_v5_model',
+                            side_effect=AssertionError('load_actor must refuse plan before load_engine_v5_model')):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    fused.load_actor(bad_plan, snap, '/unit')
+
         # E10: Distribution.bind refuses undeclared plan
         d = dist.Distribution(0, 1, None)
         with self.assertRaises(EngineMechanicsMismatch):
@@ -677,20 +752,23 @@ class All33EntryPointGroupsTests(unittest.TestCase):
             rt_doc = ss.write_declaration({'schema': 'pokezero.phasec.runtime.v1'}, DEC_SOURCE)
             rt_bytes = json.dumps(rt_doc).encode()
             rt_path.write_bytes(rt_bytes)
+            cache_dir = str(Path(tmp) / 'cache')
             cfg = {
                 'schema': smoke.SCHEMA,
                 'runtime': {'path': str(rt_path), 'sha256': hashlib.sha256(rt_bytes).hexdigest()},
                 'labels': {'path': str(rt_path), 'sha256': hashlib.sha256(rt_bytes).hexdigest()},
                 'bank': {'pool_sha256': 'p' * 64},
-                'persistent_cache': str(Path(tmp) / 'cache'),
+                'persistent_cache': cache_dir,
             }
-            with (mock.patch('pokezero.v5_worker._record', side_effect=[rt_doc, {'source_binding_sha256': 'a' * 64, 'moves': ('tackle',), 'species_variants': (('snorlax', 1),)}]),
+            with (mock.patch.dict(os.environ, {'JAX_COMPILATION_CACHE_DIR': cache_dir}),
+                  mock.patch('pokezero.v5_worker._record',
+                             side_effect=[rt_doc, {'source_binding_sha256': 'a' * 64, 'moves': ('tackle',),
+                                                   'species_variants': (('snorlax', 1),)}]),
                   mock.patch('pokezero.v5_worker._runtime_metadata', return_value=(None, {}, {}, None))):
                 with self.assertRaises(EngineMechanicsMismatch):
                     smoke.execute(cfg, tmp, enable_smoke=True)
 
     def test_E12_E13_E14_E15_E16_E17_E18_search_and_evaluators(self):
-        import importlib
         from gpu_engine import (
             champion_evaluator as ce,
             constructor_worlds as cw,
@@ -699,18 +777,28 @@ class All33EntryPointGroupsTests(unittest.TestCase):
             phase_d_protocol_constructor as pdpc,
             phase_d_search as pds,
         )
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-        try:
-            pd_srv = importlib.import_module('phase_d_search_server')
-            pdl_srv = importlib.import_module('phase_d_ladder_server')
-            dn_srv = importlib.import_module('depthn_live_server')
-        finally:
-            sys.path.pop(0)
 
-        # E12: scripts/phase_d_search_server.build refuses April & sets-only args
-        for bad_args in (NS(), NS(set_source=DEC_SOURCE, mechanics_revision=None)):
-            with self.assertRaises(EngineMechanicsMismatch):
-                pd_srv.build(bad_args)
+        # Optional scripts/ checks when running from a full repository checkout containing scripts/
+        if HAS_SCRIPTS:
+            sys.path.insert(0, str(REPO / 'scripts'))
+            try:
+                pd_srv = importlib.import_module('phase_d_search_server')
+                pdl_srv = importlib.import_module('phase_d_ladder_server')
+                dn_srv = importlib.import_module('depthn_live_server')
+            finally:
+                sys.path.pop(0)
+            for bad_args in (NS(), NS(set_source=DEC_SOURCE, mechanics_revision=None)):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    pd_srv.build(bad_args)
+                with self.assertRaises(EngineMechanicsMismatch):
+                    pdl_srv.build(bad_args)
+                with self.assertRaises(EngineMechanicsMismatch):
+                    dn_srv.build_constructor(bad_args)
+            with tempfile.TemporaryDirectory() as tmp:
+                sets_only_npz = Path(tmp) / 'sets_only.npz'
+                _write_npz_archive(sets_only_npz, ss.write_declaration({'schema': 'pokezero.gpu_actor.v5'}, DEC_SOURCE))
+                with self.assertRaises(EngineMechanicsMismatch):
+                    dn_srv.build(NS(v2_archive=str(sets_only_npz)))
 
         # E13: phase_d_search.Search refuses default/April & sets-only contracts
         for bad_c in (None, ActorContract.champion(), _sets_only_contract()):
@@ -718,31 +806,19 @@ class All33EntryPointGroupsTests(unittest.TestCase):
                 pds.Search('/no', expected_archive_sha256='a' * 64, catalog=None, source=None, metadata=None,
                            engine_tables=None, observation_tables=None, contract=bad_c)
 
-        # E14: scripts/phase_d_ladder_server.build & phase_d_ladder_search.Search
-        for bad_args in (NS(), NS(set_source=DEC_SOURCE, mechanics_revision=None)):
-            with self.assertRaises(EngineMechanicsMismatch):
-                pdl_srv.build(bad_args)
+        # E14: phase_d_ladder_search.Search
         with self.assertRaises(EngineMechanicsMismatch):
             pdls.Search('/no', expected_archive_sha256='a' * 64, catalog=None, source=None, metadata=None,
                         engine_tables=None, observation_tables=None, rung='R1', owning_config=None,
                         contract=_sets_only_contract())
 
-        # E15: scripts/depthn_live_server.build & build_constructor
-        with tempfile.TemporaryDirectory() as tmp:
-            sets_only_npz = Path(tmp) / 'sets_only.npz'
-            _write_npz_archive(sets_only_npz, ss.write_declaration({'schema': 'pokezero.gpu_actor.v5'}, DEC_SOURCE))
-            with self.assertRaises(EngineMechanicsMismatch):
-                dn_srv.build(NS(v2_archive=str(sets_only_npz)))
-        for bad_args in (NS(), NS(set_source=DEC_SOURCE, mechanics_revision=None)):
-            with self.assertRaises(EngineMechanicsMismatch):
-                dn_srv.build_constructor(bad_args)
-
         # E16: ProtocolConstructor, load_inputs, load_inputs_separated
         for bad_c in (None, ActorContract.champion(), _sets_only_contract()):
-            with self.assertRaises(EngineMechanicsMismatch):
-                pdpc.ProtocolConstructor(catalog=None, source=None, metadata=None, owning_config=None,
-                                         count=8, actor_contract=bad_c)
-        # Mixed encoder/world checkout in ProtocolConstructor -> refused
+            with mock.patch.object(pdpc.protocol, 'admit_search_tables',
+                                   side_effect=AssertionError('ProtocolConstructor must refuse contract first')):
+                with self.assertRaises(EngineMechanicsMismatch):
+                    pdpc.ProtocolConstructor(catalog=None, source=None, metadata=None, owning_config=None,
+                                             count=8, actor_contract=bad_c)
         with self.assertRaises(EngineMechanicsMismatch):
             pdpc.ProtocolConstructor(catalog=None, source=object(), metadata=None, owning_config=None,
                                      count=8, encoder_source=object(), actor_contract=_dec_contract())
@@ -803,6 +879,7 @@ class All33EntryPointGroupsTests(unittest.TestCase):
             device_rollout_truth as drt,
             fresh200_driver as f200,
             s0_transfer_engine as s0e,
+            table_gate_tables as tgt,
             v2_bench_collector as v2bc,
             v2_engine_eval_runner as v2e,
             v2_head_to_head as v2h,
@@ -822,10 +899,14 @@ class All33EntryPointGroupsTests(unittest.TestCase):
         from pokezero.v5_progress_evaluation import SCHEMA as PROGRESS_SCHEMA
 
         # E19 (silent path #2): v2_engine_eval_runner._prepare & _candidate
-        for bad_rt in ({'showdown': {}}, ss.write_declaration({'showdown': {}}, DEC_SOURCE)):
+        for bad_rt in (
+            {'showdown': {'node': 'n'}},
+            {'showdown': {'node': 'n'}, 'set_source': {'name': DEC_SOURCE, 'root': '/dec'}},
+        ):
             with mock.patch.object(v2e, '_artifact', side_effect=[
                 NS(document=lambda: {'schema': PROGRESS_SCHEMA, 'max_requests': 10, 'runtime': 'rt'}),
                 NS(document=lambda rt=bad_rt: rt),
+                AssertionError('_prepare must refuse runtime before reading node artifact'),
             ]):
                 with self.assertRaises(EngineMechanicsMismatch):
                     v2e._prepare({'progress_profile': 'p'})
@@ -883,7 +964,7 @@ class All33EntryPointGroupsTests(unittest.TestCase):
             with self.assertRaises(EngineMechanicsMismatch):
                 drt.RawExecutor(good_prepared, {'path': '/a.npz', 'sha256': 'a' * 64})
 
-        # E26: v2_bench_collector.prepare, actor, measure
+        # E26: v2_bench_collector.actor & measure
         for bad_plan in (NS(set_source=None, mechanics_revision=None), NS(set_source=DEC_SOURCE, mechanics_revision=None)):
             with self.assertRaises(EngineMechanicsMismatch):
                 v2bc.actor(NS(), bad_plan, [])
@@ -936,38 +1017,43 @@ class All33EntryPointGroupsTests(unittest.TestCase):
             with self.assertRaises(EngineMechanicsMismatch):
                 d3g.load_head(NS(), plan=bad_plan, labels=NS(), category_sha256='c' * 64)
 
-        # E32: table_gate_tables.build_production & table_gate_world.World.build fixture refusal
-        from gpu_engine import table_gate_tables as tgt
+        # E32: table_gate_tables.build_production fixture refusal
         with _fake_fixture_module() as (RFW, RP):
             for obj in (RFW(), RP()):
                 with self.assertRaises(FixtureWorldNotAdmitted):
                     tgt.build_production(obj, '/tmp')
 
-        # E33: search-client wrappers
-        for bad_c in (ActorContract.champion(), _sets_only_contract()):
-            raw = OwningActorFactory(contract=bad_c, encoder_kind='jax-owning',
-                                     backend_factory=lambda *a, **k: None, policy_factory=lambda *a, **k: None)
-            with self.assertRaises(EngineMechanicsMismatch):
-                v5ls.search_factory(raw, client=None, telemetry_path='/tmp/x', cell=None)
-            with self.assertRaises(EngineMechanicsMismatch):
-                dla.factory(None, raw_factory=raw, client=None, telemetry_path='/tmp/x', arm='DN2W32')
-            with self.assertRaises(EngineMechanicsMismatch):
-                pdla.factory(None, raw_factory=raw, client=None, telemetry_path='/tmp/x')
-            with mock.patch.object(pdpa, 'validate_encoder_config'):
-                with self.assertRaises(EngineMechanicsMismatch):
-                    pdpa.factory(NS(encoder_kind='jax-owning'), catalog=NS(checkpoint_sha256=bad_c.checkpoint_sha256),
-                                 client=None, contract=bad_c)
-
-        # E33 positive control: December-declared factory admitted by depthn_live_actor.factory & phase_d_ladder_actor
-        dec_raw = OwningActorFactory(contract=_dec_contract(), encoder_kind='jax-owning',
-                                     backend_factory=lambda *a, **k: None, policy_factory=lambda *a, **k: None)
+        # E33: search-client wrappers (with valid Client for depthn_live_actor so removing the guard returns
+        # and fails assertRaises by assertion cleanly!)
+        fake_client = object.__new__(dla.Client)
+        object.__setattr__(fake_client, 'rung', 'DN2W16')
+        object.__setattr__(fake_client, 'ladder_timer', False)
         with tempfile.TemporaryDirectory() as tmp:
-            # Passing client=None raises plain ValueError (client required), NOT EngineMechanicsMismatch!
+            for idx, bad_c in enumerate((ActorContract.champion(), _sets_only_contract())):
+                raw = OwningActorFactory(contract=bad_c, encoder_kind='jax-owning',
+                                         backend_factory=lambda *a, **k: None, policy_factory=lambda *a, **k: None)
+                with self.assertRaises(EngineMechanicsMismatch):
+                    v5ls.search_factory(raw, client=None, telemetry_path=str(Path(tmp) / f'v5-{idx}.jsonl'), cell=None)
+                with mock.patch.object(dla, 'require_actor_factory', side_effect=lambda c, f: f):
+                    with self.assertRaises(EngineMechanicsMismatch):
+                        dla.factory(None, raw_factory=raw, client=fake_client,
+                                    telemetry_path=str(Path(tmp) / f'dn-{idx}.jsonl'), arm='DN2W16')
+                with self.assertRaises(EngineMechanicsMismatch):
+                    pdla.factory(None, raw_factory=raw, client=None, telemetry_path=str(Path(tmp) / f'pd-{idx}.jsonl'))
+                with mock.patch.object(pdpa, 'validate_encoder_config'):
+                    with self.assertRaises(EngineMechanicsMismatch):
+                        pdpa.factory(NS(encoder_kind='jax-owning'), catalog=NS(checkpoint_sha256=bad_c.checkpoint_sha256),
+                                     client=None, contract=bad_c)
+
+            # E33 positive control: December-declared factory admitted by depthn_live_actor.factory & phase_d_ladder_actor
+            dec_raw = OwningActorFactory(contract=_dec_contract(), encoder_kind='jax-owning',
+                                         backend_factory=lambda *a, **k: None, policy_factory=lambda *a, **k: None)
+            with mock.patch.object(dla, 'require_actor_factory', side_effect=lambda c, f: f):
+                built = dla.factory(None, raw_factory=dec_raw, client=fake_client,
+                                    telemetry_path=str(Path(tmp) / 'dn-dec.jsonl'), arm='DN2W16')
+            self.assertEqual(built.contract, _dec_contract())
             with self.assertRaises(ValueError) as caught:
-                dla.factory(None, raw_factory=dec_raw, client=None, telemetry_path=str(Path(tmp) / 't.jsonl'), arm='DN2W32')
-            self.assertNotIsInstance(caught.exception, EngineMechanicsMismatch)
-            with self.assertRaises(ValueError) as caught:
-                pdla.factory(None, raw_factory=dec_raw, client=None, telemetry_path=str(Path(tmp) / 't2.jsonl'))
+                pdla.factory(None, raw_factory=dec_raw, client=None, telemetry_path=str(Path(tmp) / 'pd-dec.jsonl'))
             self.assertNotIsInstance(caught.exception, EngineMechanicsMismatch)
 
 
@@ -981,33 +1067,55 @@ class ProtocolPlayNotRefusedTests(unittest.TestCase):
             contract=ActorContract.champion(), encoder_kind='jax-owning',
             backend_factory=lambda *a, **k: None, policy_factory=lambda *a, **k: None,
         )
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(dla, 'require_actor_factory'):
+        with (tempfile.TemporaryDirectory() as tmp,
+              mock.patch.object(dla, 'require_actor_factory', side_effect=lambda c, f: f)):
             built = dla.factory(None, raw_factory=april_raw, client=None,
                                 telemetry_path=str(Path(tmp) / 'raw.jsonl'), arm='RAW')
         self.assertIsInstance(built, OwningActorFactory)
         self.assertEqual(built.contract, ActorContract.champion())
 
     @unittest.skipUnless(APRIL_ROOT and Path(APRIL_ROOT).is_dir(), 'requires POKEZERO_SHOWDOWN_ROOT (April)')
-    def test_real_april_simulator_protocol_play_not_refused(self):
-        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
-        env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=APRIL_ROOT))
-        try:
-            obs = env.reset(seed=7)
-            self.assertIsNotNone(obs)
-        finally:
-            env.close()
+    def test_real_april_root_protocol_source_and_encoder_not_refused(self):
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from pokezero.randbat_vocab import gen3_category_vocabulary
+        champion = ActorContract.champion()
+        source = load_gen3_randbat_source_cached(APRIL_ROOT)
+        dex = load_showdown_dex_cached(APRIL_ROOT)
+        vocab = gen3_category_vocabulary(APRIL_ROOT, include_feature_pack_v4=True)
+        self.assertEqual(source.metadata.source_hash, champion.belief_set_source_hash)
+        self.assertEqual(vocab.size, champion.categorical_vocab_size)
+        if HAS_JAX:
+            from gpu_engine import public_belief, v4_encoder
+            cat = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocab,
+                                             checkpoint_sha256=champion.checkpoint_sha256,
+                                             feature_masks=champion.encoder_masks())
+            self.assertEqual(cat.source.source_hash, champion.belief_set_source_hash)
+        if (REPO / 'scripts' / 'battle_bridge.mjs').is_file():
+            from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+            env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=APRIL_ROOT))
+            try:
+                self.assertIsNotNone(env.reset(seed=7))
+            finally:
+                env.close()
 
     @unittest.skipUnless(DEC_ROOT and Path(DEC_ROOT).is_dir(), 'requires POKEZERO_SEARCH_TABLES_ROOT_24C80EEF (December)')
-    def test_real_december_simulator_protocol_play_not_refused(self):
-        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+    def test_real_december_root_protocol_source_and_contract_not_refused(self):
+        from pokezero.dex import load_showdown_dex_cached
+        from pokezero.randbat import load_gen3_randbat_source_cached
         dec = _dec_contract()
-        self.assertEqual(dec.showdown_revision, DEC_REV)
-        env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=DEC_ROOT))
-        try:
-            obs = env.reset(seed=7)
-            self.assertIsNotNone(obs)
-        finally:
-            env.close()
+        source = load_gen3_randbat_source_cached(DEC_ROOT)
+        dex = load_showdown_dex_cached(DEC_ROOT)
+        self.assertEqual(source.metadata.source_hash, dec.belief_set_source_hash)
+        self.assertIsNotNone(dex)
+        self.assertEqual(require_contract_engine_mechanics(dec, context='protocol-dec'), DEC_REV)
+        if (REPO / 'scripts' / 'battle_bridge.mjs').is_file():
+            from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+            env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=DEC_ROOT))
+            try:
+                self.assertIsNotNone(env.reset(seed=7))
+            finally:
+                env.close()
 
 
 if __name__ == '__main__':
