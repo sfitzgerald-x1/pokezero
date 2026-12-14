@@ -500,7 +500,7 @@ def _check_built(result: Any, list_type: type) -> Any:
     if result.source is not None:
         # A port list's entry and source first, before any of the source's species or variants is read: the default entry
         # constructed anew, the source's shape (exact types down to each variant), its whole payload, and its rows.
-        _require(result.version == _default_entry(), 'set list version: a port list holds only the default entry')
+        _require(tuple.__eq__(result.version, _default_entry()), 'set list version: a port list holds only the default entry')
         _check_port_source_shape(result.source)
         _require(source_payload_sha256(result.source) == result.version.payload_sha256,
                  'set list source: its contents are not the version\'s (payload_sha256)')
@@ -720,7 +720,7 @@ def _port_set_list(version: SetVersion, showdown_root: Any) -> SetList:
     pin = ST.search_table_pin(ST.DEFAULT_SEARCH_TABLES)
     # The default entry exactly (index, name and every hash, against a newly constructed expected value, not the registered
     # object), and the default search-table pin's build.
-    _require(version == _default_entry() and (version.showdown_commit, version.executed_sha256, version.sets_sha256, version.source_hash)
+    _require(tuple.__eq__(version, _default_entry()) and (version.showdown_commit, version.executed_sha256, version.sets_sha256, version.source_hash)
              == (pin.showdown_commit, pin.executed_sha256, pin.sets_sha256, pin.source_hash),
              'only the default version is built by the rule port')
     # Files, commit and executed build as the search-table loader checks them, then a fresh load (no cache), whose source
