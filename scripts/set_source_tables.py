@@ -3,8 +3,8 @@
     python scripts/set_source_tables.py write NAME --set-source-root DEC --mechanics-root PIN --out-dir DIR
     python scripts/set_source_tables.py identities PIN_NAME --set-source-root DEC --mechanics-root PIN
 
-``write`` loads the declared pin through ``set_source.load`` (every table rebuilt and compared with the registered
-lineage, refused by name otherwise) and writes, each refusing an existing file:
+``write`` writes ``set_source.lineage_files`` (which calls ``set_source.load`` itself: every table rebuilt and compared
+with the registered lineage, each document's identities recomputed from its content), each refusing an existing file:
 
 - ``k1-tables.json``: the K1 class tables the v5 calculator reads (``--v5-calc-k1``), from the pin's source, prior and
   weights with the mechanics dex;
@@ -56,13 +56,10 @@ def main(argv=None) -> int:
     out = Path(args.out_dir)
     if not out.is_dir():
         parser.error(f'--out-dir must be an existing folder: {out}')
-    tables = set_source.checked_tables(set_source.load(args.name, set_source_root=args.set_source_root,
-                                                       mechanics_root=args.mechanics_root, k1_tables=True))
-    written = {
-        'k1-tables.json': _write(out / 'k1-tables.json', dict(tables.k1_tables)),
-        'category-vocabulary.json': _write(out / 'category-vocabulary.json', set_source.vocabulary_document(tables)),
-    }
-    print(json.dumps(dict(set_source=tables.name, lineage=tables.lineage.lineage, files=written), indent=1, sort_keys=True))
+    documents = set_source.lineage_files(args.name, set_source_root=args.set_source_root, mechanics_root=args.mechanics_root)
+    written = {name: _write(out / name, document) for name, document in sorted(documents.items())}
+    record = set_source.lineage(args.name)
+    print(json.dumps(dict(set_source=record.pin, lineage=record.lineage, files=written), indent=1, sort_keys=True))
     return 0
 
 

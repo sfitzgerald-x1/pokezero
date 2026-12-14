@@ -27,11 +27,24 @@ passes on content alone.
 `set_source.load` is the one verified entry point. `measure` builds without comparing (it is what authoring a lineage
 reads); nothing else in the repository passes a set-list root to the vocabulary helpers (a test scans for it).
 
+`load` returns a `SetSourceTables` carrier for its caller to use. No public function accepts one back. Whatever emits or
+binds a registered identity takes a pin name and the checkout roots, calls `load` itself, and serialises what it has
+just built: `vocabulary_document` and `lineage_files`. Each document's identities are recomputed from its content (the
+K1 payload's digest from its canonical JSON, the vocabulary's from its rows), so an embedded digest is a claim checked
+here, never the check.
+
 ## The lineage record
 
 Each declarable pin has one frozen `SetSourceLineage` in `set_source.LINEAGES`, recorded before any checkpoint trains
 on it. It is an immutable named tuple of strings and one int (no attribute can be assigned, re-initialising it changes
-nothing), read through `set_source.lineage`, which refuses an entry that is not an intact record of its pin. It holds
+nothing), read through `set_source.lineage`, which refuses an entry that is not an intact record of its pin:
+- exactly the class and its length;
+- every field of its exact type;
+- every digest lowercase hex of its exact length;
+- the names non-empty;
+- the size positive.
+
+The record's own `identity()` and `sha256` run the same check first. It holds
 the identity of everything above: the pin's digest, source hash, variant-row digest, payload digest, K1 prior and
 class-table digests, the category vocabulary's tokens digest, binding and size, and the label vocabulary's digest.
 `set_source.load` rebuilds every table and refuses, naming the pin and the table, unless the build returns exactly the
@@ -85,8 +98,9 @@ PYTHONPATH=src:. python scripts/set_source_tables.py write sets-24c80eef \
   --set-source-root "$DEC_ROOT" --mechanics-root "$PIN_ROOT" --out-dir OUT
 ```
 
-It writes `k1-tables.json` (the calculator's `--v5-calc-k1`) and `category-vocabulary.json` (the runtime document
-of the lineage's vocabulary), each after `load` has compared every table with the record. `identities` prints the
+It writes `set_source.lineage_files`: `k1-tables.json` (the calculator's `--v5-calc-k1`) and
+`category-vocabulary.json` (the runtime document of the lineage's vocabulary). Each is written after `load` has compared
+every table with the record, and after its own identities have been recomputed from its content. `identities` prints the
 values a new lineage records, from a clean, built checkout of the pin's commit.
 
 ## Tests and CI

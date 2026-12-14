@@ -105,15 +105,40 @@ LINEAGES: Mapping[str, SetSourceLineage] = MappingProxyType({
 
 # The exact type of every record field (bool is not an int here).
 FIELD_TYPES = MappingProxyType({name: (int if name == 'category_vocab_size' else str) for name in SetSourceLineage._fields})
+# The exact length of every digest field: lowercase hexadecimal of this many characters. The rest are names (non-empty,
+# printable ASCII without spaces) and the size (a positive int).
+HEX_FIELDS = MappingProxyType({'pin_sha256': 64, 'source_hash': 16, 'source_rows_sha256': 64, 'source_payload_sha256': 64,
+                               'k1_prior_sha256': 64, 'k1_tables_sha256': 64, 'category_vocabulary_sha256': 64,
+                               'category_vocabulary_binding': 64, 'label_vocabulary_sha256': 64})
+NAME_FIELDS = ('lineage', 'pin')
+
+
+def _mapping(value: Any) -> bool:
+    """Exactly a dict or a read-only mapping view, by type identity (never isinstance, never ``type(x) in ...``)."""
+    return type(value) is dict or type(value) is MappingProxyType
+
+
+def _hex(value: Any, length: int) -> bool:
+    return type(value) is str and len(value) == length and all(c in '0123456789abcdef' for c in value)
+
+
+def _name(value: Any) -> bool:
+    return type(value) is str and 0 < len(value) <= 128 and value.isascii() and value.isprintable() and ' ' not in value
 
 
 def _intact(record: Any) -> bool:
     """The validator checklist for an immutable record (WORKER-RULES.md), in order: the exact class (no subclass), the
     exact length BEFORE any field is read (tuple.__new__ can make an exact instance with an extra or a missing element),
-    then the exact primitive type of every field (bool is not an int; a str-like is not a str)."""
-    return (type(record) is SetSourceLineage and tuple.__len__(record) == len(SetSourceLineage._fields)
-            and all(type(tuple.__getitem__(record, index)) is FIELD_TYPES[field]
-                    for index, field in enumerate(SetSourceLineage._fields)))
+    the exact primitive type of every field (bool is not an int; a str-like is not a str), then every field's value:
+    each digest lowercase hex of its exact length, each name non-empty printable ASCII, the size positive."""
+    if type(record) is not SetSourceLineage or tuple.__len__(record) != len(SetSourceLineage._fields):
+        return False
+    values = {field: tuple.__getitem__(record, index) for index, field in enumerate(SetSourceLineage._fields)}
+    if any(type(value) is not FIELD_TYPES[field] for field, value in values.items()):
+        return False
+    return (all(_hex(values[field], length) for field, length in HEX_FIELDS.items())
+            and all(_name(values[field]) for field in NAME_FIELDS) and values['category_vocab_size'] > 0
+            and set(HEX_FIELDS) | set(NAME_FIELDS) | {'category_vocab_size'} == set(SetSourceLineage._fields))
 
 
 def _checked_record(name: str, record: Any) -> SetSourceLineage:
@@ -167,6 +192,8 @@ def write_declaration(document: dict, name: Any) -> dict:
     Writing the default removes an existing declaration; an existing declaration of another pin, or a malformed one,
     is refused rather than overwritten."""
     name, digest = run_declaration(name)
+    if type(document) is not dict:
+        raise _refuse('set source: a declaration is written into a dict')
     if KEY in document or SHA_KEY in document:
         recorded, _ = read_declaration(document, context='existing declaration')
         if name is not None and recorded != name:
@@ -182,7 +209,9 @@ def write_declaration(document: dict, name: Any) -> dict:
 
 def read_declaration(document: Mapping, *, context: str = KEY) -> tuple[str | None, str | None]:
     """(name, sha256) a document records: both absent -> (None, None). A present name needs its digest, the digest must
-    be the registered lineage's, and a digest without a name is refused."""
+    be the registered lineage's (exactly a str), and a digest without a name is refused."""
+    if not _mapping(document):
+        raise _refuse(f'{context}: a declaration is read from a mapping')
     if KEY not in document:
         if SHA_KEY in document:
             raise _refuse(f'{context}: a recorded {SHA_KEY} needs its {KEY}')
@@ -190,7 +219,7 @@ def read_declaration(document: Mapping, *, context: str = KEY) -> tuple[str | No
     name = check(document[KEY], context=context)
     if name is None:
         raise _refuse(f'{context}: a recorded {KEY} key must carry a pin name (absent = {DEFAULT})')
-    if document.get(SHA_KEY) != lineage(name).sha256:
+    if type(document.get(SHA_KEY)) is not str or document.get(SHA_KEY) != lineage(name).sha256:
         raise _refuse(f"{context}: set source '{name}' is recorded with a lineage digest other than the registered one")
     return name, document[SHA_KEY]
 
@@ -292,8 +321,13 @@ def checked_lookup(vocabulary: Any):
         index, offset, observed = vocabulary._index, vocabulary._oov_offset, vocabulary._observed_oov
     except Exception:
         index = offset = observed = None
-    if (type(index) is not dict or index != expected_lookup(vocabulary.tokens, vocabulary.aliases)
-            or offset != 1 + len(vocabulary.tokens) or observed != set()):
+    aliases = vocabulary.aliases
+    if (type(index) is not dict or any(type(key) is not str or type(row) is not int for key, row in index.items())
+            or not _mapping(aliases)
+            or any(type(key) is not str or type(base) is not str for key, base in aliases.items())
+            or type(vocabulary.oov_buckets) is not int or vocabulary.oov_buckets < 1
+            or index != expected_lookup(vocabulary.tokens, aliases)
+            or type(offset) is not int or offset != 1 + len(vocabulary.tokens) or type(observed) is not set or observed):
         raise _refuse("set source: the category vocabulary's lookup is not the one its rows and aliases define")
     return vocabulary
 
@@ -373,6 +407,7 @@ def vocabulary_identities(vocabulary: Any) -> tuple[str, str, int]:
     model configuration use."""
     from .category_vocab import category_identity_payload
     from .live_protocol_actor import _vocab_sha
+    vocabulary = checked_lookup(vocabulary)
     return _vocab_sha(vocabulary), _sha(category_identity_payload(vocabulary)), vocabulary.size
 
 
@@ -380,25 +415,16 @@ def vocabulary_identities(vocabulary: Any) -> tuple[str, str, int]:
 class SetSourceTables:
     """Everything a declared run builds from its pin, each part checked against the lineage record by ``load``.
 
-    A transient carrier, not an identity-bearing record: ``load`` builds it and hands it to its caller, who can replace
-    any part (``dataclasses.replace``). Every consumer that emits or relies on an identity from it calls
-    ``checked_tables`` first, which re-validates each part against the registered record retrieved independently."""
+    A transient carrier, not an identity-bearing record: ``load`` builds it and returns it, and its caller uses the parts.
+    No public function of this module accepts one back (WORKER-RULES validator rule 8): whatever emits or binds a
+    registered identity (``vocabulary_document``, ``lineage_files``) calls ``load`` itself and serialises what it has
+    just built and verified. It has no methods: reading a part is reading a field."""
     lineage: SetSourceLineage
     world: Any                 # search_tables.WorldTables: pin, source, K1 prior, team model path
     generator_weights: Any     # generator_weights.GeneratorWeights of the pin
     category_vocabulary: Any
     label_vocabulary: Any
     k1_tables: Mapping | None  # set_posterior_tables.build payload, when requested
-
-    @property
-    def name(self) -> str:
-        """The pin, after ``checked_tables`` has re-validated the whole carrier."""
-        return checked_tables(self).lineage.pin
-
-    @property
-    def source(self):
-        """The randbat source, after ``checked_tables`` has re-validated the whole carrier."""
-        return checked_tables(self).world.source
 
 
 def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: bool = True) -> tuple[dict, dict]:
@@ -411,9 +437,14 @@ def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tabl
     from .dex import load_showdown_dex_cached
     from .generator_weights import generator_weights_from_payload
     from .v5_contract import source_variant_census
-    pin = ST.search_table_pin(pin_name)
-    if pin.name == DEFAULT:
+    if type(pin_name) is not str:
+        raise _refuse(f'set source: no registered search-table pin {pin_name!r}')
+    if pin_name == DEFAULT:
         raise _refuse(f"set source: '{DEFAULT}' is never declared; an absent set_source means it")
+    try:
+        pin = ST.search_table_pin(pin_name)
+    except ST.SearchTableError as error:
+        raise _refuse(f'set source: no registered search-table pin {pin_name!r} ({error})') from None
     with tempfile.TemporaryDirectory(prefix='set-source-') as cache:
         world = ST.world_tables(pin.name, set_source_root, cache_dir=cache)
     source = world.source
@@ -451,7 +482,7 @@ def load(name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: boo
     # a builder result missing a key, or carrying another, or a value of another type, is refused before comparing.
     required = set(SetSourceLineage._fields) - {'lineage'} - (set() if k1_tables else {'k1_tables_sha256'})
     if type(identities) is not dict or set(identities) != required:
-        found = set(identities) if isinstance(identities, Mapping) else set()
+        found = set(identities) if _mapping(identities) else set()
         raise _refuse(f"set source '{record.pin}': the rebuilt identities are not the record's keys (missing "
                       f"{sorted(required - found)}, extra {sorted(found - required)})")
     for key in sorted(required):
@@ -465,45 +496,48 @@ def load(name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: boo
                            parts['label_vocabulary'], parts['k1_tables'])
 
 
-def checked_tables(tables: Any) -> SetSourceTables:
-    """``tables`` after re-validating every part a consumer may use against the registered record of its pin, retrieved
-    independently (``lineage``): the carrier's exact type; its lineage intact and equal, whole, to the registered one;
-    its category vocabulary's live lookup and identities (tokens digest, binding, size); its label vocabulary digest;
-    its source hash; and its K1 class-table digest when it carries them. A caller-modified carrier is refused here, so it
-    can never acquire the registered declaration."""
-    if type(tables) is not SetSourceTables:
-        raise _refuse('set source: tables must be exactly a SetSourceTables built by load')
-    carried = tables.lineage
-    if not _intact(carried):
-        raise _refuse('set source: the tables carry a lineage record that is not intact')
-    registered = lineage(carried.pin)
-    if tuple(carried) != tuple(registered):
-        raise _refuse(f"set source '{registered.pin}': the tables carry another lineage than the registered one")
-    vocabulary = checked_lookup(tables.category_vocabulary)
-    if vocabulary_identities(vocabulary) != (registered.category_vocabulary_sha256, registered.category_vocabulary_binding,
-                                            registered.category_vocab_size):
-        raise _refuse(f"set source '{registered.pin}': the tables' category vocabulary is not the lineage's")
-    if getattr(tables.label_vocabulary, 'sha256', None) != registered.label_vocabulary_sha256:
-        raise _refuse(f"set source '{registered.pin}': the tables' label vocabulary is not the lineage's")
-    if getattr(getattr(getattr(tables.world, 'source', None), 'metadata', None), 'source_hash', None) != registered.source_hash:
-        raise _refuse(f"set source '{registered.pin}': the tables' source is not the lineage's")
-    if tables.k1_tables is not None and (not isinstance(tables.k1_tables, Mapping)
-                                         or tables.k1_tables.get('sha256') != registered.k1_tables_sha256):
-        raise _refuse(f"set source '{registered.pin}': the tables' K1 class tables are not the lineage's")
-    return tables
-
-
-def vocabulary_document(tables: SetSourceTables) -> dict[str, Any]:
-    """The runtime ``category_vocabulary`` document of a declared run (its file is bound by path and sha256 in the
-    runtime document): the rows, spare-row count and aliases, the tokens digest, the source hash and the declaration.
-    Unlike the champion's document it names no checkpoint: its provenance is the lineage. Every identity it writes is
-    the registered record's, after ``checked_tables`` has re-validated the carrier at serialisation."""
-    tables = checked_tables(tables)
-    registered = lineage(tables.lineage.pin)
-    vocabulary = tables.category_vocabulary
+def _vocabulary_document(record: SetSourceLineage, vocabulary: Any) -> dict[str, Any]:
+    """The runtime vocabulary document of a vocabulary ``load`` has just built and compared (private: never handed one by
+    a caller). Its identities are recomputed from its content and must equal the registered record's."""
+    if vocabulary_identities(vocabulary) != (record.category_vocabulary_sha256, record.category_vocabulary_binding,
+                                            record.category_vocab_size):
+        raise _refuse(f"set source '{record.pin}': the category vocabulary is not the lineage's")
     document = dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets, aliases=dict(vocabulary.aliases),
-                    category_vocab_sha256=registered.category_vocabulary_sha256, source_hash=registered.source_hash)
-    return write_declaration(document, registered.pin)
+                    category_vocab_sha256=record.category_vocabulary_sha256, source_hash=record.source_hash)
+    return write_declaration(document, record.pin)
+
+
+def _k1_document(record: SetSourceLineage, k1_tables: Any) -> dict[str, Any]:
+    """The K1 class-table document of tables ``load`` has just built (private). Its digest is RECOMPUTED from its content
+    (the canonical JSON of every key but ``sha256``, the rule of ``set_posterior_tables.build``) and must equal both its
+    embedded digest and the registered record's; its source must be the lineage's."""
+    payload = dict(k1_tables) if _mapping(k1_tables) else None
+    if payload is None or type(payload.get('sha256')) is not str or type(payload.get('species')) is not dict or not payload['species']:
+        raise _refuse(f"set source '{record.pin}': the K1 class tables are not a complete payload")
+    content = {key: value for key, value in payload.items() if key != 'sha256'}
+    recomputed = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    if not (recomputed == payload['sha256'] == record.k1_tables_sha256) or payload.get('source_hash') != record.source_hash:
+        raise _refuse(f"set source '{record.pin}': the K1 class tables are not the lineage's")
+    return payload
+
+
+def vocabulary_document(name: Any, *, set_source_root: Any, mechanics_root: Any) -> dict[str, Any]:
+    """The runtime ``category_vocabulary`` document of declared pin ``name`` (its file is bound by path and sha256 in the
+    runtime document): the rows, spare-row count and aliases, the tokens digest, the source hash and the declaration.
+    Unlike the champion's document it names no checkpoint: its provenance is the lineage. It calls ``load`` itself and
+    serialises what ``load`` has just built and verified; it never takes tables from its caller."""
+    tables = load(name, set_source_root=set_source_root, mechanics_root=mechanics_root)
+    return _vocabulary_document(lineage(name), tables.category_vocabulary)
+
+
+def lineage_files(name: Any, *, set_source_root: Any, mechanics_root: Any) -> dict[str, dict]:
+    """The files a declared run's runtime binds, by file name: ``category-vocabulary.json`` (``vocabulary_document``)
+    and ``k1-tables.json`` (the K1 class tables the v5 calculator reads, ``--v5-calc-k1``). One ``load`` with the K1
+    tables, called here; each document's identities are recomputed from its content and checked against the record."""
+    tables = load(name, set_source_root=set_source_root, mechanics_root=mechanics_root, k1_tables=True)
+    record = lineage(name)
+    return {'category-vocabulary.json': _vocabulary_document(record, tables.category_vocabulary),
+            'k1-tables.json': _k1_document(record, tables.k1_tables)}
 
 
 # --------------------------------------------------------------------------------------------------------- team banks
@@ -518,12 +552,15 @@ BANK_SHA_KEY = 'set_generator_sha256'
 SEED_DOMAIN = 'pokezero-gpu-pool-v1'   # sha256(SEED_DOMAIN + ':' + address) -> four little-endian 16-bit words
 
 
-def registered_pin(record: SetSourceLineage):
-    """The search-table pin a lineage record names, after checking its digest and source hash against the record."""
+def _registered_pin(name: Any):
+    """The search-table pin of declared pin ``name`` (private, by name: it is never handed a record), after checking its
+    name, digest and source hash against the registered lineage record; every refusal is a SetSourceError."""
     from . import search_tables as ST
-    if not _intact(record):
-        raise _refuse('set source: the lineage record is not an intact record')
-    pin = ST.search_table_pin(record.pin)
+    record = lineage(name)
+    try:
+        pin = ST.search_table_pin(record.pin)
+    except ST.SearchTableError as error:
+        raise _refuse(f"set source '{record.pin}': no search-table pin ({error})") from None
     if (pin.name, pin.sha256, pin.source_hash) != (record.pin, record.pin_sha256, record.source_hash):
         raise _refuse(f"set source '{record.pin}': the search-table pin is not the one its lineage records")
     return pin
@@ -535,7 +572,7 @@ def set_generator(name: Any) -> dict[str, str]:
     generator build (``search_tables.executed_digest``: every JS/JSON file the Gen 3 generator loads, its dependencies
     included), the seed domain, and the lineage's source payload digest."""
     record = lineage(name)
-    pin = registered_pin(record)
+    pin = _registered_pin(name)
     return dict(set_source=pin.name, lineage=record.lineage, showdown_commit=pin.showdown_commit,
                 format='gen3randombattle', sets_json_sha256=pin.sets_sha256, teams_ts_sha256=pin.generator_sha256,
                 teams_js_sha256=pin.built_generator_sha256, executed_sha256=pin.executed_sha256, seed_domain=SEED_DOMAIN,
@@ -550,9 +587,12 @@ def set_generator_sha256(value: Mapping) -> str:
 def check_bank_generator(manifest: Mapping, name: Any, *, context: str = 'team bank') -> None:
     """Refuse a bank manifest or pool header whose generator is not exactly the declared pin's, naming both."""
     expected = set_generator(name)
-    record = manifest.get(BANK_KEY) if isinstance(manifest, Mapping) else None
-    found = record.get('set_source') if isinstance(record, Mapping) else None
-    if (not isinstance(record, Mapping) or dict(record) != expected
-            or manifest.get(BANK_SHA_KEY) != set_generator_sha256(expected)):
+    record = manifest.get(BANK_KEY) if _mapping(manifest) else None
+    found = record.get('set_source') if _mapping(record) else None
+    digest = manifest.get(BANK_SHA_KEY) if _mapping(manifest) else None
+    # Exact types first: a str-like value compares equal to a str, so equality alone is not the check.
+    exact = (type(record) is dict and all(type(key) is str and type(value) is str for key, value in record.items())
+             and type(digest) is str)
+    if not exact or record != expected or digest != set_generator_sha256(expected):
         raise _refuse(f"{context}: drawn by generator {found!r}, not by the declared set source '{name}''s "
                       f"(set_generator differs from the registered object or its digest)")
