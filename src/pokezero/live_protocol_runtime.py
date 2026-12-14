@@ -186,6 +186,11 @@ def champion_actor_factory(config):
             bound['own_env'] = replace(env_config, set_belief_source=True)
         _require(env_config is bound['env'], 'factory encoder configuration identity drift')
         if kind == 'python-owning':
+            # Selected to serve an actor: refused by name under a declared set-posterior law, keyed on the contract
+            # (showdown.PythonLawNotThreaded; lifted only by threading the law into the Python reader and passing the
+            # observation-parity leg with the Python view fully gated).
+            from .showdown import require_python_law_threaded
+            require_python_law_threaded(c.set_posterior_law, context='live_protocol_runtime.backend python-owning')
             return PythonBackend(c, config=bound['own_env'], **identity)
         if 'functions' not in bound:
             from .dex import load_showdown_dex_cached

@@ -6006,6 +6006,13 @@ async def run_controlled_foulplay_benchmark(
     # defaults): a K=32 / stats-off / exact-state-off arm must be probed on observations
     # encoded exactly as trained — the mask-axis twin of the #492 belief-source mismatch.
     feature_masks = feature_masks_from_model_config(result.model_config)
+    if config.encoder_kind == 'legacy-mixed':
+        # The legacy-mixed encoder is the Python reader serving the checkpoint: refused by name under a declared
+        # set-posterior law (showdown.PythonLawNotThreaded; lifted only by threading the law into the Python reader
+        # and passing the observation-parity leg with the Python view fully gated).
+        from .showdown import require_python_law_threaded
+        require_python_law_threaded(getattr(feature_masks, 'set_posterior_law', None),
+                                    context='foulplay_bridge legacy-mixed encoder')
     env_config = LocalShowdownConfig(
         showdown_root=config.showdown_root,
         node_binary=config.node_binary,
