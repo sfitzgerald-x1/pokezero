@@ -173,8 +173,16 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                        category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
     if source is None:
         source = real
+    import inspect
+    extra = {}
+    if 'simulator_revision' in inspect.signature(v4_encoder.compile_encoder).parameters:
+        # Integrated heads: the fold's move ledger is bound to the simulator revision of the world it replays, the
+        # run's own simulator (the pool metadata's source commit); the contract carries the same revision.
+        extra['simulator_revision'] = metadata['source_commit_label']
+        if hasattr(contract, 'showdown_revision'):
+            contract = replace(contract, showdown_revision=metadata['source_commit_label'])
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+        checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(), **extra)
     v4_encoder.check_catalog(catalog)
     if source is real:
         labels_vocab = LabelVocabulary.from_public_source(real, move_ids=tuple(catalog.moves.names[1:]),
@@ -1181,12 +1189,30 @@ def witness_catalog_source(scenarios, showdown, showdown_root):
     return dev.literal_source(sets, load_showdown_dex_cached(showdown_root))
 
 
-def make_witness_boundaries(*, scenario, case_id, step, battle, requests, channels, physical_species, dev_rows,
+WITNESS_DIRS = ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses')
+
+
+def witness_key(group, scenario, case):
+    """The witness case key: '<dir>/<scenario>/<case_id>' (dir: the scenario's directory basename; some scenario
+    names occur in two directories with different content)."""
+    return f"{group}/{scenario['move']}/{case['case_id']}"
+
+
+def is_witness_scenario(path):
+    """A runnable witness: a scenario JSON with teams and a script (other JSON in the directories is skipped)."""
+    try:
+        document = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and bool(document.get('teams')) and bool(document.get('script'))
+
+
+def make_witness_boundaries(*, group, scenario, case_id, step, battle, requests, channels, physical_species, dev_rows,
                             dev_kind, dev_legal, facts, divergence=None):
     """One a2_records.Boundary of a witness case, in the format bridge boundaries use (step = the request decided
     at this boundary; requests are the simulator's own per-seat request JSON or None; channels are each seat's
     owner-channel lines since the previous boundary)."""
-    return R.Boundary('witness', f"{scenario['move']}/{case_id}", int(step), battle,
+    return R.Boundary('witness', witness_key(group, scenario, dict(case_id=case_id)), int(step), battle,
                       tuple(requests), tuple(tuple(x) for x in channels), tuple(tuple(x) for x in physical_species),
                       tuple(bool(x) for x in dev_rows), tuple(dev_kind), tuple(tuple(x) for x in dev_legal),
                       dict(facts), divergence)
@@ -1203,7 +1229,7 @@ class WitnessWorker:
         self.init = scoped(jax.jit(lambda s, tie: transition.initialize_with_public(
             s, readers.engine, belief_tables=readers.tables.belief, tie_coin=tie)))
 
-    def run_case(self, scenario, case, parity=None):
+    def run_case(self, scenario, case, parity=None, *, group):
         import jax
         import jax.numpy as j
         from . import effect_probe as EP, v5_device_rollout as rollout
@@ -1223,7 +1249,7 @@ class WitnessWorker:
                                          j.zeros((b, 2, 6), bool))
         self.lane.start((initialized.state, initialized.trackers), truth, stream_id=1)
         obs = self.observer
-        case_name = f"{scenario['move']}/{case['case_id']}"
+        case_name = witness_key(group, scenario, case)
         obs.begin_pair(case_name, None)
         obs.original = None
         obs.vocab = vocab
@@ -1512,7 +1538,11 @@ def main(argv=None):
                                               counts=pair_row['counts'], seconds=pair_row['seconds'])), flush=True)
                 finally:
                     worker.close()
-        scenario_paths = [Path(x) for x in a.witness] + [q for d in a.witness_dir for q in sorted(Path(d).glob('*.json'))]
+        for d in a.witness_dir:
+            if Path(d).name not in WITNESS_DIRS:
+                raise SystemExit(f'refused: witness directories are exactly {WITNESS_DIRS}')
+        scenario_paths = [Path(x) for x in a.witness] + [q for d in a.witness_dir for q in sorted(Path(d).glob('*.json'))
+                                                         if is_witness_scenario(q)]
         if scenario_paths:
             from . import effect_probe as EP
             scenarios = [EP.load_scenario(q) for q in scenario_paths]
@@ -1531,12 +1561,12 @@ def main(argv=None):
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
                         if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
-                            header['budget_stop'] = dict(before_case=f"{scenario['move']}/{case['case_id']}",
+                            header['budget_stop'] = dict(before_case=witness_key(path.parent.name, scenario, case),
                                                          seconds=round(time.monotonic() - run_started, 1))
                             break
-                        trackers = tracker_hooks(f"{scenario['move']}/{case['case_id']}")
+                        trackers = tracker_hooks(witness_key(path.parent.name, scenario, case))
                         worker.observer.hooks = tuple(trackers)
-                        case_row, rows = worker.run_case(scenario, case, parity)
+                        case_row, rows = worker.run_case(scenario, case, parity, group=path.parent.name)
                         flush_hooks(worker.observer, trackers)
                         flush_boundaries(worker.observer)
                         witnesses_run.append(case_row['case'])
