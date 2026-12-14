@@ -157,6 +157,8 @@ class AdmissionTests(unittest.TestCase):
                 self.refused(out)
                 exit_record(out, {'0': 1, '1': 1}, attempt=attempt, coordinator_exit=79)   # the coordinator's own
                 self.refused(out)
+                exit_record(out, {'0': 79, '1': 1}, attempt=attempt, coordinator_exit=1)   # a rank's, on its own
+                self.refused(out)
                 clear(out)
                 self.admits(out)
 
