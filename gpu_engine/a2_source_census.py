@@ -285,7 +285,8 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
             else:
                 carriers = [r for r in rows if r[field] == token]
             entry = {'rows': len(carriers), 'positive_rows': sum(1 for r in carriers if r['positive_contexts']),
-                     'species': sorted({r['species'] for r in carriers})}
+                     'species': sorted({r['species'] for r in carriers}),
+                     'name': ((effects.get(f'{kind}:{token}') or {}).get('data') or {}).get('name')}
             if effects.get(f'{kind}:{token}') is None:
                 entry['signature'] = None
                 entry['unresolved'] = 'unknown to the mechanics checkout'
