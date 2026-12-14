@@ -193,12 +193,16 @@ def _declared_expectations(metadata, *, expected_set_source, expected_mechanics_
 
 
 def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self_moves=None, off_provenance=None,
-           expected_set_source=None, expected_mechanics_revision=None, expected_v5_calc_sha256=None):
+           expected_set_source=None, expected_mechanics_revision=None, expected_v5_calc_sha256=None,
+           calculator_absent_ok=False):
     """Export an explicit v5 checkpoint snapshot; Torch is imported only here.
 
     ``self_moves`` is an optional expectation of the digest-bound checkpoint
     declaration. Legacy OFF requires retained checkpoint-bound provenance;
-    callers cannot relabel weights. OFF archive bytes remain unchanged."""
+    callers cannot relabel weights. OFF archive bytes remain unchanged.
+    ``calculator_absent_ok``: as for ``load``; a run committing a calculator may export its pre-layer scratch
+    initializer, which carries no layer (the fused start adds exactly the layer). A checkpoint that carries a layer
+    is still checked against the commitment."""
     if self_moves is not None and type(self_moves) is not bool:
         raise ValueError('explicit bool self_moves required')
     if enable_v5 is not True:
@@ -243,7 +247,8 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     _declared_expectations(metadata, expected_set_source=expected_set_source,
                            expected_mechanics_revision=expected_mechanics_revision,
                            expected_v5_calc_sha256=expected_v5_calc_sha256, config=config,
-                           tables=None if v5calc is None else v5calc[2], context='v5 checkpoint export')
+                           tables=None if v5calc is None else v5calc[2], context='v5 checkpoint export',
+                           calculator_absent_ok=calculator_absent_ok)
     result = dict(schema=ARCHIVE_SCHEMA, model=config.metadata(), checkpoint_sha256=digest,
         checkpoint_metadata_sha256=payload['metadata_sha256'],
         source_contract_sha256=metadata['source_contract_sha256'],
