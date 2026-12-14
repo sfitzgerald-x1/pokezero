@@ -355,7 +355,8 @@ def evaluate(sd, cat, keys, scenario, assignment):
                 else:
                     law['evid'] &= {i for i in pool if c[i] > 0}
                     for i in s_t:
-                        law['loglik'][i] += LOG_Q[c[i]]
+                        if c[i] > 0:                      # a 0-count lane leaves evid instead
+                            law['loglik'][i] += LOG_Q[c[i]]
                     verdicts.append('admitted')
         effective = base_set
         if pin is not None:
