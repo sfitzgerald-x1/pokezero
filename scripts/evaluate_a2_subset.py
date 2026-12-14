@@ -823,19 +823,20 @@ REGISTERED_MANIFEST_SHA256 = None
 # The source guard's verdict (guard.json) and its branch table (a2_source_guard_branches.table_document() as JSON).
 REGISTERED_GUARD_SHA256 = None
 # Node identity (the lead, 18:19Z): every run records node_path (absolute), node_sha256, node_version and arch; the
-# version is NODE_VERSION and the binary is the registered one for its architecture. Unregistered fails the verdict;
-# anything else refuses REFUSE_NODE_IDENTITY.
+# version is NODE_VERSION and the binary is the registered one for its architecture; else REFUSE_NODE_IDENTITY.
+# The registered Node binaries and the dex root come from ONE registered file (the lead, 18:45Z): the consumed-check
+# runtime registration (--consumed-registration, schema pokezero.a2.consumed_registration.v1), bound by
+# REGISTERED_REGISTRATION_SHA256, the same value as the consumed check's own constant. No second copy is kept here.
 NODE_VERSION = 'v22.22.2'
-REGISTERED_NODE_SHA256 = {'x86-64': None, 'arm64': None}
+NODE_ARCHES = ('x86-64', 'arm64')
+REGISTERED_REGISTRATION_SHA256 = None
+REGISTRATION_SCHEMA = 'pokezero.a2.consumed_registration.v1'
 # The dex root the Python reader consumed (the lead, 18:28Z): run.json dex_root (the consumption-time record, from P's
 # actual dex-cache lookup) = {path, head, compiled_tree_sha256, node_path, node_sha256} must match the registered
 # December checkout record and the run's own registered Node, and equal dex_root_configured (the runner's setting) on
-# path, head and digest; else REFUSE_DEX_ROOT (hard on qualifying runs, a TRIAL deviation otherwise). The record is a
-# registered file (--dex-root-record, schema pokezero.a2.dex_root_record.v1: {head, compiled_tree_sha256, paths}),
-# bound by its sha256, so the per-site checkout paths live in the record, not here: head and digest must match exactly
-# and the path must be one of the record's paths.
-REGISTERED_DEX_ROOT_RECORD_SHA256 = None
-DEX_ROOT_RECORD_SCHEMA = 'pokezero.a2.dex_root_record.v1'
+# path, head and digest; else REFUSE_DEX_ROOT (hard on qualifying runs, a TRIAL deviation otherwise). The registration
+# gives the head, the compiled-tree digest and the per-site checkout paths (so no path is written here): head and digest
+# must match exactly and the path must be one of the registered ones.
 DEX_ROOT_HEAD = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The constructed vocabularies: w_constructed and p_constructed each carry vocabulary_verified: true, vocabulary_sha256
 # (rows) and vocabulary_aliases_sha256, equal to each other and to the registered set-source lineage values (rows: the
@@ -1088,7 +1089,29 @@ def _fires(run, case, step, kind, expects, collector, capabilities, universe, pl
             if f['check'] == 'authored' and f['detail'].startswith(f'{case} step ')}
 
 
-def check_node_identity(runs, v):
+def registration_values(doc):
+    """(dex record {head, compiled_tree_sha256, paths}, {arch: node sha256}) from the runtime registration. The dex root
+    is dex.root or dex.roots (per site); the Node is node {path, sha256, version, arch?} or nodes {arch: {...}}; a single
+    node without arch stands for every architecture."""
+    dex = doc.get('dex') or {}
+    paths = dex.get('roots') if isinstance(dex.get('roots'), list) else [dex.get('root')]
+    if dex.get('head') != DEX_ROOT_HEAD or not _hex64(dex.get('compiled_tree_sha256')) or not paths \
+            or not all(isinstance(x, str) and x.startswith('/') for x in paths):
+        raise Refuse('--consumed-registration: dex {root|roots (absolute), head, compiled_tree_sha256} required')
+    nodes = doc.get('nodes')
+    if isinstance(nodes, dict):entries = dict(nodes)
+    elif isinstance(doc.get('node'), dict):
+        n = doc['node'];entries = {n['arch']: n} if n.get('arch') else {a: n for a in NODE_ARCHES}
+    else:raise Refuse('--consumed-registration: node or nodes required')
+    shas = {}
+    for arch, n in entries.items():
+        if arch not in NODE_ARCHES or not _hex64(n.get('sha256')) or n.get('version') != NODE_VERSION:
+            raise Refuse(f'--consumed-registration: node {arch!r} needs sha256 and version {NODE_VERSION}')
+        shas[arch] = n['sha256']
+    return dict(head=dex['head'], compiled_tree_sha256=dex['compiled_tree_sha256'], paths=paths), shas
+
+
+def check_node_identity(runs, v, node_shas=None):
     """On a run marked qualifying (run.json qualifying: true) any node identity problem refuses. On a TRIAL run it is a
     labelled deviation (check trial_deviation), so the other checks still report."""
     for run in runs:
@@ -1097,11 +1120,11 @@ def check_node_identity(runs, v):
             if qualifying and not unregistered:raise Refuse(f'REFUSE_NODE_IDENTITY {run.name}: {detail}')
             v.fail(run.name, 'frozen_inputs' if qualifying else 'trial_deviation', f'REFUSE_NODE_IDENTITY: {detail}')
         if not (isinstance(m.get('node_path'), str) and m['node_path'].startswith('/')) or not _hex64(m.get('node_sha256')) \
-                or m.get('node_version') != NODE_VERSION or arch not in REGISTERED_NODE_SHA256:
-            problem(f'needs node_path (absolute), node_sha256, node_version {NODE_VERSION} and arch in '
-                    f'{sorted(REGISTERED_NODE_SHA256)}');continue
-        want = REGISTERED_NODE_SHA256[arch]
-        if want is None:problem(f'the {arch} node sha256 is not registered yet', unregistered=True)
+                or m.get('node_version') != NODE_VERSION or arch not in NODE_ARCHES:
+            problem(f'needs node_path (absolute), node_sha256, node_version {NODE_VERSION} and arch in {list(NODE_ARCHES)}');continue
+        want = None if node_shas is None else node_shas.get(arch)
+        if node_shas is None:problem('the runtime registration is not given or not registered yet', unregistered=True)
+        elif want is None:problem(f'the registration has no {arch} Node')
         elif m['node_sha256'] != want:problem(f'node {m["node_sha256"][:12]} is not the registered {arch} {want[:12]}')
         v.count(f'node.{arch}')
 
@@ -1141,7 +1164,7 @@ def check_dex_root(runs, v, record=None):
         conf = m.get('dex_root_configured')
         if not isinstance(conf, dict) or any(conf.get(k) != d[k] for k in ('path', 'head', 'compiled_tree_sha256')):
             problem('the consumed dex root differs from dex_root_configured (path, head, digest)')
-        if record is None:problem('the December checkout record is not given or not registered yet', unregistered=True)
+        if record is None:problem('the runtime registration is not given or not registered yet', unregistered=True)
         else:
             off = [k for k in ('head', 'compiled_tree_sha256') if d[k] != record[k]]
             if d['path'] not in record['paths']:off.append('path')
@@ -1536,18 +1559,16 @@ def evaluate(args):
     check_execution(runs, v)
     check_law3_prior(runs, v)
     check_consumed(runs, v)
-    check_node_identity(runs, v)
-    record = None
-    if args.dex_root_record:
-        got = hashlib.sha256(Path(args.dex_root_record).read_bytes()).hexdigest()
-        doc = read_json(args.dex_root_record, DEX_ROOT_RECORD_SCHEMA)
-        if doc.get('head') != DEX_ROOT_HEAD or not _hex64(doc.get('compiled_tree_sha256')) or not isinstance(doc.get('paths'), list) \
-                or not doc['paths'] or not all(isinstance(x, str) and x.startswith('/') for x in doc['paths']):
-            raise Refuse('--dex-root-record: {head, compiled_tree_sha256, paths: [absolute]} required')
-        if REGISTERED_DEX_ROOT_RECORD_SHA256 is None:v.fail('-', 'frozen_inputs', 'the dex root record sha256 is not registered yet')
-        elif got != REGISTERED_DEX_ROOT_RECORD_SHA256:raise Refuse(f'--dex-root-record sha256 {got[:8]} is not the registered one')
-        else:record = doc
-        inputs['dex_root_record_sha256'] = got
+    record = node_shas = None
+    if args.consumed_registration:
+        got = hashlib.sha256(Path(args.consumed_registration).read_bytes()).hexdigest()
+        doc = read_json(args.consumed_registration, REGISTRATION_SCHEMA)
+        values = registration_values(doc)
+        if REGISTERED_REGISTRATION_SHA256 is None:v.fail('-', 'frozen_inputs', 'the runtime registration sha256 is not registered yet')
+        elif got != REGISTERED_REGISTRATION_SHA256:raise Refuse(f'--consumed-registration sha256 {got[:8]} is not the registered one')
+        else:record, node_shas = values
+        inputs['consumed_registration_sha256'] = got
+    check_node_identity(runs, v, node_shas)
     check_dex_root(runs, v, record)
     receipt = receipt_sha = None
     if args.replay_receipt:
@@ -1608,7 +1629,8 @@ def main(argv=None):
     ap.add_argument('--guard-branches', help="the guard's branch table (a2_source_guard_branches.table_document() as JSON)")
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
     ap.add_argument('--replay-receipt', help='the registered online-vs-offline replay-equality receipt')
-    ap.add_argument('--dex-root-record', help='the registered December checkout record (head, compiled-tree digest, paths)')
+    ap.add_argument('--consumed-registration', help='the registered runtime registration: dex root (head, compiled tree, '
+                                                    'per-site paths) and the Node binaries')
     ap.add_argument('--control-allowlist', help='the registered patch/shim allowlist of the historical controls')
     ap.add_argument('--nseat-expected', help='the seat control\'s frozen expected ownership differences on the pre-fix tree')
     ap.add_argument('--plan', required=True, help='an archived frozen copy of the acceptance plan (registration/); it must hold '
