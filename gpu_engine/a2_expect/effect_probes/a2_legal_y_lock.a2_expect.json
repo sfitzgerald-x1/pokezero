@@ -1,0 +1,181 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_legal_y_lock",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "randbat_variants": [
+  [
+   "aipom-2-variant-7",
+   "miltank-1-variant-8",
+   "starmie-1-variant-1",
+   "claydol-1-variant-5",
+   "machamp-1-variant-2",
+   "exeggutor-1-variant-4"
+  ],
+  [
+   "blissey-1-variant-5",
+   "swalot-1-variant-4",
+   "kecleon-1-variant-3",
+   "sharpedo-2-variant-2",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 64,
+    "brickbreak": 24,
+    "return": 32,
+    "shadowball": 21
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "batonpass": 64,
+    "brickbreak": 24,
+    "return": 32,
+    "shadowball": 20
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 19,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 11,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 18,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 16,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hydropump": 8,
+    "icebeam": 12,
+    "psychic": 16,
+    "recover": 32
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 17,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hydropump": 8,
+    "icebeam": 11,
+    "psychic": 16,
+    "recover": 32
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "encore",
+   "field": "encore_turns",
+   "value": 0,
+   "citation": "the owner's own protocol channel up to this boundary (24c80eef): Encore begins at data/moves.ts:4755 (-start Encore) and ends at data/moves.ts:4772 (-end Encore); each sim/battle.ts:1819 (|turn|) since the start is one elapsed turn"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "encore",
+   "field": "encore_state",
+   "value": null,
+   "citation": "simulator snapshot at this boundary (24c80eef, the encored member's volatiles.encore move and duration); data/moves.ts:4730 (Encore), data/mods/gen3/moves.ts:251 (Gen 3 Encore)"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "encore",
+   "field": "encore_turns",
+   "value": 1,
+   "citation": "the owner's own protocol channel up to this boundary (24c80eef): Encore begins at data/moves.ts:4755 (-start Encore) and ends at data/moves.ts:4772 (-end Encore); each sim/battle.ts:1819 (|turn|) since the start is one elapsed turn"
+  },
+  {
+   "step": 10,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "encore",
+   "field": "encore_state",
+   "value": {
+    "move": "bodyslam",
+    "duration": 2
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, the encored member's volatiles.encore move and duration); data/moves.ts:4730 (Encore), data/mods/gen3/moves.ts:251 (Gen 3 Encore)"
+  },
+  {
+   "step": 11,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "encore",
+   "field": "encore_turns",
+   "value": 1,
+   "citation": "the owner's own protocol channel up to this boundary (24c80eef): Encore begins at data/moves.ts:4755 (-start Encore) and ends at data/moves.ts:4772 (-end Encore); each sim/battle.ts:1819 (|turn|) since the start is one elapsed turn"
+  },
+  {
+   "step": 11,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "encore",
+   "field": "encore_state",
+   "value": null,
+   "citation": "simulator snapshot at this boundary (24c80eef, the encored member's volatiles.encore move and duration); data/moves.ts:4730 (Encore), data/mods/gen3/moves.ts:251 (Gen 3 Encore)"
+  }
+ ]
+}

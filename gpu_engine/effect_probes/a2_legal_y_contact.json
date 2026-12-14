@@ -445,5 +445,9 @@
    ],
    "span": 0
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 2026-12-14T22:21:02Z (tree 51729446cb49), checker f8076ba1",
+  "simulator_exact": "held receipt 2026-12-14T22:21:02Z (tree 51729446cb49)"
+ }
 }
