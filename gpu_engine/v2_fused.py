@@ -121,11 +121,19 @@ def prepare(args):
         if not plan.compact or round_rows(document['iterations'], *window['rounds']) != window['rows']:
             raise ValueError('segment material does not cover the training declaration')
         options['material_pool'] = segment['pool']
+    checkout = None
+    if getattr(plan, 'set_source', None) is not None or getattr(plan, 'mechanics_revision', None) is not None:
+        # A declared run's mechanics checkout is verified ITSELF (git, Node, a fresh dex) once, here, before any data is
+        # read from it; the device runtime and the calculator take that one verified object.
+        from pokezero.live_protocol_actor import ActorContract
+        checkout = worker.verify_mechanics_checkout(runtime, ActorContract.for_set_source(plan.set_source,
+                                                    plan.mechanics_revision), context='training launch')
+        options['checkout'] = checkout
     begin = time.perf_counter();prepared, pool, _, _ = worker.prepare_device_runtime(inputs, **options)
     if material is not None and pool.metadata()['completed_teams'] != segment['team_rows']:
         raise ValueError('segment material has an incorrect constructor row count')
     return dict(declared=declared, plan=plan, prepared=prepared, pool=pool, gender=gender, material=material,
-        preparation_seconds=time.perf_counter() - begin)
+        preparation_seconds=time.perf_counter() - begin, checkout=checkout)
 
 
 def sha(path):
@@ -1147,13 +1155,28 @@ def main(argv=None, *, distribution=None):
         k1_bytes = Path(args.v5_calc_k1).read_bytes()
         if hashlib.sha256(k1_bytes).hexdigest() != args.v5_calc_k1_sha256:
             raise ValueError('K1 class tables differ from their binding')
-        v5_tables, v5_calc_declared, v5_meta = v5_layer.build(json.loads(runtime_bytes), plan.model, json.loads(k1_bytes),
-                                                              set_posterior_law=getattr(plan, 'set_posterior_law', None),
-                                                              set_source=getattr(plan, 'set_source', None))
-        v5_full = v5_layer.declaration(v5_calc_declared, width=plan.model.width)
+        if context['checkout'] is None:   # undeclared: exactly as before
+            v5_tables, v5_calc_declared, v5_meta = v5_layer.build(json.loads(runtime_bytes), plan.model, json.loads(k1_bytes),
+                                                                  set_posterior_law=getattr(plan, 'set_posterior_law', None))
+            v5_full = v5_layer.declaration(v5_calc_declared, width=plan.model.width)
+        else:
+            # A declared run compiles its calculator ONCE, from verified inputs (pokezero.declared_binding), and the
+            # result must be the commitment its declaration bound beforehand.
+            from pokezero.declared_binding import admit_calculator
+            if plan.v5_calc_sha256 is None:
+                raise ValueError('a declared run with the v5 calculator needs v5_calc_sha256 in its declaration')
+            v5_tables, v5_full, v5_meta, commitment = admit_calculator(
+                json.loads(runtime_bytes), plan.model, json.loads(k1_bytes), set_source=plan.set_source,
+                mechanics_revision=plan.mechanics_revision, checkout=context['checkout'],
+                set_posterior_law=getattr(plan, 'set_posterior_law', None))
+            if commitment != plan.v5_calc_sha256:
+                raise ValueError(f'the v5 calculator compiles to {commitment}, not the declaration\'s committed '
+                                 f'{plan.v5_calc_sha256}')
         v5_calc = (v5_tables, v5_full)
         context['declared'] = dict(context['declared'], v5_calc=v5_full)
         log('V5_CALC', parameters=v5_layer.parameter_count(plan.model.width), **v5_meta)
+    if v5_calc is None and getattr(plan, 'v5_calc_sha256', None) is not None:
+        raise ValueError('the declaration commits a v5 calculator (v5_calc_sha256) but the run does not use one')
     lr_start_policy = context['declared'].get('lr_start') if lr_start is not None else None
     manifest = plan.manifest()
     declaration_bytes = runs._json(manifest).encode()
@@ -1407,7 +1430,7 @@ def main(argv=None, *, distribution=None):
             calc_warm_start=not own_checkpoint, allow_world_size_change=branch is not None and not own_checkpoint,
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=branch is not None and not own_checkpoint,
             set_source=getattr(plan, 'set_source', None), mechanics_revision=getattr(plan, 'mechanics_revision', None),
-            **placement)
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **placement)
         if args.rank_state_digests:
             check_restored_rank_state(runtime, reports, own_checkpoint, distribution)
         if lr_start is not None:
@@ -1432,7 +1455,8 @@ def main(argv=None, *, distribution=None):
             device='cuda', expected_self_moves=plan.self_moves, off_provenance=proof, rewarm=rewarm,
             damage_calc=damage_calc, calc_warm_start=True, set_posterior_law=getattr(plan, 'set_posterior_law', None),
             v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
-            mechanics_revision=getattr(plan, 'mechanics_revision', None), **placement)
+            mechanics_revision=getattr(plan, 'mechanics_revision', None),
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **placement)
 
         def check_parent_origin():
             if (runtime.steps, runtime.rows, runtime.window.end_game) != origin:
@@ -1450,7 +1474,8 @@ def main(argv=None, *, distribution=None):
         runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, device='cuda',
             self_moves=plan.self_moves, damage_calc=damage_calc, set_posterior_law=getattr(plan, 'set_posterior_law', None),
             v5_calc=v5_calc, set_source=getattr(plan, 'set_source', None),
-            mechanics_revision=getattr(plan, 'mechanics_revision', None), **placement)
+            mechanics_revision=getattr(plan, 'mechanics_revision', None),
+            v5_calc_sha256=getattr(plan, 'v5_calc_sha256', None), **placement)
         load_scratch_weights(runtime, Path(args.reference_run, first.checkpoint), initializer, proof, initial_train,
                              checkpoint_sha256=first.checkpoint_sha256,
                              fixed_request=args.learner_token_backward if args.fixed_token_startup else None)
@@ -1633,12 +1658,17 @@ def main(argv=None, *, distribution=None):
             mark('calc_features')
         if v5_calc is not None:
             from pokezero import v5_calc_model as v5_layer
+            binding = None if getattr(plan, 'v5_calc_sha256', None) is None else (plan.v5_calc_sha256, v5_calc[1])
             if calc_device_tables is None:
+                if binding is not None:   # a declared run's device tables are made only from committed content
+                    from pokezero.declared_binding import check_calculator
+                    check_calculator(v5_calc[0], v5_calc[1], plan.v5_calc_sha256, context='v5 calculator device tables')
                 calc_device_tables = v5_layer.tables_to_torch(v5_calc[0], 'cuda')
             mark('handoff')
             v5_layer.add_store_features(store, calc_device_tables, None, chunk=args.v5_calc_chunk,
                                         graphed=args.v5_calc_cudagraph, packed=args.v5_calc_packed,
-                                        backend=args.v5_calc_store, numpy_tables=v5_calc[0])
+                                        backend=args.v5_calc_store, numpy_tables=v5_calc[0],
+                                        **({} if binding is None else dict(binding=binding)))
             mark('v5_calc_features')
         collection = None
         if both_seats:

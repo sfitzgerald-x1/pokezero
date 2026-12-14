@@ -170,6 +170,12 @@ def _declared_expectations(metadata, *, expected_set_source, expected_mechanics_
     if not declared:
         if expected_v5_calc_sha256 is not None:
             raise ValueError(f'{context}: a calculator commitment was given for an undeclared artifact')
+        # the absent direction: a model whose labels are a registered lineage's was trained on that set source, and an
+        # artifact with its declarations removed is refused rather than served undeclared
+        if declared_source.name_of_label_vocabulary(config.label_vocabulary.sha256) is not None:
+            raise ValueError(f"{context}: the model's label vocabulary is set source "
+                             f"'{declared_source.name_of_label_vocabulary(config.label_vocabulary.sha256)}''s, which the "
+                             f'artifact does not declare')
         return
     if name is not None:
         record = declared_source.lineage(name)

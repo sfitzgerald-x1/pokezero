@@ -22,6 +22,13 @@ from pathlib import Path
 import subprocess
 
 
+# Declared operation (a set source or a mechanics revision) is refused here, by name, before any artifact is read, until
+# part 3 of declared set sources binds this route to independent expectations. Undeclared operation is unchanged, and a
+# declared archive or runtime reached with no declaration is refused by the comparisons below (the absent direction).
+DECLARED_REFUSED = ('websocket raw actor: declared operation (a set source or mechanics revision) is refused until part '
+                    '3 of declared set sources')
+
+
 def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha256, expected_checkpoint_sha256,
                      expected_set_source=None, expected_mechanics_revision=None, allow_maybe_trapped_switches=False):
     """The greedy float32 raw factory of ``snapshot`` (a ``v5_run.Snapshot`` of the run in ``run_directory``).
@@ -45,6 +52,8 @@ def load_raw_factory(run_directory, *, runtime, snapshot, expected_archive_sha25
     from gpu_engine import v4_encoder, public_belief
     from gpu_engine.v5_live_protocol import archive_law, archive_mechanics_revision, archive_set_source, load_factory
 
+    if expected_set_source is not None or expected_mechanics_revision is not None:
+        raise ValueError(DECLARED_REFUSED)
     if os.environ.get('JAX_PLATFORMS') != 'cpu' or any(d.platform != 'cpu' for d in jax.devices()) or torch.cuda.is_available():
         raise ValueError('the websocket raw actor runs on CPU only')
     if type(snapshot) is not run.Snapshot:

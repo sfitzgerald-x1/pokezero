@@ -354,7 +354,7 @@ def declared_tables(runtime,vocabulary,*,checkout=None):
     return tables
 
 
-def prepare_device_runtime(inputs, *, material_pool=None):
+def prepare_device_runtime(inputs, *, material_pool=None, checkout=None):
     """Static device preparation only; no retained-FULL driver or actor load."""
     from .category_vocab import CategoryVocabulary
     from .dex import load_showdown_dex_cached
@@ -370,11 +370,22 @@ def prepare_device_runtime(inputs, *, material_pool=None):
     declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime,context='runtime'),mechanics,context='runtime')
     contract=replace(ActorContract.for_set_source(set_source,mechanics),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
         set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
-    checkout=None
     if set_source is not None or mechanics is not None:
         # A declared run's mechanics checkout is verified itself (git, Node, a fresh dex) before anything is read from it,
-        # and every declared consumer below takes its dex from that one verified object (never the path-keyed cache).
-        checkout=verify_mechanics_checkout(runtime,ActorContract.for_set_source(set_source,mechanics),context='device runtime')
+        # and every declared consumer below takes its dex from that one verified object (never the path-keyed cache). A
+        # caller that verified it already (the fused launch) hands it in; it is re-checked here, not trusted.
+        expected=ActorContract.for_set_source(set_source,mechanics)
+        if checkout is None:
+            checkout=verify_mechanics_checkout(runtime,expected,context='device runtime')
+        else:
+            from .declared_binding import check_checkout
+            check_checkout(checkout,context='device runtime')
+            if (checkout.revision!=expected.showdown_revision
+                    or checkout.root!=str(Path(show['root']).resolve())
+                    or checkout.compiled_tree_sha256!=show['compiled_tree_sha256']):
+                raise ValueError('device runtime: the verified checkout is not this runtime\'s mechanics checkout')
+    elif checkout is not None:
+        raise ValueError('device runtime: an undeclared run takes no verified checkout')
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     tables=declared_tables(runtime,v,checkout=checkout)
     # Dex data and mechanics are always the runtime's own (mechanics) checkout; the set source is the declared pin's.

@@ -124,12 +124,20 @@ def verify_mechanics_checkout(runtime: Any, contract: Any, *, context: str = 'ru
         raise _refuse(f'{context}: the mechanics checkout at {head} has modified tracked files')
     script = Path(__file__).resolve().parents[2] / 'gpu_engine' / 'gender_policy.cjs'
     code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
-    compiled = json.loads(subprocess.check_output([show['node']['path'], '-e', code, str(script), str(Path(root) / 'dist')],
+
+    def compiled_tree():
+        tree = json.loads(subprocess.check_output([show['node']['path'], '-e', code, str(script), str(Path(root) / 'dist')],
                                                   text=True, timeout=600))
-    if type(compiled) is not dict or compiled.get('sha256') != show['compiled_tree_sha256']:
+        if type(tree) is not dict or type(tree.get('sha256')) is not str:
+            raise _refuse(f'{context}: the compiled tree of the mechanics checkout could not be computed')
+        return tree
+
+    compiled = compiled_tree()
+    if compiled['sha256'] != show['compiled_tree_sha256']:
         raise _refuse(f"{context}: the mechanics checkout's compiled tree is not the runtime's recorded one")
     dex = load_showdown_dex(root)   # fresh: never the path-keyed cache
-    if _git_state(root, context=context) != (head, dirty):
+    # git AND the compiled tree again after the load: HEAD and a clean status do not show that dist stayed unchanged
+    if _git_state(root, context=context) != (head, dirty) or compiled_tree()['sha256'] != compiled['sha256']:
         raise _refuse(f'{context}: the mechanics checkout changed while its dex was loaded')
     return VerifiedCheckout(root, revision, compiled['sha256'], dex, dex_sha256(dex), _SEAL)
 
@@ -152,6 +160,10 @@ def admit_calculator(runtime_document: Any, model_config: Any, k1: Any, *, set_s
     commitment with the run declaration's ``v5_calc_sha256``."""
     from . import v5_calc_model as v5_layer
     check_checkout(checkout, context='calculator admission')
+    if set_source is None:
+        # A mechanics-only declaration: the effective default K1 tables, checked by CONTENT against the frozen
+        # default (set_posterior_tables' K1_TABLES_SHA256, the champion source and K1 prior), not by embedded strings.
+        k1 = _verified_default_k1(k1)
     tables, declared, meta = v5_layer.build(runtime_document, model_config, k1, rung=rung,
                                             set_posterior_law=set_posterior_law, set_source=set_source,
                                             dex=checkout.dex)
@@ -159,6 +171,22 @@ def admit_calculator(runtime_document: Any, model_config: Any, k1: Any, *, set_s
         raise _refuse('calculator admission: the calculator was built on another Showdown revision than the verified checkout')
     layer = v5_layer.declaration(declared, width=model_config.width)
     return tables, layer, meta, calculator_commitment(layer)
+
+
+def _verified_default_k1(k1: Any) -> dict:
+    from . import set_source as declared_source
+    from .live_protocol_actor import ActorContract
+    from .set_posterior_tables import K1_PRIOR_SHA256, K1_TABLES_SHA256
+    payload = declared_source._plain(k1) if declared_source._mapping(k1) else None
+    if type(payload) is not dict or type(payload.get('species')) is not dict or not payload['species']:
+        raise _refuse('calculator admission: the default K1 class tables are not a complete payload')
+    content = {key: value for key, value in payload.items() if key != 'sha256'}
+    recomputed = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    if (recomputed != K1_TABLES_SHA256 or payload.get('sha256') != K1_TABLES_SHA256
+            or payload.get('source_hash') != ActorContract.champion().belief_set_source_hash
+            or payload.get('prior_sha256') != K1_PRIOR_SHA256):
+        raise _refuse('calculator admission: the K1 class tables are not the frozen default tables by content')
+    return json.loads(json.dumps(payload))
 
 
 def check_calculator(tables: Any, layer_declaration: Any, expected_v5_calc_sha256: Any, *, context: str) -> None:

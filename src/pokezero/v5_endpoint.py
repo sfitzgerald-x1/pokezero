@@ -152,6 +152,8 @@ def _protocol(reference,*,parse_configs=False):
             path=(directory/name).resolve()
             if not path.is_relative_to(directory.resolve()) or run._file_sha(path)!=digest:raise ValueError('original immutable endpoint snapshot bytes differ')
         runtime=_ref(arm['runtime']).document()
+        # declared operation from any side refuses, by name, before the arm is used (the archive bytes were bound above)
+        _refuse_declared_arm(declaration,runtime,models[arm['name']],directory/snapshot.archive)
         from .v5_worker import SCHEMA as runtime_schema,_memory
         if runtime['schema']!=runtime_schema:raise ValueError('original bound worker runtime required')
         _memory(runtime['memory_policy'],apply=False)
@@ -209,6 +211,27 @@ def _rows(protocol,configs):
 def _config_for(row,configs):return replace(configs[row['arm']][row['seat']=='p2'],foulplay_cpu_affinity=row['fp_core'])
 
 
+# Declared operation (a set source, a mechanics revision or a calculator commitment, from ANY side: an arm's
+# declaration, its runtime, its archive, its model's lineage vocabulary, or a result's recipe) is refused on the
+# endpoint, including persisted-result replay, by name, until part 3 of declared set sources binds it. Undeclared
+# operation is unchanged.
+DECLARED_REFUSED='v5 endpoint: declared operation (a set source or mechanics revision) is refused until part 3 of declared set sources'
+
+
+def _refuse_declared_arm(declaration,runtime,model,archive):
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    from gpu_engine.v5_live_protocol import archive_mechanics_revision,archive_set_source
+    if any(key in declaration for key in (declared_source.KEY,declared_source.SHA_KEY,declared_mechanics.KEY,'v5_calc_sha256')):
+        raise ValueError(DECLARED_REFUSED)
+    if (declared_source.runtime_declaration(runtime)[0] is not None
+            or declared_mechanics.read_declaration(runtime,context='endpoint runtime') is not None):
+        raise ValueError(DECLARED_REFUSED)
+    if declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256) is not None:   # the absent direction
+        raise ValueError(DECLARED_REFUSED)
+    if archive_set_source(archive) is not None or archive_mechanics_revision(archive) is not None:
+        raise ValueError(DECLARED_REFUSED)
+
+
 def _checked_result(row,result,configs,protocol):
     if row['arm'] in _held(protocol):raise ValueError('held endpoint cells cannot have source results')
     _keys(result,('row','recipe','namespace','invocation_id'))
@@ -232,14 +255,14 @@ def _checked_result(row,result,configs,protocol):
     if type(declared) is not bool:raise ValueError('endpoint recipe self_moves must be a bool')
     from .posterior_law_flag import read
     model=configs.models[row['arm']]
-    # A declared set source: the recipe's (with its lineage digest) must be the one the arm's model was trained on, which
-    # its label vocabulary names (a lineage's label vocabulary, or none for the default).
-    from . import set_source as declared_source
-    set_source=declared_source.read_declaration(recipe,context='endpoint recipe')[0]
-    trained_on=declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256)
-    declared_source.require_equal(set_source,trained_on,context='endpoint recipe')
-    from .mechanics_revision import read_declaration as read_mechanics   # recorded only when declared; bound by the namespace
-    contract=replace(ActorContract.for_set_source(set_source,read_mechanics(recipe,context='endpoint recipe')),checkpoint_sha256=snapshot['checkpoint_sha256'],
+    # Declared operation is refused here too (persisted results and their replay): a recipe declaring a set source or a
+    # mechanics revision, or a model whose labels are a registered lineage's (the absent direction).
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    if (declared_source.read_declaration(recipe,context='endpoint recipe')[0] is not None
+            or declared_mechanics.read_declaration(recipe,context='endpoint recipe') is not None
+            or declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256) is not None):
+        raise ValueError(DECLARED_REFUSED)
+    contract=replace(ActorContract.champion(),checkpoint_sha256=snapshot['checkpoint_sha256'],
         model_config_sha256=snapshot['model_sha256'],self_moves=declared,set_posterior_law=read(recipe,context='endpoint recipe'))
     if (recipe.get('schema')!=fp.SCHEMA or recipe.get('actor_version')!='v5' or recipe.get('config')!=expected
             or recipe.get('game_offsets')!=[row['offset']] or recipe.get('archive_sha256')!=snapshot['archive_sha256']

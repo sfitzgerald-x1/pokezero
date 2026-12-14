@@ -569,7 +569,7 @@ def feature_chunks(categorical_ids, numeric_features, torch_tables, rung, *, chu
 _JAX = {}
 
 
-def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None):
+def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk=4096, stats=None, binding=None):
     """feature_chunks() computed by the JAX calculator the actor runs (jitted ``features_of``, one program per chunk
     size): each chunk of the Torch store's rows goes to JAX through DLPack (the last chunk padded with earlier rows) and
     its outputs come back the same way. ``tables`` are the run's numpy tables (cached on the device per process)."""
@@ -577,7 +577,18 @@ def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk
     import jax.numpy as jnp
     import torch
     from . import damage_calc as dc
-    key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
+    if binding is None:   # undeclared: exactly as before
+        key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
+    else:
+        # A declared run: the device copy is keyed by the run's calculator commitment (never by an object's id), its
+        # tables are checked against that commitment before the copy is made, and no rung override is accepted.
+        commitment, layer = binding
+        if rung is not None:
+            raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
+        key = ('declared', commitment, chunk)
+        if key not in _JAX:
+            from .declared_binding import check_calculator
+            check_calculator(tables, layer, commitment, context='v5 calculator device tables')
     if key not in _JAX:
         device_tables = {k: jnp.asarray(np.ascontiguousarray(v)) for k, v in tables.items()}
         ops = dc.JaxOps()
@@ -712,7 +723,7 @@ def store_bytes(store):
 
 
 def add_store_features(store, torch_tables, rung, *, chunk=256, graphed=False, packed=False, stats=None,
-                       backend='torch', numpy_tables=None):
+                       backend='torch', numpy_tables=None, binding=None):
     """Attach the layer's inputs to a V2 row store (in place); returns seconds spent. ``packed`` stores the cell blocks
     compacted (``store.v5_calc_packed``; the trainer rebuilds each batch's dense tensors, bitwise the dense store's).
     ``backend='jax'`` computes them with the JAX calculator the actor runs (``numpy_tables``: the run's tables),
@@ -721,8 +732,11 @@ def add_store_features(store, torch_tables, rung, *, chunk=256, graphed=False, p
     import torch
     begin = time.perf_counter()
     c, x = store.tensors['categorical_ids'], store.tensors['numeric_features']
+    if binding is not None and rung is not None:
+        raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
     if backend == 'jax':
-        chunks = lambda: jax_feature_chunks(c, x, numpy_tables, rung, chunk=chunk, stats=stats)
+        chunks = lambda: jax_feature_chunks(c, x, numpy_tables, rung, chunk=chunk, stats=stats,
+                                            **({} if binding is None else dict(binding=binding)))
     elif backend == 'torch':
         chunks = lambda: feature_chunks(c, x, torch_tables, rung, chunk=chunk, graphed=graphed, stats=stats)
     else:
