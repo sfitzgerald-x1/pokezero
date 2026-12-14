@@ -2,6 +2,9 @@
 import importlib.util
 import unittest
 from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+# The queue machinery under test is the champion revision's: there the next boundary proves a queued Intimidate absent.
+# At the successor nothing is queued for such a species (tests/test_gpu_engine_public_switch_evidence.py).
+APRIL='f76228a1354b5d0f307ca2d16101294ad3a2308b'
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -20,7 +23,7 @@ class SwitchContextTests(unittest.TestCase):
         raw=replace(raw,universes=universes);source=public_belief.compile_source(raw)
         labels=set(f.vocab.tokens)|{'ability:intimidate','belief:possible_ability:intimidate'}
         vocab=CategoryVocabulary(tuple(sorted(labels)))
-        catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
+        catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=APRIL)
         f.source,f.vocab,f.catalog=source,vocab,catalog
         f.public=SimpleNamespace(source=raw,prefix=('|switch|p1a: Nick|Snorlax, L80|100/100',
             '|switch|p2a: Absol|Absol, L80|100/100'))
@@ -44,7 +47,7 @@ class SwitchContextTests(unittest.TestCase):
         from pokezero import showdown
         from pokezero.belief import PublicBattleBeliefEngine
         state=self.f.e.initialize(self.catalog,stream_ids=self.j.array([1],self.j.int32));host=public_wire.WireState()
-        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source)
+        engine=PublicBattleBeliefEngine(format_id='gen3randombattle',set_source=self.f.public.source,simulator_revision=APRIL)
         calls=[];original=engine._with_set_summary
         def record(pokemon):
             result=original(pokemon);calls.append(result.key);return result
