@@ -1,5 +1,8 @@
 """Literal prospective helper transactions only; no engine/world/game execution."""
-from _showdown_root import engine_showdown_root_str
+from _showdown_root import engine_showdown_root_str,showdown_root_str
+import dataclasses
+from unittest.mock import patch
+from _decoded_edit import decoded_edit,setting,when
 import ast
 from pathlib import Path
 from types import SimpleNamespace
@@ -72,6 +75,16 @@ class RecoilKOPairTests(unittest.TestCase):
   if faint:out=events.faint(out,1-p.actor,p.target_physical,eligible=p.requested)
   party=p.target_party_before.at[j.arange(len(p.actor)),p.target_physical].set(0)
   return ko.finish_device(out,p,w.new_hp,party,w.actor_physical,w.target_physical,recoil_after=w)
+ def test_source_reader_refuses_inexact_decoded_types(self):
+  # Positive control: the unedited simulator descriptors compile to the same capability.
+  with decoded_edit(recoil,lambda v:v):control=recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  for name in self.helper.device._fields:np.testing.assert_array_equal(np.asarray(getattr(control.device,name)),np.asarray(getattr(self.helper.device,name)),name)
+  ko=lambda path,value:when('applyRecoilDamage',setting(path,value));rock=lambda path,value:when('onDamage',setting(path,value))
+  for label,edit in[('recoil numerator True',ko(('recoil',0),True)),('recoil numerator 1.0',ko(('recoil',0),1.0)),('recoil denominator 3.0',ko(('recoil',1),3.0)),
+    ('Rock Head exists 1',rock(('exists',),1)),('Rock Head gen 3.0',rock(('gen',),3.0))]:
+   with self.subTest(label):
+    with decoded_edit(recoil,edit),self.assertRaises(ValueError):recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+
  def test_literal_pending_final_partition_negative_guards_and_legacy_closed(self):
   t,p,r=self.pending();self.assertTrue(bool(recoil.matches_pending(t,r).all()));self.assertEqual(t.execution.ledger.stage[:,:2].tolist(),[[1,1]]*8)
   outcome=risks.Outcome(p.write.power,p.write.critical,p.write.hit,p.write.immune,p.write.numerator,p.write.denominator,j.zeros(8,bool),p.write.substitute,p.write.protected,p.write.enduring,r.recoil,j.zeros(8,bool))
@@ -128,6 +141,30 @@ class RecoilKOPairTests(unittest.TestCase):
  # The default-source and separate-capability pins this module carried are covered by maintained checks: transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components;
  # engine_execution_completeness and engine_direct_hit_controls: byte-exact against reviewed SOURCE_PINS in
  # transition_observer_wiring's source-binding subtests.
+
+ def test_recoil_reader_refuses_a_non_engine_origin_by_name_before_running_it(self):
+  # The verified origin re-pointed at the April checkout: the reader must refuse with the named revision error
+  # before it runs any code from that checkout (no node process starts).
+  origin=request._rules_origin(self.rules);april=dataclasses.replace(origin,root=showdown_root_str())
+  ran=[]
+  real=subprocess.run
+  def run(*args,**kwargs):
+   # subprocess.run is one shared module attribute: the revision check's own git call passes through.
+   if list(args[0][:1])==['git']:return real(*args,**kwargs)
+   ran.append(args[0]);raise AssertionError('reader ran a process from a non-engine origin')
+  with patch.object(request,'_rules_origin',return_value=april),patch.object(recoil.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),request.EngineShowdownRevisionError)
+  self.assertIn('f76228a1354b5d0f307ca2d16101294ad3a2308b',str(ctx.exception));self.assertEqual(ran,[])
+  # The same origin with only its recorded revision changed is refused by name too.
+  stale=dataclasses.replace(origin,source_tree_json=json.dumps(dict(json.loads(origin.source_tree_json),revision='f76228a1354b5d0f307ca2d16101294ad3a2308b'),sort_keys=True))
+  with patch.object(request,'_rules_origin',return_value=stale),patch.object(recoil.subprocess,'run',side_effect=run):
+   with self.assertRaises(Exception) as ctx:
+    recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules)
+  self.assertIs(type(ctx.exception),request.EngineShowdownRevisionError);self.assertEqual(ran,[])
+  # Positive control: the engine origin still compiles.
+  self.assertIsNotNone(recoil.compile_recoil(engine_catalog=self.f.producer,metadata=self.f.metadata,source_rules=self.rules))
 
  def test_worker_forwards_same_rules_to_recoil_and_thunder_wave(self):
   tree=ast.parse(Path('src/pokezero/v5_worker.py').read_text())

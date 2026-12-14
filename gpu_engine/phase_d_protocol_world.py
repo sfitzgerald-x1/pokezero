@@ -32,6 +32,7 @@ from pokezero.set_posterior import NON_GAME_LINE_TAGS,game_lines_sha256
 from . import device_public_worlds as public_worlds,device_public_world_state as states
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from . import phase_d_oracle as oracle
+from . import attract_world_source
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
 from .state import BattleState,partially_trapped
@@ -920,7 +921,8 @@ def _law_posteriors(inputs,root):
         state=json.loads(inputs.law_state) if inputs.law_state is not None else None
         if state is None:
             fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source),
-                owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
+                owner=view.self_slot,law=_law(inputs),format_id=context.format_id,
+                simulator_revision=context.public_materialization_state.belief_engine.simulator_revision)
             state=fold.state(inputs.lines)
         else:check_law_state(inputs,state,view.self_slot)
         notes=inputs.law_notes
@@ -1214,7 +1216,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
         encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
         maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-        own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True)[0]),np.int32)
+        own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True,
+            simulator_revision=state.belief_engine.simulator_revision)[0]),np.int32)
         if bool(own['transformed']):
             from .phase_d_transform import donor_slot,check_donor
             at=int(own['active']);d=donor_slot(physical.species[0,foe],own['transform_species'])
@@ -1324,6 +1327,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             table=_once(inputs,root,'oracle_combat',lambda:combat.from_metadata(metadata),shared=True)
             mask,struggling=map(np.asarray,_oracle_request_mask(physical,table))
             oracle.check_materialized(inputs.condition.action,physical,foe,metadata['vocabulary'],mask[0,foe],struggling[0,foe])
+        # After every repair: the own update writes our volatile, and tail.restore puts a fainted cursor back over the
+        # mapper's storage cursor. An infatuation facing a fainted active refuses (source unknown until full history).
+        physical=attract_world_source.bind_state(physical)
         diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
@@ -1345,7 +1351,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
 
 def _carried_root(public,detached,lines,metadata):
     maximum={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-    carried,saved=own_pp_carry(lines,public.context.public_materialization_state.self_request,maximum,transform_base=True)
+    materialized=public.context.public_materialization_state
+    carried,saved=own_pp_carry(lines,materialized.self_request,maximum,transform_base=True,
+        simulator_revision=materialized.belief_engine.simulator_revision)
     own={**detached.own,'pp':np.asarray(carried,np.int32)}
     if bool(own['transformed']):
         ledger=saved[int(own['active'])]

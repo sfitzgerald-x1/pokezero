@@ -389,7 +389,7 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         if not lines:raise Refusal('OWN_TRANSFORM_HISTORY_UNAVAILABLE')
         from .phase_d_constructor_rules import own_pp_carry
         maximum={_source_move(n):int(m['pp'])*8//5 for n,m in zip(source.vocabulary['moves'],metadata['moves']) if m and m.get('pp')}
-        _,saved=own_pp_carry(lines,request,maximum,transform_base=True)
+        _,saved=own_pp_carry(lines,request,maximum,transform_base=True,simulator_revision=getattr(adapter,'simulator_revision',None))
     own, joined = _exact_own(request,state,catalog,source,metadata,owner,defer_sleep=defer_sleep,protocol_facts=protocol_facts,transform_base=saved)
     from . import public_context
     ctx,beliefs,ok=public_context.observation_boundary_copy(state.context,state.beliefs,state.mons,
@@ -485,8 +485,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     own['protect_counter'][own_slot] = _physical_protect_counter(mon_features['stall_counter'][0,owner,pub_slot])
     own['status_counter'][own_slot] = _physical_toxic_counter(mon_features['toxic_stage'][0,owner,pub_slot]) if own['status'][own_slot] == 4 else 0
     own['ability'][own_slot] = running[0,owner,pub_slot] or own['ability'][own_slot]
-    # Attract's source is the opposing active in singles. Keep the public bit
-    # even at its source-faint replacement boundary; departure clears it.
+    # Attract: only the public bit is carried here. Its source is bound per
+    # world from that world's physical opposing active, or the world refuses
+    # when that active has fainted (attract_world_source, from each builder).
     for name, bit in (('leechseed',LEECH_SEED),('ingrain',ROOTED),('destinybond',DESTINY_BOND),('attract',ATTRACT)):
         if name in own_vols:own['volatile'][own_slot] |= bit
     # Trap link names the current opposing active in the sampled physical map;

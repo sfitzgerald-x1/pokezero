@@ -69,8 +69,9 @@ def depart(state,side,table,*,eligible):
     Baton copies its supported fields before calling this. This does not run
     BeforeSwitchOut/Pursuit, which does not apply to a drag or direct Baton.
     """
-    from . import infatuation
-    state=infatuation.source_departed(state,side,eligible=eligible)
+    # The departing mon's own infatuation ends with its volatiles (and its recorded source, below). An infatuation whose
+    # SOURCE departs is not ended here: the attract condition's onUpdate ends it at the next Update that runs
+    # (infatuation.update), which a Spikes KO of the entrant inside switchIn defers past the replacement request.
     rows=jnp.arange(state.hp.shape[0]);active=state.active[rows,side]
     hp=state.hp[rows,side,active];status=state.status[rows,side,active]
     cure=hp<=0
@@ -114,6 +115,9 @@ def depart(state,side,table,*,eligible):
         value=getattr(state,name);old=value[rows,side,active]
         gate=eligible[:,None] if old.ndim==2 else eligible
         state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(gate,0,old))})
+    if hasattr(state,'attract_source'):
+        state=state._replace(attract_source=state.attract_source.at[rows,side,active].set(
+            jnp.where(eligible,-1,state.attract_source[rows,side,active])))
     # Fidelity M1: switchOut's clearVolatile also ends mustrecharge (a drag included; a recharging
     # mon cannot switch or Baton Pass itself). States without the leaf (fixtures) skip it.
     if hasattr(state,'recharge_counter'):

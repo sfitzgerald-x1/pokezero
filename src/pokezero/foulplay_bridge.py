@@ -51,6 +51,7 @@ from .local_showdown import (
     actor_move_states_from_request_history,
     belief_set_source_env_enabled,
     requested_players_from_requests,
+    checkout_simulator_revision,
     showdown_seed_from_int,
 )
 from .live_foulplay_continuation import (
@@ -5347,6 +5348,10 @@ class _ControlledBattleState:
     battle_id: str
     seed: int
     format_id: str
+    # The revision of the simulator checkout this battle runs on; every belief ledger built from
+    # its lines replays that revision's rules (None: unreadable, so the ledger refuses where the
+    # registered revisions differ).
+    simulator_revision: str | None = None
     public_lines: list[str] = field(default_factory=list)
     request_lines: dict[PlayerId, str] = field(default_factory=dict)
     trajectory: BattleTrajectory | None = None
@@ -5478,6 +5483,7 @@ class _LiveFoulPlayContinuationProbe:
             current_request_lines=state.request_lines,
             request_history_lines=request_history,
             belief_set_source=_resolved_belief_set_source(self.config),
+            simulator_revision=state.simulator_revision,
         )
 
     def _fresh_raw_continuation_policies(self) -> Mapping[PlayerId, Policy]:
@@ -5847,6 +5853,7 @@ class _LiveFoulPlayContinuationOracleController:
             current_request_lines=state.request_lines,
             request_history_lines=request_history,
             belief_set_source=_resolved_belief_set_source(self.config),
+            simulator_revision=state.simulator_revision,
         )
 
     def _fresh_raw_continuation_policies(self) -> Mapping[PlayerId, Policy]:
@@ -7706,6 +7713,7 @@ async def _run_single_game_body(
         battle_id=battle_id,
         seed=seed,
         format_id=config.format_id,
+        simulator_revision=checkout_simulator_revision(config.showdown_root),
         trajectory=BattleTrajectory(
             battle_id=battle_id,
             format_id=config.format_id,
@@ -9444,6 +9452,7 @@ def _player_state(
         format_id=state.format_id,
         set_source=set_source,
         include_turn_merged=include_turn_merged,
+        simulator_revision=state.simulator_revision,
     )
 
 
@@ -9486,6 +9495,7 @@ def _public_materialization_state(
         public_replay.public_events,
         format_id=state.format_id,
         set_source=set_source,
+        simulator_revision=state.simulator_revision,
     )
     return PublicBattleMaterializationState(
         player_id=player,

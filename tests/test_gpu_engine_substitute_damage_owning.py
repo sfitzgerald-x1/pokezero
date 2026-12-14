@@ -23,6 +23,7 @@ from gpu_engine import public_belief,v4_encoder,public_wire,source_provenance,tr
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixture
 import gpu_engine_eager_witness as eager
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class SubstituteDamageTests(unittest.TestCase):
@@ -68,7 +69,7 @@ class SubstituteDamageTests(unittest.TestCase):
         for name in ('aerodactyl','mew'):labels.add('species:'+name)
         labels|={'ability:synchronize','belief:possible_ability:synchronize','move_effect:substitute'}
         cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),
-            checkpoint_sha256='a'*64,feature_masks=cls.base.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=cls.base.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=transition.tables_from_metadata(cls.metadata)
         cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))

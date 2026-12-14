@@ -21,6 +21,7 @@ from gpu_engine_default_observer_ast import dump_default_program, assert_hp_rng_
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE = 'e7b736c6b2a13900dd17f68413e0f408b3b0f87e'
 
 class BatonToxicStatusTests(unittest.TestCase):
@@ -49,7 +50,7 @@ class BatonToxicStatusTests(unittest.TestCase):
         variants = {n: Gen3RandbatSpeciesUniverse(n, 80, (Gen3RandbatVariant('baton-' + n, 'unit', n, 'unit', 80, cls.names, 'Run Away', 'Leftovers'),)) for n in cls.metadata['vocabulary']['species'][1:]}
         src = Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle', 3, None, None, None, 'literal-baton-transaction-unit'), variants)
         labels = set(f.catalog.vocabulary.tokens) | {'move:batonpass', 'belief:possible_move:batonpass', 'ability:runaway', 'belief:possible_ability:runaway'}
-        cls.catalog = v4.compile_encoder(public_belief.compile_source(src), cls.dex, CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=f.catalog.masks.__dict__)
+        cls.catalog = v4.compile_encoder(public_belief.compile_source(src), cls.dex, CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table = tr.tables_from_metadata(cls.metadata)
         cls.producer = public.compile_catalog(cls.metadata, cls.table, public_moves=cls.catalog.moves, dex=cls.dex, exposure=public.HealthExposure(public.SHOWDOWN, 'gen3randombattle', True, False))
         cls.rules = request.load_source_rules(engine_showdown_root(), cls.metadata)

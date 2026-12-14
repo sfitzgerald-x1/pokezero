@@ -15,6 +15,7 @@ from gpu_engine import engine_public_event_device as base,engine_full_v4_event_d
 from pokezero.dex import ShowdownDex,SpeciesInfo,normalize_id
 from pokezero.category_vocab import CategoryVocabulary
 import test_gpu_engine_trace_owning_event as fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class AbilityIdentLexicalTests(unittest.TestCase):
  @classmethod
@@ -29,7 +30,7 @@ class AbilityIdentLexicalTests(unittest.TestCase):
   for row in cls.rows:species[row['id']]=SpeciesInfo(row['id'],row['name'],tuple(row['types']),row['baseStats'],row['weightkg'])
   old=cls.f.catalog;dex=ShowdownDex(old.dex.moves,species,old.dex.type_chart)
   vocab=CategoryVocabulary(tuple(sorted(set(old.vocabulary.tokens)|{'species:'+r['id'] for r in cls.rows})))
-  cls.catalog=v4.compile_encoder(old.source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixture.fixture.encoder_fixture.V4EncoderTests.masks)
+  cls.catalog=v4.compile_encoder(old.source,dex,vocab,checkpoint_sha256='a'*64,feature_masks=fixture.fixture.encoder_fixture.V4EncoderTests.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.metadata=deepcopy(cls.f.metadata);cls.metadata['vocabulary']['species']+= [r['id'] for r in cls.rows]
   cls.ids={name:i for i,name in enumerate(cls.metadata['vocabulary']['species'])}
   cls.table=entry.from_metadata(cls.metadata);cls.engine=cls.f.engine._replace(entry=cls.table)

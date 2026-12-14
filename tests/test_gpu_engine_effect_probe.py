@@ -446,6 +446,36 @@ class ShowdownSideTests(unittest.TestCase):
         finally:
             sd.close()
 
+    def test_detector_evidence_is_kept_for_every_step(self):
+        sd = probe.Showdown(NODE, showdown_root())
+        try:
+            data = probe.load_scenario(ROOT / 'gpu_engine/effect_probes/thunderbolt.json')
+            prepared = sd.ask(cmd='prepare', teams=data['teams'])
+            started = sd.ask(cmd='start', format=data['format'], seed=data['seed'], cases=1, sets=prepared['sets'])
+            (initial,) = started['detectors']
+            self.assertEqual(set(initial), {'battle', 'log'})
+            self.assertTrue(any(line.startswith('|switch|') for line in initial['log']))
+            mon = initial['battle']['sides'][0]['pokemon'][0]
+            self.assertEqual(set(mon), {'set', 'ability', 'item', 'itemKnockedOff', 'status', 'statusState',
+                                        'moveSlots', 'volatiles', 'hp', 'fainted'})
+            self.assertEqual(mon['moveSlots'][0]['id'], 'thunderbolt')
+            tape, aux = probe.step_inputs(data, dict(assignment=dict(par=0, full_para=99)), 0)
+            tapes = [dict(schema=probe.TAPE_SCHEMA, nonce='test:0', entry_ties=aux['entry_ties'], resuming=False, **tape)]
+            (first,) = sd.ask(cmd='step', tapes=tapes, choices=[['move 1', 'move 1']], live=[True])['results']
+            d = first['detector']
+            self.assertEqual(set(d), {'pre', 'post', 'log', 'requests', 'actions'})
+            self.assertEqual(d['post']['sides'][1]['pokemon'][0]['status'], 'par')
+            self.assertEqual(d['pre']['sides'][1]['pokemon'][0]['status'], '')
+            self.assertLess(d['post']['sides'][0]['pokemon'][0]['moveSlots'][0]['pp'],
+                            d['pre']['sides'][0]['pokemon'][0]['moveSlots'][0]['pp'])
+            self.assertTrue(any(line.startswith('|move|p1a: ') for line in d['log']))
+            self.assertIn('|gametype|singles', initial['log'])
+            self.assertNotIn('|gametype|singles', d['log'])   # the step's own lines only
+            self.assertEqual(set(d['requests']), {'p1', 'p2'})
+            self.assertEqual(set(d['actions']), {'p1', 'p2'})
+        finally:
+            sd.close()
+
     def test_initial_tie_bits_are_per_case_and_malformed_inputs_rejected(self):
         sd=probe.Showdown(NODE,showdown_root())
         try:

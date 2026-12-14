@@ -1,6 +1,7 @@
 """Move reveal/PP consumers compared with the shipped belief and token writers."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"), "requires isolated JAX")
@@ -33,7 +34,7 @@ class PublicMovesTests(unittest.TestCase):
         cls.vocab = CategoryVocabulary(("move:rest", "move:sleeptalk", "move:bodyslam", "move:protect",
             "lastmove:switch", "lastmove:batonpass"), aliases={"move:body-slam": "move:bodyslam"})
         cls.host = b.compile_source(cls.source)
-        cls.catalog = p.compile_moves(cls.host, cls.dex, cls.vocab)
+        cls.catalog = p.compile_moves(cls.host, cls.dex, cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.tables = cls.catalog.device
 
     def initial(self, opponent="Absol", batch=1):
@@ -55,7 +56,7 @@ class PublicMovesTests(unittest.TestCase):
         prefix = ["|switch|p1a: Snorlax|Snorlax, L80|100/100",
                   f"|switch|p2a: {opponent}|{opponent}, L80|100/100"]
         return PublicBattleBeliefEngine.from_events([_public_event_from_line(line) for line in prefix + lines],
-            format_id="gen3randombattle", set_source=self.source)
+            format_id="gen3randombattle", set_source=self.source, simulator_revision=ENGINE_MECHANICS_REVISION)
 
     def apply_line(self, state, beliefs, mons, line, *, transformed=False, pressure=False, wire=-1):
         name = line.split("|")[3]

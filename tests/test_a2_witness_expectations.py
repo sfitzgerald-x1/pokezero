@@ -198,33 +198,7 @@ class A2RandbatLegalWitnessTest(unittest.TestCase):
                         self.assertIn(doc['randbat_variants'][side][index], matches)
 
 
-class A2GuardWitnessTest(unittest.TestCase):
-    """Directed scenarios converted from the source-guard fixtures: each names its branch and the step its PP effect shows at."""
-
-    def test_guard_scenarios_carry_branch_and_step(self):
-        paths = sorted((ROOT / 'gpu_engine' / 'a2_witnesses' / 'guard').glob('*.json'))
-        if not paths:
-            self.skipTest('no converted guard scenarios yet')
-        for path in paths:
-            with self.subTest(path=path.name):
-                scenario = json.loads(path.read_text())
-                guard = scenario.get('a2_guard')
-                self.assertIsInstance(guard, dict)
-                self.assertEqual(set(guard), {'branch', 'context', 'firing_step', 'side', 'physical', 'move'})
-                self.assertIn(guard['context'], ('pressure', 'plain', '-'))
-                suffix = {'pressure': '_PRESSURE', 'plain': '_PLAIN'}.get(guard['context'])
-                # two-context branches carry the suffix; a single-context template keeps its own name (TRACE_PRESSURE)
-                if suffix:
-                    self.assertTrue(path.stem.endswith(suffix), 'the file suffix must agree with the context')
-                self.assertIsInstance(guard['firing_step'], int)
-                self.assertTrue(1 <= guard['firing_step'] <= len(scenario['script']))
-                # side, physical and move are always present, null when the branch names no member or slot
-                self.assertTrue(guard['side'] is None or guard['side'] in (0, 1))
-                self.assertTrue(guard['physical'] is None or 0 <= guard['physical'] <= 5)
-                self.assertTrue(guard['move'] is None or isinstance(guard['move'], str))
-                self.assertFalse((ROOT / 'gpu_engine' / 'a2_witnesses' / path.name).exists(), 'name collides with a2_witnesses/')
-                for team in scenario['teams']:
-                    self.assertEqual(len({m['species'] for m in team}), len(team), 'species repeat on one side')
+# The guard_d_only witness scenarios' shape is checked in tests/test_a2_guard_witnesses.py.
 
 
 if __name__ == '__main__':

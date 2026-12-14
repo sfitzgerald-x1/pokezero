@@ -8,9 +8,9 @@
     "species": "Snorlax",
     "moves": [
      "bodyslam",
+     "roar",
      "splash",
-     "protect",
-     "rest"
+     "protect"
     ],
     "ability": "Thick Fat",
     "item": "White Herb"

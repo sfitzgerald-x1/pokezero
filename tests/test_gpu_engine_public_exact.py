@@ -1,6 +1,7 @@
 """Exact wake/trapper cells against the source, before ability-bucket truncation."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -23,7 +24,7 @@ class PublicExactTests(unittest.TestCase):
         for name in cls.names:
             labels|={'ability:'+normalize_id(name),'belief:possible_ability:'+normalize_id(name)}
         vocab=CategoryVocabulary(tuple(sorted(labels)))
-        catalog=cls.f.e.compile_encoder(source,cls.f.inputdex,vocab,checkpoint_sha256='a'*64,feature_masks=cls.f.masks)
+        catalog=cls.f.e.compile_encoder(source,cls.f.inputdex,vocab,checkpoint_sha256='a'*64,feature_masks=cls.f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.f.source,cls.f.vocab,cls.f.catalog=source,vocab,catalog
         cls.f.public=SimpleNamespace(source=raw,prefix=cls.f.public.prefix)
         cls.j,cls.jax,cls.x,cls.catalog=cls.f.j,cls.f.jax,public_exact,catalog

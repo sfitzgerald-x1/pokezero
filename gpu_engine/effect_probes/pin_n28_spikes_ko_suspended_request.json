@@ -91,13 +91,13 @@
     "species": "Snorlax",
     "moves": [
      "splash",
+     "rest",
      "protect",
-     "bodyslam",
-     "earthquake"
+     "bodyslam"
     ],
     "ability": "Thick Fat",
     "item": "Leftovers",
-    "level": 80
+    "level": 100
    },
    {
     "species": "Starmie",

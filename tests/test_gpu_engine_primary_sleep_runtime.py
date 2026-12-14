@@ -23,6 +23,7 @@ from gpu_engine import public_wire,engine_full_v4_event_device as full
 import gpu_engine_eager_witness as eager
 import test_gpu_engine_sleep_powder_runtime as legacy
 from _showdown_root import engine_showdown_root
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class PrimarySleepRuntimeTests(unittest.TestCase):
     same=legacy.SleepPowderRuntimeTests.same
@@ -52,7 +53,7 @@ class PrimarySleepRuntimeTests(unittest.TestCase):
         labels=set(f.catalog.vocabulary.tokens)|{'species:absol','type:Dark'}
         for name in ('sleeppowder','hypnosis','spore','sing'):labels|={'move:'+name,'belief:possible_move:'+name}
         cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),
-            checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.table=transition.tables_from_metadata(cls.metadata)
         cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
@@ -94,7 +95,7 @@ class PrimarySleepRuntimeTests(unittest.TestCase):
         altered=dict(self.catalog.dex.moves);altered['hypnosis']=replace(altered['hypnosis'],name='HYPNOSIS')
         bad_dex=ShowdownDex(altered,self.catalog.dex.species,self.catalog.dex.type_chart)
         bad_catalog=v4_encoder.compile_encoder(self.catalog.source,bad_dex,self.catalog.vocabulary,
-            checkpoint_sha256='a'*64,feature_masks=self.catalog.masks.__dict__)
+            checkpoint_sha256='a'*64,feature_masks=self.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
         bad_engine=public.compile_catalog(self.metadata,self.table,public_moves=bad_catalog.moves,dex=bad_catalog.dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
         bad_helper=sleep.compile_primary_sleep(engine_catalog=bad_engine,metadata=self.metadata,source_rules=self.rules)

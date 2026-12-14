@@ -49,7 +49,7 @@ def _end_transform(ledger,base,identity):
     else:ledger[identity]=value
 
 
-def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
+def own_pp_carry(lines,request,maximum_pp,*,transform_base=False,simulator_revision=None):
     """Latest owning active PP, plus only public costs after that snapshot.
 
     Costs before a later owning request are overwritten by that exact packet.
@@ -65,9 +65,15 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
     transformed own active: (result, base), base a list in request party order, None for every other member and for
     that active [(move, pp), ...] in its base slot order, the ledger at its -transform line (Transform's own cost paid),
     which the engine's transform_moves/transform_pp hold. Its own refusal code raises, as the copied ledger's does.
+
+    `simulator_revision` is the revision of the simulator that wrote `lines`: a foe-targeted move called by Sleep Talk
+    into public Pressure charges Sleep Talk one extra PP at 24c80eef and nothing at f76228a1 (the belief ledger's
+    _SimulatorRules). Without one, that event raises SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED').
     """
     from pokezero.live_protocol_actor import _packet
     from pokezero.belief import _called_move_source,_CALLER_MOVES,_NEVER_PRESSURED_POOL_MOVES
+    from pokezero.belief import SimulatorRevisionError,_registered_simulator_revision,_simulator_rules
+    simulator_revision=_registered_simulator_revision(simulator_revision)
     from pokezero.own_moves import switch_in_ability
     from pokezero.dex import normalize_id
     owner=request['side']['id'];party=request['side']['pokemon']
@@ -121,6 +127,15 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
             identity=_identity(p[2]);seen.add(identity);moved.add(identity);value=ledger.get(identity)
             if not isinstance(value,dict):continue
             move=_move_key(p[3]);caller=_called_move_source(line)
+            if (caller=='sleeptalk' and move!='struggle' and move not in _NEVER_PRESSURED_POOL_MOVES
+                    and ability.get('p2' if owner=='p1' else 'p1')=='pressure'):
+                # Sleep Talk pays Pressure's extra PP for its called foe-targeted move only at 24c80eef.
+                if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
+                if _simulator_rules(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk").sleep_talk_pressure_charges_caller:
+                    if active.get(owner)!=identity or 'sleeptalk' not in value:
+                        ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
+                    value['sleeptalk']=max(0,value['sleeptalk']-1)
+                continue
             if move=='struggle' or caller in _CALLER_MOVES|{'sleeptalk','lockedmove'}:continue
             if caller is not None:
                 ledger[identity]='OWN_PP_MOVE_COST_UNAVAILABLE';continue

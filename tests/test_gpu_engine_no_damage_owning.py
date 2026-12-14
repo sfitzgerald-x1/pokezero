@@ -18,6 +18,7 @@ from gpu_engine import public_belief,v4_encoder as v4,public_wire,transition as 
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_sleep_powder_runtime as fixtures
 import gpu_engine_eager_witness as eager
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 class NoDamageOwningTests(unittest.TestCase):
  @classmethod
@@ -60,7 +61,7 @@ class NoDamageOwningTests(unittest.TestCase):
   for name in cls.names:labels|={'move:'+name,'belief:possible_move:'+name}
   for name in ('waterabsorb','voltabsorb','flashfire'):labels|={'ability:'+name,'belief:possible_ability:'+name}
   for name in ('pidgeot','vaporeon','houndoom','jolteon'):labels.add('species:'+name)
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
   rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer)
   facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=hit.compile_direct_hit_controls(engine_catalog=cls.producer)

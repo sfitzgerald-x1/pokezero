@@ -16,7 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
 
 NODE = os.environ.get('NODE') or shutil.which('node')
 
@@ -218,13 +218,12 @@ process.stdout.write(JSON.stringify(out));
 '''
 
 
-@requires_showdown()
 @unittest.skipUnless(NODE, 'requires node')
 class WeatherChangeInertTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.out = json.loads(subprocess.check_output(
-            [NODE, '-e', WEATHER_CHANGE_SCRIPT, str(showdown_root()), str(ROOT / 'gpu_engine/chance_hooks.cjs')],
+            [NODE, '-e', WEATHER_CHANGE_SCRIPT, str(engine_showdown_root()), str(ROOT / 'gpu_engine/chance_hooks.cjs')],
             text=True,
         ))
 
@@ -343,7 +342,6 @@ class FidelitySuspendedSwitchRequestTests(unittest.TestCase):
             'MATCHED_THROUGH_TURN20',
         )
 
-    @requires_showdown()
     @unittest.skipUnless(NODE, 'requires node')
     def test_fidelity_reference_actions_matches_showdown_on_spikes_ko_suspension(self):
         """End-to-end Showdown 24c80eef + fidelity.reference_actions check on a Spikes-KO suspension."""
@@ -357,10 +355,12 @@ class FidelitySuspendedSwitchRequestTests(unittest.TestCase):
         from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
         from pokezero.observation import ObservationFeatureMasks
 
-        sd = showdown_root()
+        sd = engine_showdown_root()
         gen3_scripts = (sd / 'dist/data/mods/gen3/scripts.js')
-        if not gen3_scripts.exists() or 'checkFainted' not in gen3_scripts.read_text():
-            self.skipTest('requires Showdown target with Gen 3 checkFaintedAfterSwitch (24c80eef)')
+        self.assertTrue(
+            gen3_scripts.exists() and 'checkFainted' in gen3_scripts.read_text(),
+            f'engine Showdown root {sd} lacks Gen 3 checkFaintedAfterSwitch (24c80eef)',
+        )
 
         p1_sets = [
             {'species': 'Electrode', 'ability': 'Soundproof', 'moves': ['splash', 'protect', 'thunderbolt', 'explosion'], 'level': 85},

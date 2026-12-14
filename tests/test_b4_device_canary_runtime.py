@@ -48,7 +48,7 @@ class DeviceCanaryRuntimeTests(unittest.TestCase):
             mc=NS(to_dict=lambda:{'fixture':'same original descriptor'},policy_id='unit')
             result=NS(model_config=mc)
             contract=actor.ActorContract('0'*64,actor._vocab_sha(vocab),'unit-source',actor._sha(actor._canonical(mc.to_dict())),
-                actor._mask_values(masks),'a'*40,categorical_vocab_size=2)
+                actor._mask_values(masks),actor.CHAMPION_SHOWDOWN_REVISION,categorical_vocab_size=2)
             holder=NS(step=object(),encode_step=object(),require_catalog=lambda c:None)
             catalog=object();source=NS(metadata=NS(source_hash='unit-source'))
             backend_calls=[]

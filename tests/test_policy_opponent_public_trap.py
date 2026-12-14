@@ -31,11 +31,14 @@ class PublicTrapTests(unittest.TestCase):
         lines=("|start","|split|p1","|switch|p1a: Snorlax|Snorlax, L80|23/101",
             "|switch|p1a: Snorlax|Snorlax, L80|23/100")
         replay=SimpleNamespace(public_lines=lines,hp_visibility={"p1":"exact","p2":"exact"})
-        context=SimpleNamespace(public_materialization_state=SimpleNamespace(replay=replay),
+        # The game's own ledger carries the revision of the simulator that wrote the root prefix.
+        ledger=SimpleNamespace(simulator_revision="24c80eefdadc02bbcac1d3a3e69c9f89dad244f7")
+        context=SimpleNamespace(public_materialization_state=SimpleNamespace(replay=replay,belief_engine=ledger),
             battle_id="authored",seed=7,player_id="p1",decision_round_index=1,format_id="gen3randombattle")
         with patch("pokezero.policy_opponent.make_policy_opponent_callback",return_value=lambda raw:()) as callback:
             kwargs=policy._policy_opponent_native_kwargs(context,{"seed":9,"_policy_opponent_request_order":["snorlax"]})
         callback.assert_called_once()
+        self.assertEqual(callback.call_args.kwargs["simulator_revision"],"24c80eefdadc02bbcac1d3a3e69c9f89dad244f7")
         self.assertEqual(kwargs["policy_opponent_public_lines"],list(public_policy_lines(lines,hp_visibility=replay.hp_visibility)))
         self.assertFalse(any("split" in line or "101" in line for line in kwargs["policy_opponent_public_lines"]))
         policy._config=SimpleNamespace(policy_opponent=False)

@@ -3,6 +3,7 @@ from dataclasses import replace
 import importlib.util
 from types import SimpleNamespace
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
@@ -41,7 +42,7 @@ class FormechangeStreamTests(unittest.TestCase):
         Fixture.source = public_belief.compile_source(raw)
         Fixture.inputdex = dex
         Fixture.catalog = Fixture.e.compile_encoder(Fixture.source, dex, Fixture.vocab,
-            checkpoint_sha256='a'*64, feature_masks=Fixture.masks)
+            checkpoint_sha256='a'*64, feature_masks=Fixture.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         Fixture.public = SimpleNamespace(source=raw, prefix=(
             '|switch|p1a: Snorlax|Snorlax, L80|100/100',
             '|switch|p2a: Castform|Castform, L80|100/100'))

@@ -1,6 +1,7 @@
 """Separate Sleep Clause field surfaces against actual parser/belief writers."""
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -21,7 +22,7 @@ class SleepClauseTests(unittest.TestCase):
         cls.source=replace(cls.f.public.source,universes=universes)
         vocab=CategoryVocabulary(cls.f.vocab.tokens+('species:parasect','ability:effectspore','belief:possible_ability:effectspore'))
         cls.catalog=cls.f.e.compile_encoder(public_belief.compile_source(cls.source),cls.f.catalog.dex,vocab,
-            checkpoint_sha256='a'*64,feature_masks=cls.f.masks)
+            checkpoint_sha256='a'*64,feature_masks=cls.f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.f.catalog,cls.f.vocab=cls.catalog,vocab
         cls.tables=clause.compile_clause(cls.catalog.sleep)
 

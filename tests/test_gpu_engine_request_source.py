@@ -21,6 +21,7 @@ from pokezero.dex import ShowdownDex
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_private_actions as action_fixture
 import test_gpu_engine_public_belief as public_fixture
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class Arrival(NamedTuple):
@@ -73,7 +74,7 @@ class RequestSourceTests(unittest.TestCase):
         cls.metadata['type_chart']=[[1]*17 for _ in range(17)]
         cls.table=transition.tables_from_metadata(cls.metadata)
         public_fixture.PublicBeliefTests.setUpClass()
-        public_catalog=public_moves.compile_moves(public_fixture.PublicBeliefTests.host,cls.dex,cls.vocab)
+        public_catalog=public_moves.compile_moves(public_fixture.PublicBeliefTests.host,cls.dex,cls.vocab, simulator_revision=ENGINE_MECHANICS_REVISION)
         cls.lifecycle_catalog=events.compile_catalog(cls.metadata,cls.table,public_moves=public_catalog,
             dex=cls.dex,exposure=events.HealthExposure(s.SHOWDOWN,'gen3randombattle',True,False))
         cls.rules=s.load_source_rules(cls.root,cls.metadata,node=cls.node)

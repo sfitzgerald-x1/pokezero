@@ -17,12 +17,14 @@ import jax.numpy as jnp
 from . import encoder_numeric as en
 import numpy as np
 
-from pokezero.belief import _CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _called_move_source
+from pokezero.belief import (_CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _SIMULATOR_RULES, SimulatorRevisionError,
+                             _SimulatorRules, _called_move_source)
 from pokezero.category_vocab import normalize_category_value
 from pokezero.dex import normalize_id
 from pokezero import showdown as reference
 
 from . import public_belief, public_mon_state
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 SCHEMA = "pokezero.public_moves.v1"
@@ -32,6 +34,136 @@ NONE, SLEEP_TALK, RANDOM_CALLER, LOCKED_MOVE, OTHER_FROM = range(5)
 PREPARATION = 5
 LAST_UNKNOWN, LAST_SWITCH, LAST_MOVE = range(3)
 CAPACITY = 32
+
+# The public PP ledger replays one world, so it is bound to that world's EFFECTIVE simulator revision: the
+# Showdown checkout a protocol stream comes from, or the engine's own mechanics revision for an engine battle.
+# Only these two revisions are registered. Gen 3 Pressure + Sleep Talk differs between them: from 24c80eef
+# (upstream #12220 / 9b5c760fc; data/mods/gen3/scripts.ts:198-210) a foe-targeted move called by Sleep Talk
+# against Pressure deducts +1 extra PP from Sleep Talk; at f76228a1 it deducts nothing from Sleep Talk.
+# The first is pokezero.live_protocol_actor.CHAMPION_SHOWDOWN_REVISION, written out so this device module does not
+# import the actor runtime; a test binds the two.
+CHAMPION_SHOWDOWN_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+REGISTERED_SIMULATOR_REVISIONS = (CHAMPION_SHOWDOWN_REVISION, ENGINE_MECHANICS_REVISION)
+def _simulator_rule_rows(rows):
+    """The Python ledger's rule rows, each checked by identity: an exact row of exactly its three fields, an exact
+    str revision and exact bool rules (bool is not int), never compared by equality before that."""
+    if type(rows) is not tuple:
+        raise ImportError('the Python ledger rule table is not a tuple')
+    for row in rows:
+        if (type(row) is not _SimulatorRules or tuple.__len__(row) != 3 or type(tuple.__getitem__(row, 0)) is not str
+                or type(tuple.__getitem__(row, 1)) is not bool or type(tuple.__getitem__(row, 2)) is not bool):
+            raise ImportError('the Python ledger rule table holds a malformed row')
+    return rows
+
+
+# Revision -> whether a pressured Sleep Talk callee charges Sleep Talk +1 PP: the Python ledger's own rule table
+# (pokezero.belief._SIMULATOR_RULES), so the host and device ledgers cannot disagree. Read only through
+# sleep_talk_caller_extra, which re-derives the answer from the revision at every use.
+_SLEEP_TALK_CALLER_EXTRA = MappingProxyType({tuple.__getitem__(rules, 0): tuple.__getitem__(rules, 1)
+                                             for rules in _simulator_rule_rows(_SIMULATOR_RULES)})
+if tuple(_SLEEP_TALK_CALLER_EXTRA) != REGISTERED_SIMULATOR_REVISIONS:
+    raise ImportError('the device PP ledger and the Python ledger register different simulator revisions')
+
+
+class UnregisteredSimulatorRevision(SimulatorRevisionError):
+    """A missing or unregistered simulator revision; the public PP ledger has no default rule."""
+
+    def __init__(self, revision):
+        # A malformed rule record cannot render itself (NamedTuple.__repr__ needs its exact arity): show its items.
+        shown = tuple.__repr__(revision) if isinstance(revision, tuple) else repr(revision)
+        super().__init__(f'public PP ledger refuses simulator revision {shown}: '
+                         f'exactly one of {REGISTERED_SIMULATOR_REVISIONS} is required')
+
+
+class PressureLedgerRule(NamedTuple):
+    """The simulator revision a public PP ledger replays, and nothing else.
+
+    A static pytree node (no leaves; the record itself is the hashable aux data), so it rides in
+    MoveTables through jit closures and tree maps without adding an operand or a constant. The
+    rule it selects is never stored here: sleep_talk_caller_extra derives it from the revision.
+    """
+    simulator_revision: str
+
+    # The record is the static aux data of its pytree node, so its equality and hash ARE the compile-cache key.
+    # Both validate their receiver (and an operand of this type) before comparing, and both are tagged with the
+    # record type: a plain tuple, a subclass, or a malformed instance never equals or hashes like a registered rule.
+    def __eq__(self, other):
+        sleep_talk_caller_extra(self)
+        if type(other) is not PressureLedgerRule:
+            return False
+        sleep_talk_caller_extra(other)
+        return tuple.__getitem__(self, 0) == tuple.__getitem__(other, 0)
+
+    def __ne__(self, other):
+        return not PressureLedgerRule.__eq__(self, other)
+
+    def __hash__(self):
+        sleep_talk_caller_extra(self)
+        return hash((PressureLedgerRule, str, tuple.__getitem__(self, 0)))
+
+
+def _static_rule(rule):
+    """The pytree boundary: flatten and unflatten pass on only a validated rule record."""
+    sleep_talk_caller_extra(rule)
+    return rule
+
+
+jax.tree_util.register_pytree_node(PressureLedgerRule, lambda rule: ((), _static_rule(rule)),
+                                   lambda rule, _: _static_rule(rule))
+
+
+def _registered_revision(value):
+    if type(value) is not str or value not in _SLEEP_TALK_CALLER_EXTRA:
+        raise UnregisteredSimulatorRevision(value)
+    return value
+
+
+def pressure_ledger_rule(simulator_revision) -> PressureLedgerRule:
+    """The only constructor: an exact str naming one registered simulator revision."""
+    return PressureLedgerRule(_registered_revision(simulator_revision))
+
+
+def checkout_simulator_revision(root) -> str:
+    """The effective simulator revision of a Showdown checkout: HEAD of the resolved root, registered or refused."""
+    import subprocess
+    from pathlib import Path
+    head = subprocess.run(['git', '-C', str(Path(root).resolve(strict=True)), 'rev-parse', 'HEAD'],
+                          check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+    return _registered_revision(head)
+
+
+class SimulatorRevisionMismatch(ValueError):
+    """A registered simulator revision bound to a world that replays a different one."""
+
+    def __init__(self, revision, expected, world):
+        super().__init__(f'public PP ledger bound to simulator revision {revision!r} cannot replay {world}, '
+                         f'whose simulator revision is {expected!r}')
+
+
+def require_simulator_revision(rule, expected, *, world) -> None:
+    """Refuse a rule (validated as in sleep_talk_caller_extra) whose revision is not the world's own."""
+    sleep_talk_caller_extra(rule)
+    revision = tuple.__getitem__(rule, 0)
+    if revision != _registered_revision(expected):
+        raise SimulatorRevisionMismatch(revision, expected, world)
+
+
+def is_pressure_rule(value) -> bool:
+    """For immutable-holder checks: True only for an exact rule record naming a registered revision."""
+    try:
+        sleep_talk_caller_extra(value)
+    except UnregisteredSimulatorRevision:
+        return False
+    return True
+
+
+def sleep_talk_caller_extra(rule) -> bool:
+    """Re-validate a rule record and derive its Sleep Talk + Pressure charge from the revision alone."""
+    if type(rule) is not PressureLedgerRule:
+        raise UnregisteredSimulatorRevision(rule)
+    if tuple.__len__(rule) != 1:
+        raise UnregisteredSimulatorRevision(rule)
+    return _SLEEP_TALK_CALLER_EXTRA[_registered_revision(tuple.__getitem__(rule, 0))]
 
 
 class MoveTables(NamedTuple):
@@ -43,6 +175,9 @@ class MoveTables(NamedTuple):
     switch_category: jax.Array      # ordinary / Baton Pass sentinel
     source_binding: jax.Array       # [8] source/predicate contract
     binding: jax.Array              # [8] complete move/vocabulary contract
+    # The replayed world's simulator revision: a static node, not a leaf, and deliberately outside `binding`,
+    # so each revision's compiled program is byte-identical to that revision's own unconditional encoder.
+    pressure_rule: PressureLedgerRule
 
 
 @dataclass(frozen=True)
@@ -94,8 +229,13 @@ def _static_category(vocabulary, label):
     return 1 + len(vocabulary.tokens) + value % vocabulary.oov_buckets
 
 
-def compile_moves(source, dex, vocabulary) -> MoveCatalog:
-    """Freeze one move-ID namespace, derived source predicates and policy rows."""
+def compile_moves(source, dex, vocabulary, *, simulator_revision) -> MoveCatalog:
+    """Freeze one move-ID namespace, derived source predicates and policy rows.
+
+    simulator_revision is the effective simulator revision of the world this ledger replays; it has no default
+    and must be one of REGISTERED_SIMULATOR_REVISIONS.
+    """
+    rule = pressure_ledger_rule(simulator_revision)
     names = ("",) + tuple(sorted(({normalize_id(name) for name in dex.moves} |
         {normalize_id(m) for rows in source.variants for variant in rows for m in variant.moves} |
         {"struggle", "sleeptalk", "snore", "metronome", "mirrormove", "assist", "naturepower", "copycat"}) - {""}))
@@ -123,7 +263,7 @@ def compile_moves(source, dex, vocabulary) -> MoveCatalog:
         jnp.asarray(predicate, jnp.int32), jnp.asarray(max_pp, jnp.int32),
         jnp.asarray(foe, jnp.bool_), jnp.asarray(struggle, jnp.bool_),
         jnp.asarray(categories, jnp.int32), jnp.asarray(switch, jnp.int32),
-        source.device.binding, jnp.asarray(binding)))
+        source.device.binding, jnp.asarray(binding), rule))
 
 
 class MoveState(NamedTuple):
@@ -170,6 +310,81 @@ def arrive(state: MoveState, tables: MoveTables, *, side, valid=True):
 
 
 def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
+                tables: MoveTables, source_tables: public_belief.DeviceTables, *,
+                side, slot, encounter, move_id, caller=NONE, has_from=False,
+                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True) -> MoveUpdate:
+    """Apply source reveal/charge rules with public context supplied by its consumers.
+
+    The ledger follows the simulator revision bound in tables.pressure_rule (compile_moves'
+    simulator_revision), re-derived here at trace time; a missing or unregistered revision refuses.
+    Each revision traces exactly its own body below, so the compiled program for one revision never
+    carries the other revision's charge.
+    """
+    body = (_record_move_sleep_talk_caller_charged if sleep_talk_caller_extra(tables.pressure_rule)
+            else _record_move_sleep_talk_caller_uncharged)
+    return body(state, beliefs, mons, tables, source_tables, side=side, slot=slot, encounter=encounter,
+                move_id=move_id, caller=caller, has_from=has_from, transformed=transformed,
+                opposing_pressure=opposing_pressure, wire_target_side=wire_target_side, valid=valid)
+
+
+# f76228a1 (the champion's simulator): Sleep Talk itself is never charged for its callee. This body is the
+# revision-unconditional record_move that preceded the 24c80eef rule, unchanged, so its program is unchanged.
+def _record_move_sleep_talk_caller_uncharged(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
+                tables: MoveTables, source_tables: public_belief.DeviceTables, *,
+                side, slot, encounter, move_id, caller=NONE, has_from=False,
+                transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True) -> MoveUpdate:
+    """Apply source reveal/charge rules with public context supplied by its consumers.
+
+    A full sparse ledger or int32 counter overflow is an explicit refusal, never
+    a truncated reveal or a wrapped PP count. The event-fold caller must reject
+    the whole chunk on refusal. No transformed/called move can become a real-set
+    reveal except Sleep Talk's own-set callee, exactly as in Python.
+    """
+    p = public_mon_state
+    rows, seat, target, address_ok = p._address(mons, side, slot)
+    encounter, move_id, caller, wire_target_side = (p._int32(x) for x in
+        (encounter, move_id, caller, wire_target_side))
+    has_from, transformed, opposing_pressure, valid = (_bool(x) for x in
+        (has_from, transformed, opposing_pressure, valid))
+    known_move = (move_id > 0) & (move_id < tables.predicate.shape[0])
+    safe_move = jnp.clip(move_id, 0, tables.predicate.shape[0] - 1)
+    context_ok = (encounter > 0) & (mons.encounter[rows, seat, target] == encounter) & (
+        mons.active[rows, seat] == target) & ~mons.fainted[rows, seat, target]
+    source_ok = jnp.all(tables.source_binding == source_tables.binding) & jnp.all(
+        state.binding == tables.binding, axis=-1) & (
+        beliefs.species[rows, 1 - seat, target] == mons.source_species[rows, seat, target])
+    reveal = ~transformed & ~tables.struggle[safe_move] & (caller != RANDOM_CALLER) & (caller != LOCKED_MOVE)
+    charged = reveal & (caller != SLEEP_TALK) & (caller != PREPARATION)
+    charge = jnp.where(charged, 1 + (opposing_pressure & tables.foe_targeted[safe_move]).astype(jnp.int32), 0)
+    address = rows, seat, target
+    ids = state.move_ids[address]
+    seen = jnp.any(ids == move_id[..., None], axis=-1)
+    empty = jnp.any(ids == 0, axis=-1)
+    index = jnp.argmax(jnp.where(seen[..., None], ids == move_id[..., None], ids == 0), axis=-1)
+    old_uses = state.uses[address][rows, index]
+    room = ~reveal | seen | empty
+    fits_counter = ~charged | (old_uses <= jnp.iinfo(jnp.int32).max - charge)
+    admitted = address_ok & context_ok & source_ok & known_move & (caller >= NONE) & (caller <= PREPARATION) & (
+        wire_target_side >= -1) & (wire_target_side <= 1) & room & fits_counter & valid
+    reveal &= admitted
+    charge = jnp.where(admitted, charge, 0)
+    full_address = rows, seat, target, index
+    next_state = state._replace(
+        move_ids=p._write(state.move_ids, full_address, move_id, reveal),
+        uses=p._write(state.uses, full_address, old_uses + charge, reveal),
+        last_kind=p._write(state.last_kind, (rows, seat), LAST_MOVE, admitted & ~has_from),
+        last_id=p._write(state.last_id, (rows, seat), move_id, admitted & ~has_from))
+    # A move by side s narrows the other observer's belief about that encounter.
+    slots = (jnp.arange(2)[None, :, None] == (1 - seat)[:, None, None]) & (
+        jnp.arange(6)[None, None, :] == target[:, None, None])
+    next_beliefs, _ = public_belief.add_evidence(beliefs, source_tables,
+        jnp.broadcast_to(tables.predicate[safe_move], (rows.shape[0],))[:, None, None],
+        valid=slots & reveal[:, None, None])
+    return MoveUpdate(next_state, next_beliefs, admitted, reveal, charge,
+        admitted & (charge == 2) & (wire_target_side != 1 - seat))
+
+# 24c80eef (the engine's mechanics): a pressured foe-targeted Sleep Talk callee also charges Sleep Talk +1 PP.
+def _record_move_sleep_talk_caller_charged(state: MoveState, beliefs: public_belief.BeliefState, mons: public_mon_state.MonState,
                 tables: MoveTables, source_tables: public_belief.DeviceTables, *,
                 side, slot, encounter, move_id, caller=NONE, has_from=False,
                 transformed=False, opposing_pressure=False, wire_target_side=-1, valid=True) -> MoveUpdate:

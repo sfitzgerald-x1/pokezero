@@ -33,6 +33,7 @@ from pokezero.dataset import TrainingBatch
 import test_v5_data as rows
 import test_v6_contract as contract
 from _subproc_env import subproc_env
+import _mutation_evidence as evidence
 
 HAS_TORCH = importlib.util.find_spec('torch') is not None
 HAS_JAX = importlib.util.find_spec('jax') is not None
@@ -1776,7 +1777,7 @@ class BatchConsumerTests(contract.RefusalAssertions, unittest.TestCase):
                 self.assertEqual(reached, ['TrainingBatch'])
 
 
-_MUTATION_BOOTSTRAP = r'''
+_MUTATION_TEXT = r'''
 import glob, importlib, json, sys, tempfile, unittest
 from pathlib import Path
 spec = json.loads(sys.argv[1])
@@ -1831,22 +1832,17 @@ original = getattr(owner, name)
 def mutated(*args, **kwargs):
     return original(*[convert(a) for a in args], **{k: convert(v) for k, v in kwargs.items()})
 setattr(owner, name, mutated)
-suite = unittest.TestSuite()
-for test in spec['tests']:
-    suite.addTest(unittest.defaultTestLoader.loadTestsFromName(test))
-outcomes, broken = {}, []
-class Result(unittest.TestResult):
-    def addSuccess(self, t): outcomes.setdefault(t.id(), 'PASS')
-    def addFailure(self, t, e): outcomes[t.id()] = 'FAIL'
-    def addError(self, t, e):
-        if type(t).__name__ in ('_FailedTest', '_ErrorHolder'): broken.append(t.id())
-        elif outcomes.get(t.id()) != 'FAIL': outcomes[t.id()] = 'ERROR'
-    def addSkip(self, t, r): outcomes[t.id()] = 'SKIP'
-result = Result()
-suite.run(result)
-print('V6DATAMUTATION ' + json.dumps(dict(outcomes=outcomes, broken=broken, run=result.testsRun,
-                                          wrapped=getattr(owner, name) is mutated)))
+report = record_run(spec['tests'])
+report['applied'] = [dict(kind='wrap', module=spec['module'], qualname=spec['qualname'])] if getattr(owner, name) is mutated else []
+with open(spec['out'], 'w') as handle:
+    json.dump(report, handle)
 '''
+_MUTATION_BOOTSTRAP = evidence.BOOTSTRAP_PREFIX + evidence.RECORDER + _MUTATION_TEXT   # record_run: every outcome
+# The wrapper's call of the original consumer only hands control to unmodified code; every other position in the
+# bootstrap (the wrapper's conversions) is the mutant's own text.
+_PASSTHROUGH = evidence.call_positions(_MUTATION_BOOTSTRAP, 'mutated', 'original')
+_TEST_FILES = sorted(str(path) for path in (REPO / 'tests').rglob('*.py'))
+_THIS_TEXT = Path(__file__).read_text()
 
 
 def batch_mutation_sites():
@@ -1855,29 +1851,57 @@ def batch_mutation_sites():
             for (path, name), tests in sorted(BATCH_CONSUMERS.items())]
 
 
+# Approvals bound to exact commitments, as for the guard harness (tests/test_v6_contract.py, GUARD_APPROVALS).
+DATA_APPROVALS = evidence.Approvals((
+    evidence.Approval(
+        commitment='58fb7e4299e5b09db0ef16b80e8f120f795845816bf92dfaf9823e9d649971b7',
+        site='gpu_engine/v2_bench_collector.py:compare_cache',
+        guard='',
+        test='tests.test_v6_data.BatchConsumerTests.test_bench_compare_cache',
+        subtest=None,
+        summary='tests.test_v6_data.Stop from `raise Stop` in tests/test_v6_data.py:BatchConsumerTests.test_bench_compare_cache.<locals>.stop',
+        reason="compare_cache must refuse a v6 store before converting it; the test's sentinel stands at the conversion (the v5 control reaches it), and with the consumer accepting the store execution reaches it",
+    ),
+    evidence.Approval(
+        commitment='59a560874c67ac26e178adc08e30927b7543f83cbc064b4d8cfe8373a725a992',
+        site='src/pokezero/v5_data.py:attach_batch',
+        guard='',
+        test='tests.test_v6_data.BatchConsumerTests.test_attach_batch',
+        subtest=None,
+        summary="builtins.ValueError from `raise ValueError('original behavior observation and v5 prefix differ')` in src/pokezero/v5_data.py:attach_batch",
+        reason='attach_batch must refuse a v6 batch at its first check with its own message; with the consumer accepting it, a later prefix comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
+    ),
+))
+
+
 def run_batch_mutation(site):
+    """Run the site's direct tests with its consumer wrapped to accept v6 values; classify every failing test and
+    subtest by cause and location (tests/_mutation_evidence.py). The wrapper and its conversions run in the bootstrap
+    (frames in the bootstrap file), so an exception raised there is the mutant's own."""
     module = site['path'][len('src/'):] if site['path'].startswith('src/') else site['path']
     tests = [f'tests.test_v6_data.BatchConsumerTests.{t}' for t in site['tests']]
-    spec = dict(module=module[:-3].replace('/', '.'), qualname=site['qualname'], tests=tests, repo=str(REPO),
-                behaviour=site['behaviour'])
-    process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
-                             capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
-                             timeout=1200)
-    lines = [l for l in process.stdout.splitlines() if l.startswith('V6DATAMUTATION ')]
-    if not lines:
-        return dict(site, cls='BROKEN', note=(process.stdout + process.stderr)[-1500:])
-    report = json.loads(lines[-1][len('V6DATAMUTATION '):])
-    values = list(report['outcomes'].values())
-    if report['broken'] or not report['wrapped'] or report['run'] == 0 or 'SKIP' in values:
-        cls = 'BROKEN'
-    elif 'FAIL' in values:
-        cls = 'DETECTED'
-    elif 'ERROR' in values:
-        cls = 'ERRORED'
-    else:
-        cls = 'SURVIVED'
-    return dict(site, cls=cls, outcomes=report['outcomes'], broken=report['broken'],
-                note=(process.stderr or '')[-600:] if cls != 'DETECTED' else '')
+    with tempfile.TemporaryDirectory() as scratch:
+        out = str(Path(scratch) / 'report.json')
+        spec = dict(module=module[:-3].replace('/', '.'), qualname=site['qualname'], tests=tests, repo=str(REPO),
+                    behaviour=site['behaviour'], out=out)
+        bootstrap = evidence.write_bootstrap(scratch, _MUTATION_BOOTSTRAP)
+        process = subprocess.run([sys.executable, bootstrap, json.dumps(spec)], cwd=REPO,
+                                 capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
+                                 timeout=1200)
+        if not Path(out).exists():
+            return dict(site, cls='BROKEN', findings=[dict(reason='no report')], output=process.stdout + process.stderr)
+        report = json.loads(Path(out).read_text())
+    mutant = evidence.Mutant(root=REPO, test_files=_TEST_FILES, helpers=contract.ASSERTION_HELPERS,
+                             sources={bootstrap: _MUTATION_BOOTSTRAP},
+                             whole=[bootstrap], passthrough=[(bootstrap, *position) for position in _PASSTHROUGH])
+    consumer = evidence.function_source((REPO / site['path']).read_text(), site['qualname'])
+    material = dict(harness='data', path=site['path'], qualname=site['qualname'], behaviour=site['behaviour'],
+                    consumer=None if consumer is None else evidence.sha256_text(consumer),
+                    mutation=evidence.sha256_text(_MUTATION_TEXT))
+    named = evidence.Site(site['id'], site['id'], '', material)
+    cls, findings = evidence.classify(report, mutant, DATA_APPROVALS, named, lambda test: evidence.function_source(
+        _THIS_TEXT, '.'.join(test.split('.')[-2:])))
+    return dict(site, cls=cls, findings=findings, report=report)
 
 
 class BatchConsumerCompletenessTests(unittest.TestCase):
@@ -1908,17 +1932,21 @@ class BatchMutationTests(unittest.TestCase):
     """Each site's generated "accept v6 here" mutation must make its direct tests fail by assertion."""
 
     def test_every_site_mutation_is_detected(self):
+        """Every site DETECTED; every approval used, and no approval matched by records of two sites or tests."""
         sites = batch_mutation_sites()
+        DATA_APPROVALS.reset()
         workers = max(1, min(2, (os.cpu_count() or 1)))
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             results = list(pool.map(run_batch_mutation, sites))
         report = os.environ.get('POKEZERO_V6_DATA_MUTATION_REPORT')
         if report:
             Path(report).write_text(json.dumps(results, indent=1, default=str))
-        undetected = [(r['id'], r['cls'], r.get('outcomes'), r.get('note', '')[-300:]) for r in results
-                      if r['cls'] != 'DETECTED']
+        undetected = [(r['id'], r['cls'], [f for f in r.get('findings', ()) if f.get('verdict') != 'DETECTED'])
+                      for r in results if r['cls'] != 'DETECTED']
         self.assertEqual(len(results), len(BATCH_CONSUMERS))
         self.assertEqual(undetected, [])
+        self.assertEqual(DATA_APPROVALS.unused(), [])
+        self.assertEqual(DATA_APPROVALS.collisions(), {})
 
 
 class InvisibilityTests(unittest.TestCase):

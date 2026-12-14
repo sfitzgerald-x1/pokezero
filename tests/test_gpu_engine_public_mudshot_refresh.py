@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'),'requires isolated JAX')
@@ -17,7 +18,7 @@ class MudShotRefreshTests(unittest.TestCase):
             for i,name in enumerate(('Shield Dust','Pressure'))))
         raw=replace(raw,universes=universes);source=public_belief.compile_source(raw)
         vocab=CategoryVocabulary(tuple(sorted(set(f.vocab.tokens)|{'ability:shielddust','belief:possible_ability:shielddust'})))
-        f.catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks)
+        f.catalog=f.e.compile_encoder(source,f.catalog.dex,vocab,checkpoint_sha256='a'*64,feature_masks=f.masks, simulator_revision=ENGINE_MECHANICS_REVISION)
         f.source,f.vocab=source,vocab;f.public=SimpleNamespace(source=raw)
         cls.f,cls.m,cls.x,cls.b,cls.j,cls.jax=f,public_mudshot,public_mudshot_refresh,public_belief,f.j,f.jax
         cls.tables=cls.m.compile_mudshot(source,f.catalog.species,f.catalog.abilities)

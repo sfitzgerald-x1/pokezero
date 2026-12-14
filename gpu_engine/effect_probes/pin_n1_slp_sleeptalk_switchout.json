@@ -7,12 +7,12 @@
    {
     "species": "Snorlax",
     "moves": [
-     "rest",
      "sleeptalk",
-     "splash",
-     "bodyslam"
+     "bodyslam",
+     "rest",
+     "splash"
     ],
-    "ability": "Thick Fat",
+    "ability": "Immunity",
     "item": "Leftovers"
    },
    {
@@ -142,15 +142,15 @@
  ],
  "script": [
   [
-   "move 3",
+   "move 4",
    "move 1"
   ],
   [
-   "move 1",
+   "move 3",
    "move 2"
   ],
   [
-   "move 2",
+   "move 1",
    "move 2"
   ],
   [

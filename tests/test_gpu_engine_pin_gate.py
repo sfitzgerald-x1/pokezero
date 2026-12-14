@@ -44,6 +44,10 @@ def _battle(p1_mons, p2_mons, *, weather='', log=None):
     )
 
 
+_DIR_KEY = dict(scenario='pin_whiteherb_intimidate_switch', case='dmg=0', seed=[1, 2, 3, 4], step=0, field='1:1:hp')
+_DIR_DIV = dict(_DIR_KEY, check='white_herb_intimidate')
+
+
 class TriggerDetectionTests(unittest.TestCase):
     def test_cause1_pressure_sleep_talk_positive_and_negative(self):
         gs = gate.new_game_tracker_state()
@@ -520,7 +524,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
         row_other = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:hp', showdown=100, gpu=99)])
         self.assertIsNone(gate.attribute_mismatch(row_other, empty, gs))
 
-    def test_receipt_marks_under_20_as_not_checked_and_passes_when_all_clean(self):
+    def test_receipt_marks_under_20_as_not_checked_and_carries_no_verdict(self):
         rand = dict(
             games=200, workers=1, wall_seconds=10.0, status_counts={'MATCHED_TERMINAL': 200},
             matched=200, nonmatched=0, harness_errors=0, skips=0, unattributed_mismatches=0,
@@ -544,7 +548,11 @@ class AttributionAndReceiptTests(unittest.TestCase):
             team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
             random_play=rand, directed_scenarios=directed, grudge_census=census,
         )
-        self.assertTrue(receipt['summary']['gate_pass'])
+        # The detail report issues no verdict: its summary is a non-qualifying form check.
+        self.assertIs(receipt['summary']['qualifying'], False)
+        self.assertEqual(receipt['summary']['reason'], pgr.NONQUALIFYING_REASON)
+        self.assertNotIn('gate_pass', receipt['summary'])
+        self.assertEqual(receipt['causes']['pressure_sleep_talk']['status'], 'NO_MISMATCH_COUNTED')
         self.assertEqual(receipt['causes']['grudge_recoil_ko']['status'], 'NOT CHECKED')
         self.assertEqual(
             receipt['causes']['equal_speed_switch_in']['order_counts_total'],
@@ -552,8 +560,9 @@ class AttributionAndReceiptTests(unittest.TestCase):
         )
         md = gate.render_receipt_markdown(receipt)
         self.assertIn('p1_first=24, p2_first=22, phazing_drag_ties=6', md)
+        self.assertIn('non-qualifying form check', md)
 
-        # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED and fails gate_pass.
+        # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED.
         directed_low = dict(directed, triggers=dict(directed['triggers'], knock_off_then_trick=19))
         receipt_low = gate.build_receipt(
             source_commit='abc', showdown_root='showdown-target', showdown_commit='24c80eef',
@@ -561,10 +570,12 @@ class AttributionAndReceiptTests(unittest.TestCase):
             random_play=rand, directed_scenarios=directed_low, grudge_census=census,
         )
         self.assertEqual(receipt_low['causes']['knock_off_then_trick']['status'], 'NOT CHECKED')
-        self.assertFalse(receipt_low['summary']['gate_pass'])
+        self.assertIn('knock_off_then_trick', receipt_low['summary']['causes_not_checked'])
+        self.assertIs(receipt_low['summary']['qualifying'], False)
+        self.assertNotIn('gate_pass', receipt_low['summary'])
 
-    def test_closed_receipt_and_captain_verdict_counterexamples(self):
-        unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE, repo_root=ROOT)
+    def test_closed_receipt_and_verdict_counterexamples(self):
+        unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
         empty_dm = pgr.load_declared_mismatches(gate.DEFAULT_DECLARED_MISMATCHES_FILE)
         self.assertEqual([u.cause for u in unreach], ['grudge_recoil_ko'])
         self.assertEqual(empty_dm.random_mismatches, ())
@@ -599,7 +610,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             if dir_mm:
                 d_mm.update(dir_mm)
             rand = dict(
-                first_game=0, games=200, constructor_range=list(ctor_range),
+                first_game=0, games=200, constructor_range=list(ctor_range), full_state=True, turn_cap=200,
                 status_counts=rand_status or {'MATCHED_TERMINAL': 200},
                 triggers=r_tr,
                 mismatches_by_cause=r_mm,
@@ -623,24 +634,23 @@ class AttributionAndReceiptTests(unittest.TestCase):
                 unreachable_causes=unreach if unreachable is None else unreachable,
                 declared_mismatches=empty_dm if declared is None else declared,
                 registered_range=list(reg_range),
-                repo_root=ROOT,
             )
 
-        # 1. Clean passing receipt.
+        # 1. Clean receipt: the form check finds nothing (and is still not qualifying).
         clean = make()
         self.assertEqual(set(clean.keys()), pgr.RECEIPT_KEYS)
-        self.assertTrue(clean['verdict']['passed'], clean['verdict'])
+        self.assertEqual(clean['form_check']['findings'], [], clean['form_check'])
 
         # 2. Counterexample: 19 triggers on a non-unreachable cause FAILS.
         r19 = make(dir_triggers={'knock_off_then_trick': 19})
         self.assertFalse(r19['causes']['knock_off_then_trick']['checked'])
-        self.assertFalse(r19['verdict']['passed'])
-        self.assertTrue(any('19 total triggers' in f for f in r19['verdict']['failures']))
+        self.assertTrue(r19['form_check']['findings'])
+        self.assertTrue(any('19 total triggers' in f for f in r19['form_check']['findings']))
 
         # 3. Counterexample: single random trigger of an unreachable cause REFUTES declaration & FAILS.
         r_refuted = make(rand_triggers={'grudge_recoil_ko': 1})
-        self.assertFalse(r_refuted['verdict']['passed'])
-        self.assertTrue(any('refuted' in f for f in r_refuted['verdict']['failures']))
+        self.assertTrue(r_refuted['form_check']['findings'])
+        self.assertTrue(any('refuted' in f for f in r_refuted['form_check']['findings']))
 
         # 4. Counterexample: tampered census sha256 raises Refused.
         bad_unreach = (pgr.UnreachableCause(
@@ -656,48 +666,48 @@ class AttributionAndReceiptTests(unittest.TestCase):
         r_unnamed_rand = make(
             rand_status={'MATCHED_TERMINAL': 199, 'STATE_MISMATCH': 1},
             rand_mm={'pressure_sleep_talk': 1},
-            rand_divs=[dict(pair=12, step=5, field='0:0:pp')],
+            rand_divs=[dict(pair=12, step=5, field='0:0:pp', cause='pressure_sleep_talk')],
         )
-        self.assertFalse(r_unnamed_rand['verdict']['passed'])
-        self.assertTrue(any('unnamed random-play mismatch' in f for f in r_unnamed_rand['verdict']['failures']))
+        self.assertTrue(r_unnamed_rand['form_check']['findings'])
+        self.assertTrue(any('unnamed random-play mismatch' in f for f in r_unnamed_rand['form_check']['findings']))
 
         # 6. Counterexample: unnamed directed mismatch FAILS.
         r_unnamed_dir = make(
-            dir_mm={'white_herb_intimidate': 8},
-            dir_divs=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp')],
+            dir_mm={'white_herb_intimidate': 1},
+            dir_divs=[_DIR_DIV],
         )
-        self.assertFalse(r_unnamed_dir['verdict']['passed'])
-        self.assertTrue(any('unnamed directed mismatch' in f for f in r_unnamed_dir['verdict']['failures']))
+        self.assertTrue(r_unnamed_dir['form_check']['findings'])
+        self.assertTrue(any('unnamed directed mismatch' in f for f in r_unnamed_dir['form_check']['findings']))
 
         # 7. Individually naming both random and directed mismatches PASSES.
         named_both = dict(
             schema=pgr.DECLARED_MISMATCHES_SCHEMA,
             random_mismatches=[dict(pair=12, step=5, field='0:0:pp', reason='known Pressure diff', optional=False, optional_reason='')],
-            directed_mismatches=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp', reason='known WH diff', optional=False, optional_reason='')],
+            directed_mismatches=[dict(_DIR_KEY, reason='known WH diff', optional=False, optional_reason='')],
         )
         r_named = make(
             rand_status={'MATCHED_TERMINAL': 199, 'STATE_MISMATCH': 1},
             rand_mm={'pressure_sleep_talk': 1},
-            dir_mm={'white_herb_intimidate': 8},
-            rand_divs=[dict(pair=12, step=5, field='0:0:pp')],
-            dir_divs=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp')],
+            dir_mm={'white_herb_intimidate': 1},
+            rand_divs=[dict(pair=12, step=5, field='0:0:pp', cause='pressure_sleep_talk')],
+            dir_divs=[_DIR_DIV],
             declared=named_both,
         )
-        self.assertTrue(r_named['verdict']['passed'], r_named['verdict'])
+        self.assertEqual(r_named['form_check']['findings'], [], r_named['form_check'])
 
         # 8. Counterexample: unobserved non-optional named entry (random OR directed) FAILS.
         r_unobs = make(declared=named_both)
-        self.assertFalse(r_unobs['verdict']['passed'])
-        self.assertTrue(any('unobserved named random-play mismatch' in f for f in r_unobs['verdict']['failures']))
-        self.assertTrue(any('unobserved named directed mismatch' in f for f in r_unobs['verdict']['failures']))
+        self.assertTrue(r_unobs['form_check']['findings'])
+        self.assertTrue(any('unobserved named random-play mismatch' in f for f in r_unobs['form_check']['findings']))
+        self.assertTrue(any('unobserved named directed mismatch' in f for f in r_unobs['form_check']['findings']))
 
         # 9. Unobserved optional named entry with optional_reason PASSES.
         opt_both = dict(
             schema=pgr.DECLARED_MISMATCHES_SCHEMA,
             random_mismatches=[dict(pair=12, step=5, field='0:0:pp', reason='x', optional=True, optional_reason='only fires under seed variant')],
-            directed_mismatches=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp', reason='x', optional=True, optional_reason='optional')],
+            directed_mismatches=[dict(_DIR_KEY, reason='x', optional=True, optional_reason='optional')],
         )
-        self.assertTrue(make(declared=opt_both)['verdict']['passed'])
+        self.assertEqual(make(declared=opt_both)['form_check']['findings'], [])
 
         # 10. Counterexample: wrong registered seed range raises Refused.
         with self.assertRaises(pgr.Refused):
@@ -706,13 +716,13 @@ class AttributionAndReceiptTests(unittest.TestCase):
         # 11. Counterexample: extra key in closed receipt raises Refused.
         tampered = dict(clean, extra_key=1)
         with self.assertRaises(pgr.Refused):
-            pgr.validate_receipt(tampered, expected_pairs=200, registered_range=(3508000000, 3508020000))
+            pgr.nonqualifying_form_check(tampered, expected_pairs=200, registered_range=(3508000000, 3508020000))
 
         # 12. Counterexample: wildcard in field raises Refused.
         with self.assertRaises(pgr.Refused):
             make(
                 rand_status={'MATCHED_TERMINAL': 199, 'STATE_MISMATCH': 1},
-                rand_divs=[dict(pair=12, step=5, field='0:0:*')],
+                rand_divs=[dict(pair=12, step=5, field='0:0:*', cause=None)],
             )
 
         # 13. Counterexample: equal-Speed order count mismatch raises Refused.
@@ -726,7 +736,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
     def test_registered_records_and_registries_are_immutable_values(self):
         from collections import UserString
 
-        unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE, repo_root=ROOT)
+        unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
         dm = pgr.load_declared_mismatches(gate.DEFAULT_DECLARED_MISMATCHES_FILE)
         # Independently spelled-out expected values (never comparing a registered object to itself).
         expected_cause_ids = (
@@ -743,6 +753,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'sleep_skipped_time_switch_out',
             'pursuit_destiny_bond_win_check',
             'truant_two_state',
+            'attract_survives_entry_hazard_ko',
+            'attract_hazard_ko_source_returns',
         )
         self.assertEqual(pgr.CAUSE_IDS, expected_cause_ids)
         self.assertEqual(pgr.REGISTERED_CONSTRUCTOR_RANGE, (3508000000, 3508020000))
@@ -754,19 +766,21 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json', 'a' * 64,
         )
         rand_entry = pgr.DeclaredRandomMismatch(1, 2, '0:0:pp', 'reason', False, '')
-        dir_entry = pgr.DeclaredDirectedMismatch('pin_x', 0, '0:0:hp', 'reason', False, '')
+        dir_entry = pgr.DeclaredDirectedMismatch('pin_x', 'base', (1, 2, 3, 4), 0, '0:0:hp', 'reason', False, '')
         dm_rec = pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (rand_entry,), (dir_entry,))
+        form_rec = pgr.FormCheck(False, pgr.NONQUALIFYING_REASON, ('a finding',), 0, 1, 2, 3)
 
         class _StrSub(str):
             pass
 
-        # Full WORKER-RULES.md validator checklist for every immutable record type:
+        # The validator checklist for every immutable record type:
         specs = (
             (cause_rec, pgr.CauseSpec, pgr.validate_cause_spec, 'id', '', ('id', UserString('pressure_sleep_talk')), ('id', _StrSub('pressure_sleep_talk'))),
             (unreach_rec, pgr.UnreachableCause, pgr.validate_unreachable_cause, 'cause', 'not_a_cause', ('cause', UserString('grudge_recoil_ko')), ('census_sha256', _StrSub('a' * 64))),
             (rand_entry, pgr.DeclaredRandomMismatch, pgr.validate_declared_random_mismatch, 'field', '0:0:*', ('field', UserString('0:0:pp')), ('pair', True)),
             (dir_entry, pgr.DeclaredDirectedMismatch, pgr.validate_declared_directed_mismatch, 'field', '0:0:?', ('scenario', UserString('pin_x')), ('step', False)),
             (dm_rec, pgr.DeclaredMismatches, pgr.validate_declared_mismatches, 'schema', 'wrong.schema', ('schema', UserString(pgr.DECLARED_MISMATCHES_SCHEMA)), ('random_mismatches', [])),
+            (form_rec, pgr.FormCheck, pgr.validate_form_check, 'qualifying', True, ('reason', UserString(pgr.NONQUALIFYING_REASON)), ('random_waiver_keys', True)),
         )
         for record, cls, validator, bad_field, bad_val, (us_field, us_val), (sub_field, sub_val) in specs:
             with self.subTest(record=cls.__name__):
@@ -792,12 +806,14 @@ class AttributionAndReceiptTests(unittest.TestCase):
                 # 6. _replace() with an invalid value fails
                 with self.assertRaises(pgr.Refused):
                     record._replace(**{bad_field: bad_val})
-                # 7. subclass instance fails (exact type, not isinstance)
-                class _Sub(cls):
-                    __slots__ = ()
-                sub_inst = tuple.__new__(_Sub, tuple(record))
+                # 7. subclassing is refused, and a same-shaped foreign type fails (exact type, not isinstance)
+                import collections
+                with self.assertRaises(TypeError):
+                    class _Sub(cls):
+                        __slots__ = ()
+                lookalike = collections.namedtuple(cls.__name__, cls._fields)
                 with self.assertRaises(pgr.Refused):
-                    validator(sub_inst)
+                    validator(lookalike(*record))
                 # 8. plain tuple of right length fails
                 with self.assertRaises(pgr.Refused):
                     validator(tuple(record))
@@ -864,7 +880,10 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'validate_declared_directed_mismatch': ('value',),
             'validate_declared_mismatches': ('value',),
             'validate_cause_registry': ('causes',),
-            'evaluate_verdict': ('unreachable_declarations', 'declared_mismatches'),
+            'check_unreachable_declaration': ('value',),
+            'validate_pinned_unreachable': ('value',),
+            'nonqualifying_form_check': ('unreachable_declarations', 'declared_mismatches'),
+            'validate_form_check': ('value',),
             'make_receipt': ('unreachable_causes', 'declared_mismatches'),
         }
         NON_RECORD_CALLABLES = {
@@ -874,6 +893,13 @@ class AttributionAndReceiptTests(unittest.TestCase):
             'DeclaredRandomMismatch': 'record constructor (tested via record methods)',
             'DeclaredDirectedMismatch': 'record constructor (tested via record methods)',
             'DeclaredMismatches': 'record constructor (tested via record methods)',
+            'PinnedUnreachable': 'record constructor of the pinned unreachable table',
+            'FormCheck': 'record constructor of the non-qualifying form check result',
+            'VerdictUnavailable': 'exception class (no reader issues a verdict)',
+            'exact_seed': 'primitive predicate',
+            'directed_key': 'directed observation key builder',
+            'census_proves_unreachable': 'census JSON document check',
+            'declared_mismatches_from_json': 'builds records from a JSON dict',
             'exact_int': 'primitive predicate',
             'exact_nonneg_int': 'primitive predicate',
             'exact_pos_int': 'primitive predicate',
@@ -911,13 +937,9 @@ class AttributionAndReceiptTests(unittest.TestCase):
 
         # Independent valid fixtures with NON-EMPTY nested fields.
         cause_ok = pgr.CauseSpec('truant_two_state', 'Truant two-state check')
-        unreach_ok = pgr.UnreachableCause(
-            'grudge_recoil_ko', 'Zero sets carry Grudge',
-            'gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json',
-            gate.sha256_file(gate.DEFAULT_GRUDGE_CENSUS),
-        )
+        (unreach_ok,) = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
         rand_ok = pgr.DeclaredRandomMismatch(1, 2, '0:0:pp', 'reason', False, '')
-        dir_ok = pgr.DeclaredDirectedMismatch('pin_x', 0, '0:0:hp', 'reason', False, '')
+        dir_ok = pgr.DeclaredDirectedMismatch('pin_x', 'dmg=0', (1, 2, 3, 4), 0, '0:0:hp', 'reason', False, '')
         dm_ok = pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (rand_ok,), (dir_ok,))
 
         def malformed_variants(rec, cls, field_types):
@@ -930,10 +952,10 @@ class AttributionAndReceiptTests(unittest.TestCase):
             variants.append(('over_long_mutated', over))
             # Shortened
             variants.append(('shortened', tuple.__new__(cls, tuple(rec)[:-1])))
-            # Subclass
-            class _Sub(cls):
-                __slots__ = ()
-            variants.append(('subclass', tuple.__new__(_Sub, tuple(rec))))
+            # Subclass: a registered record type refuses to be subclassed at all.
+            with self.assertRaises(TypeError):
+                class _Sub(cls):
+                    __slots__ = ()
             # Plain tuple
             variants.append(('plain_tuple', tuple(rec)))
             # Field-level type confusion (UserString, str subclass, bool-as-int, int-as-bool, metaclass list-as-tuple)
@@ -962,7 +984,8 @@ class AttributionAndReceiptTests(unittest.TestCase):
             (cause_ok, pgr.CauseSpec, (str, str), pgr.validate_cause_spec),
             (unreach_ok, pgr.UnreachableCause, (str, str, str, str), pgr.validate_unreachable_cause),
             (rand_ok, pgr.DeclaredRandomMismatch, (int, int, str, str, bool, str), pgr.validate_declared_random_mismatch),
-            (dir_ok, pgr.DeclaredDirectedMismatch, (str, int, str, str, bool, str), pgr.validate_declared_directed_mismatch),
+            (dir_ok, pgr.DeclaredDirectedMismatch, (str, str, tuple, int, str, str, bool, str),
+             pgr.validate_declared_directed_mismatch),
             (dm_ok, pgr.DeclaredMismatches, (str, tuple, tuple), pgr.validate_declared_mismatches),
         )
         for rec, cls, ftypes, validator in record_specs:
@@ -976,8 +999,10 @@ class AttributionAndReceiptTests(unittest.TestCase):
                 with self.subTest(cls=cls.__name__, variant=tag):
                     with self.assertRaises(pgr.Refused):
                         validator(bad)
-                    with self.assertRaises(pgr.Refused):
-                        pgr.record_digest(bad)
+                    if tag != 'plain_tuple':
+                        # A plain tuple of primitives is digestible as such; it is never the record it copies.
+                        with self.assertRaises(pgr.Refused):
+                            pgr.record_digest(bad)
                     if type(bad) is cls or isinstance(bad, cls):
                         with self.assertRaises(pgr.Refused):
                             _ = (bad == rec)
@@ -1005,7 +1030,7 @@ class AttributionAndReceiptTests(unittest.TestCase):
             with self.assertRaises(pgr.Refused):
                 pgr.validate_cause_registry((bad,))
 
-        # evaluate_verdict & make_receipt refuse malformed UnreachableCause & DeclaredMismatches.
+        # nonqualifying_form_check & make_receipt refuse malformed UnreachableCause & DeclaredMismatches.
         clean_causes = {cid: dict(random_triggers=0, directed_triggers=(0 if cid == 'grudge_recoil_ko' else 24), mismatches=0, checked=(cid != 'grudge_recoil_ko')) for cid in pgr.CAUSE_IDS}
         clean_oc = {'p1_first': 12, 'p2_first': 12, 'phazing_drag_ties': 4}
         clean_receipt = pgr.make_receipt(
@@ -1024,13 +1049,13 @@ class AttributionAndReceiptTests(unittest.TestCase):
             directed_first_divergences=[],
             unreachable_causes=(unreach_ok,),
             declared_mismatches=pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (), ()),
-            repo_root=ROOT,
+            
         )
         for tag, bad_u in malformed_variants(unreach_ok, pgr.UnreachableCause, (str, str, str, str)):
             with self.subTest(fn='unreachable_arg', variant=tag):
                 with self.assertRaises(pgr.Refused):
-                    pgr.evaluate_verdict(
-                        clean_receipt, expected_pairs=200, unreachable_declarations=(bad_u,), repo_root=ROOT
+                    pgr.nonqualifying_form_check(
+                        clean_receipt, expected_pairs=200, unreachable_declarations=(bad_u,)
                     )
                 with self.assertRaises(pgr.Refused):
                     pgr.make_receipt(
@@ -1039,14 +1064,14 @@ class AttributionAndReceiptTests(unittest.TestCase):
                         format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
                         constructor_range=[3508000000, 3508020000], status_counts={'MATCHED_TERMINAL': 200},
                         causes=clean_causes, equal_speed_order_counts=clean_oc, first_divergences=[],
-                        unreachable_causes=(bad_u,), repo_root=ROOT,
+                        unreachable_causes=(bad_u,), 
                     )
         for tag, bad_dm in malformed_variants(dm_ok, pgr.DeclaredMismatches, (str, tuple, tuple)):
             with self.subTest(fn='declared_mismatches_arg', variant=tag):
                 with self.assertRaises(pgr.Refused):
-                    pgr.evaluate_verdict(
+                    pgr.nonqualifying_form_check(
                         clean_receipt, expected_pairs=200, unreachable_declarations=(unreach_ok,),
-                        declared_mismatches=bad_dm, repo_root=ROOT,
+                        declared_mismatches=bad_dm, 
                     )
                 with self.assertRaises(pgr.Refused):
                     pgr.make_receipt(
@@ -1055,25 +1080,313 @@ class AttributionAndReceiptTests(unittest.TestCase):
                         format_id=gate.SLEEP_CLAUSE_FORMAT, first_game=0, games=200,
                         constructor_range=[3508000000, 3508020000], status_counts={'MATCHED_TERMINAL': 200},
                         causes=clean_causes, equal_speed_order_counts=clean_oc, first_divergences=[],
-                        unreachable_causes=(unreach_ok,), declared_mismatches=bad_dm, repo_root=ROOT,
+                        unreachable_causes=(unreach_ok,), declared_mismatches=bad_dm, 
                     )
 
-        # Rule 8: embedded digest is a claim, not a check — altering census content under retained digest refuses.
-        with tempfile.TemporaryDirectory() as td:
-            fake_root = Path(td)
-            fake_census = fake_root / 'census.json'
-            fake_census.write_text(json.dumps({'conclusion': 'GRUDGE_FOUND', 'grudge_sets': 1}), encoding='utf-8')
-            real_sha = pgr.file_sha256(fake_census)
-            bad_content = pgr.UnreachableCause('grudge_recoil_ko', 'reason', 'census.json', real_sha)
+        # Rule 8: embedded digest is a claim, not a check — a census whose content does not prove the cause refuses.
+        with self.assertRaises(pgr.Refused):
+            pgr.census_proves_unreachable('grudge_recoil_ko', {'conclusion': 'GRUDGE_FOUND', 'grudge_sets': 1})
+
+
+_RANGE = (3508000000, 3508020000)
+_GROUP = 'preexisting_trace_truant'
+
+
+def _receipt_inputs(*, games=200, bad_pairs=(), causes=None, directed_divs=(), unreachable=None, groups=None,
+                    showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'):
+    """make_receipt inputs for an otherwise-clean panel: every cause but Grudge has 24 directed triggers, Grudge is
+    declared unreachable from the committed file, and ``bad_pairs`` diverge with one unattributed record each."""
+    if causes is None:
+        causes = {cid: dict(random_triggers=(10 if cid == 'equal_speed_switch_in' else 0),
+                            directed_triggers=(0 if cid == 'grudge_recoil_ko' else 24), mismatches=0)
+                  for cid in pgr.CAUSE_IDS}
+    eq = causes['equal_speed_switch_in']
+    total_eq = eq['random_triggers'] + eq['directed_triggers']
+    status = {'MATCHED_TERMINAL': games - len(bad_pairs)}
+    if bad_pairs:
+        status['STATE_MISMATCH'] = len(bad_pairs)
+    return dict(
+        source_commit='a' * 40,
+        source_sha256=pgr.combine_source_hashes({'gpu_engine/pin_gate.py': 'b' * 64}),
+        showdown_commit=showdown_commit,
+        pool_sha256='c' * 64,
+        format_id=gate.SLEEP_CLAUSE_FORMAT,
+        first_game=0,
+        games=games,
+        constructor_range=list(_RANGE),
+        status_counts=status,
+        causes=causes,
+        equal_speed_order_counts={'p1_first': total_eq - total_eq // 2, 'p2_first': total_eq // 2,
+                                  'phazing_drag_ties': 0},
+        first_divergences=[dict(pair=p, step=3, field='1:0:hp', cause=None) for p in bad_pairs],
+        directed_first_divergences=list(directed_divs),
+        unreachable_causes=(pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
+                            if unreachable is None else unreachable),
+        additional_directed_checks=groups,
+        registered_range=list(_RANGE),
+    )
+
+
+def _clean_causes(**mismatches):
+    causes = {cid: dict(random_triggers=(10 if cid == 'equal_speed_switch_in' else 0),
+                        directed_triggers=(0 if cid == 'grudge_recoil_ko' else 24), mismatches=0)
+              for cid in pgr.CAUSE_IDS}
+    for cid, count in mismatches.items():
+        causes[cid]['mismatches'] = count
+    return causes
+
+
+def _waiver(div, **extra):
+    entry = {k: div[k] for k in ('scenario', 'case', 'seed', 'step', 'field')}
+    return dict(entry, reason='known directed difference', optional=False, optional_reason='', **extra)
+
+
+def _declared(random=(), directed=()):
+    return dict(schema=pgr.DECLARED_MISMATCHES_SCHEMA, random_mismatches=list(random), directed_mismatches=list(directed))
+
+
+class GateReceiptFailClosedTests(unittest.TestCase):
+    """The receipt's verdict, unreachable exemptions, mismatch accounting and directed waivers fail closed."""
+
+    def reader(self, receipt, *, declared=None, games=200):
+        return dict(expected_pairs=games, registered_range=_RANGE,
+                    unreachable_declarations=pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE),
+                    declared_mismatches=declared)
+
+    def test_honest_clean_receipt_form_checks_with_no_findings(self):
+        receipt = pgr.make_receipt(**_receipt_inputs())
+        self.assertEqual(receipt['form_check'], dict(qualifying=False, reason=pgr.NONQUALIFYING_REASON, findings=[],
+                                                     waived_random_observations=0, random_waiver_keys=0,
+                                                     waived_directed_observations=0, directed_waiver_keys=0))
+        record = pgr.nonqualifying_form_check(receipt, **self.reader(receipt))
+        self.assertIs(type(record), pgr.FormCheck)
+        self.assertEqual(tuple(record), (False, pgr.NONQUALIFYING_REASON, (), 0, 0, 0, 0))
+        with self.assertRaises(pgr.VerdictUnavailable):
+            pgr.validate_receipt(receipt, **self.reader(receipt))
+        # The committed declarations equal the pinned table's row, field for field.
+        pinned = pgr.PINNED_UNREACHABLE['grudge_recoil_ko']
+        (declared,) = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
+        self.assertEqual(tuple(declared), (pinned.cause, pinned.reason, pinned.census_path, pinned.census_sha256))
+        self.assertEqual(pinned.showdown_commit, '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
+        self.assertEqual(pinned.census_sha256, 'b4aad96345e47d86a232db36445b3b16c20cfa10d5e75a6c60c28e72010ae78c')
+
+    def test_form_check_refuses_an_edited_form_check(self):
+        failing = pgr.make_receipt(**_receipt_inputs(games=1000, bad_pairs=range(589)))
+        self.assertEqual(sum('unnamed random-play mismatch' in f for f in failing['form_check']['findings']), 589)
+        record = pgr.nonqualifying_form_check(failing, **self.reader(failing, games=1000))
+        self.assertEqual(list(record.findings), failing['form_check']['findings'])
+        # Erasing the findings is refused: they are re-derived from the evidence, never read from the receipt.
+        edited = dict(failing, form_check=dict(failing['form_check'], findings=[]))
+        with self.assertRaises(pgr.Refused):
+            pgr.nonqualifying_form_check(edited, **self.reader(edited, games=1000))
+        promoted = dict(failing, form_check=dict(failing['form_check'], qualifying=True))
+        with self.assertRaises(pgr.Refused):
+            pgr.nonqualifying_form_check(promoted, **self.reader(promoted, games=1000))
+
+    def test_a_borrowed_unreachable_declaration_refuses(self):
+        causes = _clean_causes()
+        causes['knock_off_then_trick']['directed_triggers'] = 0
+        no_trick = pgr.make_receipt(**_receipt_inputs(causes=causes))
+        self.assertTrue(no_trick['form_check']['findings'])
+        self.assertTrue(any("'knock_off_then_trick' has only 0" in f for f in no_trick['form_check']['findings']))
+        (grudge,) = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
+        borrowed = grudge._replace(cause='knock_off_then_trick')
+        with self.assertRaises(pgr.Refused):
+            pgr.make_receipt(**_receipt_inputs(causes=causes, unreachable=(grudge, borrowed)))
+        # Neither the receipt's own block nor the caller's list may carry it.
+        in_receipt = dict(no_trick, unreachable_causes=no_trick['unreachable_causes'] + [borrowed._asdict()])
+        with self.assertRaises(pgr.Refused):
+            pgr.nonqualifying_form_check(in_receipt, **self.reader(in_receipt))
+        reader = self.reader(no_trick)
+        reader['unreachable_declarations'] = (grudge, borrowed)
+        with self.assertRaises(pgr.Refused):
+            pgr.nonqualifying_form_check(no_trick, **reader)
+
+    def test_an_unreachable_declaration_must_equal_its_pinned_row(self):
+        (grudge,) = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE)
+        pgr.check_unreachable_declaration(grudge, showdown_commit=pgr.SHOWDOWN_REVISION)   # control
+        changed = dict(
+            reason=grudge.reason + ' Also reviewed.',
+            census_path='gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.receipt.json',
+            census_sha256=gate.sha256_file(ROOT / 'gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.receipt.json'),
+            cause='white_herb_intimidate',
+        )
+        for field, value in changed.items():
+            with self.subTest(field=field):
+                with self.assertRaises(pgr.Refused):
+                    pgr.check_unreachable_declaration(grudge._replace(**{field: value}))
+        with self.subTest(field='showdown_commit'):
             with self.assertRaises(pgr.Refused):
-                pgr.validate_unreachable_cause(bad_content, repo_root=fake_root)
+                pgr.check_unreachable_declaration(grudge, showdown_commit='f76228a1' + '0' * 32)
+            with self.assertRaises(pgr.Refused):
+                pgr.make_receipt(**_receipt_inputs(showdown_commit='f76228a1' + '0' * 32))
+
+    def test_census_document_needs_exact_keys_and_types(self):
+        census = json.loads(gate.DEFAULT_GRUDGE_CENSUS.read_text(encoding='utf-8'))
+        pgr.census_proves_unreachable('grudge_recoil_ko', census)   # control: the committed census
+        forged = dict(
+            grudge_sets_false=dict(census, grudge_sets=False),
+            grudge_sets_float=dict(census, grudge_sets=0.0),
+            grudge_mentions_bool=dict(census, grudge_mentions_in_teams_ts=False),
+            extra_key=dict(census, note='x'),
+            missing_key={k: v for k, v in census.items() if k != 'grudge_hits'},
+            other_revision=dict(census, showdown_commit='f76228a1' + '0' * 32),
+            variants_bool=dict(census, variant_port_check=dict(census['variant_port_check'], grudge_variants=False)),
+        )
+        for name, document in forged.items():
+            with self.subTest(forged=name):
+                with self.assertRaises(pgr.Refused):
+                    pgr.census_proves_unreachable('grudge_recoil_ko', document)
+        with self.assertRaises(pgr.Refused):
+            pgr.census_proves_unreachable('knock_off_then_trick', census)
+
+    def test_check_group_mismatches_need_divergence_records(self):
+        groups = {_GROUP: dict(scenarios=3, cases=24, triggers=24, mismatches=0)}
+        self.assertEqual(pgr.make_receipt(**_receipt_inputs(groups=groups))['form_check']['findings'], [])   # control
+        groups[_GROUP]['mismatches'] = 1
+        unrecorded = pgr.make_receipt(**_receipt_inputs(groups=groups))
+        self.assertTrue(unrecorded['form_check']['findings'])
+        self.assertTrue(any(f"directed check '{_GROUP}' reports 1 mismatches but 0" in f
+                            for f in unrecorded['form_check']['findings']), unrecorded['form_check'])
+        # Accounted for by one observed record, named individually: passes.
+        div = dict(scenario='pin_trace_truant_forced_stay', case='dmg=3', seed=[1, 2, 3, 4], check=_GROUP, step=2,
+                   field='0:0:hp')
+        named = pgr.make_receipt(**_receipt_inputs(groups=groups, directed_divs=[div]),
+                                 declared_mismatches=_declared(directed=[_waiver(div)]))
+        self.assertEqual(named['form_check']['findings'], [], named['form_check'])
+
+    def test_cause_mismatches_need_one_record_per_case(self):
+        div = dict(scenario='pin_pressure_sleeptalk_snorlax', case='st=0,dmg=1', seed=[1, 2, 3, 4],
+                   check='pressure_sleep_talk', step=1, field='0:0:pp')
+        declared = _declared(directed=[_waiver(div)])
+        one = pgr.make_receipt(**_receipt_inputs(causes=_clean_causes(pressure_sleep_talk=1), directed_divs=[div]),
+                               declared_mismatches=declared)
+        self.assertEqual(one['form_check']['findings'], [], one['form_check'])   # control
+        two = pgr.make_receipt(**_receipt_inputs(causes=_clean_causes(pressure_sleep_talk=2), directed_divs=[div]),
+                               declared_mismatches=declared)
+        self.assertTrue(two['form_check']['findings'])
+        self.assertTrue(any("cause 'pressure_sleep_talk' reports 2 mismatches but 1" in f
+                            for f in two['form_check']['findings']), two['form_check'])
+
+    def test_directed_observations_are_kept_and_waived_per_case_and_seed(self):
+        # 124 directed observations: 62 diverging cases of 13 scenarios, two fields each, which share only 26
+        # (scenario, step, field) keys.
+        divs = []
+        for s in range(13):
+            for k in range(5 if s < 10 else 4):
+                for field in ('0:0:hp', '1:0:hp'):
+                    divs.append(dict(scenario=f'pin_scenario_{s}', case=f'dmg={k}', seed=[1, 2, 3, 10 + k],
+                                     check='white_herb_intimidate', step=1, field=field))
+        self.assertEqual(len(divs), 124)
+        self.assertEqual(len({(d['scenario'], d['step'], d['field']) for d in divs}), 26)
+        causes = _clean_causes(white_herb_intimidate=62)
+        one_case_each = [_waiver(d) for d in divs if d['case'] == 'dmg=0']
+        self.assertEqual(len(one_case_each), 26)
+        partial = pgr.make_receipt(**_receipt_inputs(causes=causes, directed_divs=divs),
+                                   declared_mismatches=_declared(directed=one_case_each))
+        self.assertTrue(partial['form_check']['findings'])
+        self.assertEqual(sum('unnamed directed mismatch' in f for f in partial['form_check']['findings']), 98)
+        self.assertEqual(partial['form_check']['waived_directed_observations'], 26)
+        self.assertEqual(partial['form_check']['directed_waiver_keys'], 26)
+        every_case = pgr.make_receipt(**_receipt_inputs(causes=causes, directed_divs=divs),
+                                      declared_mismatches=_declared(directed=[_waiver(d) for d in divs]))
+        self.assertEqual(every_case['form_check']['findings'], [], every_case['form_check'])   # control
+        self.assertEqual(every_case['form_check']['waived_directed_observations'], 124)
+        self.assertEqual(every_case['form_check']['directed_waiver_keys'], 124)
+        # One observation recorded twice is refused, not counted once.
+        with self.assertRaises(pgr.Refused):
+            pgr.make_receipt(**_receipt_inputs(causes=causes, directed_divs=divs + divs[:1]))
+
+    def test_a_missing_committed_census_fails_its_test(self):
+        missing = ROOT / 'gpu_engine/pin_gate_scenarios/no_such_census.json'
+        result = unittest.TestResult()
+        with patch.object(gate, 'DEFAULT_GRUDGE_CENSUS', missing):
+            GrudgeCensusTests('test_committed_grudge_census_matches_receipt').run(result)
+        self.assertEqual((result.testsRun, len(result.skipped), len(result.errors), len(result.failures)), (1, 0, 0, 1))
+
+
+def _detector_step(step, pre, post, log, *, actions=None, requests=None):
+    return dict(step=step, diffs=[], coupled=[],
+                detector=dict(pre=pre, post=post, log=list(log), requests=requests or {'p1': None, 'p2': None},
+                              actions=actions or {'p1': 'move 1', 'p2': 'move 1'}))
+
+
+def _white_herb_case(case_id, *, fires=True, diffs=()):
+    pre = _battle([_mon('Snorlax', item='whiteherb')], [_mon('Blissey'), _mon('Gyarados', ability='intimidate')])
+    post = _battle([_mon('Snorlax', item='' if fires else 'whiteherb')],
+                   [_mon('Gyarados', ability='intimidate'), _mon('Blissey')])
+    log = ['|switch|p2a: Gyarados|Gyarados, L75, M|266/266', '|-ability|p2a: Gyarados|Intimidate|boost',
+           '|-unboost|p1a: Snorlax|atk|1']
+    if fires:
+        log += ['|-enditem|p1a: Snorlax|White Herb', '|-clearnegativeboost|p1a: Snorlax|[silent]']
+    step = _detector_step(1, pre, post, log, actions={'p1': 'move 1', 'p2': 'switch 2'})
+    step['diffs'] = [dict(field=f) for f in diffs]
+    return dict(case_id=case_id, status='MISMATCH' if diffs else 'EXACT', initial_diffs=[], initial_audit=[],
+                initial_detector=dict(battle=pre, log=[]), steps=[step])
+
+
+class DirectedObservationTests(unittest.TestCase):
+    """Directed cases count a trigger only when random play's detector sees it, and keep one record per case and seed."""
+
+    def test_directed_triggers_come_from_the_random_play_detector(self):
+        self.assertEqual(gate.detect_directed_case_triggers(_white_herb_case('dmg=0'))['white_herb_intimidate'], 1)
+        self.assertEqual(gate.detect_directed_case_triggers(_white_herb_case('dmg=1', fires=False))['white_herb_intimidate'], 0)
+        missing = _white_herb_case('dmg=2')
+        del missing['steps'][0]['detector']
+        with self.assertRaises(ValueError):
+            gate.detect_directed_case_triggers(missing)
+
+    def test_a_directed_case_without_its_detected_cause_is_refused(self):
+        scenario = dict(move='pin_whiteherb_intimidate_switch', pin_cause='white_herb_intimidate', seed=[1, 2, 3, 4])
+        cases = [_white_herb_case('dmg=0'), _white_herb_case('dmg=1', fires=False),
+                 _white_herb_case('dmg=2', diffs=('1:0:hp',))]
+        result = dict(results=cases, status_counts={})
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(gate, 'discover_directed_scenarios', return_value=[(Path(td) / 'x.json', scenario)]), \
+                patch.object(probe, 'load_pool', return_value=({}, 'd' * 64)), \
+                patch.object(probe, 'enumerate_cases', return_value=[{}] * 3), \
+                patch.object(probe, 'Engine'), patch.object(probe, 'Showdown'), \
+                patch.object(probe, 'run_scenario', return_value=result):
+            out = gate.run_directed_scenarios(Path(td), Path(td) / 'pool', Path(td), 'node', Path(td))
+        self.assertEqual(out['triggers']['white_herb_intimidate'], 2)
+        self.assertEqual(out['harness_errors'], 1)
+        self.assertEqual(out['status_counts'].get(gate.DIRECTED_TRIGGER_NOT_OBSERVED), 1)
+        self.assertEqual(out['mismatches_by_cause']['white_herb_intimidate'], 1)
+        self.assertEqual(out['directed_first_divergences'], [dict(
+            scenario='pin_whiteherb_intimidate_switch', case='dmg=2', seed=[1, 2, 3, 4], check='white_herb_intimidate',
+            step=1, field='1:0:hp')])
+        detected = out['per_scenario']['pin_whiteherb_intimidate_switch']['detected_triggers']
+        self.assertEqual([d['triggers'] for d in detected],
+                         [{'white_herb_intimidate': 1}, {}, {'white_herb_intimidate': 1}])
+
+    def test_directed_divergence_records_are_kept_per_case_and_seed(self):
+        records = []
+        for s in range(13):
+            for k in range(5 if s < 10 else 4):
+                rec = dict(case_id=f'dmg={k}', status='MISMATCH', steps=[
+                    dict(step=1, diffs=[dict(field='0:0:hp'), dict(field='1:0:hp'), dict(field='0:0:hp')])])
+                records += gate.directed_case_divergences(scenario=f'pin_scenario_{s}', check='white_herb_intimidate',
+                                                          seed=[1, 2, 3, 10 + k], record=rec)
+        self.assertEqual(len(records), 124)
+        self.assertEqual(len({(r['scenario'], r['case'], tuple(r['seed'])) for r in records}), 62)
+        self.assertEqual(len({(r['scenario'], r['step'], r['field']) for r in records}), 26)
+        counts = gate.empty_trigger_counts()
+        counts['white_herb_intimidate'] = 62
+        gate.reconcile_directed_counts(records, counts, {})   # control
+        counts['white_herb_intimidate'] = 61
+        with self.assertRaises(ValueError):
+            gate.reconcile_directed_counts(records, counts, {})
+        counts['white_herb_intimidate'] = 62
+        with self.assertRaises(ValueError):
+            gate.reconcile_directed_counts(records, counts, {'preexisting_trace_truant': dict(
+                scenarios=3, cases=24, triggers=24, mismatches=1)})
 
 
 class DirectedScenarioSuiteTests(unittest.TestCase):
     def test_directed_scenarios_cover_all_reachable_causes_and_additional_groups(self):
         scenarios = gate.discover_directed_scenarios(gate.DEFAULT_SCENARIO_DIR)
         names = {path.name for path, _ in scenarios}
-        self.assertEqual(len(pgr.CAUSE_IDS), 13)
+        self.assertEqual(len(pgr.CAUSE_IDS), 15)
         self.assertGreaterEqual(len(scenarios), 98)
 
         # Excluded Quick Claw N16 cells must NOT be in the gate scenario directory.
@@ -1155,8 +1468,9 @@ class GrudgeCensusTests(unittest.TestCase):
     def test_committed_grudge_census_matches_receipt(self):
         census_path = gate.DEFAULT_GRUDGE_CENSUS
         receipt_path = census_path.with_suffix('.receipt.json')
-        if not census_path.exists():
-            self.skipTest('committed December Grudge census not generated yet')
+        # A required artifact: its absence fails the test, never skips it.
+        self.assertTrue(census_path.is_file(), f'committed December Grudge census missing: {census_path}')
+        self.assertTrue(receipt_path.is_file(), f'committed December Grudge census receipt missing: {receipt_path}')
         census = json.loads(census_path.read_text(encoding='utf-8'))
         receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
         self.assertEqual(census['schema'], gate.CENSUS_SCHEMA)
@@ -1220,6 +1534,145 @@ class FidelityScalingTests(unittest.TestCase):
             self.assertIn('1:0:encore_counter', fields)
             # Hidden Power canonicalization prevents false choice_move mismatch.
             self.assertNotIn('0:0:choice_move', fields)
+
+
+
+def _snap(battle, requests=None):
+    from types import SimpleNamespace
+    return SimpleNamespace(bridge_snapshot=dict(battle=battle, boundaryRequests=requests))
+
+
+class _TinyState(tuple):
+    _fields = ('hp', 'turn')
+
+    def __new__(cls, hp, turn):
+        return tuple.__new__(cls, (hp, turn))
+
+    hp = property(lambda self: tuple.__getitem__(self, 0))
+    turn = property(lambda self: tuple.__getitem__(self, 1))
+
+
+def _tiny(hp=100, turn=1):
+    import numpy as np
+    return _TinyState(np.full((1, 2, 6), hp, np.int32), np.array([turn], np.int32))
+
+
+class RandomRowFieldTests(unittest.TestCase):
+    """The per-pair row fields: triggers, orders with drag ties by order, firings observed by the comparator at the
+    firing step, unresolved roles and the per-step comparison digest."""
+
+    def _equal_speed_game(self, checked, *, drag_raw=1):
+        obs = gate.GameStepObserver()
+        obs.begin_game()
+        b = _battle([_mon('Kyogre')], [_mon('Groudon')])
+        obs.on_initial(7, _snap(b), [], None, None)
+        obs.on_compared(7, -1, _tiny(), None, [], ['active_party_indices', '0:0:hp'])
+        audit = [dict(kind='COUPLED', role='entry_tie', side=0, raw=0),
+                 dict(kind='COUPLED', role='drag_entry_tie', side=1, raw=drag_raw)]
+        obs.on_step(7, 0, _snap(b), _snap(b), [], {'p1': 4, 'p2': 4}, audit, None, None)
+        obs.on_compared(7, 0, _tiny(90, 2), {'p1': {4: 4}, 'p2': {0: 0}}, audit, checked)
+        return obs
+
+    def test_row_fields_are_exactly_the_registered_extension(self):
+        obs = self._equal_speed_game(['active_party_indices'])
+        rec = obs.game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(tuple(gate.RANDOM_ROW_KEYS[:6]),
+                         ('game_id', 'status', 'ordinary_turns', 'request_steps', 'attributed_cause', 'first_divergence'))
+        self.assertEqual(set(rec), set(gate.RANDOM_ROW_KEYS[6:]))
+        self.assertEqual(set(rec['triggers']), set(gate.CAUSE_IDS))
+        self.assertIsNone(rec['mismatch_step'])
+        self.assertEqual(rec['digest_steps'], 2)
+        self.assertRegex(rec['comparison_digest'], r'^[0-9a-f]{64}$')
+        for f in rec['firings']:
+            self.assertEqual(tuple(f), gate.FIRING_KEYS)
+        json.dumps(rec)
+
+    def test_per_pair_triggers_and_orders_with_drag_ties_by_order(self):
+        rec = self._equal_speed_game(['active_party_indices']).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(rec['triggers']['equal_speed_switch_in'], 2)
+        self.assertEqual(sum(rec['triggers'].values()), 2)
+        self.assertEqual(rec['order_counts']['p1_first'], 1)
+        self.assertEqual(rec['order_counts']['p2_first'], 1)
+        self.assertEqual((rec['order_counts']['drag_p1_first'], rec['order_counts']['drag_p2_first']), (0, 1))
+        rec0 = self._equal_speed_game(['active_party_indices'], drag_raw=0).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual((rec0['order_counts']['drag_p1_first'], rec0['order_counts']['drag_p2_first']), (1, 0))
+
+    def test_a_firing_is_observed_only_when_its_consequential_field_was_compared(self):
+        seen = self._equal_speed_game(['0:0:hp', 'active_party_indices']).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(seen['firings'], [dict(cause='equal_speed_switch_in', step=0, count=2, observed=True,
+                                                fields=['active_party_indices'])])
+        blind = self._equal_speed_game(['0:0:hp']).game_record(dict(status='MATCHED_TERMINAL'))
+        self.assertEqual(blind['firings'], [dict(cause='equal_speed_switch_in', step=0, count=2, observed=False,
+                                                 fields=[])])
+
+    def test_a_firing_whose_step_never_reached_a_comparison_is_kept_unobserved(self):
+        obs = gate.GameStepObserver()
+        obs.begin_game()
+        b = _battle([_mon('Kyogre')], [_mon('Groudon')])
+        obs.on_initial(7, _snap(b), [], None, None)
+        audit = [dict(kind='COUPLED', role='switch_tie', side=0, raw=1)]
+        obs.on_step(7, 3, _snap(b), _snap(b), [], {'p1': 4, 'p2': 4}, audit, None, None)
+        rec = obs.game_record(dict(status='STATE_MISMATCH', mismatch_step=3,
+                                   last_step=dict(chance_audit=[dict(kind='UNRESOLVED', role='TIE_ORDER')])))
+        self.assertEqual(rec['firings'], [dict(cause='equal_speed_switch_in', step=3, count=1, observed=False, fields=[])])
+        self.assertEqual(rec['mismatch_step'], 3)
+        self.assertEqual(rec['unresolved_roles'], ['TIE_ORDER'])
+        self.assertEqual(rec['digest_steps'], 0)
+
+    def test_truant_firings_are_never_observed_by_the_comparator(self):
+        self.assertEqual(gate.CONSEQUENTIAL_FIELDS['truant_two_state'], ())
+        self.assertLessEqual(set(gate.CAUSE_IDS), set(gate.CONSEQUENTIAL_FIELDS))
+        with self.assertRaises(TypeError):
+            gate.CONSEQUENTIAL_FIELDS['truant_two_state'] = ('volatile',)
+
+    def test_comparison_digest_follows_state_legal_map_and_chance_roles(self):
+        def digest(state=None, maps=None, events=()):
+            obs = gate.GameStepObserver()
+            obs.begin_game()
+            obs.on_compared(1, 0, state or _tiny(), maps if maps is not None else {'p1': {0: 0}}, list(events), [])
+            return obs.game_record(dict(status='MATCHED_TERMINAL'))['comparison_digest']
+        base = digest()
+        self.assertEqual(base, digest())
+        self.assertNotEqual(base, digest(state=_tiny(hp=99)))
+        self.assertNotEqual(base, digest(state=_tiny(turn=2)))
+        self.assertNotEqual(base, digest(maps={'p1': {0: 1}}))
+        self.assertNotEqual(base, digest(events=[dict(kind='COUPLED', role='entry_tie', side=0, raw=0)]))
+        self.assertNotEqual(digest(events=[dict(kind='COUPLED', role='entry_tie', side=0, raw=0)]),
+                            digest(events=[dict(kind='COUPLED', role='entry_tie', side=0, raw=1)]))
+
+    def test_begin_game_starts_a_fresh_pair_record(self):
+        obs = self._equal_speed_game(['active_party_indices'])
+        first = obs.game_record(dict(status='MATCHED_TERMINAL'))
+        obs.begin_game()
+        fresh = obs.game_record(dict(status='HARNESS_ERROR'))
+        self.assertEqual(sum(fresh['triggers'].values()), 0)
+        self.assertEqual(fresh['firings'], [])
+        self.assertEqual(fresh['digest_steps'], 0)
+        self.assertNotEqual(fresh['comparison_digest'], first['comparison_digest'])
+        self.assertEqual(obs.triggers['equal_speed_switch_in'], 2)   # worker totals keep accumulating
+
+    def test_compare_reports_every_checked_field_without_changing_the_comparison(self):
+        import jax.numpy as j
+        from gpu_engine.fidelity import compare
+        from gpu_engine.state import empty_state
+        s = empty_state(1)._replace(hp=j.full((1, 2, 6), 100), weather=j.array([1]), pp=j.full((1, 2, 6, 4), 15))
+        vocab = dict(items=['_none'], abilities=['_none'], types=['_none', 'normal'], moves=['_none', 'splash'])
+        parties = [[dict(hp=100, status='', fainted=False, item='', itemKnockedOff=False, ability='_none',
+                         types=['Normal'], boosts={'atk': 0, 'def': 0, 'spa': 0, 'spd': 0, 'spe': 0, 'accuracy': 0,
+                                                   'evasion': 0},
+                         moveSlots=[dict(id='splash', pp=15)], volatiles={}) for _ in range(6)] for _ in range(2)]
+        parties[0][1]['moveSlots'][0]['pp'] = 3
+        with patch('gpu_engine.fidelity.native_view', return_value=(dict(field=dict(weather='sunnyday')), parties, [0, 0])):
+            plain = compare(s, None, None, vocab, full_state=True)
+            checked = []
+            same = compare(s, None, None, vocab, full_state=True, checked=checked)
+        self.assertEqual(plain, same)
+        self.assertIn('0:1:pp', {d['field'] for d in same})
+        self.assertIn('active_party_indices', checked)
+        self.assertIn('weather', checked)
+        self.assertIn('0:1:pp', checked)
+        self.assertIn('1:0:encore_counter', checked)
+        self.assertNotIn('0:1:boosts', checked)          # benched: the comparator does not check its boosts
 
 
 if __name__ == '__main__':

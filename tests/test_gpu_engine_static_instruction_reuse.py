@@ -74,6 +74,30 @@ def reverse_self_moves(module):
     return module
 
 
+# The Sleep Talk + Pressure ledger rule became a property of the replayed world's simulator revision: compile_encoder
+# takes a required keyword-only simulator_revision, refuses an unregistered one first, and hands it to the move ledger.
+# Its documented delta, reversed; each replacement must match exactly once.
+SIMULATOR_REVISION_DELTA = (
+    ('def compile_encoder(source, dex, vocabulary, *, simulator_revision, checkpoint_sha256, feature_masks):',
+     'def compile_encoder(source, dex, vocabulary, *, checkpoint_sha256, feature_masks):'),
+    ('    public_moves.pressure_ledger_rule(simulator_revision)\n', ''),
+    ('moves = public_moves.compile_moves(source, dex, vocabulary, simulator_revision=simulator_revision)',
+     'moves = public_moves.compile_moves(source, dex, vocabulary)'),
+)
+
+
+def reverse_simulator_revision(module):
+    """`module` without the simulator revision delta above."""
+    compiles = [i for i, n in enumerate(module.body) if getattr(n, 'name', None) == 'compile_encoder']
+    assert len(compiles) == 1, compiles
+    text = ast.unparse(module.body[compiles[0]])
+    for added, original in SIMULATOR_REVISION_DELTA:
+        assert text.count(added) == 1, added
+        text = text.replace(added, original)
+    module.body[compiles[0]] = ast.parse(text).body[0]
+    return module
+
+
 def reverse_law(module):
     """Remove the K3 set_posterior_law delta (pokezero.posterior_law_flag, 2026-12-03): an OPTIONAL fold-changing mask key,
     its Masks field, its from_checkpoint check and compile_encoder's pop when absent."""
@@ -361,7 +385,7 @@ class StaticInstructionReuseTests(unittest.TestCase):
                     return None
                 return self.generic_visit(node)
         current = Reverse().visit(current)
-        current = reverse_category_copy(reverse_self_moves(reverse_posterior(reverse_law(current))))
+        current = reverse_category_copy(reverse_self_moves(reverse_posterior(reverse_law(reverse_simulator_revision(current)))))
         self.assertEqual(ast.dump(current, include_attributes=False), ast.dump(ast.parse(old), include_attributes=False))
         path='gpu_engine/engine_retained_encoder_driver.py'
         self.assertEqual((root/path).read_bytes(),subprocess.check_output(['git','show','b8092a85:'+path],cwd=root))

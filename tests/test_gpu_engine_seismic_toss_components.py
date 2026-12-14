@@ -22,6 +22,7 @@ from pokezero.dex import ShowdownDex
 import test_gpu_engine_pressure_entry_owning as fixtures
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from gpu_engine_transition_certification import CURRENT_TRANSITION
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 
 class SeismicTossComponentTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class SeismicTossComponentTests(unittest.TestCase):
    labels|={'move:'+name,'belief:possible_move:'+name}
   chart=np.ones((17,17));chart[1,0]=2;chart[1,2]=.5;chart[1,7]=0
   cls.metadata['type_chart']=chart.tolist();dex=ShowdownDex(moves,old.dex.species,old.dex.type_chart)
-  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__)
+  cls.catalog=v4.compile_encoder(old.source,dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=old.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.catalog.dex,exposure=fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.array(cls.producer.engine_binding,np.uint32))
   cls.adapter=full.compile_adapter(cls.metadata,projector,catalog=cls.catalog);cls.account=ex.compile_accounting(cls.adapter);cls.hit=direct.compile_direct_hit_controls(engine_catalog=cls.producer)

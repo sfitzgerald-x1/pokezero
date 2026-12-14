@@ -7,8 +7,9 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
+
 NODE = os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN = os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -322,9 +323,9 @@ class EntryTests(unittest.TestCase):
             for x,y in zip(self.jax.tree.leaves(s),self.jax.tree.leaves(r)):
                 self.assertTrue(bool(self.j.array_equal(x,y)))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned entry source")
+    @unittest.skipUnless(NODE,"requires node")
     def test_pinned_authored_switch_and_handler_oracle(self):
-        oracle = subprocess.run([NODE,str(Path(__file__).with_name("gpu_entry_oracle.cjs")),SHOWDOWN],
+        oracle = subprocess.run([NODE,str(Path(__file__).with_name("gpu_entry_oracle.cjs")),engine_showdown_root_str()],
             text=True,capture_output=True)
         self.assertEqual(oracle.returncode,0,oracle.stderr)
         actual = json.loads(oracle.stdout)
@@ -337,7 +338,7 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(actual["forced_hazard_hp"],[0,101])
         self.assertEqual(actual["forced_suppression_hazard_hp"],[0,1])
         self.assertEqual(actual["toxic_replacement"],[[1,95]])
-        self.assertEqual(actual["toxic_replacement_after_spikes"],[[1,101],[2,89]])
+        self.assertEqual(actual["toxic_replacement_after_spikes"],[[1,101],[1,95]])
 
 
 if __name__ == "__main__":

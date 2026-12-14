@@ -11,6 +11,7 @@ from gpu_engine import engine_full_v4_event_device as full,mechanics as m,sleep_
 from gpu_engine import engine_source_frame_witness as witness
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='e7b736c6b2a13900dd17f68413e0f408b3b0f87e'
 
 class SleepTalkOwningTests(unittest.TestCase):
@@ -32,7 +33,7 @@ class SleepTalkOwningTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-sleep-talk-component'),variants)
   labels=set(f.catalog.vocabulary.tokens)
   for n in names:labels|={'move:'+n,'belief:possible_move:'+n}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
   cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)

@@ -18,6 +18,8 @@ from gpu_engine import engine_source_frame_witness as witness,engine_toxic_callb
 from gpu_engine import engine_substitute_callbacks as sub
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixtures
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from gpu_engine_pin_move_deltas import apply_declared_source  # declared pin-move deltas over the historical anchor
 BASE='6103ebdf195da8f61b4bcb0329386417b78a6207'
 
 class ThunderWaveSubstituteTests(unittest.TestCase):
@@ -34,7 +36,7 @@ class ThunderWaveSubstituteTests(unittest.TestCase):
   variants={name:Gen3RandbatSpeciesUniverse(name,80,(Gen3RandbatVariant('twave-'+name,'authored',name,'authored',80,cls.names,'Pressure','Leftovers'),))for name in cls.metadata['vocabulary']['species'][1:]}
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-original-thunder-sub-failure'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'move:thunderwave','belief:possible_move:thunderwave'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
   cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   hit=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
@@ -106,7 +108,11 @@ class ThunderWaveStaticTests(unittest.TestCase):
   # V2 self_moves: the compile site passes the contract's declared masks (ActorContract.encoder_masks), a documented delta.
   normalized=ast.parse(ast.unparse(current).replace("name in ('recoil', 'thunder_wave')","name == 'recoil'")
       .replace('feature_masks=contract.encoder_masks()','feature_masks=dict(contract.feature_masks)'))
-  self.assertEqual(ast.dump(normalized.body[0],include_attributes=False),ast.dump(old,include_attributes=False))
+  # The pin move's declared delta (the worker names the engine's mechanics revision for the encoder catalog) is
+  # applied to the anchor's function; nothing else may differ.
+  declared=ast.parse(apply_declared_source('src/pokezero/v5_worker.py::_prepare_runtime',ast.unparse(old)))
+  self.assertEqual(ast.dump(normalized.body[0],include_attributes=False),ast.dump(declared.body[0],include_attributes=False))
+  self.assertNotEqual(ast.dump(normalized.body[0],include_attributes=False),ast.dump(old,include_attributes=False))
   loop=next(n for n in ast.walk(current)if isinstance(n,ast.For)and isinstance(n.target,ast.Tuple)and [x.id for x in n.target.elts]==['name','move','module','function'])
   assignment=loop.body[0];code=compile(ast.fix_missing_locations(ast.Module(body=[assignment],type_ignores=[])),'<original-worker-compiler-call>','exec')
   rules=object();catalog=object();metadata={'vocabulary':{'moves':['doubleedge','thunderwave','calmmind']}};calls=[]

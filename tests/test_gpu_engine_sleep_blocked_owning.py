@@ -23,7 +23,7 @@ class SleepBlockedOwningTests(unittest.TestCase):
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   script=r'''const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),f=d.conditions.get('slp').onBeforeMove,out=[];
 for(const [time,early,sleepUsable]of [[3,false,false],[2,false,false],[2,true,false],[4,true,false],[3,false,true]]){
- const lines=[],p={statusState:{time},hasAbility:id=>id==='earlybird'&&early,cureStatus(){lines.push('cure')},toString:()=> 'p2a: Actor'},b={effectState:{skippedTime:0},add:(...a)=>lines.push(a.map(String).join('|'))};
+ const lines=[],p={statusState:{time},hasAbility:id=>(Array.isArray(id)?id.includes('earlybird'):id==='earlybird')&&early,cureStatus(){lines.push('cure')},toString:()=> 'p2a: Actor'},b={effectState:{skippedTime:0},add:(...a)=>lines.push(a.map(String).join('|'))};
  const v=f.call(b,p,null,{sleepUsable});out.push({time:p.statusState.time,lines,blocked:v===false,skipped:b.effectState.skippedTime});}process.stdout.write(JSON.stringify(out));'''
   got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(got[0],dict(time=2,lines=['cant|p2a: Actor|slp'],blocked=True,skipped=0));self.assertEqual(got[1]['time'],1);self.assertEqual(got[2]['lines'],['cure']);self.assertEqual(got[3]['time'],2);self.assertEqual(got[4]['skipped'],1);self.assertFalse(got[4]['blocked'])
  def component(self):

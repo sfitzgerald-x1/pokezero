@@ -569,7 +569,8 @@ class ActualSavedWireJaxReuseTests(unittest.TestCase):
         fixture = V4EncoderTests()
         contract = ActorContract('a' * 64, _vocab_sha(fixture.catalog.vocabulary),
             fixture.catalog.source.source_hash, 'd' * 64,
-            tuple((key, fixture.masks[key]) for key in MASK_NAMES), 'e' * 40,
+            tuple((key, fixture.masks[key]) for key in MASK_NAMES),
+            fixture.catalog.moves.device.pressure_rule.simulator_revision,   # the revision the fixture catalog replays
             categorical_vocab_size=fixture.catalog.vocabulary.size)
         with (patch.object(ActorContract, 'champion', return_value=contract),
               patch('numpy.load', side_effect=AssertionError('model/corpus forbidden')),

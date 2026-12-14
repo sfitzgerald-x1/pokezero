@@ -26,7 +26,8 @@ BASE = ROOT / 'gpu_engine/effect_probes/thunderbolt.json'
 # Raichu (side 0) and Blissey (side 1) lead; the edits land at the boundary before the second row.
 EDITS = {'1': [{'side': 1, 'physical': 0, 'hp': 200},
                {'side': 0, 'physical': 0, 'stats': {'spe': 300}, 'pp': {'thunderbolt': 3}},
-               {'side': 0, 'physical': 0, 'status': 'tox', 'status_counter': 1}]}
+               {'side': 0, 'physical': 0, 'status': 'tox', 'status_counter': 1},
+               {'side': 1, 'active': True, 'volatiles': {'confusion': 3}}]}
 
 
 def scenario_with(before):
@@ -59,6 +60,10 @@ class GuardEditLoadTests(unittest.TestCase):
             'bad member': {'1': [{'side': 2, 'physical': 0, 'hp': 10}]},
             'row outside the script': {'9': [{'side': 0, 'physical': 0, 'hp': 10}]},
             'empty edit list': {'1': []},
+            'member named twice': {'1': [{'side': 0, 'physical': 0, 'active': True, 'hp': 10}]},
+            'active not true': {'1': [{'side': 0, 'active': 1, 'hp': 10}]},
+            'unknown volatile': {'1': [{'side': 0, 'active': True, 'volatiles': {'leechseed': True}}]},
+            'confusion without turns': {'1': [{'side': 0, 'active': True, 'volatiles': {'confusion': 0}}]},
         }
         for name, before in bad.items():
             with self.subTest(name), self.assertRaises(ValueError):

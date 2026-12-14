@@ -21,6 +21,7 @@ from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_m
 from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 BASE='b34783d025a54d626404659a716d85fd174898e1'
 class BatonTransactionTests(unittest.TestCase):
  @classmethod
@@ -33,7 +34,7 @@ class BatonTransactionTests(unittest.TestCase):
   variants={n:Gen3RandbatSpeciesUniverse(n,80,(Gen3RandbatVariant('baton-'+n,'unit',n,'unit',80,cls.names,'Run Away','Leftovers'),))for n in cls.metadata['vocabulary']['species'][1:]}
   src=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-baton-transaction-unit'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'move:batonpass','belief:possible_move:batonpass','ability:runaway','belief:possible_ability:runaway'}
-  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
+  cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__, simulator_revision=ENGINE_MECHANICS_REVISION)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
   cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)));cls.runtime=driver._checked(cls.prepared)
@@ -121,7 +122,7 @@ class BatonTransactionTests(unittest.TestCase):
   # baton.py, entry.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   for file in('baton.py','entry.py','state.py'):
    self.assertEqual(subprocess.check_output(['git','show','567eb6c0:gpu_engine/'+file]),subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
-  script="""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,m=d.moves.get('batonpass'),s={side:{},volatiles:{},boosts:{atk:1,def:0,spa:2,spd:0,spe:3,accuracy:0,evasion:0},clearVolatile(){this.boosts={atk:0,def:0,spa:0,spd:0,spe:0,accuracy:0,evasion:0}}},t={volatiles:{},clearVolatile(){this.volatiles={}},battle:{}};m.onHit.call({canSwitch:()=>true},s);m.self.onHit.call({},s);P.prototype.copyVolatileFrom.call(t,s,'copyvolatile');console.log(JSON.stringify({skip:s.skipBeforeSwitchOutEventFlag,old:s.boosts,new:t.boosts}));"""
+  script="""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,m=d.moves.get('batonpass'),s={side:{},volatiles:{},boosts:{atk:1,def:0,spa:2,spd:0,spe:3,accuracy:0,evasion:0},clearVolatile(){this.boosts={atk:0,def:0,spa:0,spd:0,spe:0,accuracy:0,evasion:0}}},t={volatiles:{},clearVolatile(){this.volatiles={}},battle:{}};m.onHit.call({canSwitch:()=>true},s);m.self.onHit.call({},s);P.prototype.copyVolatileFrom.call(t,s,'copyvolatile');console.log(JSON.stringify({skip:s.skipPursuit,old:s.boosts,new:t.boosts}));"""
   v=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertTrue(v['skip']);self.assertEqual(v['new']['spa'],2);self.assertTrue(all(n==0 for n in v['old'].values()))
   import os,sys
   for names in [('gpu_engine.benchmark_retained_games','gpu_engine.engine_baton_pass_callbacks','gpu_engine.engine_full_v4_event_device'),('gpu_engine.engine_full_v4_event_device','gpu_engine.engine_baton_pass_callbacks','gpu_engine.benchmark_retained_games')]:

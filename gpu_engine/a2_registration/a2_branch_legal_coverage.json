@@ -1,0 +1,171 @@
+{
+ "schema": "pokezero.a2.branch_legal_coverage.v1",
+ "census_sha256": "8ae767becd42c0a45fa470550890c7d2efb0ea8e10e49fb37bb660e3ef0118a3",
+ "branches": [
+  {
+   "branch": "pp.pressure_extra_on_sleeptalk_caller",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pressure_sleeptalk/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "pp.own_hidden_pressure_charge_then_faint_recoil",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pressure_transform_recoil_faint/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "pp.own_hidden_pressure_charge_then_faint_foe_ko",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pressure_transform_foe_ko/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "pp.own_hidden_pressure_charge_then_faint_residual",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pressure_transform_residual_ko/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "pp.pursuit_switching_pressure_holder_then_faint",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pursuit_switch_faint/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "item.knockoff_mark_and_strip_at_switch_in",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_item_knockoff_trick/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "item.trick_both_directions_knocked_holder_receives",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_item_knockoff_trick/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.refund_at_switch_departure",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_refund/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.rest_timer_three",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_slp_refund/base",
+    "effect_probes/a2_rb_pp_pressure_sleeptalk/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.wake_known_own_rest",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pressure_sleeptalk/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.wake_known_opponent_rest_early_bird_excluded",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pressure_sleeptalk/base",
+    "effect_probes/a2_rb_slp_refund/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "sleep.wake_known_opponent_rest_early_bird_holder_unrevealed",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_coverage_girafarig_rest/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "coverage.trapper_alive_benched",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_coverage_opponent/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "coverage.set_source_cells",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_coverage_opponent/base",
+    "effect_probes/a2_rb_coverage_opponent_2/base",
+    "effect_probes/a2_rb_coverage_girafarig_mirror/base",
+    "effect_probes/a2_rb_coverage_girafarig_rest/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "coverage.opponent_spa_spd_boosts",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_pp_pressure_sleeptalk/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "coverage.opponent_hazard_expected",
+   "status": "legal",
+   "cases": [
+    "effect_probes/a2_rb_coverage_opponent_2/base"
+   ],
+   "census_ref": null
+  },
+  {
+   "branch": "pp.mimic_copied_slot",
+   "status": "absent",
+   "cases": [],
+   "census_ref": {
+    "census_sha256": "8ae767becd42c0a45fa470550890c7d2efb0ea8e10e49fb37bb660e3ef0118a3",
+    "token": "moves:mimic",
+    "rows": 0,
+    "note": "no caller reaches it: Metronome, Mirror Move, Assist, Nature Power, Magic Coat, Snatch and Sketch 0 rows"
+   }
+  },
+  {
+   "branch": "a1.attract_move_cause",
+   "status": "absent",
+   "cases": [],
+   "census_ref": {
+    "census_sha256": "8ae767becd42c0a45fa470550890c7d2efb0ea8e10e49fb37bb660e3ef0118a3",
+    "token": "moves:attract",
+    "rows": 0,
+    "note": "no caller reaches it; the Cute Charm cause stays present"
+   }
+  },
+  {
+   "branch": "sleep.wake_known_early_bird_possible_non_holder_rest",
+   "status": "absent",
+   "cases": [],
+   "census_ref": {
+    "census_sha256": "8ae767becd42c0a45fa470550890c7d2efb0ea8e10e49fb37bb660e3ef0118a3",
+    "token": "abilities:earlybird",
+    "note": "every Rest set among Early-Bird-candidate species has Early Bird (girafarig 3, kangaskhan 1, ledian 1, xatu 1); shiftry and dodrio have no Rest set"
+   }
+  }
+ ]
+}

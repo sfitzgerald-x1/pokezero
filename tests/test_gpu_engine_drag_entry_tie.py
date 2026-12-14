@@ -1,4 +1,4 @@
-"""Direct Showdown oracle tests for the coupled drag_entry_tie role and N14 probe/gate catalog.
+"""Direct Showdown oracle tests for the coupled drag_entry_tie role and switch-in probe/gate catalog.
 
 Verifies gpu_engine/chance_hooks.cjs against Showdown 24c80eef (sim/battle-actions.ts:208,235;
 sim/pokemon.ts:525,1440; data/mods/gen3/scripts.ts:36-46):
@@ -13,7 +13,7 @@ sim/pokemon.ts:525,1440; data/mods/gen3/scripts.ts:36-46):
        then refused at Battle.endTurn with SPIKE_UNRESOLVED:QUICK_CLAW once active);
     3. a fresh entrant with unequal effective Speed (Swift Swim in Rain: raw 96, effective 192;
        Macho Brace: raw 96, effective 48) or a returning mon whose prior Speed stage was cleared.
-- Same-turn coordination with N1's entry_tie:0 (both non-resuming voluntary equal-Speed switch
+- Same-turn coordination with the voluntary-switch entry_tie:0 role (both non-resuming voluntary equal-Speed switch
   + Roar, and resuming Baton Pass equal-Speed replacement + Roar) has zero coordinate collision.
 - An unmatched simulator speedSort shuffle with no engine role stops UNRESOLVED (TIE_ORDER);
   legacy v3 tapes refuse drag_entry_tie (ENTRY_PHASE_ABSENT); unequal raw Speed does not tie.
@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
 from gpu_engine import effect_probe as probe
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -180,7 +180,7 @@ for (const bit of [0, 1]) {
   out.unequal_raw = step(b, 'move 2', 'move 1', makeTape(6, {entryTie1: 1}));
 }
 
-// 5. Captain audit Case 1: paralysed returning 96-Speed Snorlax (effective 24, raw 96).
+// 5. Paralysed returning 96-Speed Snorlax (effective 24, raw 96).
 for (const bit of [0, 1]) {
   const b = startBattle(
     [mon('Blissey', 'Natural Cure', ['thunderwave', 'splash']), snorlax96(['splash', 'roar'])],
@@ -192,7 +192,7 @@ for (const bit of [0, 1]) {
   out.paralysed_returning.push({bit, ...r});
 }
 
-// 6. Captain audit Case 2: fresh 96-Speed Quick Claw Snorlax with battle.quickClawRoll forced true (24 cases: 12/12).
+// 6. Fresh 96-Speed Quick Claw Snorlax in party (24 cases: 12/12).
 // Since the bench Quick Claw fix, a Quick Claw holder anywhere in the party makes the battle-start end-of-turn roll
 // unresolved: the battle refuses to start under the coupled tape (fail closed). The raw-Speed tie for this case was
 // measured against the simulator alone (no tape) when the case was added; under the tape it can only refuse.
@@ -208,7 +208,7 @@ for (let i = 0; i < 24; i++) {
   out.quick_claw_forced.push({bit, error, events: events.slice()});
 }
 
-// 7. Captain audit Case 3: fresh equal-raw-Speed (96) unequal-effective-Speed entrants:
+// 7. Equal-raw-Speed (96) unequal-effective-Speed entrants:
 //    (a) Swift Swim Omastar in Rain (effective 192), (b) Macho Brace Snorlax (effective 48),
 //    (c) returning Agility Metagross (previously +2 Spe = 192, cleared to raw 96).
 for (const bit of [0, 1]) {
@@ -262,13 +262,12 @@ process.stdout.write(JSON.stringify(out));
 '''
 
 
-@requires_showdown()
 @unittest.skipUnless(NODE, 'requires node')
 class DragEntryTieHookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.out = json.loads(subprocess.check_output(
-            [NODE, '-e', SCRIPT, str(showdown_root()), str(ROOT / 'gpu_engine/chance_hooks.cjs')],
+            [NODE, '-e', SCRIPT, str(engine_showdown_root()), str(ROOT / 'gpu_engine/chance_hooks.cjs')],
             text=True,
         ))
 
@@ -325,7 +324,7 @@ class DragEntryTieHookTests(unittest.TestCase):
         self.assertEqual((un['p1Speed'], un['p2RawSpeed'], un['p2Speed']), (96, 97, 97))
         self.assertFalse(any(e.get('role') == 'drag_entry_tie' for e in un['events']))
 
-    def test_captain_audit_case1_paralysed_returning_ties_on_raw_speed(self):
+    def test_paralysed_returning_entrant_ties_on_raw_speed(self):
         for r in self.out['paralysed_returning']:
             with self.subTest(bit=r['bit']):
                 self.assertIsNone(r['error'], r)
@@ -333,7 +332,7 @@ class DragEntryTieHookTests(unittest.TestCase):
                 # Exactly 2 tied sorts: drag_entry_tie in runSwitch + 1 Update before updateSpeed() sets 24.
                 self._assert_drag_tie(r, r['bit'], expected_updates=1)
 
-    def test_captain_audit_case2_quick_claw_holder_refuses_under_the_tape(self):
+    def test_quick_claw_holder_in_party_refuses_under_the_tape(self):
         rows = self.out['quick_claw_forced']
         self.assertEqual(len(rows), 24)
         self.assertEqual(sum(r['bit'] == 0 for r in rows), 12)
@@ -344,7 +343,7 @@ class DragEntryTieHookTests(unittest.TestCase):
             self.assertIn('SPIKE_UNRESOLVED', r['error'])
             self.assertTrue(any(e['kind'] == 'UNRESOLVED' for e in r['events']), r)
 
-    def test_captain_audit_case3_unequal_effective_speed_ties_on_raw_speed(self):
+    def test_unequal_effective_speed_entrants_tie_on_raw_speed(self):
         specs = (
             ('fresh_swiftswim', 192, 1),
             ('fresh_machobrace', 48, 1),
@@ -367,7 +366,7 @@ class DragEntryTieHookTests(unittest.TestCase):
         self.assertTrue(any(e['kind'] == 'UNRESOLVED' and e['role'] == 'ENTRY_PHASE_ABSENT' for e in legacy['events']))
 
 
-class PinN14ScenarioCatalogTests(unittest.TestCase):
+class DragEntryScenarioCatalogTests(unittest.TestCase):
     EXPECTED_PROBES = (
         'pin_n14_df_faster_intimidate_vs_slower_spikes_ko',
         'pin_n14_df_faster_trace_vs_slower_spikes_ko',
@@ -398,7 +397,7 @@ class PinN14ScenarioCatalogTests(unittest.TestCase):
             self.assertEqual(sc['move'], name)
             self.assertEqual(sc['expect'], {'exact': True})
 
-    def test_gate_scenarios_match_n5_format_and_meet_20_trigger_floor(self):
+    def test_gate_scenarios_match_pin_gate_format_and_meet_20_trigger_floor(self):
         gate_dir = ROOT / 'gpu_engine/pin_gate_scenarios'
         for name, expected_cause in self.EXPECTED_GATE.items():
             sc = probe.load_scenario(gate_dir / f'{name}.json')

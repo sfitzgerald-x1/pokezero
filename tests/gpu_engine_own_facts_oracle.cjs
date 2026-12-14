@@ -22,7 +22,7 @@ function encode(input){
     hpType:p.hp_type,hpPower:70,canMegaEvo:false,canMegaEvoX:false,canMegaEvoY:false,canUltraBurst:false,
     switchFlag:row.forced,
     getHealth:()=>({secret:p.hp?`${p.hp}/${p.maximum}${p.status?' '+p.status:''}`:'0 fnt'}),
-    getTypes:()=>p.types,hasType:t=>p.types.includes(t),hasAbility:a=>p.ability===a,
+    getTypes:()=>p.types,hasType:t=>p.types.includes(t),hasAbility:a=>Array.isArray(a)?a.map(toID).includes(p.ability):toID(a)===p.ability,
     isAdjacent:()=>true,runStatusImmunity:kind=>p.hp>0&&dex.getImmunity(kind,p.types),
     isGrounded:()=>p.rooted||(!p.types.includes('Flying')&&p.ability!=='levitate'),
     getItem:()=>dex.items.get(p.item),ignoringItem:()=>false,

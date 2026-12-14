@@ -16,30 +16,44 @@ SOURCE_SHA='69a6ba02bb56466f43b8fd6422165dff5caca176790b2495be2a7a0e5793e672'
 HIDDEN_POWER_TYPES=('Fighting','Flying','Poison','Ground','Rock','Bug','Ghost','Steel','Fire','Water','Grass','Electric','Psychic','Ice','Dragon','Dark')
 HIDDEN_POWER_ALIASES={('hiddenpower'+name.lower()):name for name in HIDDEN_POWER_TYPES}
 
-def canonical_move_rows(catalog,names,rows):
-    """Source-canonical ordinary rows, including only original HP aliases."""
-    matches=np.asarray([row.get('requested')==name and row['id']==name for name,row in zip(names,rows,strict=True)],bool)
+# Each decoded simulator move row has exactly these keys and primitive types
+# (bool is not int, 1.0 is not 1); a reader checks them before any equality.
+MOVE_ROW_TYPES={'requested':(str,),'id':(str,),'placeholderFor':(str,type(None)),'realMove':(str,type(None)),
+    'type':(str,),'exists':(bool,),'gen':(int,),'sleepUsable':(bool,)}
+
+def exact_row(row,row_types):
+    """One decoded row with exactly row_types' keys, each of an exact primitive type.
+
+    Types are compared by identity only: a membership test compares classes with ==, which a metaclass can
+    override, and a key that is not an exact str could stand for a schema key by its own equality."""
+    return (type(row)is dict and len(row)==len(row_types) and all(type(k)is str for k in dict.keys(row))
+        and row.keys()==row_types.keys()
+        and all(any(type(dict.__getitem__(row,k))is c for c in t)for k,t in row_types.items()))
+
+def exact_rows(rows,count,row_types):
+    """A decoded row list of the vocabulary's length, every row exact; a reader refuses otherwise."""
+    return type(rows)is list and len(rows)==count and all(exact_row(row,row_types)for row in rows)
+
+def canonical_move_rows(catalog,names,rows,row_types=MOVE_ROW_TYPES):
+    """Source-canonical ordinary rows, including only original HP aliases.
+
+    row_types is the calling reader's exact row schema; a row that does not match it is never canonical."""
+    matches=np.asarray([exact_row(row,row_types)and row['requested']==name and row['id']==name for name,row in zip(names,rows,strict=True)],bool)
     aliases=[i for i,name in enumerate(names)if name in HIDDEN_POWER_ALIASES]
     if aliases:
         public.check_catalog(catalog,catalog.engine_table,expected_binding=catalog.binding,
             expected_engine_binding=np.asarray(catalog.engine_binding,np.uint32))
         actual=catalog.public_moves;canonical=actual.ids.get('hiddenpower',0)
         canonical_ok=type(canonical)is int and 0<canonical<len(actual.names)and actual.names[canonical]=='hiddenpower'
-        allowed_keys={'requested','id','placeholderFor','realMove','type','exists','gen','sleepUsable','defrost'}
-        required_keys={'requested','id','type','exists','gen','sleepUsable'}
         for i in aliases:
             row=rows[i]
-            if type(row) is not dict or not (required_keys <= set(row) <= allowed_keys):
+            if not exact_row(row,row_types):
                 matches[i]=False;continue
             req=row['requested'];mid=row['id'];mtype=row['type'];exists=row['exists'];gen=row['gen'];usable=row['sleepUsable']
-            placeholder=row.get('placeholderFor');real_move=row.get('realMove')
-            types_ok=(type(req) is str and type(mid) is str and type(mtype) is str
-                and type(exists) is bool and type(gen) is int and type(usable) is bool
-                and (placeholder is None or type(placeholder) is str)
-                and (real_move is None or type(real_move) is str))
+            placeholder=row['placeholderFor'];real_move=row['realMove']
             alias_ok=((type(placeholder) is str and placeholder=='Hidden Power' and real_move is None)
                 or (type(real_move) is str and real_move=='Hidden Power' and placeholder is None))
-            matches[i]=bool(types_ok and canonical_ok and catalog.ids[i]==canonical and req==names[i]and mid=='hiddenpower'
+            matches[i]=bool(canonical_ok and catalog.ids[i]==canonical and req==names[i]and mid=='hiddenpower'
                 and alias_ok and mtype==HIDDEN_POWER_ALIASES[names[i]]
                 and exists and gen==2 and not usable)
     return matches
@@ -78,6 +92,10 @@ const verified=require(process.argv[2]).build(root,meta),d=require(path.join(roo
 const rows=meta.vocabulary.moves.map(id=>{const m=d.moves.get(id);return {requested:id,id:m.id,placeholderFor:m.placeholderFor||null,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable}});
 process.stdout.write(JSON.stringify({rows,sha:crypto.createHash('sha256').update(c.onBeforeMove.toString()).digest('hex'),priority:c.onBeforeMovePriority,source_tree:verified.source_tree,compiled_tree:verified.compiled_tree}));"""
     descriptor=json.loads(subprocess.run([origin.node,'-e',script,origin.root,str(Path(request.__file__).with_name('request_source_rules.cjs'))],input=json.dumps(metadata,allow_nan=False),capture_output=True,text=True,check=True,timeout=30).stdout)
+    if (type(descriptor)is not dict or descriptor.keys()!={'rows','sha','priority','source_tree','compiled_tree'}
+            or type(descriptor['sha'])is not str or type(descriptor['priority'])is not int
+            or not exact_rows(descriptor['rows'],len(metadata['vocabulary']['moves']),MOVE_ROW_TYPES)):
+        raise ValueError('exact decoded Gen3 sleep callback descriptor required')
     if descriptor['sha']!=SOURCE_SHA or descriptor['priority']!=10 or json.dumps(descriptor['source_tree'],sort_keys=True)!=origin.source_tree_json or json.dumps(descriptor['compiled_tree'],sort_keys=True)!=origin.compiled_tree_json:raise ValueError('original Gen3 sleep callback changed')
     installed=catalog.engine_table.sleep_talk
     if installed is None:return None

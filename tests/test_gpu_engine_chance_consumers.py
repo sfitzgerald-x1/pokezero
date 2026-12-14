@@ -725,8 +725,8 @@ class ChanceConsumerTests(unittest.TestCase):
           entry table (transition.py:992, chance_hooks.cjs:482-483), and inactive on single switch, move+move,
           forced replacement, or without an entry table;
         - entry_ties.1 stays inactive on a non-resuming drag (Roar/Whirlwind, direct or Sleep Talk-called), with
-          the explicit simulator-only / single-entrant White Herb commutativity reason (chance_hooks.cjs:473-474,
-          N14 REPORT §3 Q3), distinct from the non-phazing inactive reason;
+          the explicit simulator-only / single-entrant White Herb commutativity reason (chance_hooks.cjs:473-474),
+          distinct from the non-phazing inactive reason;
         - draws.1.10 stays inactive on a non-resuming single or double voluntary switch with entry table (single
           entrant; transition.py:992, chance_hooks.cjs:481), and remains active on a forced double replacement.
         """
@@ -786,7 +786,7 @@ class ChanceConsumerTests(unittest.TestCase):
                     self.assertEqual(len(self.cells(drag, 'entry_ties.1')), 1)
                     drag_et1 = next(a for a in drag.axes if a.coordinate == 'entry_ties.1').inactive_reason
                     self.assertIn('chance_hooks.cjs:473-474', drag_et1)
-                    self.assertIn('N14 REPORT', drag_et1)
+                    self.assertIn('White Herb commutes', drag_et1)
                     self.assertNotEqual(drag_et1, plain_et1)
 
     def test_source_changes_are_not_grandfathered_by_prior_review(self):
