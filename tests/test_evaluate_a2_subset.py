@@ -96,6 +96,7 @@ class Fixture:
                                   dict(step=1, seat_observer=1, side=1, physical=None, family='sleep',
                                        field='sleep_clause_victims', value=[False] * 6, citation='data/rulesets.ts')])
         # P keeps no knocked-off mark: its item.knocked cell is NOT_REPRESENTED.
+        self.universe = None
         self.capabilities = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': True},
                                          'P': {'knocked_mark': False}}}
 
@@ -307,6 +308,48 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_refuses_unknown_prior(self):
         self.assert_refuses(lambda fx: fx.runs['overlay']['meta'].update(prior='flat'), 'prior')
+
+    def belief(self, fx, field, value, reader_value=None, universe_ok=True):
+        fx.expect['facts'].append(dict(step=1, seat_observer=1, side=0, physical=0, family='belief', field=field,
+                                       value=value, citation='set_posterior_law'))
+        for r in ev.READERS:
+            fx.runs['clean']['facts'][1]['facts'][r][1]['opponent'][0][field] = value if reader_value is None else reader_value
+            fx.runs['companion']['facts'][1]['facts'][r][1]['opponent'][0][field] = value
+        fx.universe = ['a2_slp_x'] if universe_ok else ['a2_belief_strike']
+
+    def run_belief(self, mutate):
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(d);mutate(fx);args = fx.write()
+            (Path(d) / 'u.json').write_text(json.dumps({'scenarios': fx.universe}))
+            out = Path(d) / 'v.json'
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = ev.main(args + ['--belief-universe', str(Path(d) / 'u.json'), '--out', str(out)])
+            return rc, json.loads(out.read_text()) if out.exists() else None
+
+    def test_belief_hard_equal_passes_and_superset_fails(self):
+        rc, v = self.run_belief(lambda fx: self.belief(fx, 'belief_hard', [0, 2]))
+        self.assertEqual(rc, 0, v and v['failures'])
+        rc, v = self.run_belief(lambda fx: self.belief(fx, 'belief_hard', [0, 2], reader_value=[0, 1, 2]))
+        self.assertEqual(rc, 1);self.assertIn('authored', {f['check'] for f in v['failures']})
+
+    def test_belief_facts_outside_their_universe_fail(self):
+        rc, v = self.run_belief(lambda fx: self.belief(fx, 'visible_pin', {'active': False, 'lanes': None}, universe_ok=False))
+        self.assertEqual(rc, 1)
+
+    def test_belief_facts_need_the_universe(self):
+        self.assert_refuses(lambda fx: (self.belief(fx, 'belief_conflicts', 0)), 'belief-universe')
+
+    def test_law_posterior_within_ulps_and_exact_zero(self):
+        want = {'token': 23, 'support': [0, 1], 'weights': {'0': 0.75, '1': 0.25}, 'prior': {'64': 0.5, '65': 0.5},
+                'prior_valid_count': 2, 'support_count': 2, 'conflict': 0}
+        near = json.loads(json.dumps(want));near['weights']['0'] = 0.75 + 2 ** -25
+        self.assertTrue(ev.same_posterior(near, want))
+        far = json.loads(json.dumps(want));far['weights']['0'] = 0.75 + 2 ** -18
+        self.assertFalse(ev.same_posterior(far, want))
+        stray = json.loads(json.dumps(want));stray['weights']['5'] = 1e-9
+        self.assertFalse(ev.same_posterior(stray, want))
+        tok = json.loads(json.dumps(want));tok['token'] = 24
+        self.assertFalse(ev.same_posterior(tok, want))
 
     def test_pp_column_helper(self):
         self.assertEqual(ev.pp_column(4, 5), 0.8);self.assertEqual(ev.pp_column(-1, 5), 0.0)
