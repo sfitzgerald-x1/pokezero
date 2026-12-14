@@ -65,13 +65,48 @@ MAIN_ACTOR_DIGESTS = dict(
                                              'b6a823195350ff3fed68699ea70bd925c4e9df1ff4f65e222928098d75080170'])
 # The golden sample's own manifest digest of arrays.npz (five recorded v4 states from one game).
 GOLDEN_ARRAYS_SHA256 = '1c8f7e8ffa5c22ab587734336ce3475c879f7986f33dccd2d413d657b6f13a2f'
+# The catalogue before the duration fills (V2's fill, at main 830a33588..f3f9b8dc3), and what those fills changed: the
+# divisors of three STATE blocks, from open to recorded, and their rules. Reopening the three recovers that digest.
+CATALOGUE_BEFORE_DURATION_FILLS = 'e472127bf958bbb15f07c3cc8553cea3072d04c0abbf7e91bca1bed904e68209'
+# sha256 of each descriptor's canonical bytes in that catalogue, reconstructed independently from main 774b2588's
+# v6_contract.py (not from this revision's code).
+BLOCK_SHA256_BEFORE_DURATION_FILLS = {
+    'rows.universe.v1': '0b6caa31d8a99e7a9af528fbeb8e0bea2b90382ae23eee00c93862003d96df53',
+    'rows.unknown.v1': '7d4c7f651f7ddbc1c7520e526770b68f6e8344e0cc53e0418ddc68aa407badba',
+    'labels.appended.v1': '0dd99cdefa184cfb721dddd036f1816a3bf1d2de986cb89a90aa5c4c53cbc052',
+    'property.v1': 'e42cfeed3a4f7955474ee73a2a824ab306f9bdc7b49097c38133bee157098952',
+    'slot.v1': 'b1b3e5244c58604ed7f07b686a333797b96aa94258190a8553375cb297892d45',
+    'state.hail.v1': 'f094dac06b4d6018b4beb2545ee68bac8e47885c27db9d49cda58005ec725913',
+    'state.side_timers.v1': '039041c42f0f056336abef8d1d3f4d4d9a64409ff6f0afac6e8b0f41e72df22c',
+    'state.delayed.v1': '15f5099e7af92962a8fc342b467f80ff8b1b10249977ec7433f7398a9f34a520',
+    'state.restrict.v1': '9ad15a922f1c1f5fad83342c2f40539870b770fc376bf956f0e34c56682af655',
+    'state.locked.v1': '36e0e40984fe5d05fb8bb1648c92e86db1afb59404855f3d1a1eaa4417b7b1db',
+    'state.stockpile.v1': '3ea0a0c709f6214161c425d6732030ff707e010eb44cebef9055373db3ecc02c',
+    'rows.charge.v1': '101d2b4b1ea1309480b3bd5d3922697f965b26f8f1a893e98dab3796f8a0af28',
+    'bag.overflow.v1': '035a2d4ba2fd41e93b1a7370f5b96cdce89a18a960428c4b3e5bf0e6478e1224'}
+RULES_BEFORE_DURATION_FILLS = {
+    'state.delayed.v1': (),
+    'state.restrict.v1': ('Taunt and Disable turns on the active Pokemon tokens; own move disabled on move tokens 13-16',
+                          "the opponent's disabled move is not in this block: whichever form is chosen later, it "
+                          'arrives as an appended companion block (a slot channel, or a rows or bag descriptor)'),
+    'state.locked.v1': ()}
+
+
+def before_duration_fills(block):
+    """A duration block as it was before its fill (divisors open, its earlier rules); any other block unchanged."""
+    if block.v6_key not in RULES_BEFORE_DURATION_FILLS:
+        return block
+    return dataclasses.replace(block, v6_divisors=None, v6_rules=RULES_BEFORE_DURATION_FILLS[block.v6_key],
+                               v6_open=(('v6_divisors', 'V6: read from the pinned simulator'),))
+
+
 # Digests pinned so any change to a descriptor, or to the v5 identities, is a visible diff.
 # The v5 contract descriptor is pinned because every v6 declaration digest is computed over it (the contract source is
 # frozen; see MAIN_SOURCE_SHA256). The evaluation capture's source binding is NOT pinned here: it hashes engine sources
 # that move with every engine change, and what a v6 test must show is only that importing v6 code leaves it unchanged
 # (see identity_probe below).
 PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
-          'catalogue': 'e472127bf958bbb15f07c3cc8553cea3072d04c0abbf7e91bca1bed904e68209',
+          'catalogue': 'b23596ffb2d73622bb6d35421f9dbb58adf04e4886385d255306d0e40b2dda8f',
           'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799'}
 
 # Run in a fresh interpreter of this checkout: the v5 and capture identities, computed (a) with no v6 module imported,
@@ -359,7 +394,7 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         restrict = v6.v0_catalogue_block('state.restrict.v1')
         self.assertEqual(restrict.v6_shape, (29, 3))
         self.assertEqual(restrict.v6_columns, ('taunt_turns', 'disable_turns', 'own_move_disabled'))
-        self.assertEqual([f for f, _ in restrict.v6_open], ['v6_divisors'])
+        self.assertEqual(restrict.v6_open, ())   # its divisors were filled at Showdown 24c80eef
         self.assertTrue(any('appended companion block' in rule for rule in restrict.v6_rules))
         for block in v6.V0_CATALOGUE:   # no open field claims to implement anything by being filled
             for _, filler in block.v6_open:
@@ -524,6 +559,54 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(v6.V6Declaration(()).v6_digest, PINNED['empty'])
         self.assertEqual(catalogue().v6_digest, PINNED['catalogue'])
 
+    def test_the_duration_fills_are_append_consistent(self):
+        """Filling the three duration blocks moved the catalogue digest and nothing else: reopening them recovers the
+        earlier digest exactly; no other block's bytes, and no carrier layout, changed."""
+        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        self.assertEqual(v6.V6Declaration(reopened).v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
+        self.assertNotEqual(catalogue().v6_digest, CATALOGUE_BEFORE_DURATION_FILLS)
+        self.assertEqual([b.v6_key for b in v6.V0_CATALOGUE], list(BLOCK_SHA256_BEFORE_DURATION_FILLS))
+        sha = lambda block: hashlib.sha256(block._v6_bytes).hexdigest()
+        for now, before in zip(v6.V0_CATALOGUE, reopened):
+            pinned = BLOCK_SHA256_BEFORE_DURATION_FILLS[now.v6_key]
+            if now.v6_key in RULES_BEFORE_DURATION_FILLS:
+                self.assertFalse(now.v6_is_open, now.v6_key)
+                self.assertNotEqual(sha(now), pinned)
+                self.assertEqual(sha(before), pinned, now.v6_key)   # reopened, it is byte-for-byte the old descriptor
+                self.assertEqual((now.v6_shape, now.v6_columns, now.v6_tokens, now.v6_carrier),
+                                 (before.v6_shape, before.v6_columns, before.v6_tokens, before.v6_carrier))
+                self.assertEqual(now.v6_rules[:len(before.v6_rules)], before.v6_rules)   # rules only appended
+            else:
+                self.assertEqual(sha(now), pinned, now.v6_key)   # unchanged, against independently pinned bytes
+        for carrier in v6.OBSERVATION_CARRIERS:
+            self.assertEqual(catalogue().v6_carrier_layout(carrier), v6.V6Declaration(reopened).v6_carrier_layout(carrier))
+        self.assertEqual({b.v6_key: b.v6_divisors for b in v6.V0_CATALOGUE if b.v6_key in RULES_BEFORE_DURATION_FILLS},
+                         {'state.delayed.v1': (3.0, 3.0), 'state.restrict.v1': (2.0, 6.0, 1.0),
+                          'state.locked.v1': (5.0, 5.0)})
+
+    def test_the_duration_rules_state_the_convention_and_the_pin(self):
+        pin = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+        for key in RULES_BEFORE_DURATION_FILLS:
+            rules = ' '.join(v6.v0_catalogue_block(key).v6_rules)
+            self.assertIn(pin, rules, key)
+        delayed = ' '.join(v6.v0_catalogue_block('state.delayed.v1').v6_rules)
+        self.assertIn('a countdown', delayed)
+        self.assertIn('3 on the turn Future Sight or Doom Desire is used', delayed)
+        for key in ('state.restrict.v1', 'state.locked.v1'):
+            rules = ' '.join(v6.v0_catalogue_block(key).v6_rules)
+            self.assertIn('1-based count of turns active as seen at the request', rules, key)
+            self.assertIn('0 means absent, and only absent', rules, key)
+            self.assertIn('different hidden remaining lengths give byte-identical columns', rules, key)
+            self.assertIn('(Baton Pass, Explosion, a KO) reads 1', rules, key)
+        self.assertIn('Uproar', ' '.join(v6.v0_catalogue_block('state.locked.v1').v6_rules))
+        restrict = ' '.join(v6.v0_catalogue_block('state.restrict.v1').v6_rules)
+        # The Disable extra turn applies when the target has NO move still queued (data/mods/gen4/moves.ts onStart:
+        # `if (!this.queue.willMove(pokemon)) duration++`), ordinarily because it has already moved.
+        self.assertIn('plus one when the target has no move still queued that turn', restrict)
+        self.assertNotIn('has not moved yet', restrict)
+        self.assertIn('a hit on a substitute does not advance it', ' '.join(v6.v0_catalogue_block('state.locked.v1').v6_rules))
+        self.assertIn('fails without refreshing it', ' '.join(v6.v0_catalogue_block('state.delayed.v1').v6_rules))
+
     def test_the_v5_base_is_part_of_the_digest(self):
         original = c.contract_descriptor()
         with patch.object(c, 'contract_descriptor', lambda: dict(original, perturbed=True)):
@@ -650,11 +733,17 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(v6_observation(data={}).v6_present, ())
 
     def test_an_open_block_cannot_carry_data(self):
+        # The catalogue's open observation block, and the three duration blocks reopened (as before their fill).
+        reopened = tuple(before_duration_fills(b) for b in v6.V0_CATALOGUE)
+        declaration = v6.V6Declaration(reopened)
         for key in ('state.delayed.v1', 'state.locked.v1', 'state.restrict.v1', 'slot.v1'):
-            block = v6.v0_catalogue_block(key)
+            block = next(b for b in reopened if b.v6_key == key)
             self.assertTrue(block.v6_is_open)
             with self.subTest(key=key):
-                self.assertRefuses(ValueError, v6.OPEN_DATA_REFUSAL, v6_observation, data={key: zeros(block)})
+                self.assertRefuses(ValueError, v6.OPEN_DATA_REFUSAL, v6_observation, declaration=declaration,
+                                   data={key: zeros(block)})
+        for key in RULES_BEFORE_DURATION_FILLS:   # control: filled, they carry data
+            v6_observation(data={key: zeros(v6.v0_catalogue_block(key))})
 
     def test_data_must_match_its_declaration(self):
         hail = v6.v0_catalogue_block('state.hail.v1')
