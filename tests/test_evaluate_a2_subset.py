@@ -540,7 +540,8 @@ class EvaluatorTests(unittest.TestCase):
     def custom(self, fx, cells=('opponent:numeric:3', 'opponent:numeric:4'), mode='witness', isolated=True):
         m = fx.runs['fault-sleep']['meta']
         m.update(pw_skipped_cells=list(cells), process_isolation={'isolated': isolated, 'shared': []})
-        m['consumed_check'] = dict(m['consumed_check'], mode=mode)
+        m['consumed_check'] = copy.deepcopy(dict(m['consumed_check'], mode=mode))
+        m['consumed_check']['segments']['witness']['mode'] = mode
 
     def custom_files(self):
         return dict(self.cells_files(), **{'--w-equivalence-receipt': ('weq.json', self.W_EQUIV)})
@@ -1137,6 +1138,7 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_refuses(q(no_seg), 'no bridge segment')
         self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].pop('consumed_check'))   # TRIAL: labelled
         self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check='NOT_RUN')), 'NOT_RUN')
+        self.assert_refuses(q(lambda fx: fx.runs['clean']['meta'].update(consumed_check=consumed(mode='mixed'))), 'mixed')
 
     def test_superseded_tree_refuses(self):
         self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(source_tree='8a494383' + '0' * 32), 'superseded')

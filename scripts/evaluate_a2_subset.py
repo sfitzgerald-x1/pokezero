@@ -1295,6 +1295,7 @@ def check_consumed(runs, v):
         else:
             if c.get('development_only') and not problems:problems.append('development_only (--no-consumed-check) is never qualifying')
             if c.get('complete') is not True:problems.append('complete is not true')
+            if c.get('mode') == 'mixed':problems.append('mode mixed: declared and witness objects in one process fail isolation')
             segs = c.get('segments') if isinstance(c.get('segments'), dict) else {}
             used = {'bridge' if r['source'] == 'bridge' else 'witness' for r in run.rows}
             for seg in sorted(used):
@@ -1362,7 +1363,9 @@ def check_custom_witnesses(runs, v, w_equivalence_ok):
         qualifying = run.meta.get('qualifying') is True;problems = []
         if not w_equivalence_ok:problems.append('no passing registered W equivalence receipt')
         cc = run.meta.get('consumed_check')
-        if not isinstance(cc, dict) or cc.get('mode') != 'witness':problems.append('the consumed check is not in witness mode')
+        segs = cc.get('segments') if isinstance(cc, dict) and isinstance(cc.get('segments'), dict) else {}
+        if not isinstance(cc, dict) or cc.get('mode') != 'witness' or (segs.get('witness') or {}).get('mode') != 'witness':
+            problems.append('the consumed check is not in witness mode (top level and witness segment)')
         iso = run.meta.get('process_isolation')
         if not isinstance(iso, dict) or iso.get('isolated') is not True or iso.get('shared'):
             problems.append(f'no process isolation from declared runs ({canonical(iso)[:120]})')
