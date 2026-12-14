@@ -2622,6 +2622,10 @@ def main(argv=None):
         p.error('--pairs needs --bridge-rows (the game binding)')
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=False)
+    if os.environ.get('A2_EXIT_AFTER_OUT_DIR'):
+        # Setup-only check of a job's entry script (no compile, no game): the output folder was created fresh.
+        print(json.dumps(dict(out_dir_ok=str(out))), flush=True)
+        return 0
     if a.memory_stop:
         start_memory_guard(out, a.memory_stop)
     source_tree = _source_tree()

@@ -65,9 +65,24 @@ def runner(args, *, stage, timeout):
                        capture_output=True,
                        text=True, timeout=timeout, cwd=SRC)
     r = dict(code=p.returncode, seconds=round(time.monotonic() - started, 1), err=p.stderr[-2000:], out=p.stdout[-1500:])
-    if p.returncode != 0:
+    if p.returncode == 6 and development_only_consumed(args):
+        # A development run without the consumed-object check exits 6 by rule (consumed_check NOT_RUN) even when
+        # complete; that alone is not a stage failure here.
+        r['note'] = 'exit 6: consumed_check NOT_RUN (development), run otherwise complete'
+    elif p.returncode != 0:
         FAILURES.append(dict(stage=stage, code=p.returncode, err=p.stderr[-800:]))
     return r
+
+
+def development_only_consumed(args):
+    try:
+        out = Path(args[args.index('--out') + 1])
+        run = json.loads((out / 'run.json').read_text())
+    except (ValueError, IndexError, OSError):
+        return False
+    consumed = run.get('consumed_check') or {}
+    completeness = run.get('completeness') or {}
+    return consumed.get('reasons') == ['NOT_RUN'] and completeness.get('complete') is True
 
 
 def main():
