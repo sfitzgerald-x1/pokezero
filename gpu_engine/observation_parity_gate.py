@@ -142,6 +142,17 @@ class Readers(NamedTuple):
     recipe: dict
     law_prior: object = None        # witness runs under set_posterior_law: the uniform literal prior (D and W)
     law_prior_sha256: object = None
+    source_binding: str = 'MISMATCH'   # DECLARED (the production declared-source path) | MISMATCH | WITNESS_LITERAL
+    constructors: object = None     # {reader part: 'file:line'} of each constructor used
+
+
+def _where(fn):
+    """'module.py:line' of a callable, for the run record of each reader's constructor."""
+    import inspect
+    try:
+        return f'{Path(inspect.getsourcefile(fn)).relative_to(ROOT)}:{inspect.getsourcelines(fn)[1]}'
+    except (TypeError, OSError, ValueError):
+        return getattr(fn, '__qualname__', str(fn))
 
 
 def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
@@ -163,31 +174,52 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from . import public_belief, transition, v4_encoder, v5_observation, v5_device_rollout as rollout
     from . import engine_device_observation as encoder
     from .device_protocol_reference import Factory
+    from pokezero.recorded_encoder_runner import JaxRecordedAdapter
     contract = replace(ActorContract.champion(), self_moves=recipe['self_moves'],
                        set_posterior_law=recipe['set_posterior_law'])
     doc = json.loads(Path(recipe['category_vocabulary']['path']).read_text())
     vocabulary = CategoryVocabulary(tuple(doc['tokens']), doc['oov_buckets'], doc['aliases'])
     dex = load_showdown_dex_cached(showdown_root)
     # A witness run's belief source is the literal source of its authored sets (effect-probe device mode).
-    # The recipe's set source: its declared pin, loaded fresh and content-verified from the run's simulator checkout
-    # (set_source.load_source), and asserted against the pin's lineage (source hash and category vocabulary). The
-    # champion contract's April source and the plain from-root source are both refused.
+    # The recipe's set source. On heads with the production declared-source path (v5_worker.declared_tables, the
+    # constructor the evaluators use, v5_evaluation's catalog build), the source comes from exactly that path, the
+    # contract from ActorContract.for_set_source, and the run is labelled DECLARED. Otherwise the runner loads the pin
+    # itself (set_source.load_source) and every run is labelled MISMATCH and non-qualifying.
     from pokezero import set_source as SS
     import pokezero.live_protocol_actor as live
     lineage = SS.lineage(recipe['set_source'])
-    real = SS.load_source(recipe['set_source'], showdown_root)
+    constructors = {}
+    try:
+        from pokezero import v5_worker
+        declared = getattr(v5_worker, 'declared_tables', None)
+    except ImportError:
+        declared = None
+    if declared is not None and hasattr(ActorContract, 'for_set_source'):
+        runtime = {'set_source': {'name': lineage.pin, 'root': str(showdown_root)}, 'showdown': {'root': str(showdown_root)}}
+        tables = declared(runtime, doc)
+        real = tables.world.source
+        base = ActorContract.for_set_source(lineage.pin, recipe.get('mechanics_revision'))
+        contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
+        binding = 'DECLARED'
+        constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
+    else:
+        real = SS.load_source(recipe['set_source'], showdown_root)
+        declared_vocabulary = SS.category_vocabulary(showdown_root, showdown_root)
+        if (live._vocab_sha(declared_vocabulary) != lineage.category_vocabulary_sha256
+                or live._vocab_sha(vocabulary) != live._vocab_sha(declared_vocabulary)
+                or vocabulary.size != declared_vocabulary.size):
+            raise ValueError('category vocabulary differs from the set-source lineage')
+        vocabulary = declared_vocabulary
+        contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
+                           category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
+        binding = 'MISMATCH'
+        constructors.update(source=_where(SS.load_source), contract='runner (champion contract replaced)')
     if real.metadata.source_hash != lineage.source_hash:
         raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
-    declared_vocabulary = SS.category_vocabulary(showdown_root, showdown_root)
-    if (live._vocab_sha(declared_vocabulary) != lineage.category_vocabulary_sha256
-            or live._vocab_sha(vocabulary) != live._vocab_sha(declared_vocabulary)
-            or vocabulary.size != declared_vocabulary.size):
+    if live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
         raise ValueError('category vocabulary differs from the set-source lineage')
-    vocabulary = declared_vocabulary                    # the lineage's own rows and aliases
     from . import device_set_posterior
     device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
-    contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
-                       category_vocab_sha256=live._vocab_sha(vocabulary), categorical_vocab_size=vocabulary.size)
     if source is None:
         source = real
     import inspect
@@ -241,7 +273,11 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         category_vocab=catalog.vocabulary, set_belief_source=True)
     observe = scoped(jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables)))
     return Readers(catalog, contract, source, metadata, engine, tables, adapter, model_config, labels, bindings,
-                   factory, python_config, observe, recipe, law_prior, law_sha)
+                   factory, python_config, observe, recipe, law_prior, law_sha,
+                   binding if source is real else 'WITNESS_LITERAL',
+                   dict(constructors, catalog=_where(v4_encoder.compile_encoder), device_tables=_where(encoder.compile_tables),
+                        w_reference=_where(Factory), w_adapter=_where(JaxRecordedAdapter),
+                        host_fold='pokezero/recorded_encoder_runner.py JaxRecordedAdapter.law_fold'))
 
 
 def d_view(state, public, live, engine, tables):
@@ -1543,11 +1579,13 @@ def main(argv=None):
     witness_w_refusals = 0
     run_removed = Counter()
     source_hashes = {}
+    run_binding, run_constructors = SOURCE_BINDING, {}
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
             readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
             source_hashes['real'] = readers.source.metadata.source_hash
+            run_binding, run_constructors['bridge'] = readers.source_binding, readers.constructors
             if readers.law_prior is not None or readers.law_prior_sha256 is not None:
                 raise SystemExit('refused: a bridge or slice run uses the real public source and its hash-pinned K1 '
                                  'law prior; the uniform literal prior is for witnesses only')
@@ -1589,6 +1627,7 @@ def main(argv=None):
                 source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                 readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
                 source_hashes['witness_literal'] = readers.source.metadata.source_hash
+                run_constructors['witness'] = readers.constructors
                 if a.probe_lines:
                     (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
                         readers, json.loads(Path(a.probe_lines).read_text())), indent=1) + '\n')
@@ -1627,9 +1666,10 @@ def main(argv=None):
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], source_hashes=source_hashes,
-            source_binding=SOURCE_BINDING, qualifying=QUALIFYING),
+            source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors),
             indent=1, sort_keys=True) + '\n')
-    header.update(removed_line_kinds=dict(run_removed), finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
+    header.update(removed_line_kinds=dict(run_removed), source_binding=run_binding, constructors=run_constructors,
+                  finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
                   files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
                                                                        'run.json')})
