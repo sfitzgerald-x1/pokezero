@@ -1291,12 +1291,12 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "crunch": 23,
+    "crunch": 24,
     "earthquake": 16,
     "fireblast": 8,
     "rockslide": 16
    },
-   "citation": "sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922"
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
   },
   {
    "step": 7,
@@ -1351,12 +1351,12 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "agility": 48,
+    "agility": 47,
     "earthquake": 16,
     "meteormash": 16,
     "rockslide": 16
    },
-   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383)"
+   "citation": "sim/battle-actions.ts:339 (one PP per declaration; no Pressure holder among the targets), sim/pokemon.ts:909-922"
   },
   {
    "step": 7,
