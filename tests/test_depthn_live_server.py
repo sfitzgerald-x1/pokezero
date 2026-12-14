@@ -356,12 +356,17 @@ class ServerTests(unittest.TestCase):
         settings) reach the DepthNLiveSearch it returns."""
         import jax
         from gpu_engine import constructor_worlds as cw,device_public_teacher as teacher,engine_device_observation,phase_d_protocol_constructor as pc,transition
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import set_source as _set_source
         base=['--showdown-root','s','--node-binary','n','--metadata','m','--expected-metadata-sha256','a'*64,'--vocabulary','v',
             '--expected-vocabulary-sha256','b'*64,'--port','9000','--warmup-requests','w.jsonl','--champion-archive','c.npz','--champion-archive-sha256','c'*64,
             '--champion-checkpoint-sha256','d'*64,'--refuse-classes','wish,sleep','--max-requests','2','--session-cap','64','--tree-commit','t'*40]
         with patch.dict(os.environ,PINNED):args=S.options(base)
+        args.set_source='sets-24c80eef';args.mechanics_revision=ENGINE_MECHANICS_REVISION
+        cat=NS(source=NS(source_hash=_set_source.lineage('sets-24c80eef').source_hash))
+        meta=dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         made={}
-        stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),(pc,'load_inputs',lambda a:('catalog','source','metadata','config')),
+        stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),(pc,'load_inputs',lambda a:(cat,'source',meta,'config')),
             (S.evaluators,'load_from_arguments',lambda a:NS(params='champion')),(pc,'ProtocolConstructor',lambda **kw:NS(**kw)),
             (teacher,'make_executor',lambda *a,**k:'executor'),(transition,'tables_from_metadata',lambda m:'tables'),
             (engine_device_observation,'compile_tables',lambda m,catalog:'observation'),(S.live,'make_pricers',lambda *a,**k:'pricers'),
@@ -372,6 +377,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((made['refuse_classes'],made['max_requests'],made['session_cap'],made['tree_commit'],made['binding']),(('wish','sleep'),2,64,'t'*40,'binding'))
         self.assertIs(made['redact_private_reveals'],False)   # off by default
         with patch.dict(os.environ,PINNED):args=S.options(base+['--redact-private-reveals'])
+        args.set_source='sets-24c80eef';args.mechanics_revision=ENGINE_MECHANICS_REVISION
         with ExitStack()as stack:
             for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
             S.build(args)
@@ -640,8 +646,13 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
     def test_build_and_header(self):
         import jax
         from gpu_engine import constructor_worlds as cw,depthn_reply_prior as rp,private_self_moves
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision as _mechanics_revision, set_source as _set_source
         made={};loaded=[];catalog=NS(masks=NS(self_moves=False,set_posterior_law=None))
-        v2=S.evaluators.V2ArchiveEvaluator(params='v2',config=NS(),meta=dict(weights_archive_sha256='a'*64,checkpoint_sha256='c'*64))
+        v2_meta=dict(weights_archive_sha256='a'*64,checkpoint_sha256='c'*64)
+        _set_source.write_declaration(v2_meta,'sets-24c80eef')
+        _mechanics_revision.write_declaration(v2_meta,ENGINE_MECHANICS_REVISION)
+        v2=S.evaluators.V2ArchiveEvaluator(params='v2',config=NS(),meta=v2_meta)
         stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),
             (S,'build_constructor',lambda a:NS(catalog=catalog,source='source',metadata='metadata')),
             (S.evaluators,'load_v2_from_arguments',lambda a,catalog:loaded.append(('v2',catalog))or v2),
