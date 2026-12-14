@@ -1,0 +1,330 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "twin_pin_attract_switch_spikes_ko_chain_source_returns",
+ "case_id": "cant=1",
+ "simulator": "24c80eef",
+ "facts": [
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 12,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 13,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 13,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 13,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": false,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 13,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": -1,
+   "citation": "no infatuation yet; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 14,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 14,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 14,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 14,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 15,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 15,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 16,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 16,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 16,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 16,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); suspended replacement after an entry-hazard knock-out inside switchIn: no Update has run, so the original source stands"
+  },
+  {
+   "step": 17,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); the source returns, so the next Update keeps the infatuation"
+  },
+  {
+   "step": 17,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); the source returns, so the next Update keeps the infatuation"
+  },
+  {
+   "step": 17,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); the source returns, so the next Update keeps the infatuation"
+  },
+  {
+   "step": 17,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update); the source returns, so the next Update keeps the infatuation"
+  },
+  {
+   "step": 18,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 18,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 19,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 19,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 19,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract",
+   "value": true,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  },
+  {
+   "step": 19,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "attract",
+   "field": "attract_source",
+   "value": 3,
+   "citation": "the Cute Charm contact on step 13 (Drill Peck into Clefable) infatuates Skarmory with Clefable as source; data/moves.ts:706-760 (Attract: the volatile records its source; its Update ends it only when the source is no longer active), data/mods/gen3/abilities.ts:18-30 (Gen 3 Cute Charm), data/abilities.ts:798-812 (contact with the holder infatuates the attacker, the holder as source), sim/battle.ts:2895-2928 (Gen 3 runs faint checks and replacement requests inside the switch action, before any Update)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

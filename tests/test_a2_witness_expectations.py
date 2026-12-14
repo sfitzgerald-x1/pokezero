@@ -42,6 +42,7 @@ FIELDS = {
               'sleep_clause_holder', 'sleep_clause_victims'},
     'pp': {'moves.charged', 'pp.remaining', 'pp.max', 'copied'},
     'item': {'item.possession', 'item.removed', 'item.knocked', 'item.revealed'},
+    'attract': {'attract', 'attract_source'},
 }
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
 SIDE_SCOPED = {'sleep_clause_holder', 'sleep_clause_victims'}

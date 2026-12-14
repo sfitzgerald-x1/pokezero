@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_pp_pressure_sleeptalk",
- "note": "Random-battle-legal caller PP. Faster Suicune (Pressure) Surfs Snorlax; Snorlax Rests (time 3), then uses Sleep Talk twice while Suicune sets up; each call is Body Slam into Pressure, so Sleep Talk pays 1 + 1 (data/mods/gen3/scripts.ts:196-209). Snorlax wakes on the third attempt and its Sleep Talk fails awake for 1 PP. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
+ "note": "Random-battle-legal caller PP. Faster Suicune (Pressure) Surfs Snorlax; Snorlax Rests (time 3), then uses Sleep Talk twice while Suicune sets up; each call is Body Slam into Pressure, so Sleep Talk pays 1 + 1 (data/mods/gen3/scripts.ts:196-209). Snorlax wakes on the third attempt and its Sleep Talk fails awake for 1 PP. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side. A final turn brings in Swalot (swalot-1-variant-2) on the observed side, so it is seen at the last decision boundary.",
  "teams": [
   [
    {
@@ -315,15 +315,15 @@
     }
    },
    {
-    "species": "Heracross",
-    "level": 76,
-    "ability": "Guts",
-    "item": "Choice Band",
+    "species": "Swalot",
+    "level": 87,
+    "ability": "Liquid Ooze",
+    "item": "Leftovers",
     "moves": [
-     "brickbreak",
-     "earthquake",
-     "megahorn",
-     "rockslide"
+     "encore",
+     "explosion",
+     "icebeam",
+     "sludgebomb"
     ],
     "evs": {
      "hp": 85,
@@ -364,6 +364,10 @@
   [
    "move 4",
    "move 1"
+  ],
+  [
+   "move 2",
+   "switch 6"
   ]
  ],
  "axes": [],

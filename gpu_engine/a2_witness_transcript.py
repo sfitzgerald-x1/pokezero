@@ -14,7 +14,11 @@ from gpu_engine import effect_probe as ep
 
 
 def _mon(m):
-    return {k: m.get(k) for k in ('status', 'status_time', 'fainted', 'hp', 'maxhp', 'moves', 'pp', 'item', 'item_knocked')}
+    out = {k: m.get(k) for k in ('status', 'status_time', 'fainted', 'hp', 'maxhp', 'moves', 'pp', 'item', 'item_knocked')}
+    v = m.get('volatiles') or {}
+    out['attract'] = v.get('attract')
+    out['attract_source'] = v.get('attract_source')   # present where the probe's snapshot records it
+    return out
 
 
 def _new_lines(previous, tail):
