@@ -216,6 +216,36 @@ def _white_herb(state,table,side,eligible,*,_device_public=None):
     return state,used
 
 
+def _attract_held(state,side):
+    """[B] bool: `side`'s active is infatuated (ATTRACT); `side` may be a traced [B] or scalar side index."""
+    rows=jnp.arange(state.hp.shape[0]);side=jnp.broadcast_to(jnp.asarray(side),rows.shape)
+    return (state.volatile[rows,side,state.active[rows,side]] & jnp.uint32(ATTRACT))!=0
+
+
+def _attract_keep_mark(kept,state,side,keep):
+    """Remember `side`'s active (its party index) as an infatuation to restore when the switch phase ends.
+
+    Showdown 24c80eef: attract ends only in its onUpdate, once its source is no longer active (data/moves.ts attract
+    condition). The engine drops it when the source departs (entry.depart -> infatuation.source_departed); that equals
+    December whenever an Update runs before the next observation. It does not when the entrant faints to the entry
+    hazard inside switchIn (sim/battle-actions.ts:195-208,226): runAction's resolveFaints ends the battle, or the Gen 3
+    replacement request returns first (sim/battle.ts:2895-2939), and no Update runs (:2988-2992). The infatuation then
+    survives to that boundary; the replacement's own departure clears it again."""
+    rows=jnp.arange(state.hp.shape[0]);side=jnp.broadcast_to(jnp.asarray(side),rows.shape)
+    return kept.at[rows,side].set(jnp.where(keep,state.active[rows,side],kept[rows,side]))
+
+
+def _attract_keep_apply(state,kept):
+    """Restore each remembered infatuation whose holder is still that side's living active (after the phase's Update
+    calls, which December does not run at this boundary)."""
+    for side in range(2):
+        own=state.active[:,side]
+        restore=(kept[:,side]>=0) & (own==kept[:,side]) & (_active(state.hp,state,side)>0)
+        state=state._replace(volatile=_set_active(state.volatile,state,side,jnp.where(restore,
+            _active(state.volatile,state,side) | jnp.uint32(ATTRACT),_active(state.volatile,state,side))))
+    return state
+
+
 def _white_herb_pair(state,table,first,eligible,*,_device_public=None):
     """Fidelity WH: one White Herb trigger on both actives (`first`'s, then the other's), as _white_herb twice; each use
     touches only its own holder, so one items.white_herb call over both sides gives the same state. The device sees
@@ -886,6 +916,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     switch_faint = jnp.zeros_like(state.done)
     next_queued_switch_target = jnp.full_like(state.queued_switch_target,-1)
     run_switch_ready = state.queued_run_switch & (live & replacement)[:,None]
+    attract_kept = jnp.full_like(state.active,-1)
     for order in range(2):
         side = jnp.where(order == 0,active_first,1-active_first)
         old_active = work.active[rows,side]
@@ -935,6 +966,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _device_baton=work.baton_pass[rows,side]
             device_public.switch_decision(_device_public,work,side,do_switch & ~replacement,baton=_device_baton)
         _forecast_before=work
+        _attract_source_foe=_attract_held(work,1-side)
         work=arrival.depart(work,side,table.entry,eligible=do_switch)
         if _device_public is not None:device_public.depart(_device_public,_device_depart_before,work,side,table.entry,do_switch)
         if _lifecycle_trace:
@@ -980,6 +1012,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:device_public.entry_spikes(_device_public,_device_entry_before,work,side,do_switch)
             work=_clear_fainted_boosts(work,_faint_before_hp,eligible=do_switch)
             survived = do_switch & ~knocked_out
+            attract_kept = _attract_keep_mark(attract_kept,work,1-side,knocked_out & _attract_source_foe)
             if _device_public is not None:_device_weather_before=work
             if _lifecycle_trace:
                 work,_public_trace = arrival.after_entry_hazard(work,side,table.entry,
@@ -1025,6 +1058,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     post_switches_continues = jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
     if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & post_switches_continues,_public_trace,_device_public=_device_public)
     else:work = _lum_update(work,table,live & post_switches_continues,_device_public=_device_public)
+    work = _attract_keep_apply(work,attract_kept)
     priority = table.priority[moves]
     first = jnp.where(priority[:, 0] != priority[:, 1], priority[:, 1] > priority[:, 0],
         jnp.where(speed[:, 0] != speed[:, 1], speed[:, 1] > speed[:, 0], draws[:, 0, 0] == 1)).astype(jnp.int32)
