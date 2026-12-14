@@ -423,34 +423,40 @@ class V5JaxActorTests(unittest.TestCase):
             **_declared_expectations(actor.load))
         plan = SimpleNamespace(model=config, self_moves=False, set_posterior_law=DECLARED_SET_POSTERIOR_LAW,
             set_source=DECLARED_SET_SOURCE, mechanics_revision=ENGINE_MECHANICS_REVISION)
-        backend = object.__new__(v5_device_backend.RuntimeBackend)
-        backend.actors = {}; backend.model_sha256 = actor._sha(config.metadata())
-        def resolve(name, digest):
-            path = directory / name
-            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
-            return path
-        store = SimpleNamespace(plan=plan, resolve=resolve)
         source = (directory, config, receipt)
         for index, producer in enumerate((actor.TORCH_SOURCE_SHA256, actor.LEGACY_ARCHIVE_TORCH_SOURCE_SHA256)):
             path, kwargs = self._archive_variant(producer, name=f'wrapper-{index}.npz', source=source)
             snapshot = dict(iteration=0, archive=path.name, archive_sha256=kwargs['expected_archive_sha256'],
-                checkpoint_sha256=kwargs['expected_checkpoint_sha256'], model_sha256=backend.model_sha256)
+                checkpoint_sha256=kwargs['expected_checkpoint_sha256'], model_sha256=actor._sha(config.metadata()))
+            # The December trainer's route (v2_fused.load_actor) keeps every binding of the declared archive: its
+            # parameters are the production loader's, read directly with the same expectations.
             fused = v2_fused.load_actor(plan, SimpleNamespace(**snapshot), path.parent)
-            actual = backend._actor(snapshot, store)
-            for name in actual:
-                np.testing.assert_array_equal(actual[name], fused[name])
-            with self.assertRaisesRegex(ValueError, 'cached actor checkpoint provenance'):
-                backend._actor(dict(snapshot, checkpoint_sha256='e'*64), store)
+            direct, _, _ = actor.load(path, **kwargs, **_declared_expectations(actor.load))
+            self.assertLessEqual(set(direct), set(fused))
+            for name in direct:
+                np.testing.assert_array_equal(np.asarray(fused[name]), np.asarray(direct[name]))
             changed_plan = SimpleNamespace(model=replace(config, dropout=.3), self_moves=False,
                 set_posterior_law=DECLARED_SET_POSTERIOR_LAW, set_source=DECLARED_SET_SOURCE,
                 mechanics_revision=ENGINE_MECHANICS_REVISION)
             with self.assertRaisesRegex(ValueError, 'configuration differs'):
                 v2_fused.load_actor(changed_plan, SimpleNamespace(**snapshot), path.parent)
-            other = object.__new__(v5_device_backend.RuntimeBackend)
-            other.actors = {}; other.model_sha256 = actor._sha(changed_plan.model.metadata())
-            with self.assertRaisesRegex(ValueError, 'configuration differs'):
-                other._actor(dict(snapshot,model_sha256=other.model_sha256),
-                    SimpleNamespace(plan=changed_plan,resolve=resolve))
+        # RuntimeBackend._actor serves the undeclared (April) route only: v5_run's non-fused loop and the D bank. On the
+        # December engine it refuses an undeclared actor by name, for both archive producers.
+        from gpu_engine.mechanics_guard import EngineMechanicsMismatch
+        undeclared_directory, _, undeclared_config, _, _, _ = self.fixtures[2]
+        undeclared_plan = SimpleNamespace(model=undeclared_config, self_moves=False)
+        backend = object.__new__(v5_device_backend.RuntimeBackend)
+        backend.actors = {}; backend.model_sha256 = actor._sha(undeclared_config.metadata())
+        def resolve(name, digest):
+            path = undeclared_directory / name
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
+            return path
+        for index, producer in enumerate((actor.TORCH_SOURCE_SHA256, actor.LEGACY_ARCHIVE_TORCH_SOURCE_SHA256)):
+            path, kwargs = self._archive_variant(producer, name=f'undeclared-wrapper-{index}.npz')
+            snapshot = dict(iteration=0, archive=path.name, archive_sha256=kwargs['expected_archive_sha256'],
+                checkpoint_sha256=kwargs['expected_checkpoint_sha256'], model_sha256=backend.model_sha256)
+            with self.assertRaisesRegex(EngineMechanicsMismatch, 'undeclared mechanics revision'):
+                backend._actor(snapshot, SimpleNamespace(plan=undeclared_plan, resolve=resolve))
 
     def test_fresh_load_without_torch_for_both_archive_producers(self):
         entries = []
