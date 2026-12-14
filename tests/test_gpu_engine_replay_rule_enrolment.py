@@ -189,10 +189,19 @@ class EnrolmentTests(unittest.TestCase):
                     problems[pair] = f'the search no longer hits lines {first}-{last}'
         self.assertEqual(problems, {})
 
-    def test_the_engine_request_copies_are_pending_on_part_two(self):
+    def test_the_engine_request_copies_follow_the_landed_parts(self):
+        # Before part 2 lands each engine request copy is pending on it. Once it lands each reads the request law and
+        # names its behavioural test.
         hand, _ = _hand()
+        landed = 'part 2' in _declared_landed()
         for path in PART2_REQUEST_COPIES:
-            self.assertEqual(hand.get((rs.REQUEST_KEY, path), (None,))[:2], (PENDING, 'part 2'), path)
+            row = hand.get((rs.REQUEST_KEY, path))
+            with self.subTest(path=path):
+                if landed:
+                    self.assertTrue(row is not None and row[0] == READS and len(row) == 3, row)
+                    self.assertTrue(_test_exists(row[2]), row)
+                else:
+                    self.assertEqual((row or (None,))[:2], (PENDING, 'part 2'))
 
     def test_a_landed_part_leaves_no_pending_migration(self):
         hand, _ = _hand()
