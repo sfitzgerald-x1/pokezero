@@ -509,6 +509,9 @@ def argument_parser():
         help='use the named scratch initializer as the fixed reduction anchor from update one')
     parser.add_argument('--fallback-random', action='store_true',
         help='opt in to compiler native random/dropout (compiled modes); must match on resume')
+    parser.add_argument('--rank-state-digests', action='store_true',
+        help='record per-rank state digests at every commit, require cross-rank agreement of parameters and optimizer '
+             'state, and check the restored state against the record before the first resumed update')
     parser.add_argument('--learner-precision', choices=('float32', 'bfloat16'), default=None,
         help='explicit learner precision override; recorded in the effective plan and must match on resume')
     parser.add_argument('--lr-start', choices=SCALING_RULES,
@@ -944,6 +947,35 @@ def check_cooldown_parent_token_backward(parent):
         raise ValueError('a fixed token backward checkpoint requires a native resume')
 
 
+def committed_rank_state(runtime, distribution):
+    """Every rank's digests at the committing synchronisation; parameters and optimizer state must agree."""
+    from pokezero import v2_rank_state
+    try:
+        shared = (v2_rank_state.rank_state(runtime), None)
+    except Exception as error:   # noqa: BLE001 - every rank learns of any rank's failure before anyone proceeds
+        shared = (None, f'{type(error).__name__}: {error}')
+    gathered = [shared] if distribution is None else distribution.gather(shared)
+    for rank, (_, failure) in enumerate(gathered):
+        if failure is not None:
+            raise ValueError(f'rank state digest failed on rank {rank}: {failure}')
+    return v2_rank_state.check_agreement([state for state, _ in gathered],
+                                         1 if distribution is None else distribution.world_size)
+
+
+def check_restored_rank_state(runtime, reports, own_checkpoint, distribution):
+    """Before the first resumed update, on every rank: the restored state equals this rank's committed record."""
+    from pokezero import v2_rank_state
+
+    def check():
+        if not own_checkpoint or not reports:
+            raise ValueError('rank state digests check only a native resume of a committed round')
+        world_size = 1 if distribution is None else distribution.world_size
+        recorded = v2_rank_state.checked_records(reports[-1].get('rank_state'), world_size)
+        rank = 0 if distribution is None else distribution.rank
+        return v2_rank_state.check_restored(v2_rank_state.rank_state(runtime), recorded[rank])
+    return _validated_on_all_ranks(distribution, check)
+
+
 def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, checkpoint_sha256, fixed_request=None):
     """Load verified original weights and bind the same scratch lineage on every learner rank."""
     from gpu_engine import v2_bench_trainer as bench
@@ -1049,6 +1081,10 @@ def main(argv=None, *, distribution=None):
         context['declared'] = dict(context['declared'], frozen_opponent='cooldown_parent_learner_seat_only')
     if args.learner_dropout is not None:
         context['declared'] = dict(context['declared'], learner_dropout=args.learner_dropout)
+    if args.rank_state_digests:
+        # In the contract, so a resume of a run that records them must keep recording and checking them.
+        from pokezero import v2_rank_state
+        context['declared'] = dict(context['declared'], rank_state_digests=v2_rank_state.SCHEMA)
     if args.loss_override:
         context['declared'] = dict(context['declared'], loss_override=dict(args.loss_override))
     if args.row_permutation_seed is not None:
@@ -1345,6 +1381,8 @@ def main(argv=None, *, distribution=None):
             # A branch's first load reads the SOURCE checkpoint: it may predate the layer and use another rank count.
             calc_warm_start=not own_checkpoint, allow_world_size_change=branch is not None and not own_checkpoint,
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=branch is not None and not own_checkpoint, **placement)
+        if args.rank_state_digests:
+            check_restored_rank_state(runtime, reports, own_checkpoint, distribution)
         if lr_start is not None:
             _validated_on_all_ranks(distribution, lambda: _validate_lr_start_reports(
                 runtime, reports, plan, lr_start_policy, origin=origin,
@@ -1638,6 +1676,8 @@ def main(argv=None, *, distribution=None):
             report = distribution.reduce_report(report)
         elif args.loop_telemetry:
             report['loops'] = v2c.combine_loops([report['loops']])
+        if args.rank_state_digests:
+            report['rank_state'] = committed_rank_state(runtime, distribution)
         if args.loop_telemetry:
             report['loops'] = v2c.derive_loops(report['loops'])
         reports.append({key: value for key, value in report.items() if key != 'ranks'} if compact else report)
