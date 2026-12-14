@@ -476,6 +476,22 @@
    "move": "softboiled"
   },
   {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
+   "branch": "CURSE_NONGHOST",
+   "context": "plain",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "curse"
+  },
+  {
    "branch": "INTERRUPT_RESIDUAL_POISON/PERISHSONG",
    "context": "perishsong",
    "firing_step": 5,
@@ -501,7 +517,7 @@
   }
  ],
  "a2_status": {
-  "legality": "held receipt 20261214T204140Z (tree 7c37ad851faa), checker f8076ba1",
-  "simulator_exact": "held receipt 20261214T204140Z (tree 7c37ad851faa)"
+  "legality": "held receipt 20261214T220321Z (tree d1c340f2a2e6), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T220321Z (tree d1c340f2a2e6)"
  }
 }

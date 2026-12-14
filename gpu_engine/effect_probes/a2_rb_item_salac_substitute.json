@@ -1,0 +1,481 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_item_salac_substitute",
+ "note": "Salac Berry eaten at a quarter HP after three Substitutes. Groudon's HP EVs make its HP a multiple of four, so three Substitutes leave it at exactly a quarter and it eats the Salac Berry (+1 Speed), a consumption, not a knock. Starmie's Recover fails at full HP; then its Surf breaks each Substitute before Groudon makes the next. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids recorded), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,560-608 set them (Hidden Power IVs from data/typechart.ts; the pinch-berry Substitute users' HP EVs), and distinct species on each side.",
+ "teams": [
+  [
+   {
+    "species": "Groudon",
+    "level": 69,
+    "ability": "Drought",
+    "item": "Salac Berry",
+    "moves": [
+     "earthquake",
+     "rockslide",
+     "substitute",
+     "swordsdance"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Snorlax",
+    "level": 71,
+    "ability": "Immunity",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "curse",
+     "earthquake",
+     "selfdestruct"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   }
+  ],
+  [
+   {
+    "species": "Starmie",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "psychic",
+     "recover",
+     "surf",
+     "thunderbolt"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "spikes",
+     "toxic",
+     "whirlwind"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "aromatherapy",
+     "seismictoss",
+     "softboiled",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Sableye",
+    "level": 92,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "knockoff",
+     "recover",
+     "seismictoss",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Granbull",
+    "level": 83,
+    "ability": "Intimidate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "return",
+     "shadowball",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Zapdos",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "hiddenpowerice",
+     "substitute",
+     "thunderbolt",
+     "thunderwave"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 2,
+     "def": 30,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 3",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "move 3"
+  ],
+  [
+   "move 3",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ],
+ "randbat_variants": [
+  [
+   "groudon-2-variant-5",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "snorlax-1-variant-1",
+   "metagross-2-variant-4",
+   "machamp-1-variant-2"
+  ],
+  [
+   "starmie-1-variant-6",
+   "skarmory-2-variant-2",
+   "blissey-1-variant-1",
+   "sableye-1-variant-1",
+   "granbull-3-variant-7",
+   "zapdos-2-variant-7"
+  ]
+ ],
+ "a2_semantic_keys": [
+  {
+   "id": "ITEM_BERRY_CONSUMED_NOT_KNOCKED",
+   "obligation": "Salac Berry eaten at a quarter HP, not knocked",
+   "firing_step": 3
+  }
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "recover"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "substitute"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "substitute"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "surf"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 1,
+   "physical": 0,
+   "move": "surf"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "earthquake"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 4,
+   "side": 0,
+   "physical": 0,
+   "move": "earthquake"
+  }
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T204811Z (tree 8a35eecfdd3d), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T204140Z (tree 7c37ad851faa)"
+ }
+}

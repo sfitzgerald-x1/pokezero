@@ -1,0 +1,188 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_item_petaya_substitute",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "starmie-1-variant-6",
+   "skarmory-2-variant-2",
+   "blissey-1-variant-1",
+   "sableye-1-variant-1",
+   "granbull-3-variant-7",
+   "zapdos-2-variant-7"
+  ],
+  [
+   "electabuzz-2-variant-6",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "snorlax-1-variant-1",
+   "metagross-2-variant-4",
+   "machamp-1-variant-2"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "petayaberry",
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "petayaberry",
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "petayaberry",
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "petayaberry",
+   "citation": "step 3: |-enditem|p2a: Electabuzz|Petaya Berry|[eat] ; data/mods/gen3/items.ts:280-291 (Gen 3 Petaya Berry: eaten at a quarter HP, +1 Special Attack), sim/pokemon.ts:1791-1833 (eatItem)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

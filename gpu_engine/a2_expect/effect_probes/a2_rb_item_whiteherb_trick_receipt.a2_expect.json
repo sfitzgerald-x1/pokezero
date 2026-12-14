@@ -1,0 +1,508 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_item_whiteherb_trick_receipt",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "kecleon-1-variant-2",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6",
+   "snorlax-1-variant-1",
+   "metagross-2-variant-4"
+  ],
+  [
+   "granbull-3-variant-7",
+   "deoxys-1-variant-2",
+   "skarmory-2-variant-2",
+   "machamp-1-variant-2",
+   "blissey-1-variant-1",
+   "sableye-1-variant-1"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "whiteherb",
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "whiteherb",
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.possession",
+   "value": true,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.removed",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "choiceband",
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.possession",
+   "value": true,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.removed",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "choiceband",
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "whiteherb",
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "whiteherb",
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.possession",
+   "value": true,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.removed",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "choiceband",
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.possession",
+   "value": true,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.removed",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "choiceband",
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "whiteherb",
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.possession",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.removed",
+   "value": true,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "whiteherb",
+   "citation": "step 1: |-item|p1a: Kecleon|White Herb|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.possession",
+   "value": true,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.removed",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "choiceband",
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.possession",
+   "value": true,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.removed",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.knocked",
+   "value": false,
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 1,
+   "physical": 1,
+   "family": "item",
+   "field": "item.revealed",
+   "value": "choiceband",
+   "citation": "step 1: |-item|p2a: Deoxys|Choice Band|[from] move: Trick ; data/moves.ts:19872-19913 (Trick swaps the items: -item [from] move: Trick on the receiver, -enditem [silent] on a giver left empty), sim/pokemon.ts:1891-1910 (setItem runs the received item's Start)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

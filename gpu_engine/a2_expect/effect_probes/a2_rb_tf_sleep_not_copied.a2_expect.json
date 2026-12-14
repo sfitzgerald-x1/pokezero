@@ -1,0 +1,1668 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_tf_sleep_not_copied",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "mew-1-variant-10",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6",
+   "snorlax-1-variant-1",
+   "metagross-2-variant-4"
+  ],
+  [
+   "zapdos-3-variant-9",
+   "skarmory-2-variant-2",
+   "machamp-1-variant-2",
+   "aipom-2-variant-9",
+   "heracross-1-variant-1",
+   "clefable-1-variant-5"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 16,
+    "softboiled": 16,
+    "thunderwave": 32,
+    "transform": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "softboiled": 16,
+    "thunderwave": 32,
+    "transform": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 14,
+    "softboiled": 16,
+    "thunderwave": 32,
+    "transform": 16
+   },
+   "citation": "step 1: Mew used Psychic (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "softboiled": 16,
+    "thunderwave": 32,
+    "transform": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpower": 5,
+    "rest": 5,
+    "sleeptalk": 5,
+    "thunderbolt": 5
+   },
+   "citation": "step 2: Mew used Transform (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); it transformed: sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpower": 24,
+    "rest": 16,
+    "sleeptalk": 16,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "hiddenpower",
+    "rest",
+    "sleeptalk",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpower": 5,
+    "rest": 4,
+    "sleeptalk": 5,
+    "thunderbolt": 5
+   },
+   "citation": "step 3: Mew used Rest (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpower": 24,
+    "rest": 16,
+    "sleeptalk": 16,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "hiddenpower",
+    "rest",
+    "sleeptalk",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpower": 5,
+    "rest": 4,
+    "sleeptalk": 3,
+    "thunderbolt": 5
+   },
+   "citation": "step 4: Mew used Sleep Talk (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); step 4: Mew used Hidden Power (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpower": 24,
+    "rest": 16,
+    "sleeptalk": 16,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "hiddenpower",
+    "rest",
+    "sleeptalk",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "hiddenpower": 5,
+    "rest": 4,
+    "sleeptalk": 1,
+    "thunderbolt": 5
+   },
+   "citation": "step 5: Mew used Sleep Talk (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); step 5: Mew used Hidden Power (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "hiddenpower": 24,
+    "rest": 16,
+    "sleeptalk": 16,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "copied",
+   "value": [
+    "hiddenpower",
+    "rest",
+    "sleeptalk",
+    "thunderbolt"
+   ],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "protect": 16,
+    "surf": 24,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "earthquake": 16,
+    "explosion": 8,
+    "psychic": 16,
+    "toxic": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "psychic": 16,
+    "recover": 32,
+    "surf": 24,
+    "thunderbolt": 24
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "bodyslam": 24,
+    "curse": 16,
+    "earthquake": 16,
+    "selfdestruct": 8
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "no move used by this member yet: maxpp (sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5))"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "pp.max",
+   "value": {
+    "agility": 48,
+    "earthquake": 16,
+    "meteormash": 16,
+    "rockslide": 16
+   },
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 5,
+   "family": "pp",
+   "field": "copied",
+   "value": [],
+   "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "Mew not asleep: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer)"
+  },
+  {
+   "step": 0,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "Zapdos not asleep yet, before its Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "Mew not asleep: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer)"
+  },
+  {
+   "step": 1,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "Zapdos not asleep yet, before its Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "Mew not asleep: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "Zapdos asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "Zapdos asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); data/mods/gen3/conditions.ts:24-41 (Gen 3 slp onBeforeMove counts the timer down by one per attempt)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "Mew asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); its timer is its own Rest's, not copied: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "Mew asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); its timer is its own Rest's, not copied: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer); data/mods/gen3/conditions.ts:24-41 (Gen 3 slp onBeforeMove counts the timer down by one per attempt)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "Zapdos asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 2,
+   "citation": "Zapdos asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); data/mods/gen3/conditions.ts:24-41 (Gen 3 slp onBeforeMove counts the timer down by one per attempt)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "Mew asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); its timer is its own Rest's, not copied: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 2,
+   "citation": "Mew asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); its timer is its own Rest's, not copied: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer); data/mods/gen3/conditions.ts:24-41 (Gen 3 slp onBeforeMove counts the timer down by one per attempt)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "Zapdos asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "Zapdos asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); data/mods/gen3/conditions.ts:24-41 (Gen 3 slp onBeforeMove counts the timer down by one per attempt)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "Mew asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); its timer is its own Rest's, not copied: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "Mew asleep from its own Rest: data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3); its timer is its own Rest's, not copied: sim/pokemon.ts:1291-1345 (transformInto copies species, stats, ability and moves, never status or its timer); data/mods/gen3/conditions.ts:24-41 (Gen 3 slp onBeforeMove counts the timer down by one per attempt)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 1,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "Zapdos awake again, its Rest timer ran out: data/mods/gen3/conditions.ts:24-41 (Gen 3 slp onBeforeMove counts the timer down by one per attempt)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}

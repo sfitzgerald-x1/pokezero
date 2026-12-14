@@ -1,0 +1,478 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_rb_slp_wake_known_reveal_rest",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "randbat_variants": [
+  [
+   "arcanine-1-variant-2",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6",
+   "metagross-2-variant-4",
+   "machamp-1-variant-2"
+  ],
+  [
+   "blissey-1-variant-1",
+   "skarmory-2-variant-2",
+   "sableye-1-variant-1",
+   "heracross-1-variant-1",
+   "snorlax-3-variant-6",
+   "kangaskhan-1-variant-1"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 1,
+   "citation": "data/moves.ts:14988-14994 (Rest fixes the timer at 3); the observer can rule out or knows Early Bird (data/mods/gen3/conditions.ts:26-28), so the wake attempt is known"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 1,
+   "citation": "data/moves.ts:14988-14994 (Rest fixes the timer at 3); the observer can rule out or knows Early Bird (data/mods/gen3/conditions.ts:26-28), so the wake attempt is known"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 3,
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 0,
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 2,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 0,
+   "citation": "step 2: Arcanine Rests; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 1,
+   "citation": "data/moves.ts:14988-14994 (Rest fixes the timer at 3); the observer can rule out or knows Early Bird (data/mods/gen3/conditions.ts:26-28), so the wake attempt is known"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 1,
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 1,
+   "citation": "data/moves.ts:14988-14994 (Rest fixes the timer at 3); the observer can rule out or knows Early Bird (data/mods/gen3/conditions.ts:26-28), so the wake attempt is known"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 2,
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 1,
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 1,
+   "citation": "step 3: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 2,
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 1,
+   "citation": "data/moves.ts:14988-14994 (Rest fixes the timer at 3); the observer can rule out or knows Early Bird (data/mods/gen3/conditions.ts:26-28), so the wake attempt is known"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "slp",
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 2,
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.rest",
+   "value": true,
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 1,
+   "citation": "data/moves.ts:14988-14994 (Rest fixes the timer at 3); the observer can rule out or knows Early Bird (data/mods/gen3/conditions.ts:26-28), so the wake attempt is known"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.timer",
+   "value": 1,
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.attempts",
+   "value": 2,
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep.units",
+   "value": 2,
+   "citation": "step 4: a blocked attempt (cant slp) with Sleep Talk; data/mods/gen3/conditions.ts:24-40 (each move attempt: time -= 1, Early Bird one more; wake at time <= 0, else cant slp; a Sleep Talk attempt adds skippedTime, a plain one resets it)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "step 5: Arcanine woke; data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "step 5: Arcanine woke; data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds) (awake: the column is not defined)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "step 5: Arcanine woke; data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "step 5: Arcanine woke; data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds)"
+  },
+  {
+   "step": 5,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds) (awake: the column is not defined)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "step 6: no sleep event; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "step 6: no sleep event; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds) (awake: the column is not defined)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "status",
+   "value": "",
+   "citation": "step 6: no sleep event; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "sleep_raw.sleep_turns",
+   "value": 0,
+   "citation": "step 6: no sleep event; data/moves.ts:14988-14994 (Rest: setStatus slp, then time = startTime = 3)"
+  },
+  {
+   "step": 6,
+   "seat_observer": 1,
+   "side": 0,
+   "physical": 0,
+   "family": "sleep",
+   "field": "wake_known",
+   "value": 0,
+   "citation": "data/mods/gen3/conditions.ts:29-31 (time <= 0: cureStatus, the move proceeds) (awake: the column is not defined)"
+  }
+ ],
+ "authored_by": "hand-authored from simulator source"
+}
