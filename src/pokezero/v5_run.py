@@ -642,12 +642,18 @@ class Store:
         if actual!=self.plan.self_moves:raise ValueError('checkpoint self_moves differs from the plan')
         return proof
 
-    def snapshot(self,checkpoint,*,iteration):
+    def snapshot(self,checkpoint,*,iteration,calculator_absent_ok=False):
+        """``calculator_absent_ok``: only for a run's pre-layer scratch initializer (iteration -1) under a calculator
+        commitment; passed to the export only when the plan commits a calculator."""
         from gpu_engine import v5_model
+        if calculator_absent_ok is not False and (calculator_absent_ok is not True or iteration != -1):
+            raise ValueError('calculator_absent_ok is only for the scratch initializer at iteration -1')
         path=self.resolve(checkpoint['path'],checkpoint['sha256'])
         relative=f'artifacts/actor-{iteration}-{uuid.uuid4().hex}.npz'
         expect={f'expected_{n}':getattr(self.plan,n,None) for n in ('set_source','mechanics_revision','v5_calc_sha256')
             if getattr(self.plan,n,None) is not None}   # the run's declarations (none: exactly as before)
+        if calculator_absent_ok and 'expected_v5_calc_sha256' in expect:
+            expect['calculator_absent_ok']=True
         metadata=v5_model.export(path,self.path/relative,expected_checkpoint_sha256=checkpoint['sha256'],enable_v5=True,
             self_moves=self.plan.self_moves,off_provenance=self.checkpoint_provenance(checkpoint),**expect)
         if self.plan.evaluation is not None and self.plan.evaluation.deferred:
