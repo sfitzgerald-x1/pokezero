@@ -108,6 +108,18 @@ def read_declaration(document: Mapping, *, context: str = KEY) -> str | None:
     return revision
 
 
+def require_supported(set_source: Any, revision: Any, *, context: str) -> None:
+    """Refuse, by name, the one unsupported pairing: the default (April) set source on a declared mechanics revision.
+
+    The supported pairings are the champion's (neither declared), a declared set source on the champion's mechanics, and
+    a declared set source on a declared mechanics revision. The default set source is read from the mechanics checkout,
+    so it cannot follow other mechanics; a run on other mechanics declares the set source that goes with them."""
+    if set_source is None and check(revision, context=context) is not None:
+        raise _refuse(f"{context}: the default set source on mechanics revision {revision} is unsupported: the default "
+                      f"set source is read from the mechanics checkout. Declare the set source that goes with these "
+                      f"mechanics (for example sets-24c80eef with 24c80eef)")
+
+
 def require_equal(recorded: Any, expected: Any, *, context: str) -> None:
     """Refuse a consumer whose mechanics revision differs from the producer's, naming both (absent on both sides is
     equal)."""

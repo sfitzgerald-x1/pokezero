@@ -129,6 +129,7 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=
         +((declared_mechanics.KEY,) if declared_mechanics.KEY in runtime_document else ()))
     set_source,_=declared_source.runtime_declaration(runtime_document)
     mechanics=declared_mechanics.read_declaration(runtime_document,context='runtime')
+    declared_mechanics.require_supported(set_source,mechanics,context='runtime')   # before any source is loaded
     if runtime_document['schema']!=SCHEMA or re.fullmatch('[0-9a-f]{40}',runtime_document['source_commit']) is None:
         raise ValueError('explicit original worker source commit required')
     from . import v5_phasec as phase

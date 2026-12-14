@@ -805,8 +805,9 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
     check_law(set_posterior_law, context='trainer runtime')
     from .set_source import check as check_set_source
     check_set_source(set_source, context='trainer runtime')
-    from .mechanics_revision import check as check_mechanics
+    from .mechanics_revision import check as check_mechanics, require_supported
     check_mechanics(mechanics_revision, context='trainer runtime')
+    require_supported(set_source, mechanics_revision, context='trainer runtime')
     v2_config = V2Config() if v2_config is None else v2_config
     if type(v2_config) is not V2Config:
         raise ValueError('explicit V2 configuration required')
