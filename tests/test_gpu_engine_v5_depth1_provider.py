@@ -64,6 +64,9 @@ class ProviderTests(unittest.TestCase):
         stack.enter_context(f.lineage_patch())   # active while the shared fixture builds its public root, too
         root,start,history,static=f.fixture(own_level=79,all_own_levels=all_own_levels)
         stack.enter_context(patch('subprocess.Popen',side_effect=AssertionError('no Native/simulator')))
+        # The literal source-only root has no git process; it stands at the contract's revision.
+        stack.enter_context(patch('pokezero.local_showdown.checkout_simulator_revision',
+                                  return_value=f.contract.showdown_revision))
         stack.enter_context(patch('pokezero.local_showdown.load_gen3_randbat_source_cached',return_value=f.source))
         stack.enter_context(patch('pokezero.local_showdown.load_showdown_dex_cached',return_value=f.catalog.dex))
         turn_column=public_field.NUMERIC_COLUMNS[1]
