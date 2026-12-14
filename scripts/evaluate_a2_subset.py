@@ -180,11 +180,16 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 registration note (2026-12-14 17:03Z',
                           'A2 registration note (2026-12-14 17:57Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
-# run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), lowering_id (derived
-# independently of the run), inputs_sha256, config_sha256, clean_counterpart (a run name), fires_at [{case, step}]};
-# the counterpart's run.json carries control = {tree, lowering_id, inputs_sha256, config_sha256}. Every row of both runs
+# run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
+# config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
+# independently derived lowering_id; the counterpart's run.json carries control = {tree, inputs_sha256, config_sha256}. Every row of both runs
 # carries engine_state_sha256, the engine state digest at its boundary.
 HISTORICAL_KINDS = ('overlay', 'nseat', 'before_fix')
+# The device reader's execution (ruling item 4): every run records d_execution and its lowering_id. compiled_gpu on every
+# run, controls and counterparts included; eager_cpu only on the named eager cross-check, paired with a compiled_gpu
+# run on identical inputs (its control.clean_counterpart and inputs_sha256).
+D_EXECUTION = ('compiled_gpu', 'eager_cpu')
+EAGER_CROSSCHECK = 'control-eager-crosscheck'
 CONTROL_ALLOWLIST_SCHEMA = 'pokezero.a2.control_allowlist.v1'
 # A1 source facts. 'attract' (bool) against each reader's PublicFacts.active[side].volatiles containing 'attract' (the
 # holder must be that side's active) and the A1 rows' sim bit; 'attract_source' (stable physical index, -1 none)
@@ -964,6 +969,24 @@ def _fires(run, case, step, kind, expects, collector, capabilities, universe, pl
             if f['check'] == 'authored' and f['detail'].startswith(f'{case} step ')}
 
 
+def check_execution(runs, v):
+    """d_execution and lowering_id on every run; eager CPU only on the named cross-check, against a compiled GPU run on
+    identical inputs."""
+    by_name = {r.name: r for r in runs}
+    for run in runs:
+        mode, lowering = run.meta.get('d_execution'), run.meta.get('lowering_id')
+        if mode not in D_EXECUTION:v.fail(run.name, 'execution', f'd_execution {mode!r} is not one of {D_EXECUTION}');continue
+        if not isinstance(lowering, str) or not lowering:v.fail(run.name, 'execution', 'no lowering_id')
+        if mode == 'compiled_gpu':continue
+        if run.name != EAGER_CROSSCHECK:
+            v.fail(run.name, 'execution', f'eager_cpu is allowed only on {EAGER_CROSSCHECK}');continue
+        c = run.meta.get('control') or {}
+        partner = by_name.get(c.get('clean_counterpart'))
+        if partner is None or partner.meta.get('d_execution') != 'compiled_gpu' or not _hex64(c.get('inputs_sha256')) \
+                or (partner.meta.get('control') or {}).get('inputs_sha256') != c.get('inputs_sha256'):
+            v.fail(run.name, 'execution', 'the eager cross-check has no compiled GPU partner on identical inputs')
+
+
 def check_control_bindings(runs, v, allowlist, expects=(), collector=None, capabilities=None, universe=None, plan_sha256=None):
     """Item 4 of the compiled-reader ruling: each historical control is bound to its tree, its allowlisted patch, an
     independent lowering and the clean counterpart's identical inputs and configuration; its fault fires at the declared
@@ -975,7 +998,7 @@ def check_control_bindings(runs, v, allowlist, expects=(), collector=None, capab
         c = run.meta.get('control')
         if not isinstance(c, dict):v.fail(run.name, 'control_binding', 'no control binding (a hash-only control is refused)');continue
         if allowlist is None:raise Refuse(f'{run.name}: a historical control needs --control-allowlist')
-        missing = [k for k in ('tree', 'patch_sha256', 'lowering_id', 'inputs_sha256', 'config_sha256', 'clean_counterpart',
+        missing = [k for k in ('tree', 'patch_sha256', 'inputs_sha256', 'config_sha256', 'clean_counterpart',
                                'fires_at') if not c.get(k)]
         if missing:v.fail(run.name, 'control_binding', f'control binding lacks {missing}');continue
         if not (isinstance(c['tree'], str) and len(c['tree']) == 40) or not all(_hex64(c[k]) for k in
@@ -989,7 +1012,8 @@ def check_control_bindings(runs, v, allowlist, expects=(), collector=None, capab
             v.fail(run.name, 'control_binding', f'no bound clean counterpart {c["clean_counterpart"]!r}');continue
         for k in ('inputs_sha256', 'config_sha256'):
             if cc.get(k) != c[k]:v.fail(run.name, 'control_binding', f'{k} differs from the clean counterpart\'s')
-        if not cc.get('lowering_id'):v.fail(run.name, 'control_binding', 'the clean counterpart records no lowering_id')
+        if clean.meta.get('d_execution') != 'compiled_gpu':
+            v.fail(run.name, 'control_binding', 'the clean counterpart is not a compiled GPU run')
         for at in c['fires_at']:
             case, step = at.get('case'), at.get('step')
             where = f'{case} step {step}'
@@ -1183,6 +1207,7 @@ def evaluate(args):
             raise Refuse('--control-allowlist: patches {kind: [sha256, ...]} over the historical control kinds')
         allowlist = {k: tuple(x) for k, x in doc['patches'].items()}
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
+    check_execution(runs, v)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')

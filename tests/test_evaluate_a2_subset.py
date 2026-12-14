@@ -126,9 +126,9 @@ class Fixture:
 
     def bind(self, name, counterpart, case, step, patch):
         same = dict(inputs_sha256='2' * 64, config_sha256='3' * 64)
-        self.runs[name]['meta']['control'] = dict(same, tree='a' * 40, patch_sha256=patch, lowering_id=f'lowering-{name}',
+        self.runs[name]['meta']['control'] = dict(same, tree='a' * 40, patch_sha256=patch,
                                                   clean_counterpart=counterpart, fires_at=[dict(case=case, step=step)])
-        self.runs[counterpart]['meta']['control'] = dict(same, tree='b' * 40, lowering_id=f'lowering-{counterpart}')
+        self.runs[counterpart]['meta']['control'] = dict(same, tree='b' * 40)
 
     def witness_rows(self, case):
         rows = [row('witness', case, s, seat) for s in range(2) for seat in (0, 1)]
@@ -147,7 +147,8 @@ class Fixture:
         return dict(meta=dict(schema=ev.RUN_SCHEMA, name=name, kind=kind, fault=None if kind != 'fault' else 'sleep_shared',
                               family=family, witnesses=witnesses, source_tree='t', prior='k1',
                               removed_line_kinds={'debug': 1}, request_law_refused_boundaries=0,
-                              first_activation={'D|7:numeric:3': [case, 1]}),
+                              first_activation={'D|7:numeric:3': [case, 1]}, d_execution='compiled_gpu',
+                              lowering_id=f'lowering-{name}'),
                     rows=rows, pairs=[], anchors=[anchor(case, 1)], facts=fx, boundaries=bnd)
 
     def clean(self, name, kind):
@@ -832,7 +833,8 @@ class EvaluatorTests(unittest.TestCase):
             def m(fx):fx.runs[name]['meta']['control'].pop(key)
             return m
         self.assert_fails('control_binding', lambda fx: fx.runs['overlay']['meta'].pop('control'))   # hash-only refused
-        self.assert_fails('control_binding', cut('overlay', 'lowering_id'))
+        self.assert_fails('control_binding', cut('overlay', 'tree'))
+        self.assert_fails('control_binding', lambda fx: fx.runs['overlay-clean']['meta'].update(d_execution='eager_cpu'))
         self.assert_fails('control_binding', lambda fx: fx.runs['nseat']['meta']['control'].update(patch_sha256='9' * 64))
         self.assert_fails('control_binding', lambda fx: fx.runs['overlay-clean']['meta']['control'].update(config_sha256='8' * 64))
         self.assert_fails('control_binding', lambda fx: fx.runs['overlay']['meta']['control'].update(clean_counterpart='nope'))
@@ -849,6 +851,18 @@ class EvaluatorTests(unittest.TestCase):
         def no_digest(fx):
             for x in fx.runs['overlay']['rows']:x['engine_state_sha256'] = None
         self.assert_fails('control_binding', no_digest)
+
+    def test_device_execution_mode(self):
+        self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))
+        self.assert_fails('execution', lambda fx: fx.runs['nseat']['meta'].pop('d_execution'))
+        self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].pop('lowering_id'))
+        def crosscheck(fx, inputs='2' * 64):
+            r = fx.witness_run(ev.EAGER_CROSSCHECK, 'counterpart', 'pp', [PPW], case=PPW)
+            r['meta'].update(d_execution='eager_cpu', control=dict(clean_counterpart='overlay-clean', inputs_sha256=inputs))
+            fx.runs[ev.EAGER_CROSSCHECK] = r
+        rc, v, err = self.run_eval(crosscheck)
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        self.assert_fails('execution', lambda fx: crosscheck(fx, inputs='6' * 64))
 
     def test_refuses_a_before_after_control_without_commits(self):
         def m(fx):
