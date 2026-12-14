@@ -209,7 +209,7 @@ def _source_pass_sites(path):
 class NonQualifyingGateTests(unittest.TestCase):
     """No public function or command-line output of the gate reads as a pass."""
 
-    def test_reviewer_reproduction_yields_no_pass_from_any_reader(self):
+    def test_aggregates_only_reproduction_yields_no_pass_from_any_reader(self):
         receipt = pgr.make_receipt(**_reproduction_inputs())
         self.assertEqual(_pass_sites(receipt), [])
         self.assertEqual(receipt['schema'], 'pokezero.pin_gate_receipt.v3')
