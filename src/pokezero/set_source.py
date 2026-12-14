@@ -304,6 +304,19 @@ def name_of_category_vocabulary(category_vocabulary_sha256: Any) -> str | None:
     return None
 
 
+def name_of_category_binding(category_vocabulary_binding: Any) -> str | None:
+    """The declarable pin whose lineage has this category vocabulary BINDING (the model's category_vocabulary_sha256:
+    v5_phasec.category_binding, not the tokens digest name_of_category_vocabulary takes), or None (the default's, or no
+    lineage's). The binding must be exactly a str."""
+    if type(category_vocabulary_binding) is not str:
+        raise _refuse(f'set source: a category vocabulary binding is a str, not '
+                      f'{type(category_vocabulary_binding).__name__}')
+    for name in _registry():
+        if lineage(name).category_vocabulary_binding == category_vocabulary_binding:
+            return name
+    return None
+
+
 def declared_prior_inputs(source: Any):
     """(weight table, context counts, recorded K1 prior digest) of the declared pin whose lineage has this source's
     hash, for ``set_posterior_tables.k1_prior``; None for any other source (the default pin's tables apply). The

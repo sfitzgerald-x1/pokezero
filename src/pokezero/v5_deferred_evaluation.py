@@ -506,7 +506,30 @@ def read_evaluation_declaration(root, digest, *, fallback=None):
     return declaration
 
 
-def _restore_milestone(value, *, staged_run_root=None, original_root_visible=True):
+STAGED_CALLER = 'staged progress evaluation'
+
+
+def refuse_staged_declared(side, document, keys):
+    """The staged progress caller evaluates undeclared runs only: a declaration on ``side`` (any key in ``keys``, by
+    presence: an orphan lineage digest counts) is refused by name before an actor is built or a stored result is read."""
+    from .declared_refusal import declared_keys
+    found = declared_keys(document, keys, context=f'{STAGED_CALLER}: the {side}')
+    if found:
+        raise ValueError(f"{STAGED_CALLER}: the {side} declares {', '.join(found)}, but the staged progress caller "
+                         f"evaluates undeclared runs only; declared operation is refused")
+
+
+def refuse_staged_declared_archive(request):
+    """The archive side: the actor archive's own metadata, parsed from the bytes read here and bound by the digest the
+    request carries."""
+    from .declared_refusal import ARCHIVE_KEYS, bound_archive_metadata
+    context = f'{STAGED_CALLER}: the actor archive'
+    blob = Path(request.archive_path).read_bytes()
+    refuse_staged_declared('actor archive', bound_archive_metadata(blob, request.snapshot.archive_sha256,
+                                                                    context=context), ARCHIVE_KEYS)
+
+
+def _restore_milestone(value, *, staged_run_root=None, original_root_visible=True, refuse_declared=False):
     keys = ('schema', 'request', 'route_declaration_sha256', 'full_checkpoint')
     if 'published_unix' in value:
         keys += ('published_unix',)
@@ -548,12 +571,18 @@ def _restore_milestone(value, *, staged_run_root=None, original_root_visible=Tru
             path != request.checkpoint_path or full['sha256'] != request.snapshot.checkpoint_sha256
     ) and run._file_sha(path) != full['sha256']:
         raise ValueError('original full milestone checkpoint differs')
+    if refuse_declared:   # the staged progress caller only (read_milestone's staged branch)
+        from .declared_refusal import RUN_KEYS
+        refuse_staged_declared('run declaration', declaration, RUN_KEYS)
+        refuse_staged_declared_archive(request)
     return request
 
 
 def read_milestone(reference, *, staged_run_root=None):
-    """Shared reader for separate CPU and GPU evaluator entries."""
-    request = _restore_milestone(reference.document(), staged_run_root=staged_run_root)
+    """Shared reader for separate CPU and GPU evaluator entries. The STAGED branch serves only the staged progress
+    caller, which refuses declared operation (a declared run declaration or archive) by name."""
+    request = _restore_milestone(reference.document(), staged_run_root=staged_run_root,
+                                 refuse_declared=staged_run_root is not None)
     path = _milestone_path(request.run_directory, request.declared_games)
     if Path(reference.path).resolve() != path:
         raise ValueError('original owned milestone dispatch path required')

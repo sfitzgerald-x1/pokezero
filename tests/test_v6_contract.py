@@ -57,7 +57,7 @@ GOLDEN = REPO / 'tests' / 'data' / 'golden_corpus_sample'
 # (expected_set_source on load, the declaration copied on export; undeclared archives load and export byte-identically).
 MAIN_SOURCE_SHA256 = {'src/pokezero/v5_model.py': 'eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
                       'src/pokezero/v5_contract.py': '92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f',
-                      'gpu_engine/v5_model.py': '6544c49d0113d66893cce7e167ff1ac22a335aee591a25eaeded1ff395711abe'}
+                      'gpu_engine/v5_model.py': 'a6196f0ab04a75f0f7833dc8d046a172137ae9f130a5d15e7d1b10837fbd6abf'}
 MAIN_ACTOR_DIGESTS = dict(
     TORCH_SOURCE_SHA256='eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b',
     CONTRACT_SOURCE_SHA256='92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f',

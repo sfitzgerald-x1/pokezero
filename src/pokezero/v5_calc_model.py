@@ -581,14 +581,14 @@ def jax_feature_chunks(categorical_ids, numeric_features, tables, rung, *, chunk
         key = (id(tables), chunk, json.dumps(rung, sort_keys=True))
     else:
         # A declared run: the device copy is keyed by the run's calculator commitment (never by an object's id), its
-        # tables are checked against that commitment before the copy is made, and no rung override is accepted.
+        # tables are checked against that commitment on EVERY call (a cold copy and a warm reuse alike, so tables that
+        # differ from the committed ones refuse even when the copy already exists), and no rung override is accepted.
         commitment, layer = binding
         if rung is not None:
             raise ValueError('v5 calculator: a declared run takes its rung from its committed declaration only')
         key = ('declared', commitment, chunk)
-        if key not in _JAX:
-            from .declared_binding import check_calculator
-            check_calculator(tables, layer, commitment, context='v5 calculator device tables')
+        from .declared_binding import check_calculator
+        check_calculator(tables, layer, commitment, context='v5 calculator device tables')
     if key not in _JAX:
         device_tables = {k: jnp.asarray(np.ascontiguousarray(v)) for k, v in tables.items()}
         ops = dc.JaxOps()
@@ -727,7 +727,14 @@ def add_store_features(store, torch_tables, rung, *, chunk=256, graphed=False, p
     """Attach the layer's inputs to a V2 row store (in place); returns seconds spent. ``packed`` stores the cell blocks
     compacted (``store.v5_calc_packed``; the trainer rebuilds each batch's dense tensors, bitwise the dense store's).
     ``backend='jax'`` computes them with the JAX calculator the actor runs (``numpy_tables``: the run's tables),
-    through DLPack; 'torch' with the Torch calculator (eager, or ``graphed``)."""
+    through DLPack; 'torch' with the Torch calculator (eager, or ``graphed``). A declared run (``binding`` given) takes
+    the JAX calculator only: its tables are keyed by the commitment, while the Torch path is not bound to it."""
+    if binding is not None and (type(backend) is not str or backend != 'jax'):
+        raise ValueError(f"v5 calculator: a declared run's store features come from the JAX calculator; backend "
+                         f"{backend!r} is refused (the Torch calculator is not bound to the run's commitment)")
+    if binding is not None and graphed is not False:
+        raise ValueError("v5 calculator: a declared run's store features come from the JAX calculator; a CUDA graph "
+                         "(graphed) is refused (the Torch graph is not bound to the run's commitment)")
     import time
     import torch
     begin = time.perf_counter()

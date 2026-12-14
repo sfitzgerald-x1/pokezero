@@ -1011,13 +1011,20 @@ class EndpointTests(unittest.TestCase):
         record = set_source.LINEAGES[DEC]
         declared = set_source.write_declaration({}, DEC)
         with _registered(REV):
-            for label, recipe, labels in (('a recipe declaring a set source', declared, '0' * 64),
-                                          ('a recipe declaring a mechanics revision', {'mechanics_revision': REV}, '0' * 64),
-                                          ("a model with a lineage's labels (the absent direction)", {}, record.label_vocabulary_sha256)):
+            for label, recipe, labels, suffix in (
+                    ('a recipe declaring a set source', declared, '0' * 64,
+                     ": the result's recipe declares set_source, set_source_sha256"),
+                    ('a recipe declaring a mechanics revision', {'mechanics_revision': REV}, '0' * 64,
+                     ": the result's recipe declares mechanics_revision"),
+                    ('a recipe carrying an orphan lineage digest', {'set_source_sha256': record.sha256}, '0' * 64,
+                     ": the result's recipe declares set_source_sha256"),
+                    ('a recipe carrying only a calculator commitment', {'v5_calc_sha256': 'a' * 64}, '0' * 64,
+                     ": the result's recipe declares v5_calc_sha256"),
+                    ("a model with a lineage's labels (the absent direction)", {}, record.label_vocabulary_sha256, '')):
                 with self.subTest(side=label):
                     with self.assertRaises(ValueError) as caught:
                         self.check(recipe, labels)
-                    self.assertEqual(str(caught.exception), endpoint.DECLARED_REFUSED)
+                    self.assertEqual(str(caught.exception), endpoint.DECLARED_REFUSED + suffix)
         with self.assertRaisesRegex(ValueError, 'original endpoint panel/frozen actor binding differs'):
             self.check({}, '0' * 64)   # undeclared on both sides: past the refusal, main's checks as before
 
@@ -1898,6 +1905,299 @@ class RunAgreementTests(unittest.TestCase):
         forged = law.write_declaration({}, 3, 'f' * 64)
         self.refused("set_posterior_law hash is not the law over its own set source's inputs", run=forged,
                      archive=dict(forged))
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Round 3: standalone pairing (P2-10), the legacy calculator (P1-7), the Torch calculator (P1-8) and --config (P2-11).
+
+def _record(**fields):
+    """The December record with ``fields`` replaced (registered for the test), so a unit model can carry some of a
+    lineage's vocabulary bindings and not others."""
+    record = set_source.LINEAGES[DEC]._replace(**fields)
+    return mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: record}))
+
+
+@unittest.skipUnless(HAS_TORCH, 'requires torch')
+class StandaloneArtifactTests(unittest.TestCase):
+    """gpu_engine.v5_model.export and load, the real functions, on a real unit checkpoint and the archive exported from it,
+    with declarations written into their metadata (digests rebound)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_v2_trainer as tt
+        from pokezero import v2_trainer as v2
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.directory.name)
+        cls.model, loss, train = tt.configurations()
+        cls.checkpoint = cls.root / 'undeclared.pt'
+        v2.save_checkpoint(cls.checkpoint, v2.create(cls.model, loss, train, enable_v5=True, self_moves=True))
+        cls.archive = cls.root / 'undeclared.npz'
+        cls.receipt = v2.export_actor(cls.checkpoint, cls.archive, expected_self_moves=True)
+        cls.count = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.directory.cleanup()
+
+    def fresh(self, suffix):
+        type(self).count += 1
+        return self.root / f'{self.count}{suffix}'
+
+    def export(self, declarations, **expected):
+        import torch
+        from gpu_engine import v5_model
+        payload = torch.load(self.checkpoint, map_location='cpu', weights_only=True)
+        payload['metadata'] = dict(payload['metadata'], **declarations)
+        payload['metadata_sha256'] = v5_model._sha(payload['metadata'])
+        path = self.fresh('.pt')
+        torch.save(payload, path)
+        return v5_model.export(path, self.fresh('.npz'), expected_checkpoint_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                               enable_v5=True, self_moves=True, **expected)
+
+    def load(self, declarations, **expected):
+        import numpy as np
+        from gpu_engine import v5_model
+        with np.load(self.archive) as archive:
+            arrays = {name: archive[name] for name in archive.files}
+        metadata = dict(json.loads(arrays.pop('metadata_json').tobytes()), **declarations)
+        path = self.fresh('.npz')
+        with path.open('xb') as stream:
+            np.savez_compressed(stream, metadata_json=np.frombuffer(json.dumps(metadata, sort_keys=True).encode(), np.uint8),
+                                **arrays)
+        return v5_model.load(path, expected_archive_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                             expected_checkpoint_sha256=self.receipt['checkpoint_sha256'],
+                             expected_category_vocabulary_sha256=self.model.category_vocabulary_sha256,
+                             expected_label_vocabulary_sha256=self.model.label_vocabulary.sha256, enable_v5=True, **expected)
+
+    def refused(self, declarations, message, **expected):
+        for route, call, context in (('export', self.export, 'v5 checkpoint export'),
+                                     ('load', self.load, 'v5 actor archive')):
+            with self.subTest(route=route):
+                with self.assertRaises(ValueError) as caught:
+                    call(declarations() if callable(declarations) else declarations, **expected)
+                self.assertIn(f'{context}: {message}', str(caught.exception))
+
+    def test_a_mechanics_only_artifact_is_refused_at_load_and_export(self):
+        with _registered(REV):
+            self.refused({'mechanics_revision': REV}, f'the default set source on mechanics revision {REV} is unsupported',
+                         expected_mechanics_revision=REV)
+
+    def test_a_stripped_source_with_a_matching_mechanics_only_expectation_is_refused(self):
+        with _registered(REV), _record(label_vocabulary_sha256=self.model.label_vocabulary.sha256):
+            self.refused({'mechanics_revision': REV},
+                         f"the model's label vocabulary is set source '{DEC}''s, which the artifact does not declare",
+                         expected_mechanics_revision=REV)
+
+    def test_a_stripped_source_with_a_lineage_category_binding_alone_is_refused(self):
+        message = f"the model's category vocabulary binding is set source '{DEC}''s, which the artifact does not declare"
+        with _registered(REV), _record(category_vocabulary_binding=self.model.category_vocabulary_sha256):
+            self.refused({}, message)                                                     # nothing declared
+            self.refused({'mechanics_revision': REV}, message, expected_mechanics_revision=REV)   # mechanics-only
+
+    def test_a_declared_models_label_vocabulary_alone_must_be_the_lineages(self):
+        same = dict(category_vocabulary_binding=self.model.category_vocabulary_sha256,
+                    category_vocab_size=self.model.category_vocab_size)
+        with _record(**same):   # category binding and size are the lineage's; the label vocabulary is not
+            self.refused(lambda: set_source.write_declaration({}, DEC),
+                         f"the model's vocabularies are not set source '{DEC}''s lineage's", expected_set_source=DEC)
+        with _record(**same, label_vocabulary_sha256=self.model.label_vocabulary.sha256):   # all three: admitted
+            self.assertEqual(set_source.read_declaration(self.export(set_source.write_declaration({}, DEC),
+                                                                     expected_set_source=DEC))[0], DEC)
+            if HAS_JAX:   # a successful load returns JAX arrays
+                self.load(set_source.write_declaration({}, DEC), expected_set_source=DEC)
+
+    def test_a_declared_artifact_carrying_the_legacy_calculator_is_refused_at_load_and_export(self):
+        legacy = {'damage_calc': {'version': 'v1'}}
+        self.refused(dict(set_source.write_declaration({}, DEC), **legacy),
+                     'an artifact declaring set_source, set_source_sha256 carries the legacy damage-calc layer',
+                     expected_set_source=DEC)
+        with _registered(REV):
+            self.refused(dict(set_source.write_declaration({'mechanics_revision': REV}, DEC), **legacy),
+                         'an artifact declaring set_source, set_source_sha256, mechanics_revision carries the legacy',
+                         expected_set_source=DEC, expected_mechanics_revision=REV)
+
+    def test_undeclared_artifacts_load_and_export_as_before(self):
+        self.assertNotIn('set_source', self.export({}))
+        if HAS_JAX:   # a successful load returns JAX arrays
+            self.load({})
+
+
+class _StopHere(Exception):
+    pass
+
+
+class DeclaredLegacyCalculatorTrainerTests(unittest.TestCase):
+    """The trainer's own admission (create) and restore refuse the legacy calculator for a declared run."""
+
+    def sides(self):
+        return (dict(set_source=DEC), dict(set_source=DEC, mechanics_revision=REV), dict(v5_calc_sha256='a' * 64))
+
+    def test_create_refuses_the_legacy_calculator_for_a_declared_run(self):
+        from pokezero import v2_trainer as v2
+        with _registered(REV):
+            for side in self.sides():
+                with self.subTest(side=side), self.assertRaises(ValueError) as caught, \
+                        mock.patch.object(v2, '_check_run_calculator', side_effect=_past('the calculator checked')):
+                    v2.create(None, None, None, enable_v5=True, self_moves=True, damage_calc=('tables', {}), **side)
+                self.assertIn('trainer runtime: the legacy damage calculator is refused for a run declaring '
+                              f"{', '.join(side)}", str(caught.exception))
+
+    def test_restore_refuses_the_legacy_calculator_for_a_declared_run_before_reading_the_checkpoint(self):
+        from pokezero import v2_trainer as v2
+        with _registered(REV), mock.patch('pokezero.checkpoint_self_moves.checked_checkpoint',
+                                          side_effect=_past('the checkpoint read')):
+            for side in self.sides():
+                with self.subTest(side=side), self.assertRaises(ValueError) as caught:
+                    v2.load_checkpoint('/unit/c.pt', enable_v5=True, damage_calc=('tables', {}), **side)
+                self.assertIn('checkpoint resume: the legacy damage calculator is refused for a run declaring',
+                              str(caught.exception))
+
+    def test_an_undeclared_run_takes_the_legacy_calculator_as_before(self):
+        from pokezero import v2_trainer as v2
+        with mock.patch('pokezero.checkpoint_self_moves.checked_checkpoint', side_effect=_StopHere), \
+                self.assertRaises(_StopHere):
+            v2.load_checkpoint('/unit/c.pt', enable_v5=True, damage_calc=('tables', {}))
+
+
+DECEMBER_CALCULATOR_FLAGS = ('--v5-calc', 'v1', '--v5-calc-k1', '/unit/k1/tables.json', '--v5-calc-k1-sha256', 'c' * 64,
+                             '--v5-calc-store', 'jax', '--v5-calc-packed', '--v5-calc-chunk', '4096',
+                             '--v5-calc-live-gate', '4')
+
+
+class FusedCalculatorFlagTests(unittest.TestCase):
+    """v2_fused.prepare: a declared plan refuses the calculator paths not bound to its declaration, by name, before the
+    runtime is probed; the December launch's calculator flags pass."""
+
+    def args(self, *extra):
+        from gpu_engine import v2_fused
+        return v2_fused.parse_args(['--reference-run', '/unit/reference', '--out', '/unit/out', '--declaration',
+                                    '/unit/d.json', '--declaration-sha256', 'a' * 64, '--runtime', '/unit/r.json',
+                                    '--runtime-sha256', 'b' * 64, '--plan-arm', 'B0', *extra])
+
+    def prepare(self, plan, args):
+        from gpu_engine import v2_fused
+        inputs = NS(plan=plan, runtime={}, gender_policy=None)
+        with mock.patch('pokezero.v5_worker.load_inputs', return_value=inputs), \
+                mock.patch('pokezero.v5_worker._probe', side_effect=_StopHere):
+            return v2_fused.prepare(args)
+
+    def plans(self):
+        return {'set source and mechanics': NS(set_source=DEC, mechanics_revision=REV, v5_calc_sha256='d' * 64),
+                'mechanics only': NS(set_source=None, mechanics_revision=REV, v5_calc_sha256=None),
+                'commitment only': NS(set_source=None, mechanics_revision=None, v5_calc_sha256='d' * 64)}
+
+    def test_the_december_calculator_flags_pass_admission(self):
+        with _registered(REV):
+            args = self.args(*DECEMBER_CALCULATOR_FLAGS)
+            for label, plan in self.plans().items():
+                with self.subTest(plan=label), self.assertRaises(_StopHere):   # reached the probe: admitted
+                    self.prepare(plan, args)
+
+    def test_a_declared_plan_refuses_the_unbound_calculator_flags(self):
+        cases = {'--damage-calc': ('--damage-calc', 'v1'), '--damage-calc-cudagraph': ('--damage-calc-cudagraph',),
+                 '--v5-calc-cudagraph': ('--v5-calc-cudagraph',), "--v5-calc-store 'torch'": ('--v5-calc-store', 'torch')}
+        with _registered(REV):
+            for flag, extra in cases.items():
+                args = self.args(*extra)
+                for label, plan in self.plans().items():
+                    with self.subTest(flag=flag, plan=label), self.assertRaises(ValueError) as caught:
+                        self.prepare(plan, args)
+                    self.assertIn(f'training launch: {flag} ', str(caught.exception))
+
+    def test_an_undeclared_plan_takes_every_calculator_flag_as_before(self):
+        plan = NS(set_source=None, mechanics_revision=None, v5_calc_sha256=None)
+        for extra in (('--damage-calc', 'v1', '--damage-calc-cudagraph'), ('--v5-calc-store', 'torch', '--v5-calc-cudagraph')):
+            with self.subTest(flags=extra), self.assertRaises(_StopHere):
+                self.prepare(plan, self.args(*extra))
+
+    def test_a_config_carrying_an_uncarried_declaration_key_is_refused_by_presence(self):
+        from gpu_engine import v2_fused
+        for key in v2_fused.CONFIG_UNCARRIED_KEYS:
+            for value in (None, '', 0, False, 'not-a-digest', 'a' * 64):
+                with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as directory:
+                    config = Path(directory) / 'config.json'
+                    config.write_text(json.dumps({key: value, 'runtime': {}, 'labels': {}, 'bank': {}}))
+                    with mock.patch('pokezero.v5_worker._record', side_effect=_past('runtime read')), \
+                            self.assertRaises(ValueError) as caught:
+                        v2_fused.prepare(NS(config=str(config), arm='B', iterations=1))
+                    self.assertIn(f'training launch: the config carries {key}, which a --config launch cannot carry',
+                                  str(caught.exception))
+        self.assertEqual(set(v2_fused.CONFIG_UNCARRIED_KEYS),
+                         {'set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256'})
+        with tempfile.TemporaryDirectory() as directory:   # without them: as before, on to the runtime
+            config = Path(directory) / 'config.json'
+            config.write_text(json.dumps({'runtime': {}, 'labels': {}, 'bank': {}}))
+            with mock.patch('pokezero.v5_worker._record', side_effect=_StopHere), self.assertRaises(_StopHere):
+                v2_fused.prepare(NS(config=str(config), arm='B', iterations=1))
+
+
+def _unit_calculator(**extra):
+    import numpy as np
+    from pokezero import declared_binding, v5_calc_classes
+    tables = {'c.a': np.arange(4, dtype=np.int32), 'k.b': np.ones((2, 3), np.float32), 'rung.M': np.zeros(10, np.int32),
+              'rung.R': np.zeros(2, np.int32), **extra}
+    layer = dict(version='v5calc', calc=dict(tables_sha256=v5_calc_classes.tables_sha256(tables), rung=dict(M=10, R=2)),
+                 width=512)
+    return tables, layer, declared_binding.calculator_commitment(layer)
+
+
+class DeclaredStoreBackendTests(unittest.TestCase):
+    """v5_calc_model.add_store_features (the store entry) refuses the Torch calculator and its CUDA graph for a declared
+    run, before reading the store; undeclared Torch is unchanged."""
+
+    def test_a_declared_store_refuses_the_torch_backend_and_its_graph(self):
+        from pokezero import v5_calc_model as layer
+        for options, message in ((dict(backend='torch'), "backend 'torch' is refused"),
+                                 (dict(backend='jax', graphed=True), 'a CUDA graph (graphed) is refused')):
+            with self.subTest(options=options), self.assertRaises(ValueError) as caught:
+                layer.add_store_features(_Sealed(), None, None, binding=('a' * 64, {}), **options)
+            self.assertIn(message, str(caught.exception))
+
+    def test_an_undeclared_store_takes_the_torch_backend_as_before(self):
+        from pokezero import v5_calc_model as layer
+        with self.assertRaisesRegex(AssertionError, "read 'tensors'"):   # past the refusal, reading the store
+            layer.add_store_features(_Sealed(), None, None, backend='torch', graphed=True)
+
+
+@unittest.skipUnless(HAS_JAX and HAS_TORCH, 'requires JAX and torch')
+class DeclaredJaxCalculatorCacheTests(unittest.TestCase):
+    """jax_feature_chunks for a declared run: the device copy is keyed by the commitment, and the tables are checked
+    against it on a cold admission and on a warm reuse alike; a rung override refuses. (No chunk is computed: the row
+    count is zero, so nothing is compiled.)"""
+
+    def chunks(self, tables, binding, rung=None):
+        import torch
+        from pokezero import v5_calc_model as layer
+        empty = torch.zeros((0, 1, 1), dtype=torch.int32)
+        return list(layer.jax_feature_chunks(empty, empty.float(), tables, rung, binding=binding))
+
+    def test_cold_admission_checks_the_tables_and_keys_the_copy_by_commitment(self):
+        from pokezero import v5_calc_model as layer
+        tables, declared, commitment = _unit_calculator()
+        forged = dict(tables, **{'k.b': tables['k.b'] + 1})
+        with mock.patch.dict(layer._JAX, clear=True):
+            with self.assertRaisesRegex(ValueError, 'do not hash to their declaration'):
+                self.chunks(forged, (commitment, declared))
+            self.assertEqual(dict(layer._JAX), {})   # refused before any device copy
+            self.assertEqual(self.chunks(tables, (commitment, declared)), [])
+            self.assertEqual(list(layer._JAX), [('declared', commitment, 4096)])
+
+    def test_warm_reuse_still_refuses_tables_that_are_not_the_commitments(self):
+        from pokezero import v5_calc_model as layer
+        tables, declared, commitment = _unit_calculator()
+        forged = dict(tables, **{'k.b': tables['k.b'] + 1})
+        cached = (mock.Mock(side_effect=AssertionError('no chunk to compute')), 'device tables')
+        with mock.patch.dict(layer._JAX, {('declared', commitment, 4096): cached}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'do not hash to their declaration'):
+                self.chunks(forged, (commitment, declared))
+            self.assertEqual(self.chunks(tables, (commitment, declared)), [])   # the committed tables reuse the copy
+            self.assertIs(layer._JAX[('declared', commitment, 4096)], cached)
+
+    def test_a_rung_override_is_refused(self):
+        from pokezero import v5_calc_model as layer
+        tables, declared, commitment = _unit_calculator()
+        with mock.patch.dict(layer._JAX, clear=True), \
+                self.assertRaisesRegex(ValueError, 'takes its rung from its committed declaration only'):
+            self.chunks(tables, (commitment, declared), rung=dict(M=10, R=2))
 
 
 if __name__ == '__main__':

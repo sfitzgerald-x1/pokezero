@@ -834,6 +834,8 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
     from .mechanics_revision import check as check_mechanics, require_supported
     check_mechanics(mechanics_revision, context='trainer runtime')
     require_supported(set_source, mechanics_revision, context='trainer runtime')
+    _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256,
+                                       context='trainer runtime')
     _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, context='trainer runtime')
     v2_config = V2Config() if v2_config is None else v2_config
     if type(v2_config) is not V2Config:
@@ -871,6 +873,16 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
         v5_calc=v5_declared, v5_calc_tables=v5_tables, set_source=set_source,
         mechanics_revision=mechanics_revision, v5_calc_sha256=v5_calc_sha256)
     return runtime
+
+
+def _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256, *, context):
+    """A declared run (a set source, mechanics revision or calculator commitment) never takes the legacy damage
+    calculator, which is not bound to its declaration: refused by name at create and at restore."""
+    declared = [name for name, value in (('set_source', set_source), ('mechanics_revision', mechanics_revision),
+                                         ('v5_calc_sha256', v5_calc_sha256)) if value is not None]
+    if declared and damage_calc is not None:
+        raise ValueError(f"{context}: the legacy damage calculator is refused for a run declaring "
+                         f"{', '.join(declared)}; a declared run uses the committed v5 calculator")
 
 
 def _check_run_calculator(v5_calc, set_source, mechanics_revision, v5_calc_sha256, *, context):
@@ -1543,6 +1555,10 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     parent's keep their derived RNG stream."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 trainer enablement required')
+    # before the checkpoint is read (a declared run's checkpoint with the legacy layer then refuses below, as the run
+    # cannot supply the matching declaration)
+    _refuse_declared_legacy_calculator(damage_calc, set_source, mechanics_revision, v5_calc_sha256,
+                                       context='checkpoint resume')
     from .checkpoint_self_moves import checked_checkpoint, resolve_self_moves
     checked = checked_checkpoint(path, expected_checkpoint_sha256=expected_checkpoint_sha256)
     self_moves = resolve_self_moves(checked, expected_self_moves=expected_self_moves, off_provenance=off_provenance)

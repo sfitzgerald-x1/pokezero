@@ -1005,12 +1005,17 @@ class RefusedRouteTests(unittest.TestCase):
         for label, declaration, runtime, model in cases:
             with self.subTest(side=label), _registered(REV):
                 with self.assertRaises(ValueError) as caught:
-                    ep._refuse_declared_arm(declaration, runtime, model)
+                    ep._refuse_declared_arm(declaration, runtime, model, {})
                 self.assertEqual(str(caught.exception), ep.DECLARED_REFUSED)
-        ep._refuse_declared_arm({}, {}, april)   # undeclared on every side: unchanged
-        # The archive side reads no archive here (main's protocol reads none): a declared archive under an undeclared arm
-        # is refused by name where it is loaded (the evaluator's early comparison, then load_factory).
-        self.assertEqual(list(inspect.signature(ep._refuse_declared_arm).parameters), ['declaration', 'runtime', 'model'])
+        ep._refuse_declared_arm({}, {}, april, {})   # undeclared on every side: unchanged
+        # The archive side: the arm archive's own metadata, parsed by _protocol from the bytes it hashed (the endpoint
+        # tests exercise it through _protocol, run_endpoint and the CLI).
+        self.assertEqual(list(inspect.signature(ep._refuse_declared_arm).parameters),
+                         ['declaration', 'runtime', 'model', 'archive'])
+        with self.assertRaises(ValueError) as caught:
+            ep._refuse_declared_arm({}, {}, april, {'set_source_sha256': record.sha256})   # an orphan digest alone
+        self.assertTrue(str(caught.exception).startswith(ep.DECLARED_REFUSED + ": the arm's archive declares "
+                                                                                 'set_source_sha256'))
 
 
 

@@ -73,6 +73,35 @@ def journal(run):
     return events
 
 
+# A --config launch carries set_source and mechanics_revision into its plan (a lineage digest is the registry's, by
+# name). These declaration keys it cannot carry: a config naming one is refused rather than launched without it.
+CONFIG_UNCARRIED_KEYS = ('set_source_sha256', 'set_posterior_law_sha256', 'v5_calc', 'v5_calc_sha256')
+
+
+def _refuse_declared_calculator_flags(args, plan):
+    """A DECLARED plan (a set source, mechanics revision or calculator commitment) refuses, by name, the calculator paths
+    that are not bound to its declaration: the legacy damage calculator (--damage-calc) and the Torch store backend
+    (--v5-calc-store torch). An undeclared plan is unchanged."""
+    declared = [name for name in ('set_source', 'mechanics_revision', 'v5_calc_sha256')
+                if getattr(plan, name, None) is not None]
+    if not declared:
+        return
+    for flag, value in (('--damage-calc', getattr(args, 'damage_calc', None)),
+                        ('--damage-calc-cudagraph', getattr(args, 'damage_calc_cudagraph', False) or None)):
+        if value is not None:
+            raise ValueError(f"training launch: {flag} (the legacy calculator) is refused for a plan declaring "
+                             f"{', '.join(declared)}; a declared run uses the committed v5 calculator (--v5-calc)")
+    if getattr(args, 'v5_calc_cudagraph', False) is not False:
+        raise ValueError(f"training launch: --v5-calc-cudagraph (the Torch calculator's CUDA graph) is refused for a plan "
+                         f"declaring {', '.join(declared)}; a declared run's store features come from the JAX "
+                         f"calculator")
+    store = getattr(args, 'v5_calc_store', 'jax')
+    if type(store) is not str or store != 'jax':
+        raise ValueError(f"training launch: --v5-calc-store {store!r} is refused for a plan declaring "
+                         f"{', '.join(declared)}; a declared run's store features come from the JAX calculator "
+                         f"(--v5-calc-store jax)")
+
+
 def prepare(args):
     from pokezero import v5_worker as worker, v5_run as runs, v5_contract as contract, v5_device_smoke as smoke
     material = None
@@ -80,6 +109,11 @@ def prepare(args):
         blob = Path(args.config).read_bytes();config = json.loads(blob)
         from pokezero import mechanics_revision as declared_mechanics
         if type(config) is not dict:raise ValueError('a fused-run config is a JSON object')
+        # Declaration keys this branch cannot carry end to end into the plan are refused by name, never dropped.
+        for key in CONFIG_UNCARRIED_KEYS:
+            if key in config:
+                raise ValueError(f'training launch: the config carries {key}, which a --config launch cannot carry into '
+                                 f'its plan; declare it in a --declaration run')
         # A training launch declaring a set source declares its mechanics revision too, refused here before anything is read.
         declared_mechanics.require_launch(config.get('set_source'), config.get('mechanics_revision'), context='training launch')
         runtime = worker._record(config['runtime']);labels = contract.LabelVocabulary(**worker._record(config['labels']))
@@ -107,6 +141,7 @@ def prepare(args):
         declared_mechanics.require_launch(getattr(plan, 'set_source', None), getattr(plan, 'mechanics_revision', None),
                                           context='training launch')
         declared = dict(declaration_sha256=args.declaration_sha256, runtime_sha256=args.runtime_sha256, plan_arm=args.plan_arm)
+    _refuse_declared_calculator_flags(args, plan)
     try:worker._probe(runtime)
     except ValueError as error:
         import jax

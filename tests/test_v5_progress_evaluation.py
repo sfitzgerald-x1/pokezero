@@ -46,8 +46,14 @@ class ProgressEvaluationTests(unittest.TestCase):
             foul_play={'config': {}}, opponent_sha256s={name: 'checkpoint' for name in opponents},
             opponent_law_sha256s={name: run._sha(law) for name, law in opponents.items()})
         protocol = SimpleNamespace(sha256='protocol', document=lambda: profile)
+        # an undeclared (non-archive) actor file: load_profile binds and reads it for declarations, finding none
+        actor = tempfile.NamedTemporaryFile(suffix='.npz')
+        self.addCleanup(actor.close)
+        actor.write(b'test actor')
+        actor.flush()
         request = SimpleNamespace(protocol_sha256='protocol', declared_games=1_000_000, run_directory=Path('.'),
-                                  declaration_sha256='a' * 64)
+                                  declaration_sha256='a' * 64, archive_path=Path(actor.name),
+                                  snapshot=SimpleNamespace(archive_sha256=run._file_sha(actor.name)))
 
         def artifact(value):
             data = {'showdown': {'compiled_tree_sha256': 'showdown'}} if value is runtime else [{}]
@@ -385,6 +391,202 @@ console.log(JSON.stringify({p1: Teams.pack([m('Ditto'), m('Murkrow')]),
             with self.assertRaisesRegex(ValueError, 'changed'):
                 report.update_report(root, [dict(summary, dispatch_sha256='x')], training_games=3_000_000)
             self.assertEqual(json.loads((root/'showdown-progress.json').read_bytes())['rows'], [summary])
+
+
+# Declared operation on the staged progress caller (P1-1): refused by name from any ONE side alone (the run's declaration,
+# its runtime document, the actor archive's own metadata), before an actor is built or a stored cell result is read.
+DEC = 'sets-24c80eef'
+REV = '0123456789abcdef0123456789abcdef01234567'   # a stand-in revision: presence alone refuses, so none is registered
+
+
+def _actor_archive(metadata):
+    """A minimal actor archive: only its metadata_json, as v5_model.export writes it."""
+    import io
+    import numpy as np
+    buffer = io.BytesIO()
+    np.savez_compressed(buffer, metadata_json=np.frombuffer(json.dumps(metadata, sort_keys=True).encode(), np.uint8))
+    return buffer.getvalue()
+
+
+def _run_sides():
+    from pokezero import set_source
+    return {'set_source': DEC,
+            'set_source_sha256': set_source.LINEAGES[DEC].sha256,   # alone: an orphan lineage digest
+            'mechanics_revision': REV,
+            'v5_calc_sha256': 'a' * 64}                             # alone: the commitment without a source
+
+
+RUNTIME_SIDES = {'set_source': dict(name=DEC, root='/unit/sets'), 'mechanics_revision': REV}
+
+
+def _archive_sides():
+    return dict(_run_sides(), v5_calc=dict(version='v1'))
+
+
+class _Stop(Exception):
+    pass
+
+
+class StagedDeclaredRefusalTests(unittest.TestCase):
+    """The staged progress caller evaluates undeclared runs only (no declared caller exists)."""
+
+    def milestone(self, base, *, staged=True, declaration=None, runtime=None, archive=None, champion=False):
+        """A deferred milestone as the trainer publishes it (MilestoneDispatch, protocol None), copied to a staged root
+        (or read in place), with a progress profile naming its registry. Returns (dispatch, protocol, registry)."""
+        from pokezero import v5_evaluation as evaluation
+        original, copy = base/'original', base/'staged'
+        root = copy if staged else original
+        actor = b'test actor' if archive is None else _actor_archive(dict(archive, schema='pokezero.gpu_actor.v5'))
+        for directory in (original, copy):
+            (directory/'artifacts').mkdir(parents=True)
+            (directory/'artifacts/train.pt').write_bytes(b'test checkpoint')
+            (directory/'artifacts/actor.npz').write_bytes(actor)
+        registry = base/'registry'
+        refs = dict(runtime=dict(kind='runtime', sha256='runtime'), inventory=dict(kind='inventory'))
+        opponents = dict(foul_play=dict(foulplay_random_seed=None),
+                         champion_9375=dict(policy='untouched_raw_greedy', runtime='runtime'),
+                         max_damage=dict(policy='max_damage_seeded_ties', runtime='runtime'))
+        actor_law = dict(policy='raw_greedy', inference='float32', runtime='runtime', label_vocabulary='labels')
+        profile = dict(schema=progress.SCHEMA, runtime=refs['runtime'], label_vocabulary_sha256='labels',
+            actor_law_sha256=run._sha(actor_law), simulator_sha256='showdown', max_requests=250,
+            inventory=refs['inventory'], banks={name: dict(kind='bank') for name in opponents},
+            shards={name: 1 for name in opponents}, foul_play={'config': opponents['foul_play']},
+            opponent_sha256s={name: 'checkpoint' for name in opponents},
+            opponent_law_sha256s={name: run._sha(law) for name, law in opponents.items()},
+            shared_cell_registry=str(registry))
+        if champion:   # the lane's own identity check before it builds the actor
+            from pokezero.live_protocol_actor import ActorContract
+            profile['opponent_sha256s']['champion_9375'] = ActorContract.champion().checkpoint_sha256
+        if staged:
+            profile['staged_run_root'] = str(copy)
+        path = base/'profile.json'
+        path.write_text(run._json(profile))
+        protocol = evaluation.Artifact(str(path), run._file_sha(path))
+        games = asdict(run.GameRange('campaign', 0, 1_000_000, 1, 1, 1))
+        document = dict(model={'fixture': True}, iterations=[[{'games': games}]],
+                        evaluation=run.EvaluationProtocol(protocol.sha256, 1_000_000, 'deferred').metadata(),
+                        **(declaration or {}))
+        for directory in (original, copy):
+            (directory/'declaration.json').write_text(run._json(document))
+        snapshot = run.Snapshot(0, 'artifacts/train.pt', run._file_sha(original/'artifacts/train.pt'),
+            'artifacts/actor.npz', run._file_sha(original/'artifacts/actor.npz'), run._sha(document['model']))
+        request = run.EvaluationRequest(1_000_000, run._sha(document), protocol.sha256, snapshot,
+                                        original, original/snapshot.checkpoint, original/snapshot.archive)
+        published = deferred_module().publish_dispatch(request, None, request.declaration_sha256)
+        if staged:
+            (copy/published.request).parent.mkdir(parents=True)
+            (copy/published.request).write_bytes((original/published.request).read_bytes())
+        dispatch = evaluation.Artifact(str(root/published.request), published.request_sha256)
+        runtime_document = dict(showdown=dict(compiled_tree_sha256='showdown'), **(runtime or {}))
+
+        def ref(value):
+            kind = value.get('kind')
+            return SimpleNamespace(document=lambda: runtime_document if kind == 'runtime'
+                                   else {} if kind == 'inventory'
+                                   else [dict(seed=10, offset=0, teams=dict(p1='team-a', p2='team-b'))])
+        self.patches(patch.object(progress, '_ref', side_effect=ref), patch.object(progress, 'validate_banks'))
+        return dispatch, protocol, registry
+
+    def patches(self, *patches):
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+
+    def callers(self, dispatch, protocol, registry):
+        """The real staged progress callers: the CPU lane that builds the actor and plays cells, the summary and pending
+        readers of stored cell results, and the deferred CLI the milestone dispatch launches."""
+        output = Path(registry).parent/'summary.json'
+        base = ['--dispatch', dispatch.path, '--dispatch-sha256', dispatch.sha256, '--protocol', protocol.path,
+                '--protocol-sha256', protocol.sha256, '--registry', str(registry)]
+        return {'lane': lambda: progress._evaluate_lane(dispatch, protocol, 'max_damage', registry, [0], [0, 1, 2, 3]),
+                'summarize': lambda: progress.summarize(dispatch, protocol, registry),
+                'pending': lambda: progress.pending_shards(dispatch, protocol, registry),
+                'deferred CLI summarize': lambda: progress.main([*base, 'summarize', '--output', str(output)]),
+                'deferred CLI pending': lambda: progress.main([*base, 'pending'])}
+
+    def refused(self, pattern, **sides):
+        """Every caller refuses with ``pattern`` before building an actor or reading any stored cell (a persisted result
+        under the cell registry is never reused or accepted)."""
+        for staged in (True, False):
+            with tempfile.TemporaryDirectory() as directory:
+                dispatch, protocol, registry = self.milestone(Path(directory).resolve(), staged=staged, **sides)
+                # a stored result already sits in the registry: it must not be read
+                stored = registry/'ab'/('ab' + 'c'*62)/'result.json'
+                stored.parent.mkdir(parents=True)
+                stored.write_text('{"stored": true}')
+                for name, call in self.callers(dispatch, protocol, registry).items():
+                    factory = Mock(side_effect=AssertionError('an actor was built'))
+                    reuse = Mock(side_effect=AssertionError('a stored cell was reused'))
+                    read = Mock(side_effect=AssertionError('a stored cell was read'))
+                    start = Mock(side_effect=AssertionError('a stored start was read'))
+                    with self.subTest(staged=staged, caller=name), \
+                            patch.object(progress.os, 'sched_setaffinity', create=True), \
+                            patch.object(progress.evaluation, '_factory', factory), \
+                            patch.object(progress, 'run_shared_cell', reuse), \
+                            patch.object(progress, 'read_shared_cell', read), \
+                            patch.object(progress, 'read_shared_start', start):
+                        with self.assertRaisesRegex(ValueError, pattern):
+                            call()
+                        for mock in (factory, reuse, read, start):
+                            mock.assert_not_called()
+
+    def test_staged_progress_refuses_each_run_declaration_key_alone(self):
+        for key, value in _run_sides().items():
+            with self.subTest(key=key):
+                self.refused(f'^staged progress evaluation: the run declaration declares {key}, ',
+                             declaration={key: value})
+
+    def test_staged_progress_refuses_a_declared_runtime_alone(self):
+        for key, value in RUNTIME_SIDES.items():
+            with self.subTest(key=key):
+                self.refused(f'^staged progress evaluation: the runtime declares {key}, ', runtime={key: value})
+
+    def test_staged_progress_refuses_each_archive_declaration_alone(self):
+        for key, value in _archive_sides().items():
+            with self.subTest(key=key):
+                self.refused(f'^staged progress evaluation: the actor archive declares {key}, ', archive={key: value})
+
+    def test_staged_reader_refuses_but_the_general_and_owned_readers_are_unchanged(self):
+        deferred = deferred_module()
+        from pokezero import v5_evaluation as evaluation
+        for side in (dict(declaration={'v5_calc_sha256': 'a' * 64}), dict(archive={'set_source': DEC})):
+            with self.subTest(side=side), tempfile.TemporaryDirectory() as directory:
+                base = Path(directory).resolve()
+                dispatch, _, _ = self.milestone(base, **side)
+                with self.assertRaisesRegex(ValueError, '^staged progress evaluation: the '):
+                    deferred.read_milestone(dispatch, staged_run_root=base/'staged')
+                # the same milestone through execute_dispatch's general reader and the evaluator's owned reader: as today
+                general = evaluation.Artifact(str(base/'original'/Path(dispatch.path).relative_to(base/'staged')),
+                                              dispatch.sha256)
+                self.assertEqual(deferred.read_milestone(general).archive_path, base/'original/artifacts/actor.npz')
+                self.assertEqual(deferred.read_owned_milestone(dispatch).archive_path, base/'staged/artifacts/actor.npz')
+
+    def test_undeclared_staged_progress_is_unchanged(self):
+        for archive in (None, {}):   # a non-archive actor file, and an archive whose metadata declares nothing
+            for staged in (True, False):
+                with self.subTest(archive=archive, staged=staged), tempfile.TemporaryDirectory() as directory:
+                    dispatch, protocol, registry = self.milestone(Path(directory).resolve(), staged=staged,
+                                                                  archive=archive)
+                    request, profile, banks = progress.load_profile(dispatch, protocol)
+                    self.assertEqual(request.declared_games, 1_000_000)
+                    self.assertEqual(set(banks), set(progress.OPPONENTS))
+                    with patch.object(progress, 'read_shared_cell', wraps=progress.read_shared_cell) as read:
+                        self.assertEqual(progress.pending_shards(dispatch, protocol, registry)[0]['cells_pending'], 1)
+                    read.assert_called()   # past the gate, stored cells are read as before
+
+    def test_undeclared_staged_lane_still_builds_its_actor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dispatch, protocol, registry = self.milestone(Path(directory).resolve(), champion=True)
+            with patch.object(progress.os, 'sched_setaffinity', create=True), \
+                    patch.object(progress.evaluation, '_factory', side_effect=_Stop) as factory, \
+                    self.assertRaises(_Stop):
+                progress._evaluate_lane(dispatch, protocol, 'max_damage', registry, [0], [0, 1, 2, 3])
+            factory.assert_called_once()
+
+
+def deferred_module():
+    from pokezero import v5_deferred_evaluation
+    return v5_deferred_evaluation
 
 
 if __name__ == '__main__':

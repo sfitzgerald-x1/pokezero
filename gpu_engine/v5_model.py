@@ -152,6 +152,19 @@ def _config(metadata):
     return config
 
 
+def _refuse_declared_legacy_calc(metadata, *, context):
+    """A declared artifact (any set source, lineage digest or mechanics revision key) carrying the legacy damage-calc
+    layer is refused by name before that layer is read: the legacy calculator is not bound to a declaration."""
+    from pokezero import set_source as declared_source, mechanics_revision as declared_mechanics
+    from pokezero import damage_calc_model as calc_model
+    if type(metadata) is not dict:
+        raise ValueError(f'{context}: metadata is a JSON object')
+    declared = [key for key in (declared_source.KEY, declared_source.SHA_KEY, declared_mechanics.KEY) if key in metadata]
+    if declared and calc_model.METADATA_KEY in metadata:
+        raise ValueError(f"{context}: an artifact declaring {', '.join(declared)} carries the legacy damage-calc layer "
+                         f"({calc_model.METADATA_KEY}), which is refused on declared paths")
+
+
 def _declared_expectations(metadata, *, expected_set_source, expected_mechanics_revision, expected_v5_calc_sha256,
                            config, tables, context, calculator_absent_ok=False):
     """A DECLARED checkpoint or archive against the RUN's expectations (never its own declaration): its set source and
@@ -167,15 +180,20 @@ def _declared_expectations(metadata, *, expected_set_source, expected_mechanics_
     declared_source.require_equal(name, expected_set_source, context=context)
     declared_mechanics.require_equal(revision, expected_mechanics_revision, context=context)
     declared = name is not None or revision is not None
+    if not declared and expected_v5_calc_sha256 is not None:
+        raise ValueError(f'{context}: a calculator commitment was given for an undeclared artifact')
+    if name is None:
+        # the absent direction, whenever the set source is absent (mechanics-only included): a model whose labels or
+        # category binding are a registered lineage's was trained on that set source, and an artifact with its source
+        # declaration removed is refused rather than served without it
+        for what, found in (('label vocabulary', declared_source.name_of_label_vocabulary(config.label_vocabulary.sha256)),
+                            ('category vocabulary binding',
+                             declared_source.name_of_category_binding(config.category_vocabulary_sha256))):
+            if found is not None:
+                raise ValueError(f"{context}: the model's {what} is set source '{found}''s, which the artifact does not "
+                                 f'declare')
+    declared_mechanics.require_supported(name, revision, context=context)   # the default source on other mechanics
     if not declared:
-        if expected_v5_calc_sha256 is not None:
-            raise ValueError(f'{context}: a calculator commitment was given for an undeclared artifact')
-        # the absent direction: a model whose labels are a registered lineage's was trained on that set source, and an
-        # artifact with its declarations removed is refused rather than served undeclared
-        if declared_source.name_of_label_vocabulary(config.label_vocabulary.sha256) is not None:
-            raise ValueError(f"{context}: the model's label vocabulary is set source "
-                             f"'{declared_source.name_of_label_vocabulary(config.label_vocabulary.sha256)}''s, which the "
-                             f'artifact does not declare')
         return
     if name is not None:
         record = declared_source.lineage(name)
@@ -226,7 +244,8 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     if any(not torch.is_tensor(value) or value.dtype != torch.float32 for value in state.values()):
         raise ValueError('original float32 v5 state_dict required')
     arrays = {name: value.detach().cpu().numpy() for name, value in state.items()}
-    # Damage-calculator layer (absent = off: no key, no array, archive bytes unchanged).
+    # Damage-calculator layer (absent = off: no key, no array, archive bytes unchanged); never on a declared checkpoint.
+    _refuse_declared_legacy_calc(metadata, context='v5 checkpoint export')
     calc = _calc_export(metadata, payload, arrays, config)
     v5calc = _v5_calc_export(metadata, payload, arrays, config)
     validate_weights(arrays, config, include_auxiliary=True)
@@ -304,6 +323,7 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
         from pokezero import mechanics_revision as declared_mechanics
         declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context='actor archive'),
                                          expected_mechanics_revision, context='v5 actor archive')
+        _refuse_declared_legacy_calc(metadata, context='v5 actor archive')
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
     from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
     params, calc = calc_model.split_params(params)
