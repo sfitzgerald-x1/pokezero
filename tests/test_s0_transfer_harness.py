@@ -372,6 +372,8 @@ def test_supervisor_scores_durable_rows_after_timeouts(monkeypatch, tmp_path):
 def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     pytest.importorskip("jax")
     from gpu_engine import s0_transfer_engine as engine
+    from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+    from pokezero import mechanics_revision, set_source
 
     compiled = []
     played = []
@@ -392,8 +394,13 @@ def test_engine_resume_reuses_only_matching_batch_shapes(monkeypatch):
     monkeypatch.setattr(engine, "make_roster", lambda init, pool, bindings, cells, *rest: (cells, None))
     monkeypatch.setattr(engine, "play_batch", lambda collector, *args, **kwargs: played.append(collector.count))
     groups = [[dict(role="T", seat=0) for _ in range(n)] for n in (20, 19, 20, 1)]
-    engine.evaluate(SimpleNamespace(engine_tables=None, observation_tables=None, source_sha256="src"),
-                    SimpleNamespace(metadata=lambda: {}), SimpleNamespace(category_vocabulary_sha256="labels",
+    dec_meta = {"source_commit_label": ENGINE_MECHANICS_REVISION}
+    set_source.write_declaration(dec_meta, "sets-24c80eef")
+    mechanics_revision.write_declaration(dec_meta, ENGINE_MECHANICS_REVISION)
+    engine.evaluate(SimpleNamespace(engine_tables=None, observation_tables=None, source_sha256="src",
+                                    metadata_json=json.dumps(dec_meta),
+                                    source_binding_json=json.dumps(dec_meta)),
+                    SimpleNamespace(metadata=lambda: dict(dec_meta)), SimpleNamespace(category_vocabulary_sha256="labels",
                     label_vocabulary=None), groups, {}, {"T": ("t", object()), "B": ("b", object())},
                     run_sha="run", lanes=20, max_requests=100, publish=None)
     assert compiled == [20, 19, 1] and played == [20, 19, 20, 1]

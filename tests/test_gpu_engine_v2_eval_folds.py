@@ -9,14 +9,18 @@ from unittest.mock import Mock, patch
 class EvalFoldTests(unittest.TestCase):
     def test_candidate_compiles_the_archived_law_and_rejects_a_mismatch(self):
         from gpu_engine import engine_device_observation, v2_engine_eval_runner as runner, v5_model
-        from pokezero import posterior_law_flag as law, v5_deferred_evaluation, v5_phasec, v5_run
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        from pokezero import mechanics_revision, posterior_law_flag as law, set_source, v5_deferred_evaluation, v5_phasec, v5_run
         from pokezero.v5_model import V5ModelConfig
 
         config = Mock()
         config.metadata.return_value = {}
         snapshot = SimpleNamespace(model_sha256=v5_run._sha({}), checkpoint_sha256='b' * 64, archive_sha256='c' * 64)
         request = SimpleNamespace(run_directory='run', declaration_sha256='d' * 64, snapshot=snapshot, archive_path='actor')
-        declaration = law.write_declaration({'model': {}, 'self_moves': True}, *law.run_declaration(3))
+        base = {'self_moves': True}
+        set_source.write_declaration(base, 'sets-24c80eef')
+        mechanics_revision.write_declaration(base, ENGINE_MECHANICS_REVISION)
+        declaration = law.write_declaration({'model': {}, **base}, *law.run_declaration(3, 'sets-24c80eef'))
         actor = {k: v for k, v in declaration.items() if k != 'model'}
         with ExitStack() as stack:
             stack.enter_context(patch.object(v5_deferred_evaluation, 'read_evaluation_declaration', return_value=declaration))
@@ -30,7 +34,7 @@ class EvalFoldTests(unittest.TestCase):
             self.assertEqual(contract.encoder_masks()['set_posterior_law'], 3)
             self.assertTrue(contract.self_moves)
             compile_tables.assert_called_once_with({}, catalog=catalog.return_value)
-            for bad in ({'self_moves': True}, {**actor, law.SHA_KEY: '0' * 64}):
+            for bad in (dict(base), {**actor, law.SHA_KEY: '0' * 64}):
                 with self.subTest(archive=bad), patch.object(v5_model, 'load', return_value=('params', config, bad)):
                     with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
                         runner._candidate(request, None, {}, catalog)
