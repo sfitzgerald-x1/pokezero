@@ -99,6 +99,74 @@ def _identity(value: str) -> str:
     return str(value).split(":", 1)[-1].strip().casefold()
 
 
+class FieldAbilities:
+    """The abilities the owner knows on the field, for Pressure's charge on its own moves.
+
+    The foe active's ability is public through its species (switch_in_ability) or an -ability / -endability line. The
+    owner also knows its own members' abilities: its requests carry each member's base ability, and -ability /
+    -endability lines on its side show a change, which lasts until that member leaves the field. Those two facts let
+    the owner follow a copy between the actives that the wire does not print:
+    - ``-transform|<foe>|<owner's active>``: the foe takes the owner's active's ability (Transform copies it);
+    - ``-transform|<owner's active>|<foe>``: the owner's active takes the foe's known ability;
+    - a Skill Swap between the two actives (Gen 3 prints it with blank abilities): they exchange abilities.
+    Trace and Role Play print their copy as a public -ability line.
+    """
+
+    def __init__(self, owner: str, *, pressure_species: frozenset):
+        self.owner = owner
+        self.foe = "p2" if owner == "p1" else "p1"
+        self.pressure_species = _species_set(pressure_species)
+        self.active: dict = {}
+        self.foe_ability = ""
+        self.own_base: dict = {}
+        self.own_changed: dict = {}
+
+    def foe_has_pressure(self) -> bool:
+        return self.foe_ability == "pressure"
+
+    def own_ability(self, identity: str) -> str:
+        return self.own_changed.get(identity, self.own_base.get(identity, ""))
+
+    def request(self, rows) -> None:
+        for row in rows:
+            self.own_base[_identity(row.get("ident", ""))] = normalize_id(row.get("ability") or row.get("baseAbility") or "")
+
+    def line(self, p) -> None:
+        kind = p[1] if len(p) > 1 else ""
+        if kind in ("switch", "drag", "replace") and len(p) > 3:
+            side, identity = p[2][:2], _identity(p[2])
+            if side == self.owner:
+                previous = self.active.get(side)
+                if previous is not None and previous != identity:
+                    self.own_changed.pop(previous, None)
+            else:
+                self.foe_ability = switch_in_ability(p[3], pressure_species=self.pressure_species)
+            self.active[side] = identity
+        elif kind in ("-ability", "-endability") and len(p) > 3:
+            side, identity = p[2][:2], _identity(p[2])
+            if self.active.get(side) != identity:
+                return
+            value = normalize_id(p[3]) if kind == "-ability" else ""
+            if side == self.owner:
+                self.own_changed[identity] = value
+            else:
+                self.foe_ability = value
+        elif kind == "-transform" and len(p) > 3:
+            source, target = p[2], p[3]
+            if source[:2] == self.foe and target[:2] == self.owner and self.active.get(self.owner) == _identity(target):
+                self.foe_ability = self.own_ability(_identity(target))
+            elif source[:2] == self.owner and target[:2] == self.foe and self.active.get(self.owner) == _identity(source):
+                self.own_changed[_identity(source)] = self.foe_ability
+        elif kind == "-activate" and len(p) > 3 and normalize_id(p[3]) in ("moveskillswap", "skillswap"):
+            target = next((t[5:].strip() for t in p[4:] if t.startswith("[of] ")), "")
+            sides = {p[2][:2]: _identity(p[2]), target[:2]: _identity(target)}
+            own = sides.get(self.owner)
+            if own is not None and self.foe in sides and self.active.get(self.owner) == own:
+                self.foe_ability, self.own_changed[own] = self.own_ability(own), self.foe_ability
+        elif kind == "faint" and len(p) > 2 and p[2][:2] == self.owner:
+            self.own_changed.pop(_identity(p[2]), None)
+
+
 def _request(line: str, owner: str) -> Mapping | None:
     """The owner's request packet of a ``|request|`` line; None for another seat's (the env's log interleaves both)."""
     raw = json.loads(line[len("|request|"):])
@@ -145,7 +213,8 @@ class OwnMoveHistory:
         self.owner, self.members = owner, members
         self.roster = frozenset(members)
         self.real, self.transformed, self.on_field = {}, set(), None
-        self.ledger, self.active, self.ability = {}, {}, {}
+        self.ledger, self.active = {}, {}
+        self.abilities = FieldAbilities(owner, pressure_species=self.pressure_species)
         self.moved, self.base, self.last = set(), {}, None
         self.started = False
         self.pp_reason = ""
@@ -173,17 +242,19 @@ class OwnMoveHistory:
                 transformed.discard(_identity(p[2]))
 
     def _update_pp(self, lines):
-        owner, ledger, active, ability = self.owner, self.ledger, self.active, self.ability
+        owner, ledger, active, abilities = self.owner, self.ledger, self.active, self.abilities
         moved, base = self.moved, self.base
         for line in lines:
             p = line.split("|")
             kind = p[1] if len(p) > 1 else ""
+            abilities.line(p)
             if kind == "request":
                 packet = _request(line, owner)
                 if packet is None:
                     continue
                 self.last = packet
                 rows = packet["side"]["pokemon"]
+                abilities.request(rows)
                 if {_identity(r.get("ident", "")) for r in rows} != self.roster:
                     self.pp_reason = "OWN_PP_REQUEST_IDENTITY_CHANGED"
                     return
@@ -214,14 +285,9 @@ class OwnMoveHistory:
                 if side == owner and active.get(side) in base and active[side] != identity:
                     _end_transform(ledger, base, active[side])
                 active[side] = identity
-                ability[side] = switch_in_ability(p[3], pressure_species=self.pressure_species)
                 if side == owner and identity not in self.roster:
                     self.pp_reason = "OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE"
                     return
-            elif kind in ("-ability", "-endability") and len(p) > 3:
-                side = p[2][:2]
-                if active.get(side) == _identity(p[2]):
-                    ability[side] = normalize_id(p[3]) if kind == "-ability" else ""
             elif kind == "-transform" and len(p) > 3 and p[2][:2] == owner:
                 identity = _identity(p[2])
                 value = ledger.get(identity)
@@ -237,7 +303,7 @@ class OwnMoveHistory:
                 move = move_key(p[3])
                 caller = _called_move_source(line)
                 if (caller == "sleeptalk" and move != "struggle" and move not in _NEVER_PRESSURED_POOL_MOVES
-                        and ability.get("p2" if owner == "p1" else "p1") == "pressure"):
+                        and abilities.foe_has_pressure()):
                     # A foe-targeted move called by Sleep Talk into public Pressure: whether Sleep Talk pays Pressure's
                     # extra PP depends on the simulator revision: the registry's pressure_extra_pp for it.
                     if self.simulator_revision is None:
@@ -258,7 +324,7 @@ class OwnMoveHistory:
                 if active.get(owner) != identity or move not in value:
                     ledger[identity] = "OWN_PP_MOVE_SLOT_UNAVAILABLE"
                     continue
-                cost = 1 + int(ability.get("p2" if owner == "p1" else "p1") == "pressure" and move not in _NEVER_PRESSURED_POOL_MOVES)
+                cost = 1 + int(abilities.foe_has_pressure() and move not in _NEVER_PRESSURED_POOL_MOVES)
                 value[move] = max(0, value[move] - cost)
             if any(token in line.lower() for token in ("spite", "grudge", "leppaberry", "leppa berry")):
                 identity = active.get(owner)

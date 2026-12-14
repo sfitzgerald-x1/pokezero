@@ -76,18 +76,21 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
     from pokezero.belief import _called_move_source,_CALLER_MOVES,_NEVER_PRESSURED_POOL_MOVES
     from pokezero.belief import SimulatorRevisionError,_registered_simulator_revision,replay_rules_of
     simulator_revision=_registered_simulator_revision(simulator_revision)
-    from pokezero.own_moves import switch_in_ability
+    from pokezero.own_moves import FieldAbilities
     from pokezero.dex import normalize_id
     owner=request['side']['id'];party=request['side']['pokemon']
     identities=[_identity(p.get('ident','')) for p in party]
     if len(identities)!=6 or not all(identities) or len(set(identities))!=6 or '|start' not in lines:
         raise ValueError('OWN_PP_COMPLETE_UNIQUE_START_HISTORY_REQUIRED')
-    ledger={};seen=set();active={};ability={};last=None;moved=set();base={}
+    ledger={};seen=set();active={};last=None;moved=set();base={}
+    # The abilities the owner knows on the field, its own members' included (own_moves.FieldAbilities).
+    abilities=FieldAbilities(owner,pressure_species=pressure_species)
     for line in lines:
         p=line.split('|');kind=p[1] if len(p)>1 else ''
+        abilities.line(p)
         if kind=='request':
             packet=_packet(line,owner);last=packet
-            rows=packet['side']['pokemon']
+            rows=packet['side']['pokemon'];abilities.request(rows)
             if {_identity(r.get('ident','')) for r in rows}!=set(identities):
                 raise ValueError('OWN_PP_REQUEST_IDENTITY_CHANGED')
             current=[r for r in rows if r.get('active')is True]
@@ -111,14 +114,10 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
         elif kind in ('switch','drag','replace') and len(p)>3:
             side=p[2][:2];identity=_identity(p[2])
             if side==owner and active.get(side) in base and active[side]!=identity:_end_transform(ledger,base,active[side])
-            # Pressure is public through the species for a foe whose every set has it (own_moves.switch_in_ability).
-            active[side]=identity;ability[side]=switch_in_ability(p[3],pressure_species=pressure_species)
+            active[side]=identity
             if side==owner:
                 if identity not in identities:raise ValueError('OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE')
                 seen.add(identity)
-        elif kind in ('-ability','-endability') and len(p)>3:
-            side=p[2][:2]
-            if active.get(side)==_identity(p[2]):ability[side]=normalize_id(p[3]) if kind=='-ability' else ''
         elif kind=='-transform' and len(p)>3 and p[2][:2]==owner:
             # A re-transform (a copied Transform: transformInto keeps baseMoveSlots) keeps the first -transform's base.
             identity=_identity(p[2]);value=ledger.get(identity)
@@ -130,7 +129,7 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
             if not isinstance(value,dict):continue
             move=_move_key(p[3]);caller=_called_move_source(line)
             if (caller=='sleeptalk' and move!='struggle' and move not in _NEVER_PRESSURED_POOL_MOVES
-                    and ability.get('p2' if owner=='p1' else 'p1')=='pressure'):
+                    and abilities.foe_has_pressure()):
                 # Sleep Talk pays Pressure's extra PP for its called foe-targeted move where the registry says the caller pays.
                 if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
                 if replay_rules_of(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk").pressure_extra_pp=='pp_bearing_caller':
@@ -143,7 +142,7 @@ def own_pp_carry(lines,request,maximum_pp,*,pressure_species,transform_base=Fals
                 ledger[identity]='OWN_PP_MOVE_COST_UNAVAILABLE';continue
             if active.get(owner)!=identity or move not in value:
                 ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
-            cost=1+int(ability.get('p2' if owner=='p1' else 'p1')=='pressure' and move not in _NEVER_PRESSURED_POOL_MOVES)
+            cost=1+int(abilities.foe_has_pressure() and move not in _NEVER_PRESSURED_POOL_MOVES)
             value[move]=max(0,value[move]-cost)
         if any(token in line.lower() for token in ('spite','grudge','leppaberry','leppa berry')):
             identity=active.get(owner)
