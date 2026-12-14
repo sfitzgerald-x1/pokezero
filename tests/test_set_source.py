@@ -512,9 +512,18 @@ class DefaultSourceTests(unittest.TestCase):
 class DecemberLineageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Built once, without comparing: a builder break then fails the comparison test by assertion, not this setup.
-        cls.built = set_source.measure(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
-        cls.identities, cls.parts = cls.built
+        # Built once, without comparing. A builder that refuses (for example the coverage requirement) or breaks is
+        # recorded here and fails every test of the class by assertion (setUp), not as an error of this setup.
+        cls.build_error = None
+        try:
+            cls.built = set_source.measure(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
+            cls.identities, cls.parts = cls.built
+        except Exception as error:   # noqa: BLE001 - reported by setUp as a failure
+            cls.build_error = f'{type(error).__name__}: {error}'
+
+    def setUp(self):
+        if self.build_error is not None:
+            self.fail(f'the December build refused or broke: {self.build_error}')
 
     def test_every_rebuilt_table_is_the_registered_lineages(self):
         record = set_source.LINEAGES[DEC]._asdict()
@@ -527,14 +536,20 @@ class DecemberLineageTests(unittest.TestCase):
         self.assertEqual(coverage['variants'], 1586)
         self.assertEqual(coverage['variants'], sum(len(u.variants) for u in self.parts['world'].source.universes.values()))
         self.assertEqual(coverage['values']['species:'], len(self.parts['world'].source.universes))
-        # Recomputed here from the vocabulary's own encode: never padding, never a spare row.
-        vocabulary = self.parts['category_vocabulary']
+        # Recomputed here from the vocabulary's own encode, on a copy (encode records unknown strings on the object it is
+        # called on), with the encoder's id form of each name: never padding, never a spare row.
+        from pokezero.category_vocab import copy_category_vocabulary
+        from pokezero.randbat_vocab import _normalize_identifier as ident
+        vocabulary = copy_category_vocabulary(self.parts['category_vocabulary'])
         for universe in self.parts['world'].source.universes.values():
             for variant in universe.variants:
-                for token in ([f'belief:possible_move:{m}' for m in variant.moves]
-                              + [f'belief:possible_ability:{variant.ability}', f'belief:possible_item:{variant.item}']):
+                for token in ([f'belief:possible_move:{ident(m)}' for m in variant.moves]
+                              + [f'move:{ident(m)}' for m in variant.moves]
+                              + [f'belief:possible_ability:{ident(variant.ability)}',
+                                 f'belief:possible_item:{ident(variant.item)}']):
                     self.assertTrue(1 <= vocabulary.encode(token) <= len(vocabulary.tokens), token)
         self.assertEqual(vocabulary.observed_oov_tokens, frozenset())
+        set_source.checked_lookup(self.parts['category_vocabulary'])   # the shared build is untouched
 
     def test_load_accepts_the_registered_lineage(self):
         with mock.patch.object(set_source, 'measure', return_value=self.built):
