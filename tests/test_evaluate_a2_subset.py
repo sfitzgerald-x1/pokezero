@@ -347,6 +347,9 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(ev.AUTHORED_LAW_ULPS, 4)
         far = json.loads(json.dumps(want));far['weights']['0'] = 0.75 + 2 ** -18
         self.assertFalse(ev.same_posterior(far, want))
+        listed = json.loads(json.dumps(want));listed['weights'] = [0.75, 0.25] + [0.0] * 62
+        listed['prior'] = [0.5, 0.5] + [0.0] * 62;listed['reason'] = 0
+        self.assertTrue(ev.same_posterior(listed, want))   # the reader record's 64-lane lists
         stray = json.loads(json.dumps(want));stray['weights']['5'] = 1e-9
         self.assertFalse(ev.same_posterior(stray, want))
         tok = json.loads(json.dumps(want));tok['token'] = 24

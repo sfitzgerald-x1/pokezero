@@ -129,6 +129,8 @@ BELIEF_FIELD = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'bel
 # the evaluator refuses to judge an authored law_posterior fact unless --plan hashes to REGISTERED_PLAN_SHA256 (set when
 # the ruling is registered). D against W on law_posterior is always exact.
 AUTHORED_LAW_ULPS = 4
+# The belief readers: the device and wire records carry the belief fields (a2_records v1.3, opponent Pokemon only).
+BELIEF_READERS = ('D', 'W')
 REGISTERED_PLAN_SHA256 = None
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
@@ -150,14 +152,21 @@ def _f32_close(got, want):
     return abs(got - want) <= AUTHORED_LAW_ULPS * ulp
 
 
+def _lanes(value, offset):
+    """A 64-lane list (the reader record) or a {lane: value} dict (the authored form) as {str(offset + lane): float}."""
+    if isinstance(value, list):return {str(offset + i): float(x) for i, x in enumerate(value)}
+    if isinstance(value, dict):return {str(k): v for k, v in value.items()}
+    return None
+
+
 def same_posterior(got, want):
     """law_posterior against an authored value: token, support, counts and conflict exact; weights (lanes 0..63, unlisted
     lanes exactly 0) and prior lanes within AUTHORED_LAW_ULPS float32 ulps."""
     if not isinstance(got, dict) or not isinstance(want, dict):return False
     for k in ('token', 'support', 'prior_valid_count', 'support_count', 'conflict'):
         if got.get(k) != want.get(k):return False
-    for k in ('weights', 'prior'):
-        g, w = got.get(k), want.get(k)
+    for k, offset in (('weights', 0), ('prior', 64)):
+        g, w = _lanes(got.get(k), offset), _lanes(want.get(k), offset)
         if not isinstance(g, dict) or not isinstance(w, dict):return False
         for lane in set(g) | set(w):
             gv, wv = g.get(lane, 0.0), w.get(lane, 0.0)
@@ -471,11 +480,12 @@ def check_authored(run, expects, collector, capabilities, v, universe=None, plan
                     d, w = (_mon(readers[r][obs_seat], fact['side'], fact['physical']) for r in ('D', 'W'))
                     if d is None or w is None or d.get(field) != w.get(field):
                         v.fail(run.name, 'authored', f'{where}: D and W law_posterior differ (they must agree exactly)')
-                for reader in READERS:
+                for reader in BELIEF_READERS:
                     mon = _mon(readers[reader][obs_seat], fact['side'], fact['physical'])
-                    if mon is None or field not in mon:
+                    if mon is None or mon.get(field) is None:
                         v.fail(run.name, 'authored', f'{where}: {reader} records no {field}');continue
                     got = mon[field]
+                    if isinstance(got, tuple):got = list(got)
                     ok = same_posterior(got, fact['value']) if field == 'law_posterior' else got == fact['value']
                     if not ok:v.fail(run.name, 'authored', f'{where}: {reader}={canonical(got)[:200]}, expected {canonical(fact["value"])[:200]}')
             elif field in SIDE_FIELD:
