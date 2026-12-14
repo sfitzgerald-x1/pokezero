@@ -289,9 +289,12 @@ class OwnMoveHistory:
                     self.pp_reason = "OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE"
                     return
             elif kind == "-transform" and len(p) > 3 and p[2][:2] == owner:
+                # A re-transform (a transformed user using its copied Transform: transformInto keeps baseMoveSlots) keeps the
+                # first -transform's base; only that one saves the real ledger.
                 identity = _identity(p[2])
                 value = ledger.get(identity)
-                base[identity] = dict(value) if isinstance(value, dict) else value
+                if identity not in base:
+                    base[identity] = dict(value) if isinstance(value, dict) else value
             elif kind == "faint" and len(p) > 2 and p[2][:2] == owner and _identity(p[2]) in base:
                 _end_transform(ledger, base, _identity(p[2]))
             elif kind == "move" and len(p) > 3 and p[2][:2] == owner:
