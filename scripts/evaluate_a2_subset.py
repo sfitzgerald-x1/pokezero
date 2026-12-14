@@ -804,9 +804,13 @@ def activation_ledger(runs, roster, manifest_mod, manifest_path, v, out_path=Non
     for cell in blocked[:50]:v.fail('-', 'activation', f'{cell}: neither activated nor justified')
     if len(blocked) > 50:v.fail('-', 'activation', f'{len(blocked) - 50} more blocked cells')
     v.counts.update(dict(sorted(counts.items())))
-    if out_path:
-        Path(out_path).write_text(canonical(dict(schema='pokezero.a2.coverage.v1', roster=names, first=first,
-                                                 blocked=blocked)) + '\n')
+    coverage = dict(schema='pokezero.a2.coverage.v1', roster=names, first=first, blocked=blocked)
+    if out_path:Path(out_path).write_text(canonical(coverage) + '\n')
+    # The manifest's own post-run check: every planned-witness cell shows an observed first activation.
+    observed = getattr(manifest_mod, 'check_observed_coverage', None)
+    if observed is not None:
+        try:observed(manifest, coverage)
+        except ValueError as exc:v.fail('-', 'activation', f'a2_manifest.check_observed_coverage: {exc}')
     return first
 
 

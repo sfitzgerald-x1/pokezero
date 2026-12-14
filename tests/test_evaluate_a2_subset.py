@@ -721,6 +721,15 @@ class EvaluatorTests(unittest.TestCase):
         rc, v, err = self.run_eval(lambda fx: [r['meta'].update(first_activation={}) for r in fx.runs.values()])
         self.assertEqual(rc, 1);self.assertIn('activation', {f['check'] for f in v['failures']})
 
+    def test_manifest_observed_coverage_check(self):
+        stub = MANIFEST_STUB + "\ndef check_observed_coverage(manifest, coverage):\n    if 'D|9:numeric:1' not in coverage['first']:raise ValueError('planned cell D|9:numeric:1 not observed')\n"
+        with tempfile.TemporaryDirectory() as d:
+            args = Fixture(d).write();(Path(d) / 'mm.py').write_text(stub)
+            out = Path(d) / 'v.json'
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ev.main(args + ['--out', str(out)]), 1)
+            self.assertIn('check_observed_coverage', json.loads(out.read_text())['failures'][0]['detail'])
+
     def test_unregistered_frozen_inputs_cannot_pass(self):
         patched = ev.check_frozen;ev.check_frozen = ORIGINAL_CHECK_FROZEN
         try:
