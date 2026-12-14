@@ -63,7 +63,14 @@ def _hand():
     return replay_rule_enrolment.HAND, replay_rule_enrolment.REQUIRED_PRESENT
 
 
+def _declared_landed():
+    from tests import replay_rule_enrolment
+    return tuple(getattr(replay_rule_enrolment, 'LANDED_PARTS', ()))
+
+
 def hand_problems(row):
+    if row is None:
+        return ['unclassified']
     if type(row) is not tuple or not row or row[0] not in HAND_KINDS:
         return ['malformed or unknown kind']
     kind = row[0]
@@ -136,6 +143,7 @@ class EnrolmentTests(unittest.TestCase):
 
     def test_every_enrolled_pair_has_a_disposition(self):
         missing = sorted(pair for pair in result().pairs if disposition(pair) is None)
+        self.assertLess(len(result().pairs), 20000, 'the search is out of its expected range')
         self.assertEqual(missing, [], 'pairs with neither a hand row nor a predicate')
 
     def test_no_stale_hand_rows(self):
@@ -149,10 +157,11 @@ class EnrolmentTests(unittest.TestCase):
     def test_engine_implementation_only_inside_the_kernel_closure(self):
         hand, _ = _hand()
         kernel = result().kernel
-        self.assertEqual(sorted(p for p, row in hand.items() if row[0] == ENGINE and p[1] not in kernel), [])
+        self.assertEqual(sorted(p for p, row in hand.items() if row and row[0] == ENGINE and p[1] not in kernel), [])
 
     def test_required_present_sites_are_found_and_labelled(self):
         hand, required = _hand()
+        landed = landed_parts()
         problems = {}
         for pair, need in required.items():
             entry = result().pairs.get(pair)
@@ -160,6 +169,11 @@ class EnrolmentTests(unittest.TestCase):
                 problems[pair] = 'not enrolled'
                 continue
             row = hand.get(pair)
+            if need.get('part') in landed:
+                # The part that owned the site has landed: the site must now read the registry, named with its test.
+                if row is None or row[0] != READS:
+                    problems[pair] = f'{need["part"]} has landed; the site must read the registry or the law'
+                continue
             if row is None or row[0] != need['kind'] or (need.get('part') and row[1] != need['part']):
                 problems[pair] = f'needs a hand row {need}'
             for first, last in need.get('lines', ()):
@@ -175,11 +189,12 @@ class EnrolmentTests(unittest.TestCase):
     def test_a_landed_part_leaves_no_pending_migration(self):
         hand, _ = _hand()
         landed = landed_parts()
-        self.assertEqual(sorted(p for p, row in hand.items() if row[0] == PENDING and row[1] in landed), [])
+        self.assertEqual(sorted(p for p, row in hand.items() if row and row[0] == PENDING and row[1] in landed), [])
 
-    def test_no_part_has_landed_on_this_tree(self):
-        # The signals read the tree; this tree carries none of the parts.
-        self.assertEqual(landed_parts(), [])
+    def test_the_landed_parts_are_the_declared_ones(self):
+        # The signals read the tree. A part that lands declares itself in LANDED_PARTS, so a landing can be neither
+        # silent nor claimed without its tree signal.
+        self.assertEqual(tuple(landed_parts()), _declared_landed())
 
     def test_the_structural_guard_holds_for_every_enrolled_module(self):
         hand, _ = _hand()
@@ -188,6 +203,8 @@ class EnrolmentTests(unittest.TestCase):
             row = hand.get(pair)
             if row is not None and row[0] == PENDING:
                 continue                        # the pending part removes it; its witness names the case
+            if row is not None and row[0] == AUDIT and pair[1].startswith('tests/'):
+                continue                        # a test oracle that states each revision's expectation by name
             findings[pair] = v
         self.assertEqual(findings, {})
 
@@ -214,6 +231,9 @@ class GuardTests(unittest.TestCase):
 
     def test_a_revision_ternary_is_found(self):
         self.assertTrue(rs.guard('y = 1 if contract.showdown_revision == CHAMPION_REVISION else 0\n'))
+
+    def test_a_membership_test_on_a_data_key_is_not_a_rule_comparison(self):
+        self.assertEqual(rs.guard("def f(data):\n    return 'queued_run_switch' in data\n"), [])
 
     def test_a_bare_rule_value_comparison_is_found(self):
         self.assertTrue(rs.guard("def f(v):\n    return v == 'charged_to_pp_bearing_caller'\n"))
