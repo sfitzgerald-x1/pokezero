@@ -1,0 +1,178 @@
+{
+ "schema": "pokezero.a2.expect.v1",
+ "dir": "effect_probes",
+ "scenario": "a2_legal_y_movecost_p1",
+ "case_id": "base",
+ "simulator": "24c80eef",
+ "authored_by": "hand-authored from simulator source",
+ "randbat_variants": [
+  [
+   "machamp-1-variant-2",
+   "miltank-1-variant-8",
+   "cloyster-1-variant-6",
+   "celebi-2-variant-7",
+   "regirock-1-variant-3",
+   "skarmory-3-variant-3"
+  ],
+  [
+   "dusclops-1-variant-1",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "heracross-1-variant-1",
+   "starmie-1-variant-1",
+   "tyranitar-2-variant-6"
+  ]
+ ],
+ "facts": [
+  {
+   "step": 3,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 29,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 4,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 0,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bulkup": 28,
+    "crosschop": 8,
+    "earthquake": 16,
+    "rockslide": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 8,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 18,
+    "earthquake": 16,
+    "healbell": 8,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 9,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 1,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "bodyslam": 18,
+    "earthquake": 16,
+    "healbell": 7,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 30,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "icebeam": 0,
+    "spikes": 32,
+    "surf": 0,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 31,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 2,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "icebeam": 0,
+    "spikes": 30,
+    "surf": 0,
+    "toxic": 16
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 37,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "healbell": 8,
+    "hiddenpower": 14,
+    "psychic": 16,
+    "recover": 32
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 38,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 3,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "healbell": 8,
+    "hiddenpower": 12,
+    "psychic": 16,
+    "recover": 32
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 43,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "curse": 13,
+    "earthquake": 14,
+    "rockslide": 16,
+    "superpower": 8
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  },
+  {
+   "step": 44,
+   "seat_observer": 0,
+   "side": 0,
+   "physical": 4,
+   "family": "pp",
+   "field": "pp.remaining",
+   "value": {
+    "curse": 12,
+    "earthquake": 14,
+    "rockslide": 16,
+    "superpower": 8
+   },
+   "citation": "simulator snapshot at this boundary (24c80eef, its moveSlots pp); sim/battle-actions.ts:339 (runMove: one PP per declaration); sim/pokemon.ts:909-922 (deductPP); data/mods/gen3/scripts.ts:196-209 (useMove: the Pressure extra from each pressure target), data/mods/gen4/abilities.ts:374-380 (Pressure: +1, never against itself); sim/pokemon.ts:812-868 (getMoveTargets: a foe-targeted move has the foe as pressure target, a self-targeted move only the user, mustpressure uses all foes)"
+  }
+ ]
+}

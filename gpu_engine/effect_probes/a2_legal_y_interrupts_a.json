@@ -1,0 +1,521 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_legal_y_interrupts_a",
+ "note": "Random-battle-legal owner-stream game on the December gen-3 set source: every member of both teams is one exact variant (randbat_variants), species distinct per side, no state edit; chance is the probe's neutral tape. It fires INTERRUPT_RESIDUAL_POISON/BURN (burn): our Regirock uses its move and faints before its side's next request (firing step 5); INTERRUPT_RESIDUAL_POISON (plain): our Claydol uses its move and faints before its side's next request (firing step 11); INTERRUPT_RECOIL (plain): our Mightyena uses doubleedge and faints before its side's next request (firing step 15); INTERRUPT_RECOIL/SELFDESTRUCT (selfdestruct): our Snorlax uses selfdestruct and faints before its side's next request (firing step 17); INTERRUPT_RECOIL/EXPLOSION (explosion): our Electrode uses explosion and faints before its side's next request (firing step 19). Each key lists the recorded template's required protocol lines (require), matched on our own channel from the firing step back by span steps. Every expected value comes from the December simulator (see the expectation file).",
+ "teams": [
+  [
+   {
+    "species": "Regirock",
+    "level": 80,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "curse",
+     "earthquake",
+     "rockslide",
+     "superpower"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Mightyena",
+    "level": 93,
+    "ability": "Intimidate",
+    "item": "Leftovers",
+    "moves": [
+     "crunch",
+     "doubleedge",
+     "healbell",
+     "hiddenpowerfighting"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 30,
+     "spa": 30,
+     "spd": 30,
+     "spe": 30
+    }
+   },
+   {
+    "species": "Snorlax",
+    "level": 71,
+    "ability": "Immunity",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "curse",
+     "earthquake",
+     "selfdestruct"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Electrode",
+    "level": 81,
+    "ability": "Static",
+    "item": "Leftovers",
+    "moves": [
+     "explosion",
+     "substitute",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "protect",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Weezing",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "fireblast",
+     "haze",
+     "sludgebomb",
+     "willowisp"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "seismictoss",
+     "softboiled",
+     "thunderwave",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Starmie",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "hydropump",
+     "icebeam",
+     "psychic",
+     "recover"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 4",
+   "move 4"
+  ],
+  [
+   "move 4",
+   "move 3"
+  ],
+  [
+   "move 4",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "move 1",
+   "move 3"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 3",
+   "switch 2"
+  ],
+  [
+   "move 3",
+   "move 4"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 4"
+  ],
+  [
+   "switch 3",
+   ""
+  ],
+  [
+   "move 3",
+   "move 3"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "switch 4",
+   "switch 3"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "switch 5",
+   ""
+  ],
+  [
+   "move 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "randbat_variants": [
+  [
+   "regirock-1-variant-3",
+   "claydol-1-variant-5",
+   "mightyena-1-variant-1",
+   "snorlax-1-variant-1",
+   "electrode-1-variant-3",
+   "skarmory-1-variant-1"
+  ],
+  [
+   "weezing-1-variant-5",
+   "blissey-1-variant-5",
+   "metagross-2-variant-4",
+   "swampert-1-variant-2",
+   "machamp-1-variant-2",
+   "starmie-1-variant-1"
+  ]
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "INTERRUPT_RESIDUAL_POISON/BURN",
+   "context": "burn",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": null,
+   "require": [
+    "^\\|move\\|p1a:\\ Regirock\\|",
+    "^\\|\\-damage\\|p1a:\\ Regirock\\|0\\ fnt\\|\\[from\\]\\ brn",
+    "^\\|faint\\|p1a:\\ Regirock"
+   ],
+   "span": 0
+  },
+  {
+   "branch": "INTERRUPT_RESIDUAL_POISON",
+   "context": "plain",
+   "firing_step": 11,
+   "side": 0,
+   "physical": 1,
+   "move": null,
+   "require": [
+    "^\\|move\\|p1a:\\ Claydol\\|",
+    "^\\|\\-damage\\|p1a:\\ Claydol\\|0\\ fnt\\|\\[from\\]\\ psn",
+    "^\\|faint\\|p1a:\\ Claydol"
+   ],
+   "span": 0
+  },
+  {
+   "branch": "INTERRUPT_RECOIL",
+   "context": "plain",
+   "firing_step": 15,
+   "side": 0,
+   "physical": 2,
+   "move": "doubleedge",
+   "require": [
+    "^\\|move\\|p1a:\\ Mightyena\\|Double\\-Edge\\|",
+    "^\\|\\-damage\\|p1a:\\ Mightyena\\|0\\ fnt\\|\\[from\\]\\ Recoil",
+    "^\\|faint\\|p1a:\\ Mightyena"
+   ],
+   "span": 0
+  },
+  {
+   "branch": "INTERRUPT_RECOIL/SELFDESTRUCT",
+   "context": "selfdestruct",
+   "firing_step": 17,
+   "side": 0,
+   "physical": 3,
+   "move": "selfdestruct",
+   "require": [
+    "^\\|move\\|p1a:\\ Snorlax\\|Self\\-Destruct\\|",
+    "^\\|faint\\|p1a:\\ Snorlax"
+   ],
+   "span": 0
+  },
+  {
+   "branch": "INTERRUPT_RECOIL/EXPLOSION",
+   "context": "explosion",
+   "firing_step": 19,
+   "side": 0,
+   "physical": 4,
+   "move": "explosion",
+   "require": [
+    "^\\|move\\|p1a:\\ Electrode\\|Explosion\\|",
+    "^\\|faint\\|p1a:\\ Electrode"
+   ],
+   "span": 0
+  }
+ ],
+ "a2_status": {
+  "legality": "held receipt 2026-12-14T22:08:45Z (tree 28f9fdc4f5da), checker f8076ba1",
+  "simulator_exact": "held receipt 2026-12-14T21:35:37Z (tree f6d6e87c4286)"
+ }
+}

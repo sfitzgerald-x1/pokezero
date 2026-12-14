@@ -466,6 +466,11 @@ def sim_value(fact, case, k):
     amon = sd['mons'][active] if sd is not None and active is not None else None
     if field == 'boosts':
         return dict(zip(BOOSTS, mon['boosts'])), 'snapshot'
+    if field == 'pp.remaining':
+        return dict(zip(mon['moves'], mon['pp'])), 'snapshot'
+    if field == 'encore_state':
+        enc = mon['volatiles']['encore']
+        return (None if enc is None else dict(move=enc['move'], duration=enc['duration'])), 'snapshot'
     if field == 'fainted':
         return bool(mon['fainted']), 'snapshot'
     if field == 'status':

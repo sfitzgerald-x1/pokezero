@@ -21,7 +21,9 @@ Field meanings (step = the index of the request decided at the boundary: 0 initi
 - forme: forme (the simulator's current species/forme id, e.g. castformsunny) and types (lowercase simulator types,
   in order), stated only where that side's active is the Pokemon named;
 - item: item.possession (current possession), item.removed (publicly lost), item.knocked (the knocked-off mark),
-  item.revealed (the revealed item history).
+  item.revealed (the revealed item history);
+- encore: encore_turns (the elapsed Encore turns on the observer's channel), encore_state (the simulator's
+  volatiles.encore {move, duration}, or null).
 """
 import itertools
 import json
@@ -49,6 +51,7 @@ FIELDS = {
                'law_posterior'},
     'field': {'present', 'species'},
     'forme': {'forme', 'types'},
+    'encore': {'encore_turns', 'encore_state'},
 }
 SIM_KINDS = ('none', 'wait', 'force_switch', 'active')
 SIDE_SCOPED = {'sleep_clause_holder', 'sleep_clause_victims'}
