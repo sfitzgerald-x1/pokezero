@@ -271,6 +271,7 @@ def game_record(key, unit_row, observer, identity):
                 first_divergence_step=unit_row.get('first_divergence_step'),
                 eligibility_reason=unit_row.get('eligibility_reason'),
                 physical_species=[list(x) for x in (observer.physical_species or ())],
+                captured_stream_chunks=getattr(observer, 'stream_chunks', []),
                 w_lifecycle=[dict(x, terminal_line=getattr(observer.streams[x['seat']], 'terminal_line', None))
                              for x in getattr(observer, 'w_lifecycle', [])])
 
@@ -1095,6 +1096,7 @@ class PairObserver:
         self.channel_mismatch = []
         self.display_violations = []
         self.log_seen = 0
+        self.stream_chunks = []                   # captured player-stream chunks per boundary (bridge)
         self.game_inputs = []                     # per step: the actions (and witness chance tapes) the driver used
         self.transcript_checked = bool(getattr(env, 'owner_transcripts', None) is not None)
         self.removed_kinds = Counter()
@@ -1169,8 +1171,12 @@ class PairObserver:
         self.push_channels(derived)
         for seat in (0, 1):
             if transcripts is not None:
-                captured = [x for x in transcripts[seat][self.log_offsets[seat]:] if not x.startswith('|request|')]
+                chunk = list(transcripts[seat][self.log_offsets[seat]:])
+                captured = [x for x in chunk if not x.startswith('|request|')]
                 self.log_offsets[seat] = len(transcripts[seat])
+                # The captured player stream exactly as received over this interval, chunk boundary preserved
+                # (literal request lines included), for the CPU replay.
+                self.stream_chunks.append(dict(boundary=self.boundaries, seat=seat, lines=chunk))
                 if captured != derived[seat] and len(self.channel_mismatch) < 8:
                     self.channel_mismatch.append(dict(seat=seat, boundary=self.boundaries,
                         derived_sha256=_sha(derived[seat]), captured_sha256=_sha(captured),
