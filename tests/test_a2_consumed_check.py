@@ -443,7 +443,7 @@ def sealed(real, env, monkeypatch, tmp_path, request):
     c = consumed(real, vocabulary=v, vocabularies=dict(python_config=v), dex=dex, law=3, belief_tables=tables,
                  node_paths=dict(runner=str(node), python_config=str(node)))
     seal = CC.check_consumed(c, reg)
-    config = DeclaredSourceConfig(showdown_root=real.root, node_binary=str(node), category_vocab=real.vocabulary,
+    config = DeclaredSourceConfig(showdown_root=real.root, node_binary=str(node), category_vocab=v,
                                   set_belief_source=True, set_source='sets-24c80eef', set_source_tables=real.tables)
     owner = _p_owner(real, config)
     owner.contract = c.contract
@@ -625,3 +625,13 @@ def test_node_children_agree_with_the_runner_record(real, env):
     other = dict(children=[dict(pid=env.child.pid, sha256='0' * 64)])
     record = seal.final(p_owners_expected=0, runner_node_children=other)
     assert not record['complete'] and 'REFUSE_CONSUMED_NODE' in record['reasons']
+
+
+def test_refuses_a_p_owner_holding_another_vocabulary_object(sealed, real):
+    from pokezero.local_showdown import DeclaredSourceConfig
+    config = DeclaredSourceConfig(showdown_root=real.root, node_binary=str(sealed.node),
+                                  category_vocab=fresh_vocabulary(real), set_belief_source=True,
+                                  set_source='sets-24c80eef', set_source_tables=real.tables)
+    owner = _p_owner(real, config)
+    owner.contract = sealed.c.contract
+    refuses('REFUSE_CONSUMED_BINDING', 'p.vocabulary', lambda: sealed.seal.check_p_owner(owner))
