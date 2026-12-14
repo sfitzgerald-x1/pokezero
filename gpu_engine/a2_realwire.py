@@ -271,6 +271,22 @@ class Game:
                     w_refusal=self.w[s].refusal, p_history=list(self.p[s].history), p_refusal=self.p[s].refusal)
                 lifecycle['p%d' % (s + 1)] = dict(rec, ok=ok)
             record['lifecycle'] = lifecycle
+            # No adaptation: every owner line except the terminal control (and the '|' after it) reached W's fold.
+            removed = {}
+            for s in (0, 1):
+                lines = list(self.env.owner_transcripts[s])
+                k = next((n for n, x in enumerate(lines) if reg._is_terminal(x)), len(lines))
+                want = {}
+                for x in lines[:k]:
+                    pieces = x.split('|', 2)
+                    kind = pieces[1] if len(pieces) > 1 else 'MALFORMED_LINE'
+                    want[kind] = want.get(kind, 0) + 1
+                fed = self.w[s].metadata()['raw_line_counts']
+                for kind in set(want) | set(fed):
+                    n = want.get(kind, 0) - fed.get(kind, 0)
+                    if n:
+                        removed.setdefault('p%d' % (s + 1), {})[kind] = n
+            record['removed_line_kinds'] = removed
         except Exception as error:
             record['status'] = 'harness_error'
             record['error'] = dict(type=type(error).__name__, message=str(error)[:4000],

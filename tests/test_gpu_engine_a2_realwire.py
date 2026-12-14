@@ -52,6 +52,7 @@ def _passing():
         case = reg.case_id(i)
         games.append(dict(schema=reg.SCHEMA_GAME, case=case, team_seed=reg.team_seed(i), choice_seed=reg.choice_seed(i),
                           status='win', error=None, seed_problems=[], request_steps=2, anchor_identity_failures=0,
+                          removed_line_kinds={},
                           lifecycle={'p1': dict(ok=True), 'p2': dict(ok=True)}))
         for step in range(3):
             for seat in (0, 1):
@@ -171,6 +172,8 @@ class Predicate(unittest.TestCase):
         a = copy.deepcopy(anchors); a[0]['status'] = 'fail'; cases.append(('S', (run, games, rows, a)))
         g = copy.deepcopy(games); g[0]['lifecycle']['p2'] = dict(ok=False); cases.append(('L', (run, g, rows, anchors)))
         cases.append(('B', (_run(False), games, rows, anchors)))
+        g = copy.deepcopy(games); g[2]['removed_line_kinds'] = {'p1': {'-nothing': 1}}
+        cases.append(('R', (run, g, rows, anchors)))
         r = rows[:-1]; cases.append(('PW', (run, games, r, anchors)))
         g = games[:-1]; cases.append(('G', (run, g, rows, anchors)))
         for term, args in cases:

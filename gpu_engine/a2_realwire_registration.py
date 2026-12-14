@@ -336,7 +336,11 @@ def verdict(run, games, rows, anchors, *, diagnostic=False):
                 for r in rows if r.get('w_refusal') is not None or r.get('p_refusal') is not None
                 or r.get('class') in REFUSAL_CLASSES]
     harness = [dict(case=g['case'], error=g.get('error')) for g in games if g.get('error')]
-    terms['R'] = dict(ok=not refusals and not harness, refusals=refusals, harness_errors=harness)
+    # No adaptation (registered): no owner line is removed, so every game records removed_line_kinds == {}.
+    removals = [dict(case=g['case'], removed=g.get('removed_line_kinds')) for g in games
+                if g.get('removed_line_kinds') != {}]
+    terms['R'] = dict(ok=not refusals and not harness and not removals, refusals=refusals, harness_errors=harness,
+                      removals=removals)
 
     pw_problems, compared, diff_cells, keys = [], 0, 0, {}
     for r in rows:
