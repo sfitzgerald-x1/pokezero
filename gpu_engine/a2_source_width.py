@@ -1,7 +1,7 @@
 """The variant width of a registered set source: the largest per-species variant count, which bounds the posterior
 (0-63) and prior (64-127) tail lanes that any reader can write (lanes at or beyond it are padding).
 
-usage: python -B scripts/a2_source_width.py --root SET_SOURCE_ROOT --expect-hash PREFIX [--lineage sets-24c80eef] --out OUT.json
+usage: python -B gpu_engine/a2_source_width.py --root SET_SOURCE_ROOT --expect-hash PREFIX [--lineage sets-24c80eef] --out OUT.json
 Exit 3 when the loaded source's hash does not start with the expected prefix.
 """
 import argparse

@@ -6,7 +6,7 @@ row per (recipe, role, kind, column, reader), collapses runs of identical zero /
 ranges, checks the result (complete, no overlap, exactly one evidence kind per row) and writes the JSON. It needs the
 standard library and the pokezero.showdown column constants only.
 
-usage: python -B scripts/a2_manifest_laneB.py --out OUT.json [--check-only]
+usage: python -B gpu_engine/a2_manifest_laneB.py --out OUT.json [--summary OUT.tsv] [--source-width N --source-identity ID --source-width-evidence RUN]
 """
 from __future__ import annotations
 
@@ -728,7 +728,7 @@ def main():
                for r in expanded if evidence_kind(r['evidence']) == 'outstanding']
     document = dict(
         schema=SCHEMA, part='registered_writers: opponent tokens 7-12 and posterior tail 23-28', baseline_sha=BASELINE,
-        generated_by='scripts/a2_manifest_laneB.py',
+        generated_by='gpu_engine/a2_manifest_laneB.py',
         conventions=dict(
             recipes={'off': 'champion feature masks, self_moves off, no law', 'sm': 'self_moves on', 'sm_law3': 'self_moves on + set_posterior_law 3 (the December recipe)'},
             readers={'D': 'engine_device_observation.encode over engine_device_trackers.readout (law and posterior tables)',
