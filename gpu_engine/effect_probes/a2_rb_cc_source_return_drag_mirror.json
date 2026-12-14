@@ -510,6 +510,15 @@
    "side": 1,
    "physical": 0,
    "move": null
+  },
+  {
+   "branch": "FAILED_BEFORE_PAYMENT/ATTRACT",
+   "context": "attract",
+   "firing_step": 5,
+   "side": 0,
+   "physical": 0,
+   "move": "drillpeck",
+   "case_id": "cant=0"
   }
  ]
 }

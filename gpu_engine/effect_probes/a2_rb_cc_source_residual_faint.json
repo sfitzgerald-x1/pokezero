@@ -484,7 +484,7 @@
    "firing_step": 5,
    "side": 0,
    "physical": 0,
-   "move": null
+   "move": "toxic"
   },
   {
    "branch": "FORCE_SWITCH",

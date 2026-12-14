@@ -552,6 +552,15 @@
    "side": 0,
    "physical": 1,
    "move": "softboiled"
+  },
+  {
+   "branch": "FAILED_BEFORE_PAYMENT/ATTRACT",
+   "context": "attract",
+   "firing_step": 10,
+   "side": 1,
+   "physical": 0,
+   "move": "drillpeck",
+   "case_id": "cant=0"
   }
  ]
 }

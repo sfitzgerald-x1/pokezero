@@ -474,6 +474,15 @@
    "side": 1,
    "physical": 3,
    "move": null
+  },
+  {
+   "branch": "FAILED_BEFORE_PAYMENT/ATTRACT",
+   "context": "attract",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "brickbreak",
+   "case_id": "cant=0"
   }
  ]
 }
