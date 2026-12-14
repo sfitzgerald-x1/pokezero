@@ -259,10 +259,12 @@ def sleep_facts(bt, boundaries, counts, declared, *, rest, wrong=None, wrong_rea
                 own = observer == 1
                 wake = 1.0 if rest and (own or revealed) else 0.0
                 moves = ledger(b, 1, 0) if own else ledger(b, 1, 0, declared[i][(1, 0)])
-                over[reader][(observer, 1, 0)] = mf('snorlax', 0, moves=moves, held=None if own else 1.0, status='slp',
+                cleared = faint and i > 2 and own      # an own fainted member's encoded status and sleep are cleared
+                over[reader][(observer, 1, 0)] = mf('snorlax', 0, moves=moves, held=None if own else 1.0,
+                    status='' if cleared else 'slp',
                     pp_cols=exact_cols(b, 1, 0) if own else None, valid=[True] * len(moves) if own else None,
                     sleep=(count, 1 if (i == 2 or (faint and i > 2)) else 0, rest, 0),
-                    cols=(anchors.f32(min(count, 5) / 5), 1.0 if rest else 0.0, wake))
+                    cols=(0.0, 0.0, 0.0) if cleared else (anchors.f32(min(count, 5) / 5), 1.0 if rest else 0.0, wake))
         out.append(b._replace(facts=facts_for(bt, b, declared[i], over)))
     return out
 
@@ -320,12 +322,27 @@ class SleepAnchorTests(unittest.TestCase):
                 self.assertTrue(all(r['expected']['count'] == counts[2] and r['expected']['skipped'] == 1 for r in held))
                 turns = [r for r in rows if r['anchor'] == 'S-SLEEP.normalized' and r['key'] == 'SLEEP_TURNS'
                          and r['side'] == 1 and r['physical'] == 0 and r['step'] >= 3]
-                self.assertTrue(turns and all(r['expected'] == anchors.f32(min(counts[2], 5) / 5) for r in turns))
+                # the opponent role holds the pre-faint value; the own role is cleared
+                self.assertTrue(turns and all(r['expected'] == anchors.f32(min(counts[2], 5) / 5) for r in turns
+                                              if r['role'] == 'opponent'))
+                self.assertTrue(all(r['expected'] == 0.0 for r in turns if r['role'] == 'own'))
+                status = [r for r in rows if r['anchor'] == 'S-STATUS.token' and r['side'] == 1 and r['physical'] == 0
+                          and r['step'] >= 3]
+                self.assertEqual({(r['role'], r['expected']) for r in status}, {('own', ''), ('opponent', 'slp')})
                 if rest:
                     wake = [r for r in rows if r['anchor'] == 'S-SLEEP.normalized' and r['key'] == 'WAKE_KNOWN'
                             and r['side'] == 1 and r['physical'] == 0 and r['step'] >= 3]
-                    self.assertTrue(all((r['status'], r['expected']) == ('ok', 1.0) for r in wake if r['role'] == 'own'))
+                    self.assertTrue(all((r['status'], r['expected']) == ('ok', 0.0) for r in wake if r['role'] == 'own'))
                     self.assertTrue(all(r['status'] == 'UNANCHORED_SIMULATOR' for r in wake if r['role'] == 'opponent'))
+                # an own reader that keeps the pre-faint status token is caught
+                kept = sleep_facts(bt, bs, counts, declared, rest=rest, faint=True)
+                for b in kept[3:]:
+                    for reader in READERS:
+                        own = list(b.facts[reader][1].own)
+                        own[0] = own[0]._replace(status='slp')
+                        b.facts[reader] = (b.facts[reader][0], b.facts[reader][1]._replace(own=tuple(own)))
+                rows, _ = self._rows(kept)
+                self.assertEqual(failed_readers(rows, 'S-STATUS.token'), sorted(READERS))
                 # the both-sides fault: every reader zeroes the fainted member's sleep values
                 zero = sleep_facts(bt, bs, counts, declared, rest=rest, faint=True, wrong={3: 0, 4: 0},
                                    wrong_readers=READERS)

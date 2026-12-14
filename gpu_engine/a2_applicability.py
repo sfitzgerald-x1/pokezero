@@ -50,7 +50,7 @@ cells compare the ledger and the removed flag but no model column.
 import re
 
 ANCHORS = ('S-PP.effective', 'S-PP.raw', 'S-PP.own_fraction', 'S-ITEM.possession', 'S-ITEM.removed', 'S-ITEM.knocked',
-           'S-ITEM.revealed', 'S-SLEEP.raw', 'S-SLEEP.normalized')
+           'S-ITEM.revealed', 'S-SLEEP.raw', 'S-SLEEP.normalized', 'S-STATUS.token')
 ANCHORED = 'anchored'
 CLASSIFICATIONS = {
     'copied_slot': 'excluded',
@@ -360,6 +360,8 @@ def wake_known(history, m, role, observer):
     rest = m.rest_sleep if m.status == 'slp' else bool(frozen)
     if not rest:
         return ANCHORED, 0.0
+    if frozen is not None and role == 'own':
+        return ANCHORED, 0.0     # an own fainted member's encoded sleep columns are cleared (gated on alive)
     if role == 'own':
         return ANCHORED, 1.0
     if (observer, m.side, m.physical) in history.ability_revealed:
@@ -417,6 +419,8 @@ def cells(history, b, capabilities, own_pp_readers, readers=READERS):
                     cls = wake_known(history, m, role, observer)[0] if column == 'WAKE_KNOWN' else ANCHORED
                     add(observer, side, m.physical, 'S-SLEEP.normalized', column,
                         'terminal' if terminal and cls == ANCHORED else cls)
+                # the categorical status token (a model column: omitted at the terminal boundary)
+                add(observer, side, m.physical, 'S-STATUS.token', 'status', 'terminal' if terminal else ANCHORED)
                 # S-ITEM (opponent only)
                 if role == 'opponent':
                     add(observer, side, m.physical, 'S-ITEM.possession', 'item',
