@@ -59,8 +59,16 @@ def wire_readers(encoder_root, literal_sets):
     device_set_posterior.register_source(source)
     contract = replace(contract, belief_set_source_hash=source.metadata.source_hash)
     prior, prior_sha = law_prior(source)
+    import inspect
+    extra = {}
+    if 'simulator_revision' in inspect.signature(v4_encoder.compile_encoder).parameters:
+        # Trees whose move ledger is bound to a simulator revision: the witnesses replay the December simulator.
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        extra['simulator_revision'] = ENGINE_MECHANICS_REVISION
+        contract = replace(contract, showdown_revision=ENGINE_MECHANICS_REVISION)
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
-                                         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+                                         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(),
+                                         **extra)
     return SimpleNamespace(contract=contract, catalog=catalog, law_prior=prior, functions=CompiledEncoderFunctions(catalog),
                            binding=dict(literal_source_hash=source.metadata.source_hash, law_prior_sha256=prior_sha))
 
