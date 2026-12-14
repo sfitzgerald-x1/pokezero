@@ -368,7 +368,8 @@ class _Runtime:
         from .request_law import seat_requests
         state=self.engine;rows=np.arange(len(state.done))[:,None];sides=np.arange(2)[None,:]
         hp=np.asarray(state.hp)[rows,sides,np.asarray(state.active)]
-        host=SimpleNamespace(forced_switch=np.asarray(state.forced_switch))
+        host=SimpleNamespace(forced_switch=np.asarray(state.forced_switch),
+            **({} if getattr(state,'queued_switch_target',None) is None else dict(queued_switch_target=np.asarray(state.queued_switch_target))))
         return seat_requests(host,hp=hp,xp=np).requested
 
     def check_physical_source(self):

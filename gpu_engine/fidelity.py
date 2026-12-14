@@ -270,7 +270,8 @@ def compare(state,snapshot,original,vocab,*,initial=False,full_state=False,check
 def requested_seats(state):
     """The kernel's own request law, independent of the reference requests."""
     from .request_law import seat_requests
-    host=SimpleNamespace(**{name:np.asarray(getattr(state,name)) for name in ('hp','active','forced_switch','done')})
+    names=('hp','active','forced_switch','done','queued_switch_target')
+    host=SimpleNamespace(**{name:np.asarray(getattr(state,name)) for name in names if getattr(state,name,None) is not None})
     return seat_requests(host,done=host.done,xp=np).requested[0]
 
 
