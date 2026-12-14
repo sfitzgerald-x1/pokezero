@@ -118,7 +118,7 @@ class ServingRefusalTests(unittest.TestCase):
     def test_the_reference_entry_constructs_and_encodes_under_the_law(self):
         backend, contract = self.reference()
         observation, _ = backend.encode(self.snapshot(backend, contract))
-        self.assertGreater(observation.numeric_features.shape[0], 0)
+        self.assertGreater(len(observation.numeric_features), 0)
         # outside the reference backend's own encode, the very same env refuses by name
         with self.assertRaisesRegex(PythonLawNotThreaded, PYTHON_LAW_NOT_THREADED):
             backend.env.observe('p1')
@@ -251,7 +251,7 @@ class StateGateRegressionTests(unittest.TestCase):
                 actions = {}
                 for player in players:
                     observation = env.observe(player)
-                    legal = observation.legal_action_mask.nonzero()[0]
+                    legal = __import__('numpy').flatnonzero(__import__('numpy').asarray(observation.legal_action_mask))
                     self.assertGreater(len(legal), 0)
                     actions[player] = int(legal[0])
                 env.step(actions)
