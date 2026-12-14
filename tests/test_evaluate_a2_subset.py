@@ -73,11 +73,12 @@ def anchor(case, step, name='S-SLEEP.raw', status='ok', d=1, w=1, p=1, expected=
 VOCAB = {'vocabulary_verified': True, 'vocabulary_sha256': 'a1' * 32, 'vocabulary_aliases_sha256': 'b2' * 32,
          'vocabulary_binding': {'verdict': 'ok', 'binding_sha256': 'd4' * 32, 'lineage_binding_sha256': 'd4' * 32}}
 REGISTRATION = {'schema': 'pokezero.a2.consumed_registration.v1', 'lineage': 'randbat-24c80eef-1',
-                'dex': {'roots': ['/srv/showdown', '/srv/other'], 'head': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
-                        'compiled_tree_sha256': 'f' * 64, 'content_sha256': 'e' * 64},
-                'nodes': {'x86-64': {'path': '/usr/local/bin/node', 'sha256': 'c' * 64, 'version': 'v22.22.2'},
-                          'arm64': {'path': '/usr/local/bin/node', 'sha256': 'd' * 64, 'version': 'v22.22.2'}},
-                'actor': {'archives': []}}
+                'dex': {'roots': {'site-a': '/srv/showdown', 'site-b': '/srv/other'},
+                        'head': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', 'compiled_tree_sha256': 'f' * 64,
+                        'content_sha256': 'e' * 64},
+                'node': {'version': 'v22.22.2', 'paths': {'site-a': '/usr/local/bin/node', 'site-b': '/opt/node/bin/node'},
+                         'arch': {'x86-64': {'sha256': 'c' * 64}, 'arm64': {'sha256': 'd' * 64}}},
+                'actor': {'archives': [], 'forced': True}}
 
 
 def consumed(**kw):
@@ -999,9 +1000,13 @@ class EvaluatorTests(unittest.TestCase):
         self.assert_refuses(q(dex(head='deadbeef' + '0' * 32)), 'REFUSE_DEX_ROOT')
         def other_path(fx):
             for k in ('dex_root', 'dex_root_configured'):fx.runs['clean']['meta'][k]['path'] = '/srv/other'
+            fx.runs['clean']['meta']['node_path'] = fx.runs['clean']['meta']['dex_root']['node_path'] = '/opt/node/bin/node'
         rc, v, err = self.run_eval(q(other_path))                                          # any registered path
         self.assertEqual(rc, 0, (err, v and v['failures']))
         self.assert_refuses(q(dex(path='/srv/other')), 'dex_root_configured')              # consumed != configured
+        def wrong_node(fx):
+            for k in ('dex_root', 'dex_root_configured'):fx.runs['clean']['meta'][k]['path'] = '/srv/other'
+        self.assert_refuses(q(wrong_node), 'not the registered site-b Node')                 # site-b needs its own Node
         self.assert_refuses(q(dex(node_sha256='e' * 64)), 'REFUSE_DEX_ROOT')
         self.assert_fails('trial_deviation', dex(path='/elsewhere'))                         # TRIAL: labelled, continues
         self.assert_refuses(lambda fx: fx.runs['nseat']['meta'].pop('p_constructed'), 'vocabulary_verified')
@@ -1106,6 +1111,10 @@ class EvaluatorTests(unittest.TestCase):
                                                                           law_prior_consumed_sha256='1' * 64), 'law_prior_consumed_sha256')
             self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True),
                                 'law_prior_consumed_sha256')
+            def copies_differ(fx):
+                fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good)
+                fx.runs['clean']['meta']['consumed_check']['segments']['bridge']['items'] = {'prior.w_fold': {'sha256': '2' * 64}}
+            self.assert_refuses(copies_differ, "consumed check's own record")
         self.assert_fails('trial_deviation', lambda fx: fx.runs['clean']['meta'].update(
             set_posterior_law=3, contains_aea3a15f3=True, law_prior_consumed_sha256=good))          # unregistered yet
 

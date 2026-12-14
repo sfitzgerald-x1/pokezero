@@ -1090,25 +1090,21 @@ def _fires(run, case, step, kind, expects, collector, capabilities, universe, pl
 
 
 def registration_values(doc):
-    """(dex record {head, compiled_tree_sha256, paths}, {arch: node sha256}) from the runtime registration. The dex root
-    is dex.root or dex.roots (per site); the Node is node {path, sha256, version, arch?} or nodes {arch: {...}}; a single
-    node without arch stands for every architecture."""
-    dex = doc.get('dex') or {}
-    paths = dex.get('roots') if isinstance(dex.get('roots'), list) else [dex.get('root')]
-    if dex.get('head') != DEX_ROOT_HEAD or not _hex64(dex.get('compiled_tree_sha256')) or not paths \
-            or not all(isinstance(x, str) and x.startswith('/') for x in paths):
-        raise Refuse('--consumed-registration: dex {root|roots (absolute), head, compiled_tree_sha256} required')
-    nodes = doc.get('nodes')
-    if isinstance(nodes, dict):entries = dict(nodes)
-    elif isinstance(doc.get('node'), dict):
-        n = doc['node'];entries = {n['arch']: n} if n.get('arch') else {a: n for a in NODE_ARCHES}
-    else:raise Refuse('--consumed-registration: node or nodes required')
-    shas = {}
-    for arch, n in entries.items():
-        if arch not in NODE_ARCHES or not _hex64(n.get('sha256')) or n.get('version') != NODE_VERSION:
-            raise Refuse(f'--consumed-registration: node {arch!r} needs sha256 and version {NODE_VERSION}')
-        shas[arch] = n['sha256']
-    return dict(head=dex['head'], compiled_tree_sha256=dex['compiled_tree_sha256'], paths=paths), shas
+    """(dex record, {arch: node sha256}) from the runtime registration (the consumed check's schema): dex {roots {cluster:
+    path}, head, compiled_tree_sha256, content_sha256}; node {version, paths {cluster: path}, arch {arch: {sha256,
+    build_sha256, build}}}. The consumed root must be exactly one of dex.roots, which names the cluster; that cluster's
+    node path is then every reader's Node, and the run's arch gives its sha256."""
+    dex, node = doc.get('dex') or {}, doc.get('node') or {}
+    roots, paths, arch = dex.get('roots'), node.get('paths'), node.get('arch')
+    if dex.get('head') != DEX_ROOT_HEAD or not _hex64(dex.get('compiled_tree_sha256')) or not isinstance(roots, dict) or not roots \
+            or not all(isinstance(x, str) and x.startswith('/') for x in roots.values()) or len(set(roots.values())) != len(roots):
+        raise Refuse('--consumed-registration: dex {roots {cluster: absolute path}, head, compiled_tree_sha256} required')
+    if node.get('version') != NODE_VERSION or not isinstance(paths, dict) or not isinstance(arch, dict) \
+            or not all(isinstance(x, str) and x.startswith('/') for x in paths.values()) \
+            or not all(a in NODE_ARCHES and isinstance(n, dict) and _hex64(n.get('sha256')) for a, n in arch.items()):
+        raise Refuse(f'--consumed-registration: node {{version {NODE_VERSION}, paths {{cluster: path}}, arch {{arch: {{sha256}}}}}} required')
+    record = dict(head=dex['head'], compiled_tree_sha256=dex['compiled_tree_sha256'], roots=dict(roots), node_paths=dict(paths))
+    return record, {a: n['sha256'] for a, n in arch.items()}
 
 
 def check_node_identity(runs, v, node_shas=None):
@@ -1167,8 +1163,12 @@ def check_dex_root(runs, v, record=None):
         if record is None:problem('the runtime registration is not given or not registered yet', unregistered=True)
         else:
             off = [k for k in ('head', 'compiled_tree_sha256') if d[k] != record[k]]
-            if d['path'] not in record['paths']:off.append('path')
+            clusters = [c for c, path in record['roots'].items() if path == d['path']]
+            if len(clusters) != 1:off.append('path (not exactly one registered root)')
+            elif record['node_paths'].get(clusters[0]) != d['node_path']:
+                problem(f'the Node at {d["node_path"]} is not the registered {clusters[0]} Node');continue
             if off:problem(f'dex_root {off} differ from the registered December checkout')
+            else:v.count(f'dex_root.cluster.{clusters[0]}')
         v.count('dex_root.checked')
 
 
@@ -1304,6 +1304,11 @@ def check_law3_prior(runs, v):
             raise Refuse(f'{run.name}: a law-3 run whose source tree does not contain {LAW3_PRIOR_COMMIT} (the lineage prior)')
         if law == 3:
             got = run.meta.get('law_prior_consumed_sha256')
+            cc = run.meta.get('consumed_check') if isinstance(run.meta.get('consumed_check'), dict) else {}
+            fold = (((cc.get('segments') or {}).get('bridge') or {}).get('items') or {}).get('prior.w_fold')
+            copies = [cc.get('law_prior_consumed_sha256')] + ([fold.get('sha256')] if isinstance(fold, dict) else [])
+            if any(x is not None and x != got for x in copies):
+                raise Refuse(f'{run.name}: law_prior_consumed_sha256 differs from the consumed check\'s own record of it')
             if not _hex64(got) or not got.startswith(LAW_PRIOR_SHA256_PREFIX):
                 raise Refuse(f'{run.name}: law_prior_consumed_sha256 {got!r} is not the lineage K1 prior {LAW_PRIOR_SHA256_PREFIX}...')
             if REGISTERED_LAW_PRIOR_SHA256 is None:
