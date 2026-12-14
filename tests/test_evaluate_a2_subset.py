@@ -87,6 +87,24 @@ def consumed(**kw):
     return dict(dict(segments={'bridge': seg(30), 'witness': seg(22)}, complete=True), **kw)
 
 
+CHECKER = 'ab' * 32
+
+
+def legal_setup(root, tags=None, receipt_mutate=lambda r: None, pointer='leg.json'):
+    """The legal scenario a2_witnesses/a2_slp_x.json (optionally tagged) with its legality receipt; the extra args."""
+    legal = Path(root) / 'legal' / 'a2_witnesses';legal.mkdir(parents=True, exist_ok=True)
+    doc = {'a2_status': {'legality': pointer}}
+    if tags is not None:doc['a2_guard_keys'] = tags
+    f = legal / 'a2_slp_x.json';f.write_text(json.dumps(doc))
+    receipt = dict(schema='pokezero.a2.legality_receipt.v1', checker_sha256=CHECKER, node_sha256='c' * 64, node_version='v22.22.2',
+                   node_path='/usr/local/bin/node', set_root='/srv/showdown',
+                   scenarios=[dict(scenario=str(f), sha256=hashlib.sha256(f.read_bytes()).hexdigest(), problems=[],
+                                   members=[dict(side=0, index=0, species='Snorlax', claimed='v1', matches=['v1'])])])
+    receipt_mutate(receipt)
+    rd = Path(root) / 'receipts';rd.mkdir(exist_ok=True);(rd / 'leg.json').write_text(json.dumps(receipt))
+    return ['--legal-scenarios', str(Path(root) / 'legal'), '--legality-receipts', str(rd)]
+
+
 class Fixture:
     """A passing set of runs: clean (slice + witnesses), a sleep fault, the overlay and its companion, the seat control."""
 
@@ -245,6 +263,7 @@ class EvaluatorTests(unittest.TestCase):
         cls._dup = ev.REGISTERED_DUP_SPECIES_SHA256;ev.REGISTERED_DUP_SPECIES_SHA256 = ''
         # The fixture's roster and manifest stand in for the registered files.
         ev.check_frozen = lambda label, got, v: None
+        cls._checker = ev.REGISTERED_LEGALITY_CHECKER_SHA256;ev.REGISTERED_LEGALITY_CHECKER_SHA256 = CHECKER
         cls._dex = (ev.REGISTERED_REGISTRATION_SHA256, ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256)
         ev.REGISTERED_REGISTRATION_SHA256 = hashlib.sha256(json.dumps(REGISTRATION).encode()).hexdigest()
         ev.REGISTERED_VOCABULARY_SHA256, ev.REGISTERED_VOCABULARY_ALIASES_SHA256 = 'a1' * 32, 'b2' * 32
@@ -253,7 +272,7 @@ class EvaluatorTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         ev.REGISTERED_APPLICABILITY_SHA256_PREFIX = cls._prefix;ev.REGISTERED_DUP_SPECIES_SHA256 = cls._dup
-        ev.check_frozen = ORIGINAL_CHECK_FROZEN
+        ev.check_frozen = ORIGINAL_CHECK_FROZEN;ev.REGISTERED_LEGALITY_CHECKER_SHA256 = cls._checker
         (ev.REGISTERED_REGISTRATION_SHA256, ev.REGISTERED_VOCABULARY_SHA256,
          ev.REGISTERED_VOCABULARY_ALIASES_SHA256) = cls._dex
 
@@ -514,9 +533,10 @@ class EvaluatorTests(unittest.TestCase):
         self.assertGreaterEqual(ev.posterior_ulps(wrong, want)[0], 2 ** 10)
         self.assertFalse(ev.same_posterior(wrong, want))
 
-    def run_extra(self, mutate, files):
+    def run_extra(self, mutate, files, legal=None):
         with tempfile.TemporaryDirectory() as d:
             fx = Fixture(d);mutate(fx);args = fx.write()
+            if '--branch-legal-coverage' in files:args += legal_setup(d, **(legal or {}))
             for flag, (name, text) in files.items():
                 (Path(d) / name).write_text(text);args += [flag, str(Path(d) / name)]
             out = Path(d) / 'v.json'
@@ -554,8 +574,11 @@ class EvaluatorTests(unittest.TestCase):
                     dict(branch='CURSE_GHOST', status='absent', cases=[], census_ref='c:2')])
         rc, v = self.run_extra(lambda fx: None, {'--branch-legal-coverage': ('blc.json', good)})
         self.assertEqual(rc, 1);self.assertEqual({f['check'] for f in v['failures']}, {'frozen_inputs'})   # unregistered only
+        rc, v = self.run_extra(lambda fx: None, {'--branch-legal-coverage': ('blc.json', good)},
+                               legal=dict(receipt_mutate=lambda r: r['scenarios'][0].update(problems=['x'])))
+        self.assertEqual(rc, 2)                                                                            # receipt not exact
         from unittest import mock
-        for text, want in ((doc([dict(branch='X', status='legal', cases=['a2_witnesses/nope/base'], census_ref='c')]), 'no legal case'),
+        for text, want in ((doc([dict(branch='X', status='legal', cases=['a2_witnesses/a2_slp_x/other'], census_ref='c')]), 'no legal case'),
                            (doc([dict(branch='X', status='absent', cases=[])]), 'without a census_ref')):
             with mock.patch.object(ev, 'REGISTERED_BRANCH_COVERAGE_SHA256', hashlib.sha256(text.encode()).hexdigest()):
                 rc, v = self.run_extra(lambda fx: None, {'--branch-legal-coverage': ('blc.json', text)})
@@ -954,14 +977,13 @@ class EvaluatorTests(unittest.TestCase):
             mutate(fx, guard, table, scen)
             args = fx.write()
             g = Path(d) / 'guard_scenarios';g.mkdir()
-            legal = Path(d) / 'legal' / 'a2_witnesses';legal.mkdir(parents=True)
-            (legal / 'a2_slp_x.json').write_text(json.dumps({'a2_guard_keys': scen.pop('__legal__')}))
+            extra = legal_setup(d, scen.pop('__legal__'), scen.pop('__receipt__', lambda r: None), scen.pop('__pointer__', 'leg.json'))
             for n, doc in scen.items():(g / f'{n}.json').write_text(json.dumps(doc))
             (Path(d) / 'guard.json').write_text(json.dumps(guard));(Path(d) / 'branches.json').write_text(json.dumps(table))
             out = Path(d) / 'v.json';err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 rc = ev.main(args + ['--guard', str(Path(d) / 'guard.json'), '--guard-branches', str(Path(d) / 'branches.json'),
-                                     '--guard-scenarios', str(g), '--legal-scenarios', str(Path(d) / 'legal'), '--out', str(out)])
+                                     '--guard-scenarios', str(g), *extra, '--out', str(out)])
             return rc, err.getvalue(), json.loads(out.read_text()) if out.exists() else None
 
     def test_guard_coverage(self):
@@ -984,6 +1006,17 @@ class EvaluatorTests(unittest.TestCase):
         rc, err, _ = self.run_guard(incomplete);self.assertEqual(rc, 2);self.assertIn('REFUSE_ANCHOR_GAP', err)
         def extra_tag(fx, g, t, sc):sc['__legal__'].append(dict(sc['__legal__'][0], firing_step=2))   # a tag nothing verifies
         rc, err, v = self.run_guard(extra_tag);self.assertEqual(rc, 1);self.assertIn('guard_tags', {f['check'] for f in v['failures']})
+        for name, m, want in (
+                ('checker', lambda r: r.update(checker_sha256='cd' * 32), 'registered checker'),
+                ('node', lambda r: r.update(node_sha256='e' * 64), 'registered Node'),
+                ('set root', lambda r: r.update(set_root='/elsewhere'), 'registered dex root'),
+                ('member', lambda r: r['scenarios'][0]['members'][0].update(matches=['v2']), 'exact'),
+                ('file changed', lambda r: r['scenarios'][0].update(sha256='0' * 64), 'exact scenario file')):
+            with self.subTest(name):
+                rc, err, _ = self.run_guard(lambda fx, g, t, sc, m=m: sc.update(__receipt__=m))
+                self.assertEqual(rc, 2);self.assertIn('REFUSE_LEGALITY_RECEIPT', err);self.assertIn(want, err)
+        rc, err, _ = self.run_guard(lambda fx, g, t, sc: sc.update(__pointer__='other.json'))
+        self.assertEqual(rc, 2);self.assertIn('not among --legality-receipts', err)
         def stray_tag(fx, g, t, sc):sc['__legal__'].append(dict(sc['__legal__'][0], branch='NOPE'))
         rc, err, _ = self.run_guard(stray_tag);self.assertEqual(rc, 2);self.assertIn('not in the table', err)
         def any_member(fx, g, t, sc):

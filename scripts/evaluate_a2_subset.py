@@ -861,6 +861,55 @@ GUARD_STATUS = ('absent', 'supported')
 GUARD_CONTEXT_SUFFIX = {'pressure': '_PRESSURE', 'plain': '_PLAIN', '-': ''}
 
 
+# Legality receipts (19:12Z): every scenario counted as a legal tag or a legal witness points (a2_status.legality) to a
+# receipt (schema LEGALITY_SCHEMA) from the one registered checker (scripts/check_a2_legality.py), in
+# --legality-receipts. The checker sha must be the registered one; the scenario's entry (matched by the file's sha256)
+# must have every member exact and no problem; its Node must be a registered Node (version and an arch sha from the
+# runtime registration) and its set_root a registered dex root. Otherwise REFUSE_LEGALITY_RECEIPT.
+REGISTERED_LEGALITY_CHECKER_SHA256 = None
+LEGALITY_SCHEMA = 'pokezero.a2.legality_receipt.v1'
+
+
+class Legality:
+    def __init__(self, receipts_dir, record, node_shas, v):
+        self.record, self.node_shas, self.v, self.done = record, node_shas, v, {}
+        self.receipts = {}
+        if receipts_dir is not None:
+            for f in sorted(Path(receipts_dir).glob('*.json')):self.receipts[f.name] = read_json(f, LEGALITY_SCHEMA)
+        self.unregistered = []
+        if REGISTERED_LEGALITY_CHECKER_SHA256 is None:self.unregistered.append('the legality checker sha256')
+        if record is None:self.unregistered.append('the runtime registration (Node and dex roots)')
+        for what in self.unregistered:v.fail('-', 'frozen_inputs', f'{what} is not registered yet (legality receipts)')
+
+    def require(self, scenario_path):
+        """Refuses REFUSE_LEGALITY_RECEIPT unless the scenario has a passing receipt from the registered checker."""
+        path = Path(scenario_path)
+        if path in self.done:return
+        def refuse(detail):raise Refuse(f'REFUSE_LEGALITY_RECEIPT {path.name}: {detail}')
+        ptr = (read_json(path).get('a2_status') or {}).get('legality')
+        if not isinstance(ptr, str) or not ptr:refuse('no a2_status.legality receipt')
+        rec = self.receipts.get(Path(ptr).name)
+        if rec is None:refuse(f'receipt {Path(ptr).name} is not among --legality-receipts')
+        if not self.unregistered:
+            if rec.get('checker_sha256') != REGISTERED_LEGALITY_CHECKER_SHA256:refuse('the receipt is not from the registered checker')
+            if rec.get('node_version') != NODE_VERSION or rec.get('node_sha256') not in set(self.node_shas.values()):
+                refuse('the receipt\'s Node is not a registered Node')
+            if rec.get('set_root') not in set(self.record['roots'].values()):refuse('the receipt\'s set_root is not a registered dex root')
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        entries = [e for e in rec.get('scenarios') or () if e.get('sha256') == sha]
+        if len(entries) != 1:refuse('the receipt has no entry for this exact scenario file')
+        e = entries[0]
+        if e.get('problems') or not e.get('members') or any(not m.get('matches') or m.get('claimed') not in m['matches'] for m in e['members']):
+            refuse(f'not every member is exact ({(e.get("problems") or ["unclaimed member"])[:2]})')
+        self.done[path] = True
+        self.v.count('legality.receipts')
+
+
+def scenario_file(root, case):
+    """The scenario JSON of a witness case key, under the legal scenario root."""
+    return Path(root) / case.split('/')[0] / f'{scenario_of(case)}.json'
+
+
 def legal_guard_tags(root):
     """{(branch, context): [tag + {scenario prefix}]} from the legal owner-stream scenarios' a2_guard_keys."""
     tags = {}
@@ -893,7 +942,7 @@ def production_anchor(runs, tag, own):
     return None
 
 
-def check_guard_coverage(runs, guard, table, scenario_dir, v, legal_root=None):
+def check_guard_coverage(runs, guard, table, scenario_dir, v, legal_root=None, legality=None):
     """REFUSE_ANCHOR_GAP: every SUPPORTED branch x context of the source guard's verdict must have at least one
     D-compared S-PP anchor cell (status ok or fail, a D value present) in its directed witness case at or after the
     scenario's recorded firing step, on the scenario's member and, where the scenario names one, its move. Absent
@@ -943,6 +992,7 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v, legal_root=None):
             # non-custom production run. Every tag is verified; an unverified tag fails.
             found = []
             for tag in legal_tags.get((name, ctx), ()):
+                legality.require(tag['file'])
                 hit = production_anchor(runs, tag, own)
                 if hit is None:v.fail('-', 'guard_tags', f'{tag["file"]}: tag {name}/{ctx} at step >= {tag["firing_step"]} has no D/W/P PP comparison equal to the simulator')
                 else:found.append(hit)
@@ -1387,7 +1437,7 @@ def w_equivalence_scope(doc, runs, slice_pairs):
     return problems
 
 
-def check_branch_legal_coverage(runs, doc, v):
+def check_branch_legal_coverage(runs, doc, v, legal_root=None, legality=None):
     clean_cases = set()
     for r in runs:
         if r.meta['kind'] not in CLEAN_KINDS or is_custom(r):continue
@@ -1406,6 +1456,7 @@ def check_branch_legal_coverage(runs, doc, v):
             v.count('branch_coverage.absent')
         elif status == 'legal':
             cases = b.get('cases') or []
+            for c in cases:legality.require(scenario_file(legal_root, c))
             if not any(c in clean_cases for c in cases):v.fail('-', 'branch_coverage', f'{name}: no legal case ran clean ({cases[:3]})')
             else:v.count('branch_coverage.legal')
         else:raise Refuse(f'--branch-legal-coverage: {name} status {status!r} (legal | absent; the custom-only list is empty)')
@@ -1711,13 +1762,6 @@ def evaluate(args):
             w_equivalence_ok = doc.get('verdict') == 'PASS' and not scope
         inputs['w_equivalence_sha256'] = got
     check_custom_witnesses(runs, v, w_equivalence_ok)
-    if args.branch_legal_coverage:
-        got = hashlib.sha256(Path(args.branch_legal_coverage).read_bytes()).hexdigest()
-        doc = read_json(args.branch_legal_coverage, BRANCH_COVERAGE_SCHEMA)
-        if REGISTERED_BRANCH_COVERAGE_SHA256 is None:v.fail('-', 'frozen_inputs', 'the branch legal coverage file is not registered yet')
-        elif got != REGISTERED_BRANCH_COVERAGE_SHA256:raise Refuse('--branch-legal-coverage is not the registered file')
-        check_branch_legal_coverage(runs, doc, v)
-        inputs['branch_legal_coverage_sha256'] = got
     check_consumed(runs, v)
     record = node_shas = None
     if args.consumed_registration:
@@ -1730,6 +1774,16 @@ def evaluate(args):
         inputs['consumed_registration_sha256'] = got
     check_node_identity(runs, v, node_shas)
     check_dex_root(runs, v, record)
+    legality = Legality(args.legality_receipts, record, node_shas, v) if args.legal_scenarios else None
+    if args.legal_scenarios and not args.legality_receipts:raise Refuse('--legal-scenarios needs --legality-receipts')
+    if args.branch_legal_coverage:
+        got = hashlib.sha256(Path(args.branch_legal_coverage).read_bytes()).hexdigest()
+        doc = read_json(args.branch_legal_coverage, BRANCH_COVERAGE_SCHEMA)
+        if REGISTERED_BRANCH_COVERAGE_SHA256 is None:v.fail('-', 'frozen_inputs', 'the branch legal coverage file is not registered yet')
+        elif got != REGISTERED_BRANCH_COVERAGE_SHA256:raise Refuse('--branch-legal-coverage is not the registered file')
+        if not args.legal_scenarios:raise Refuse('--branch-legal-coverage needs --legal-scenarios and --legality-receipts')
+        check_branch_legal_coverage(runs, doc, v, args.legal_scenarios, legality)
+        inputs['branch_legal_coverage_sha256'] = got
     receipt = receipt_sha = None
     if args.replay_receipt:
         receipt_sha = hashlib.sha256(Path(args.replay_receipt).read_bytes()).hexdigest()
@@ -1749,7 +1803,7 @@ def evaluate(args):
             check_frozen(label, got, v)
         if not args.legal_scenarios:raise Refuse('--guard needs --legal-scenarios (the R1-reduced coverage, plan 3f1a12be)')
         check_guard_coverage(runs, read_json(args.guard), read_json(args.guard_branches), args.guard_scenarios, v,
-                             legal_root=args.legal_scenarios)
+                             legal_root=args.legal_scenarios, legality=legality)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
         if not isinstance(roster.get('runs'), list):raise Refuse('--roster: a runs list required')
@@ -1789,6 +1843,7 @@ def main(argv=None):
     ap.add_argument('--coverage-out', help='write the merged first-activation ledger (coverage.json) here')
     ap.add_argument('--guard', help="the source guard's verdict (guard.json)")
     ap.add_argument('--guard-branches', help="the guard's branch table (a2_source_guard_branches.table_document() as JSON)")
+    ap.add_argument('--legality-receipts', help='the legality receipts (one registered checker) the legal scenarios point to')
     ap.add_argument('--legal-scenarios', help='gpu_engine: the legal owner-stream scenarios carrying a2_guard_keys')
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
     ap.add_argument('--branch-legal-coverage', help='the registered per-branch legal coverage (absent | legal cases)')
