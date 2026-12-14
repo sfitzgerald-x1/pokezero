@@ -204,7 +204,7 @@ def _rank(rank, root):
         # 5. Off-to-fixed adoption at a checkpoint other than the last committed one refuses.
         out = root / 'adoption'
         adopt = ['--declaration', 'unused.json', '--require-resume', '--learner-token-backward', MODE]
-        write_compact_state(out, fixed, initial, latest, {}, rank, distribution, fixed=False)
+        write_compact_state(out, fixed, initial, latest, dict(declared={}), rank, distribution, fixed=False)
         contract = captured_contract(fixed, out, [*adopt, digest], events)
         write_compact_state(out, fixed, initial, latest, dict(contract, declared={
             k: v for k, v in contract['declared'].items() if k != 'learner_token_backward'}), rank, distribution, fixed=False)
