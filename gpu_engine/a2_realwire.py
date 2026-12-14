@@ -88,8 +88,13 @@ class Game:
                   for s in (0, 1)]
         self.base_moves = ({}, {})       # per seat: {physical: move ids}, from the first request listing each Pokemon
         self.p = [PythonOwner(readers, s, self.case) for s in (0, 1)]
+        import inspect
+        extra = {}
+        if 'own_pp_readers' in inspect.signature(a2_anchors.AnchorTracker).parameters:
+            # The readers whose own tokens carry exact own PP: both owner readers under the recipe's self_moves.
+            extra['own_pp_readers'] = ('W', 'P') if readers.recipe['self_moves'] else ()
         self.tracker = a2_anchors.AnchorTracker(self.case, None, capabilities=capabilities, source=reg.SOURCE,
-                                                source_tree=source_tree)
+                                                source_tree=source_tree, **extra)
         self.consumed = [0, 0]
         self.chunks = [[], []]
         self.rows, self.anchor_rows, self.boundaries, self.facts = [], [], [], []

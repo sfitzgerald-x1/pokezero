@@ -84,11 +84,16 @@ class AnchorTracker:
     """One per case (bridge pair or witness case): `observe` once per boundary in step order, `finish` once."""
 
     def __init__(self, case, manifest=None, *, capabilities=None, source='witness', fault=None, source_tree=None,
-                 corrupt=None):
+                 corrupt=None, own_pp_readers=None):
         if corrupt is not None and corrupt not in CORRUPTIONS:
             raise ValueError(f'unknown corruption {corrupt!r}')
         if capabilities is None:
             raise ValueError('the reader capability manifest is required')
+        if own_pp_readers is None:
+            if manifest is None:
+                raise ValueError('the frozen manifest (or an explicit own_pp_readers) is required')
+            own_pp_readers = app.own_pp_readers_from(manifest)
+        self.own_pp_readers = tuple(own_pp_readers)
         self.case, self.manifest, self.capabilities, self.source = case, manifest, capabilities, source
         self.fault, self.source_tree, self.corrupt = fault, source_tree, corrupt
         self.history = app.History()
@@ -105,7 +110,7 @@ class AnchorTracker:
         rows = []
         rows += self._update_sleep(b, events, mons)
         rows += self._update_pp(b, events, mons)
-        for cell in app.cells(self.history, b, self.capabilities, records.READERS):
+        for cell in app.cells(self.history, b, self.capabilities, self.own_pp_readers, records.READERS):
             rows += self._cell_rows(b, mons, cell)
         rows += self._reader_extra_rows(b, mons)
         self._prev = mons
@@ -411,9 +416,9 @@ class AnchorTracker:
         elif column == 'REST_SLEEP':
             expected = 1.0 if exp['rest'] else 0.0
         else:
-            expected = app.wake_known(self.history, m, cell['role'])[1]
+            expected = app.wake_known(self.history, m, cell['role'], cell['observer'])[1]
         if exp is not None:
-            revealed = (m.side, m.physical) in self.history.ability_revealed
+            revealed = (cell['observer'], m.side, m.physical) in self.history.ability_revealed
             public = (exp['count'], exp['rest']) if column != 'WAKE_KNOWN' else (exp['rest'], revealed)
             for r, v in values.items():
                 if v is not None:
@@ -443,6 +448,14 @@ class AnchorTracker:
                     continue
                 cu, col, valid = e
                 terminal = app.is_terminal(b)
+                if cell['role'] == 'own':
+                    # Own PP is the owner's exact state: only the model column is compared, never a ledger (the
+                    # owner's channel omits the opposing Gen 3 Pressure charge, data/mods/gen3/abilities.ts:183-187)
+                    v = dict(fraction=None if col is None else f32(col), valid=None if valid is None else bool(valid))
+                    values[r] = v
+                    if v['fraction'] != expected['fraction'] or (v['valid'] is not None and v['valid'] is not True):
+                        failed.append(r)
+                    continue
                 v = dict(used=min(cu, maxpp), fraction=None if col is None or terminal else f32(col),
                          valid=None if valid is None or terminal else bool(valid))
                 values[r] = v

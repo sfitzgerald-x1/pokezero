@@ -53,6 +53,15 @@ def token_of(view, catalog, tokens, species):
     return None
 
 
+def token_of_mon(view, catalog, tokens, species, carry=None):
+    """token_of by the Pokemon's own species, else (a Transformed Pokemon, whose token shows its target) by the
+    reader's recorded transform target."""
+    token = token_of(view, catalog, tokens, species)
+    if token is None and carry is not None and carry.get('transformed') and carry.get('transform_species'):
+        token = token_of(view, catalog, tokens, wire.toid(carry['transform_species']))
+    return token
+
+
 def physical_index(physical_species, side, species):
     names = list(physical_species[side])
     return names.index(species) if names.count(species) == 1 else -1
@@ -124,7 +133,7 @@ def _opponent_beliefs(carry, view, token):
 
 def _mon(carry, side, physical_species, view, catalog, tokens, *, opponent, item_held_written, knocked):
     species = carry['species']
-    token = token_of(view, catalog, tokens, species)
+    token = token_of_mon(view, catalog, tokens, species, carry)
     moves = tuple((wire.canonical_move(m), int(n)) for m, n in carry['moves'])
     pp, valid, held, sleep = _columns_for(view, catalog, token, moves, opponent=opponent,
                                           item_held_written=item_held_written)
@@ -138,6 +147,7 @@ def _mon(carry, side, physical_species, view, catalog, tokens, *, opponent, item
 def _side_facts(mons, side, physical_species, view, catalog, observer, *, item_held_written, knocked_of,
                 request=None, base_moves=None):
     out = [None] * 6
+    carries = {}
     opponent = side != observer
     tokens = OPP_TOKENS if opponent else OWN_TOKENS
     for k, carry in enumerate(mons):
@@ -147,15 +157,18 @@ def _side_facts(mons, side, physical_species, view, catalog, observer, *, item_h
                    item_held_written=item_held_written, knocked=knocked_of(k))
         if 0 <= mon.physical < 6 and out[mon.physical] is None:
             out[mon.physical] = mon
+            carries[mon.physical] = carry
     if not opponent and request is not None:
-        out = _own_from_request(out, request, side, physical_species, view, catalog, item_held_written, base_moves)
+        out = _own_from_request(out, request, side, physical_species, view, catalog, item_held_written, base_moves,
+                                carries)
     return tuple(out)
 
 
 STATUS_OF_CONDITION = ('slp', 'psn', 'tox', 'brn', 'par', 'frz')
 
 
-def _own_from_request(out, request, side, physical_species, view, catalog, item_held_written, base_moves=None):
+def _own_from_request(out, request, side, physical_species, view, catalog, item_held_written, base_moves=None,
+                      carries=None):
     """The observer's OWN facts as its observation is built: all six own Pokemon from the request (stable physical
     index by species), EVERY request move with this reader's PP / PP-valid columns (the self_moves block), and the
     reader's own sleep, status and item. Carry fields (charge ledger, sleep counters, shown item) are kept where the
@@ -172,7 +185,7 @@ def _own_from_request(out, request, side, physical_species, view, catalog, item_
         ledger = dict(held.moves) if held is not None else {}
         real = (base_moves or {}).get(physical, entry.get('moves', ()))
         moves = tuple((wire.canonical_move(m), int(ledger.get(wire.canonical_move(m), 0))) for m in real)
-        token = token_of(view, catalog, OWN_TOKENS, species)
+        token = token_of_mon(view, catalog, OWN_TOKENS, species, (carries or {}).get(physical))
         pp, valid, item_col, sleep_cols = _columns_for(view, catalog, token, moves, opponent=False,
                                                        item_held_written=item_held_written)
         condition = str(entry.get('condition', '')).split()
