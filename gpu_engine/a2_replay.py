@@ -436,8 +436,14 @@ def _group_p_lifecycle(online_dir: Path) -> dict[tuple[str, str], list[dict]] | 
     return grouped
 
 
-def _strip_lifecycle_envelope(events: list[dict]) -> list[dict]:
-    return [{k: v for k, v in ev.items() if k not in ('case', 'owner', 'seq')} for ev in events]
+def _lifecycle_matches(owner, online_events: list[dict] | None) -> bool:
+    """Compare an offline PythonOwner's lifecycle events against online `p_lifecycle.jsonl` entries."""
+    if online_events is None or not hasattr(owner, 'lifecycle'):
+        return False
+    mine = [dict(ev, case=owner.case, owner=owner.owner, seq=i) for i, ev in enumerate(owner.lifecycle)]
+    if mine and mine[-1].get('event') == 'close' and (not online_events or online_events[-1].get('event') != 'close'):
+        mine = mine[:-1]
+    return D.json_digest(mine) == D.json_digest(online_events)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -875,10 +881,7 @@ def replay_gate_run(online_dir: Path, out: Path, *, readers, online_meta: dict, 
                         except Exception:
                             pass
                         if online_p_life is not None:
-                            on_ev = online_p_life.get((unit, f'p{seat + 1}'))
-                            if on_ev is None or not hasattr(owner, 'lifecycle_sha256'):
-                                p_life_equal = False
-                            elif owner.lifecycle_sha256() != D.json_digest(_strip_lifecycle_envelope(on_ev)):
+                            if not _lifecycle_matches(owner, online_p_life.get((unit, f'p{seat + 1}'))):
                                 p_life_equal = False
                 if game_entry.get('w_lifecycle'):
                     for entry in game_entry['w_lifecycle']:
@@ -1026,10 +1029,7 @@ def replay_realwire_run(online_dir: Path, out: Path, *, readers, online_meta: di
 
             if online_p_life is not None:
                 for seat, owner in enumerate(game.p):
-                    on_ev = online_p_life.get((game.case, f'p{seat + 1}'))
-                    if on_ev is None or not hasattr(owner, 'lifecycle_sha256'):
-                        p_life_equal = False
-                    elif owner.lifecycle_sha256() != D.json_digest(_strip_lifecycle_envelope(on_ev)):
+                    if not _lifecycle_matches(owner, online_p_life.get((game.case, f'p{seat + 1}'))):
                         p_life_equal = False
 
             games_f.write(R.canonical_line(summary))
@@ -1101,6 +1101,7 @@ def reevaluate_anchors_offline(online_dir: Path, out: Path, *, manifest, capabil
     all_rows = []
     by_family = Counter()
     by_status = Counter()
+    by_fail_key = Counter()
     failures = []
 
     with (out / 'anchors.jsonl').open('w', encoding='utf-8') as fh:
@@ -1145,10 +1146,13 @@ def reevaluate_anchors_offline(online_dir: Path, out: Path, *, manifest, capabil
                 fam = str(jrow.get('anchor') or '').split('.')[0]
                 by_status[st] += 1
                 by_family[f'{fam}:{st}'] += 1
-                if st == 'fail' and len(failures) < 64:
-                    failures.append({k: jrow.get(k) for k in ('case', 'step', 'anchor', 'role', 'observer', 'side',
-                                                              'physical', 'key', 'reason', 'failed', 'expected',
-                                                              'W', 'P', 'D') if k in jrow})
+                if st == 'fail':
+                    by_fail_key[(jrow.get('anchor'), jrow.get('role'), jrow.get('reason'),
+                                 tuple(jrow.get('failed') or ()))] += 1
+                    if len(failures) < 64:
+                        failures.append({k: jrow.get(k) for k in ('case', 'step', 'anchor', 'role', 'observer', 'side',
+                                                                  'physical', 'key', 'reason', 'failed', 'expected',
+                                                                  'W', 'P', 'D') if k in jrow})
             all_rows.extend(case_rows)
 
     summary = dict(
@@ -1162,6 +1166,8 @@ def reevaluate_anchors_offline(online_dir: Path, out: Path, *, manifest, capabil
         status_counts=dict(sorted(by_status.items())),
         family_counts=dict(sorted(by_family.items())),
         fail_count=int(by_status.get('fail', 0)),
+        failure_breakdown=[dict(anchor=k[0], role=k[1], reason=k[2], failed=list(k[3]), cells=n)
+                           for k, n in by_fail_key.most_common()],
         failures=failures,
     )
     (out / 'anchor_summary.json').write_text(json.dumps(summary, indent=1, sort_keys=True) + '\n')
