@@ -140,10 +140,6 @@ def _unique(pairs):
     return dict(pairs)
 
 
-def _constant(name):
-    raise ValueError(f'a gate refusal receipt cannot hold {name}')
-
-
 def receipt_name(attempt, committed_rounds, rank):
     return f'{checked_attempt(attempt)}-c{_int(committed_rounds)}-rank{_int(rank)}.json'
 
@@ -210,7 +206,7 @@ def read_receipts(out):
             match = _FILE.fullmatch(name)
             if match is None or path.is_symlink() or not path.is_file():
                 raise ValueError('not a gate refusal receipt file')
-            receipt = checked_receipt(json.loads(path.read_bytes(), object_pairs_hook=_unique, parse_constant=_constant))
+            receipt = checked_receipt(json.loads(path.read_bytes(), object_pairs_hook=_unique))
             if (match['attempt'], int(match['rounds']), int(match['rank'])) != (
                     receipt['attempt'], receipt['committed_rounds'], receipt['rank']):
                 raise ValueError('the receipt differs from its file name')

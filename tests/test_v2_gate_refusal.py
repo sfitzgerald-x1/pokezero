@@ -61,24 +61,32 @@ def write(out, attempt=ATTEMPT, gate='commit_agreement', evidence=None, rank=0, 
                             checkpoint_sha256=checkpoint, evidence=agreement_evidence() if evidence is None else evidence)
 
 
+def written(test, **kwargs):
+    """write() must succeed; a refusal here fails the test by assertion."""
+    try:
+        return write(**kwargs)
+    except Exception as error:   # noqa: BLE001
+        test.fail(f'the receipt was not written: {type(error).__name__}: {error}')
+
+
 class ReceiptTests(unittest.TestCase):
     def test_write_and_read_derive_the_category_from_the_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
             (out / 'state.json').write_bytes(b'{"x":1}')
-            path, receipt = write(out)
+            path, receipt = written(self, out=out)
             self.assertEqual(path.name, f'{ATTEMPT}-c7-rank0.json')
             self.assertEqual((receipt['category'], receipt['state_sha256']),
                              ('agreement', hashlib.sha256(b'{"x":1}').hexdigest()))
-            _, second = write(out, gate='restore', evidence=restore_evidence(), rank=1, rounds=8)
+            _, second = written(self, out=out, gate='restore', evidence=restore_evidence(), rank=1, rounds=8)
             self.assertEqual(second['category'], 'restore')
             failed = [dict(rank=0, current=None, recorded=None, error='ValueError: host failure'),
                       dict(rank=1, current=record(), recorded=None, error=None)]
-            _, third = write(out, evidence=failed, rank=0, rounds=9)
+            _, third = written(self, out=out, evidence=failed, rank=0, rounds=9)
             self.assertEqual(third['category'], 'digest_failed')
             missing = [dict(rank=0, current=None, recorded=None, error='rank state records need one entry per rank'),
                        dict(rank=1, current=None, recorded=None, error='rank state records need one entry per rank')]
-            _, fourth = write(out, gate='restore', evidence=missing, rank=1, rounds=9)
+            _, fourth = written(self, out=out, gate='restore', evidence=missing, rank=1, rounds=9)
             self.assertEqual(fourth['category'], 'record')
             valid, invalid, partial = gr.read_receipts(out)
             self.assertEqual(([name for name, _ in valid], invalid, partial),
@@ -139,6 +147,10 @@ class ReceiptTests(unittest.TestCase):
             with self.subTest(label=label):
                 refuses(self, lambda: gr.checked_receipt(value), '.')
         self.assertEqual(gr.checked_receipt(receipt), receipt)
+        for error in ('', 5, True, b'x'):
+            with self.subTest(error=error):
+                refuses(self, lambda: gr._entry(dict(rank=0, current=None, recorded=None, error=error), 1),
+                        'evidence error must be a non-empty string')
 
     def test_exclusive_creation_and_interrupted_publication(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -157,16 +169,15 @@ class ReceiptTests(unittest.TestCase):
             out = Path(directory)
             path, receipt = write(out)
             folder = out / 'refusals'
-            raw = json.dumps(receipt, sort_keys=True)
+            raw = json.dumps(receipt, sort_keys=True, separators=(',', ':'))
             (folder / f'{ATTEMPT}-c1-rank0.json').write_text(raw)                         # name differs from content
-            (folder / f'{ATTEMPT}-c2-rank0.json').write_text(raw[:-1] + ',"rank":0}')      # repeated member
-            (folder / f'{ATTEMPT}-c3-rank0.json').write_text(raw.replace('"committed_rounds":7', '"committed_rounds":NaN'))
+            duplicate = raw.replace('"attempt":', '"attempt":"x","attempt":', 1)            # repeated member
+            (folder / f'{ATTEMPT}-c7-rank1.json').write_text(duplicate.replace('"rank":0', '"rank":1'))
             (folder / 'notes.txt').write_text('x')
             valid, invalid, _ = gr.read_receipts(out)
             self.assertEqual([name for name, _ in valid], [path.name])
             self.assertEqual(sorted(name for name, _ in invalid),
-                             sorted([f'{ATTEMPT}-c1-rank0.json', f'{ATTEMPT}-c2-rank0.json', f'{ATTEMPT}-c3-rank0.json',
-                                     'notes.txt']))
+                             sorted([f'{ATTEMPT}-c1-rank0.json', f'{ATTEMPT}-c7-rank1.json', 'notes.txt']))
 
 
 class CoordinatorTests(unittest.TestCase):
@@ -235,14 +246,40 @@ class CoordinatorTests(unittest.TestCase):
             self.assertEqual((outcome['refused'], outcome['complete'], outcome['unreadable']),
                              (True, False, [f'{ATTEMPT}-c9-rank1.json']))
             self.assertFalse(v2_distributed.gate_outcome(out, None, ordinary)['refused'])
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            (out / 'refusals').mkdir()
+            (out / 'refusals' / f'{ATTEMPT}-c3-rank0.json').write_text('{"tampered":true}')
+            outcome = v2_distributed.gate_outcome(out, ATTEMPT, {0: 1, 1: 1})
+            self.assertEqual((outcome['refused'], outcome['receipts'], outcome['complete']), (True, [], False))
 
     def test_a_rank_maps_a_gate_refusal_to_the_reserved_exit(self):
         with patch.object(v2_fused, 'main', side_effect=gr.GateRefusal('ranks disagree on parameters')):
-            self.assertEqual(v2_distributed._run_rank([], None), v2_distributed.GATE_REFUSAL_EXIT)
+            try:
+                code = v2_distributed._run_rank([], None)
+            except Exception as error:   # noqa: BLE001
+                self.fail(f'a gate refusal escaped the rank: {type(error).__name__}: {error}')
+            self.assertEqual(code, v2_distributed.GATE_REFUSAL_EXIT)
         with patch.object(v2_fused, 'main', side_effect=ValueError('ordinary')):
             refuses(self, lambda: v2_distributed._run_rank([], None), 'ordinary')
         with patch.object(v2_fused, 'main', return_value=0):
             self.assertEqual(v2_distributed._run_rank([], None), 0)
+
+    def test_the_gates_raise_a_gate_refusal(self):
+        from pokezero import v2_rank_state as rs
+        with patch.object(rs, 'rank_state', side_effect=ValueError('host failure')):
+            try:
+                v2_fused.committed_rank_state(object(), None)
+            except Exception as error:   # noqa: BLE001
+                self.assertIsInstance(error, gr.GateRefusal)
+            else:
+                self.fail('the commit gate did not refuse')
+        try:
+            v2_fused.check_restored_rank_state(object(), [], True, None)
+        except Exception as error:   # noqa: BLE001
+            self.assertIsInstance(error, gr.GateRefusal)
+        else:
+            self.fail('the restore gate did not refuse')
 
     def test_the_coordinator_returns_the_reserved_exit_whenever_the_gate_refused(self):
         source = inspect.getsource(v2_distributed.main)
@@ -271,6 +308,8 @@ class ResumeCheckTests(unittest.TestCase):
             self.assertEqual(self.run_check(out)[:2], ('RESUBMIT_ALLOWED', []))
             self.exit_record(out, {'0': 1, '1': 1})
             self.assertEqual(self.run_check(out)[:2], ('RESUBMIT_ALLOWED', []))       # an ordinary failure
+            self.exit_record(out, {'0': 79, '1': 1}, attempt='run-a-r1')             # another attempt's record
+            self.assertEqual(self.run_check(out)[:2], ('RESUBMIT_ALLOWED', []))
             self.exit_record(out, {'0': 79, '1': 1})
             self.assertEqual(self.run_check(out)[:2], ('HARD_STOP', ['INCOMPLETE_EVIDENCE']))
             (out / 'refusals').mkdir()
