@@ -142,62 +142,98 @@ class ManifestTests(unittest.TestCase):
                 m.check_setsource_cells(wrong, self.document)
 
     def _covered(self):
+        """Every (cell, reader) pair of both recipes covered exactly once: a planned witness for registered writers,
+        a structural zero for the rest (a source-bound zero on BOUND, unreachable for P on the tail)."""
         document = copy.deepcopy(self.document)
-        rows = [dict(recipe='law', role=role, kind=kind, columns=[SHARED, SHARED], reader=reader,
-                     evidence=dict(kind='zero', ref='structural: always written by both readers'))
-                for role in m.TOKENS for kind in m.KINDS for reader in m.READERS if not (role == 'tail' and reader == 'P')]
-        rows.append(dict(recipe='law', role='opponent', kind='numeric', columns=[ITEM_HELD, ITEM_HELD], reader='D',
-                         default=0, evidence=dict(kind='witness', witness=[dict(case='w/base', step=4, reader='D', token=8,
-                                                                                     column=ITEM_HELD)])))
-        for reader in ('W', 'P'):
-            rows.append(dict(recipe='law', role='opponent', kind='numeric', columns=[ITEM_HELD, ITEM_HELD], reader=reader,
-                             evidence=dict(kind='unreachable', ref='named unobservable: none (fixture)')))
+        rows = []
+        for recipe, entry in document['recipes'].items():
+            for key, writers in entry['registered_writers'].items():
+                role, kind, column = key.split('|'); column = int(column)
+                for reader in m.READERS:
+                    row = dict(recipe=recipe, role=role, kind=kind, columns=[column, column], reader=reader, writers=['a.py:1'])
+                    if writers[reader]:
+                        row['planned_witness'] = ['effect_probes/w/base/4'] if column == ITEM_HELD else [
+                            dict(case='effect_probes/w/base', step=0, seat=1)]
+                    elif role == 'tail' and reader == 'P':
+                        row['evidence'] = dict(kind='unreachable', ref='reader scope: P has no tail tokens')
+                    elif role == 'opponent' and kind == 'numeric' and column == BOUND:
+                        row['evidence'] = dict(kind='zero', ref='bucket index beyond the bound source maximum')
+                        row['source_hash'] = SOURCE
+                    else:
+                        row['evidence'] = dict(kind='zero', ref='structural not-applicable: no writer of this reader')
+                    rows.append(row)
         document['inventory'] = rows
         return document
 
-    def test_witness_evidence_shape_is_validated(self):
+    def test_row_coverage_shapes_are_validated(self):
         document = self._covered()
-        good = document['inventory'][-3]
-        for change in (dict(reader='W'), dict(token=1), dict(column=ITEM_HELD + 1), dict(step='4'), dict(case=''), dict(seat=2)):
-            broken = copy.deepcopy(document); broken['inventory'][-3]['evidence']['witness'][0].update(change)
+        at = next(i for i, r in enumerate(document['inventory']) if r.get('planned_witness'))
+        for planned in ([], ['no-step'], ['case/x'], [dict(case='c', step=-1)], [dict(case='c', step=0, seat=2)]):
+            broken = copy.deepcopy(document); broken['inventory'][at]['planned_witness'] = planned
             with self.assertRaises(m.ManifestError):
                 m.Manifest(broken)
-        for evidence in (dict(kind='witness', witness=[]), dict(kind='census'), dict(kind='zero')):
-            broken = copy.deepcopy(document); broken['inventory'][-3]['evidence'] = evidence
+        zero = next(i for i, r in enumerate(document['inventory']) if r.get('evidence'))
+        for evidence in (dict(kind='witness', ref='x'), dict(kind='zero'), dict(kind='census', ref='x')):
+            broken = copy.deepcopy(document); broken['inventory'][zero]['evidence'] = evidence
             with self.assertRaises(m.ManifestError):
                 m.Manifest(broken)
-        broken = copy.deepcopy(document); broken['inventory'][-3]['default'] = 'zero'
-        with self.assertRaises(m.ManifestError):
-            m.Manifest(broken)
-        self.assertEqual(good['evidence']['witness'][0]['token'], 8)
+        for change in (dict(default='zero'), dict(source_hash='xyz'), dict(outstanding='')):
+            broken = copy.deepcopy(document); broken['inventory'][zero].update(change)
+            with self.assertRaises(m.ManifestError):
+                m.Manifest(broken)
 
-    def test_citation_index_and_stored_copy(self):
+    def test_freeze_ready_requires_exactly_one_coverage_per_pair(self):
+        document = self._covered()
+        self.assertTrue(m.check_freeze_ready(document))
+        def at(predicate):
+            return next(i for i, r in enumerate(document['inventory']) if predicate(r))
+        cases = []
+        broken = copy.deepcopy(document); broken['inventory'][at(lambda r: r.get('planned_witness'))]['outstanding'] = 'missing'
+        cases.append(broken)
+        broken = copy.deepcopy(document); del broken['inventory'][at(lambda r: r.get('planned_witness'))]
+        cases.append(broken)
+        broken = copy.deepcopy(document); row = broken['inventory'][at(lambda r: r.get('planned_witness'))]
+        row['evidence'] = dict(kind='zero', ref='x'); cases.append(broken)
+        broken = copy.deepcopy(document); row = broken['inventory'][at(lambda r: r.get('planned_witness'))]
+        del row['planned_witness']; row['evidence'] = dict(kind='zero', ref='x'); cases.append(broken)
+        broken = copy.deepcopy(document); row = broken['inventory'][at(lambda r: r.get('evidence', {}).get('kind') == 'zero'
+                                                                         and not r.get('source_hash'))]
+        del row['evidence']; row['planned_witness'] = ['w/0']; cases.append(broken)
+        broken = copy.deepcopy(document)
+        for entry in broken['recipes'].values():
+            entry['registered_writers'][f'opponent|numeric|{BOUND}'].pop('source_hash')
+        cases.append(broken)
+        for document_case in cases:
+            with self.assertRaises(m.ManifestError):
+                m.check_freeze_ready(document_case)
+
+    def test_citation_index_from_planned_witnesses(self):
         document = self._covered()
         index = m.citation_index(document)
-        self.assertEqual(index, {'w/base|4': [dict(reader='D', token=8, kind='numeric', column=ITEM_HELD, default=0)]})
+        self.assertIn(dict(reader='D', role='opponent', token_start=7, token_stop=13, kind='numeric', column=ITEM_HELD,
+                           default=0), index['effect_probes/w/base|4'])
+        self.assertTrue(all(e['seat'] == 1 for e in index['effect_probes/w/base|0']))
         stored = copy.deepcopy(document); stored['citations'] = index
         m.Manifest(stored)
-        stored['citations']['w/base|4'][0]['token'] = 9
+        stored['citations']['effect_probes/w/base|4'][0]['column'] = 1
         with self.assertRaises(m.ManifestError):
             m.Manifest(stored)
 
-    def test_final_coverage_needs_every_registered_pair_and_observed_witnesses(self):
+    def test_observed_coverage_is_the_evaluators_post_run_check(self):
         document = self._covered()
-        observed = [('w/base', 4, 'D', 8, 'numeric', ITEM_HELD)]
-        self.assertTrue(m.check_final_coverage(document, observed))
+        activations = []
+        for key, writers in document['recipes']['law']['registered_writers'].items():
+            role, kind, column = key.split('|')
+            for reader in m.READERS:
+                if writers[reader]:
+                    activations.append(dict(case='effect_probes/w/base', step=0, reader=reader, token=m.TOKENS[role][0],
+                                            kind=kind, column=int(column), seat=1))
+        late = m.check_observed_coverage(document, activations)
+        self.assertEqual({w[:2] for w in late}, {('effect_probes/w/base', 4)})
         with self.assertRaises(m.ManifestError):
-            m.check_final_coverage(document, [])
-        partial = copy.deepcopy(document); partial['inventory'] = partial['inventory'][:-1]
+            m.check_observed_coverage(document, activations[1:])
         with self.assertRaises(m.ManifestError):
-            m.check_final_coverage(partial, observed)
-        with self.assertRaises(m.ManifestError):
-            m.check_final_coverage(self.document, observed)
-        seated = copy.deepcopy(document); seated['inventory'][-3]['evidence']['witness'][0]['seat'] = 1
-        self.assertEqual(m.citation_index(seated)['w/base|4'][0]['seat'], 1)
-        self.assertTrue(m.check_final_coverage(seated, [('w/base', 4, 'D', 8, 'numeric', ITEM_HELD, 1)]))
-        for wrong in ([('w/base', 4, 'D', 8, 'numeric', ITEM_HELD, 0)], observed):
-            with self.assertRaises(m.ManifestError):
-                m.check_final_coverage(seated, wrong)
+            m.check_observed_coverage(document, [dict(activations[0], token=40)])
 
     def test_helper_imports_only_the_standard_library(self):
         source = (ROOT / 'gpu_engine' / 'a2_manifest.py').read_text()
