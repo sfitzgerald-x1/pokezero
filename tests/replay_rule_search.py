@@ -29,6 +29,7 @@ than two hops from a match; and dynamic imports.
 from __future__ import annotations
 
 import ast
+import bisect
 import io
 import os
 from pathlib import Path
@@ -109,14 +110,17 @@ def hits(text, compiled):
     """(line numbers of surviving hits, number of hits removed by an exclusion)."""
     include, exclude = compiled
     spans = [m.span() for x in exclude for m in x.finditer(text)]
+    starts = None
     lines, dropped = set(), 0
     for regex in include:
         for m in regex.finditer(text):
             a, b = m.span()
-            if any(a < e and s < b for s, e in spans):
+            if spans and any(a < e and s < b for s, e in spans):
                 dropped += 1
                 continue
-            lines.add(text.count('\n', 0, a) + 1)
+            if starts is None:
+                starts = [0] + [m.end() for m in re.finditer('\n', text)]
+            lines.add(bisect.bisect_right(starts, a))
     return lines, dropped
 
 
@@ -158,8 +162,11 @@ class Module:
         return out
 
     def imports(self):
-        """alias -> (module, symbol or None): what each local name refers to."""
-        out = {}
+        """alias -> (module, symbol or None): what each local name refers to (computed once)."""
+        cached = getattr(self, '_imports', None)
+        if cached is not None:
+            return cached
+        out = self._imports = {}
         if self.tree is None:
             return out
         package = self.name.rsplit('.', 1)[0] if '.' in self.name else ''
@@ -180,7 +187,14 @@ class Module:
         return out
 
     def references(self, within=None):
-        """Every (module, symbol) this module (or one node of it) reaches by alias, attribute or call."""
+        """Every (module, symbol) this module (or one node of it) reaches by alias, attribute or call (memoised)."""
+        memo = self.__dict__.setdefault('_references', {})
+        key = id(within)
+        if key not in memo:
+            memo[key] = self._references_of(within)
+        return memo[key]
+
+    def _references_of(self, within):
         found = set()
         if self.tree is None:
             return found
@@ -297,7 +311,8 @@ def guard(text):
                 out.append((node.lineno, 'branches on a revision'))
         elif isinstance(node, ast.Match) and _reads_revision(node.subject):
             out.append((node.lineno, 'matches on a revision'))
-        elif isinstance(node, ast.Compare):
+        elif isinstance(node, ast.Compare) and all(isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)) for op in node.ops):
+            # Equality only: a membership test reads a key or a member, not a rule value.
             operands = [node.left] + list(node.comparators)
             consts = [o for o in operands if isinstance(o, ast.Constant) and isinstance(o.value, str) and o.value in choices]
             if consts:
@@ -467,7 +482,7 @@ def search(root=ROOT):
             for key, symbols in decisions.items():
                 if (key, relative) in result.pairs:
                     continue
-                reached = sorted(f'{mod}.{sym}' for (mod, sym) in symbols if (mod, sym) in refs)
+                reached = sorted(f'{mod}.{sym}' for (mod, sym) in refs & symbols.keys())
                 if not reached:
                     continue
                 result.pairs[(key, relative)] = dict(lines=set(), via=reached[0])
@@ -477,7 +492,7 @@ def search(root=ROOT):
                 for node in m.tree.body:
                     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign)):
                         continue
-                    if m.references(node) & set(symbols):
+                    if m.references(node) & symbols.keys():
                         names = ([node.name] if hasattr(node, 'name') else
                                  [t.id for t in node.targets if isinstance(t, ast.Name)])
                         for name in names:

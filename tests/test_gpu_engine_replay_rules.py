@@ -18,20 +18,20 @@ SUCCESSOR = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The expected records, written out independently of the registry's own table.
 EXPECTED = {
     CHAMPION: dict(
-        pressure_extra_pp='charged_to_called_move', white_herb_entry_drop='after_entry',
+        pressure_extra_pp='charged_to_called_move', white_herb_entry_drop='restored_after_entry',
         encore_without_queued_move='extra_turn', simultaneous_weather='sorted_switch_in',
-        forecast_with_suppressor='on_switch_in', spikes_ko_replacement='skips_other_entry',
+        forecast_with_suppressor='on_switch_in', spikes_ko_replacement='other_entry_skipped',
         entry_ability_after_hazard_ko='targets_doomed_entrant', knocked_off_item='never_received',
-        tied_switch_in_sorts='per_switcher_update', phazing_switch_in='queued_run_switch',
+        tied_switch_in_sorts='per_switcher_update', phazing_switch_in='phazed_via_queued_run_switch',
         sleep_skipped_time_refund='refund_at_switch_in', pursuit_faint_order='win_check_first',
         truant_state='clock_only', grudge_source='unless_source_fainted',
         hazard_ko_source_cleanup='post_switch_update'),
     SUCCESSOR: dict(
-        pressure_extra_pp='charged_to_pp_bearing_caller', white_herb_entry_drop='during_entry',
+        pressure_extra_pp='charged_to_pp_bearing_caller', white_herb_entry_drop='restored_during_entry',
         encore_without_queued_move='no_extra_turn', simultaneous_weather='last_surviving_setter',
-        forecast_with_suppressor='after_entry_hazard', spikes_ko_replacement='queued_replacement',
+        forecast_with_suppressor='after_entry_hazard', spikes_ko_replacement='replacement_queued_behind_entry',
         entry_ability_after_hazard_ko='targets_replacement', knocked_off_item='stripped_on_switch_in',
-        tied_switch_in_sorts='grouped_run_switch', phazing_switch_in='immediate_retained_speed',
+        tied_switch_in_sorts='grouped_run_switch', phazing_switch_in='phazed_at_once_on_retained_speed',
         sleep_skipped_time_refund='refund_at_switch_out', pursuit_faint_order='bench_entry_first',
         truant_state='clock_and_volatile', grudge_source='unless_source_hp_zero',
         hazard_ko_source_cleanup='next_update'),
@@ -146,6 +146,21 @@ class RecordTests(unittest.TestCase):
             with self.assertRaises(ReplayRuleError):
                 rr.described_rules(bad)
 
+
+class DistinctValueTests(unittest.TestCase):
+    def test_no_rule_value_is_an_identifier_of_the_engine_or_its_trackers(self):
+        """A rule value never spells a state leaf, a field or a function name, so the structural guard reads a
+        comparison against it as a rule comparison and nothing else."""
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        names = set()
+        for top in ('gpu_engine', 'src/pokezero'):
+            for path in (root / top).rglob('*.py'):
+                if path.name != 'replay_rules.py':
+                    names.update(re.findall(r'\b[a-z][a-z0-9_]*\b', path.read_text(errors='replace')))
+        clashes = sorted(c for spec in rr.FIELDS for c in spec.choices if c in names)
+        self.assertEqual(clashes, [])
 
 class SpecificationMutationTests(unittest.TestCase):
     """Every route that would change a record's specification after import is refused, at once or at use."""
@@ -311,37 +326,30 @@ class SourceWitnessTests(unittest.TestCase):
                     roots[head] = Path(root)
         return roots
 
-    def test_every_source_statement_holds_at_its_revision(self):
+    def test_every_source_statement_holds_at_each_available_revision(self):
+        """Each statement holds at its own revision. With both checkouts, each field also has a statement that is
+        true at one revision and false at the other."""
         roots = self._roots()
         if not roots:
             self.skipTest('no Showdown checkout at a described revision')
         checked = 0
         for spec in rr.FIELDS:
-            for revision, statements in spec.sources.items():
-                root = roots.get(revision)
-                if root is None:
-                    continue
-                for statement in statements:
-                    text = _normalised((root / statement.path).read_text())
-                    self.assertEqual(_normalised(statement.text) in text, statement.present,
-                                     f'{spec.name} at {revision[:8]}: {statement.path}: {statement.text!r}')
-                    checked += 1
-        self.assertGreater(checked, 0)
-
-    def test_both_revisions_are_witnessed_when_both_checkouts_exist(self):
-        roots = self._roots()
-        if set(roots) != set(rr.DESCRIBED_REVISIONS):
-            self.skipTest('both described Showdown checkouts are needed')
-        for spec in rr.FIELDS:
-            # A statement that distinguishes the two revisions: true at one and false at the other.
             distinguishing = 0
             for revision, statements in spec.sources.items():
-                other = roots[next(r for r in rr.DESCRIBED_REVISIONS if r != revision)]
+                root = roots.get(revision)
+                other = roots.get(next(r for r in rr.DESCRIBED_REVISIONS if r != revision))
                 for statement in statements:
-                    there = _normalised(statement.text) in _normalised((other / statement.path).read_text())
-                    distinguishing += there != statement.present
-            self.assertGreater(distinguishing, 0, spec.name)
-
+                    if root is not None:
+                        text = _normalised((root / statement.path).read_text())
+                        self.assertEqual(_normalised(statement.text) in text, statement.present,
+                                         f'{spec.name} at {revision[:8]}: {statement.path}: {statement.text!r}')
+                        checked += 1
+                    if other is not None:
+                        there = _normalised(statement.text) in _normalised((other / statement.path).read_text())
+                        distinguishing += there != statement.present
+            if len(roots) == 2:
+                self.assertGreater(distinguishing, 0, spec.name)
+        self.assertGreater(checked, 0)
 
 if __name__ == '__main__':
     unittest.main()
