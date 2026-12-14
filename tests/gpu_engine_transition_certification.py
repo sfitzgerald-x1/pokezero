@@ -27,9 +27,9 @@ Narrowing A adds opt-in strike callbacks while preserving the default transition
 The mechanics pin move to Showdown 24c80eef (Encore's duration, Pressure on Sleep Talk's caller, Knock Off then Trick) at d3ffbec6.
 The pin move's switch-in rework (White Herb, weather and Forecast on entry, the Spikes-KO replacement queue, tied-sort timing, the sleep refund on departure) at d33f682f.
 The pin move's PR 3 (the Truant departure defect fix, the target's two-state Truant check, Pursuit with Destiny Bond before the win check) at 74d0aa1f.
-PR 3's terminal infatuation (an entrant's Spikes KO inside switchIn keeps the departed source's infatuation) at 758a3fe0.
+PR 3's infatuation source (state.attract_source and the simulator's Update rule, replacing the terminal keep at 758a3fe0) at 6f7c123d.
 """
-CURRENT_TRANSITION = '758a3fe0179e7e00578e82702830cc54f0a5c3d0'
+CURRENT_TRANSITION = '6f7c123d63b36b310fb37002b1bda4f7b7f9f16d'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'
