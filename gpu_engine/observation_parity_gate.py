@@ -2066,8 +2066,14 @@ def probe_wire_lines(readers, lines):
 
 
 def _bridge_pairs(text):
-    lo, hi = (int(x) for x in text.split(':'))
-    return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
+    """'FIRST:LAST' (the admitted addresses in that range) or a comma list of addresses (each must be admitted)."""
+    if ':' in text:
+        lo, hi = (int(x) for x in text.split(':'))
+        return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
+    pairs = [int(x) for x in text.split(',') if x]
+    if any(p % BRIDGE_MODULUS != BRIDGE_RESIDUE for p in pairs):
+        raise SystemExit(f'refused: only p % {BRIDGE_MODULUS} == {BRIDGE_RESIDUE} is admitted')
+    return pairs
 
 
 def _source_tree():
