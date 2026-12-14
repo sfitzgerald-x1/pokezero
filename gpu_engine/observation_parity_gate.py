@@ -23,6 +23,7 @@ at every boundary; an ownership difference stops tensor comparison at that coord
 import argparse
 from collections import Counter
 from contextlib import contextmanager
+import gzip
 import hashlib
 import json
 import os
@@ -152,6 +153,49 @@ class Readers(NamedTuple):
     constructors: object = None     # {reader part: 'file:line'} of each constructor used
 
 
+ROOT_VARIABLES = ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT')
+
+
+def dex_root_record(root, node_identity):
+    """The dex root this run consumes: its path, git HEAD (None without git metadata), compiled-tree digest
+    (gender_policy.cjs compiledTree, as the evaluators compute it) and the Node that computed it."""
+    import subprocess
+    head = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() or None
+    code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
+    try:
+        tree = json.loads(subprocess.check_output([node_identity['path'], '-e', code,
+                                                   str(ROOT / 'gpu_engine' / 'gender_policy.cjs'), str(Path(root) / 'dist')],
+                                                  text=True, timeout=600))['sha256']
+    except (subprocess.SubprocessError, ValueError, KeyError):
+        tree = None
+    return dict(path=root, head=head, compiled_tree_sha256=tree, node_path=node_identity['path'],
+                node_sha256=node_identity['sha256'])
+
+
+NODE_VERSION = 'v22.22.2'
+# The registered Node binary sha256 per architecture (filled at registration; None: version checked, sha recorded).
+REGISTERED_NODE_SHA256 = {'x86-64': None, 'arm64': None}
+ARCH_NAMES = {'x86_64': 'x86-64', 'amd64': 'x86-64', 'aarch64': 'arm64', 'arm64': 'arm64'}
+
+
+def check_node_identity(node):
+    """REFUSE_NODE_IDENTITY unless `node` is an absolute path to Node exactly v22.22.2 whose sha256 equals the
+    registered sha for this architecture (once registered). Returns {path, sha256, version, arch}."""
+    import platform
+    import subprocess
+    path = Path(node)
+    if not path.is_absolute() or not path.is_file():
+        raise SystemExit(f'REFUSE_NODE_IDENTITY: --node must be an absolute path to the binary, not {node!r}')
+    version = subprocess.run([str(path), '--version'], capture_output=True, text=True, timeout=60).stdout.strip()
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    arch = ARCH_NAMES.get(platform.machine(), platform.machine())
+    registered = REGISTERED_NODE_SHA256.get(arch)
+    if version != NODE_VERSION or (registered is not None and sha != registered):
+        raise SystemExit(f'REFUSE_NODE_IDENTITY: {path} is {version} sha256 {sha} on {arch}; required {NODE_VERSION}'
+                         + (f' sha256 {registered}' if registered else ''))
+    return dict(path=str(path), sha256=sha, version=version, arch=arch)
+
+
 def _backend():
     import jax
     return jax.default_backend()
@@ -177,6 +221,113 @@ def control_record(a, source_tree, recipe):
     return out
 
 
+OBS_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask',
+              'switch_targets')
+
+
+def obs_digest(view):
+    """A reader's view as the canonical digest: every token's numeric and categorical cells (the tail included),
+    attention, the legal mask and the target lanes; None when the reader refused or has no view."""
+    if view is None:
+        return None
+    return _tensor_digest({name: np.asarray(view[name]) for name in OBS_FIELDS if name in view})
+
+
+def d_row_digest(item, seat):
+    """The D row as the canonical digest: D tensors, the five masks and this seat's compacted rows (a no-row
+    boundary digests the Stage 1 device facts it has)."""
+    pending = item['pending']
+    if pending is None:
+        return _tensor_digest({'dev': np.asarray(json.dumps(item.get('dev'), sort_keys=True, default=str))})
+    view = pending['observations'][seat]
+    frames = pending['lane'].frames
+    rows = [r for r in pending['lane'].rows if int(r['owners']) == seat]
+    return _tensor_digest(dict(d={k: np.asarray(view[k]) for k in D_FIELDS},
+                               masks={k: np.asarray(frames[k][seat]) for k in MASK_FIELDS if k in frames},
+                               rows={str(i): r for i, r in enumerate(rows)}))
+
+
+def transcript_status(observer):
+    return 'pass' if getattr(observer, 'transcript_checked', False) and not observer.channel_mismatch else (
+        'fail' if observer.channel_mismatch else 'not_applicable')
+
+
+BAND_LO = 3_508_020_000      # the registered band's first team seed (pair p plays teams BAND_LO + 2p and + 2p + 1)
+
+
+def game_record(key, unit_row, observer, identity):
+    """games.jsonl.gz: per game, its address and seeds, the action (and witness chance) sequence the driver used,
+    the gate's comparison digest, first divergence and eligibility, and the physical identity map."""
+    actions = []
+    for item in observer.rows:
+        if item['seat'] == 0 and item['pending'] is not None:
+            actions.append(dict(step=int(item['index']), gate_actions=item['pending'].get('gate_actions'),
+                                policy=None if item['pending'].get('policy') is None
+                                else np.asarray(item['pending']['policy']).tolist()))
+    return dict(schema='pokezero.a2.game.v1', unit=key, **identity, actions=actions, inputs=observer.game_inputs,
+                comparison_digest=unit_row.get('comparison_digest'),
+                bridge_comparison_digest=unit_row.get('bridge_comparison_digest'),
+                status=unit_row.get('status'), request_steps=unit_row.get('request_steps'),
+                first_divergence_step=unit_row.get('first_divergence_step'),
+                eligibility_reason=unit_row.get('eligibility_reason'),
+                physical_species=[list(x) for x in (observer.physical_species or ())],
+                captured_stream_chunks=getattr(observer, 'stream_chunks', []),
+                w_lifecycle=[dict(x, terminal_line=getattr(observer.streams[x['seat']], 'terminal_line', None))
+                             for x in getattr(observer, 'w_lifecycle', [])])
+
+
+NODE_CHILDREN = dict(checked=False, record=None)
+_P_CONSTRUCTED = dict(record=None, root=None)
+
+
+def verify_node_children(node_identity, roots):
+    """Verify every live Node child of this process (the simulator, bridge and probe processes) is the registered
+    binary and runs from the run's checkout: the child's actual executable (/proc/<pid>/exe) re-hashed against the
+    registered Node sha256, and the root it was handed (argv) and its environment's root variables naming the run's
+    roots. Refuses REFUSE_NODE_CHILD on any difference; returns the record for run.json."""
+    me = os.getpid()
+    allowed = {str(Path(r).resolve()) for r in roots if r}
+    children = []
+    for entry in Path('/proc').iterdir() if Path('/proc').exists() else ():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / 'stat').read_text()
+            ppid = int(stat.rsplit(')', 1)[1].split()[1])
+            if ppid != me:
+                continue
+            exe = os.readlink(entry / 'exe')
+        except (OSError, ValueError, IndexError):
+            continue
+        if Path(exe).name != 'node':
+            continue
+        argv = (entry / 'cmdline').read_bytes().split(b'\0')
+        argv = [x.decode(errors='replace') for x in argv if x]
+        try:
+            environ = dict(x.decode(errors='replace').split('=', 1) for x in (entry / 'environ').read_bytes().split(b'\0')
+                           if b'=' in x)
+        except OSError:
+            environ = {}
+        env_roots = {k: environ[k] for k in ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT') if k in environ}
+        sha = hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+        arg_roots = [a for a in argv[1:] if Path(a).is_dir()]
+        problems = []
+        if node_identity and sha != node_identity.get('sha256'):
+            problems.append('node binary sha256 differs from the run\'s Node')
+        if node_identity and str(Path(exe).resolve()) != str(Path(node_identity.get('path', exe)).resolve()):
+            problems.append('node executable path differs from the run\'s Node')
+        for value in [*arg_roots, *env_roots.values()]:
+            if str(Path(value).resolve()) not in allowed:
+                problems.append(f'root {value} is not the run\'s checkout')
+        children.append(dict(pid=int(entry.name), exe=exe, sha256=sha, argv=argv, roots=arg_roots, env_roots=env_roots,
+                             problems=problems))
+    NODE_CHILDREN.update(checked=True, record=dict(children=children, allowed_roots=sorted(allowed)))
+    bad = [c for c in children if c['problems']]
+    if bad:
+        raise SystemExit(f'REFUSE_NODE_CHILD: {bad[0]["problems"]} (pid {bad[0]["pid"]}, {bad[0]["exe"]})')
+    return NODE_CHILDREN['record']
+
+
 def note_unit(units, key, unit_row, rows):
     """Count one replayed unit and check its row accounting: 2 rows per decided request step + 2 terminal rows."""
     units['done'] += 1
@@ -185,6 +336,8 @@ def note_unit(units, key, unit_row, rows):
         units['row_count_mismatches'].append(dict(unit=key, rows=len(rows), expected=2 * steps + 2))
     if unit_row.get('status') == 'STEP_LIMIT':
         units['step_limited'].append(key)
+    if unit_row.get('channel_mismatch'):
+        units.setdefault('transcript_failures', []).append(key)
 
 
 def completeness_verdict(units, budget_stop=None, refusal=None):
@@ -199,6 +352,8 @@ def completeness_verdict(units, budget_stop=None, refusal=None):
         reasons.append('ROW_COUNT_MISMATCH')
     if units['step_limited']:
         reasons.append('STEP_LIMITED')
+    if units.get('transcript_failures'):
+        reasons.append('TRANSCRIPT_CHECK_FAILED')
     if budget_stop:
         reasons.append('BUDGET_STOP')
     if refusal:
@@ -242,10 +397,66 @@ def _where(fn):
         return getattr(fn, '__qualname__', str(fn))
 
 
+_PROCESS = dict(kind=None, identity=None)
+
+
+def production_precision():
+    """The precision every production process sets before it builds a reader or compiles a tick (v2_fused.py:121,
+    v5_worker.py:296, v5_evaluation.py:612): 32-bit JAX and the highest matmul precision. The production W backend
+    refuses any other ('JAX precision drift'), and D's lowering depends on it."""
+    import jax
+    jax.config.update('jax_enable_x64', False)
+    jax.config.update('jax_default_matmul_precision', 'highest')
+    return dict(jax_enable_x64=bool(jax.config.jax_enable_x64),
+                jax_default_matmul_precision=jax.config.jax_default_matmul_precision)
+
+
+def _registry_sizes():
+    """Sizes of the process-wide registries and caches readers fill (the source, law-prior and K1 registries, the dex
+    and randbat caches)."""
+    from gpu_engine import device_set_posterior, engine_device_belief
+    from pokezero import recorded_encoder_runner, dex
+    sizes = dict(device_set_posterior_SOURCES=len(device_set_posterior._SOURCES),
+                 engine_device_belief_LAW_PRIORS=len(engine_device_belief._LAW_PRIORS),
+                 recorded_encoder_runner_K1_PRIORS=len(recorded_encoder_runner._K1_PRIORS),
+                 dex_DEX_CACHE=len(dex._DEX_CACHE))
+    try:
+        from pokezero import randbat
+        cached = getattr(randbat.load_gen3_randbat_source_cached, 'cache_info', None)
+        sizes['randbat_source_cache'] = cached().currsize if cached else None
+    except Exception:
+        sizes['randbat_source_cache'] = None
+    return sizes
+
+
+def isolate_process(kind):
+    """Process isolation (witness-constructor ruling item 3): a process builds readers for ONE source kind only:
+    'literal' (custom-set witnesses) or 'declared' (real source). Readers are built once per process, from empty
+    registries and caches; a second construction, or registries already populated, refuses. Returns the process
+    identity recorded in run.json."""
+    import platform
+    import socket
+    if _PROCESS['kind'] is not None:
+        raise SystemExit(f'REFUSE_PROCESS_ISOLATION: this process already built {_PROCESS["kind"]} readers; '
+                         f'{kind} readers need their own process')
+    before = _registry_sizes()
+    populated = {k: v for k, v in before.items() if v}
+    if populated:
+        raise SystemExit(f'REFUSE_PROCESS_ISOLATION: process-wide registries already populated before {kind} '
+                         f'readers: {populated}')
+    _PROCESS['kind'] = kind
+    _PROCESS['identity'] = dict(kind=kind, pid=os.getpid(), host=socket.gethostname(), python=sys.executable,
+                                platform=platform.platform(), argv=list(sys.argv), started_unix=time.time(),
+                                registries_at_start=before)
+    return _PROCESS['identity']
+
+
 def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     """Compile the catalog the production device runtime compiles (v5_worker.prepare_device_runtime: the champion
     contract with the recipe's self_moves and set_posterior_law), the device tables from that catalog
     (v5_device_backend.prepare), the W factory and P configuration from the SAME catalog, and the D view function."""
+    isolate_process('literal' if source is not None else 'declared' if recipe.get('set_source_root') else 'default')
+    production_precision()
     from dataclasses import replace
     import jax
     import jax.numpy as j
@@ -262,8 +473,13 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from . import engine_device_observation as encoder
     from .device_protocol_reference import Factory
     from pokezero.recorded_encoder_runner import JaxRecordedAdapter
-    contract = replace(ActorContract.champion(), self_moves=recipe['self_moves'],
-                       set_posterior_law=recipe['set_posterior_law'])
+    if hasattr(ActorContract, 'for_set_source') and recipe.get('mechanics_revision'):
+        # Heads with declared mechanics revisions: the contract declares the run's mechanics revision through the
+        # production constructor (a replaced showdown_revision is refused there).
+        base_contract = ActorContract.for_set_source(recipe['set_source'], recipe['mechanics_revision'])
+    else:
+        base_contract = ActorContract.champion()
+    contract = replace(base_contract, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
     doc = json.loads(Path(recipe['category_vocabulary']['path']).read_text())
     vocabulary = CategoryVocabulary(tuple(doc['tokens']), doc['oov_buckets'], doc['aliases'])
     dex = load_showdown_dex_cached(showdown_root)
@@ -275,6 +491,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     from pokezero import set_source as SS
     import pokezero.live_protocol_actor as live
     real = None
+    declared_set_tables = None
     if source is not None:
         # A witness run: the literal source of its authored sets, with the recipe's masks and vocabulary; the real
         # set source is neither loaded nor verified.
@@ -310,8 +527,8 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                 constructors.update(checkout=dict(root=checkout.root, head=checkout.revision,
                                                   compiled_tree_sha256=getattr(checkout, 'compiled_tree_sha256', None),
                                                   verifier=_where(declared_binding.verify_mechanics_checkout)))
-            tables = declared(runtime, doc, **extra_declared)
-            real = tables.world.source
+            declared_set_tables = declared(runtime, doc, **extra_declared)
+            real = declared_set_tables.world.source
             contract = replace(base, self_moves=recipe['self_moves'], set_posterior_law=recipe['set_posterior_law'])
             binding = 'DECLARED'
             constructors.update(source=_where(declared), contract=_where(ActorContract.for_set_source))
@@ -342,6 +559,13 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
             raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
         if lineage is not None and live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
             raise ValueError('category vocabulary differs from the set-source lineage')
+        if lineage is not None and category_binding(vocabulary) != lineage.category_vocabulary_binding:
+            # The full binding: tokens, spare rows AND the alias table (v5_phasec.category_binding), not only rows.
+            raise ValueError('REFUSE_VOCABULARY_BINDING: the category vocabulary binding (rows and aliases) differs '
+                             'from the set-source lineage')
+        if lineage is not None:
+            constructors['vocabulary_binding'] = dict(binding=category_binding(vocabulary),
+                                                      registered=lineage.category_vocabulary_binding, verified=True)
         from . import device_set_posterior
         device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
         source = real
@@ -351,7 +575,10 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
         # Integrated heads: the fold's move ledger is bound to the simulator revision of the world it replays, the
         # run's own simulator (the pool metadata's source commit); the contract carries the same revision.
         extra['simulator_revision'] = metadata['source_commit_label']
-        if hasattr(contract, 'showdown_revision'):
+        if hasattr(contract, 'showdown_revision') and contract.showdown_revision != metadata['source_commit_label']:
+            if getattr(contract, 'mechanics_revision', None) is not None:
+                raise ValueError(f"the contract declares mechanics revision {contract.showdown_revision}, but the pool's "
+                                 f"simulator is {metadata['source_commit_label']}")
             contract = replace(contract, showdown_revision=metadata['source_commit_label'])
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), dex, vocabulary,
         checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks(), **extra)
@@ -370,7 +597,18 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
                                        census['species_variants'])
     model_config = V5ModelConfig(category_vocab_size=vocabulary.size, category_vocabulary_sha256=category_binding(vocabulary),
                                  label_vocabulary=labels_vocab)
-    engine = transition.tables_from_metadata(metadata)
+    admitted = None
+    if declared_set_tables is not None:
+        # The production builder of operational tables (mechanics_guard.compile_admitted_tables, as
+        # v5_device_backend.prepare calls it): it verifies the December mechanics and the declared belief source,
+        # compiles both tables itself and admits the pair, which RefillCollector requires.
+        from .mechanics_guard import compile_admitted_tables
+        admitted = compile_admitted_tables(metadata, catalog, source=source, declared=recipe['mechanics_revision'],
+                                           context='observation_parity_gate.prepare_readers')
+        engine = admitted[0]
+        constructors['tables'] = _where(compile_admitted_tables)
+    else:
+        engine = transition.tables_from_metadata(metadata)
     law_prior = law_sha = None
     if source is not real:
         from . import device_set_posterior, engine_device_belief
@@ -379,7 +617,7 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
             law_prior, law_sha = a2_witness_law_prior(source)
             # The SAME object for D (the belief tables' law lanes) and W (the host fold and the v5 tail).
             engine_device_belief.register_law_prior(catalog.source.source_hash, law_prior)
-    tables = encoder.compile_tables(metadata, catalog=catalog)
+    tables = admitted[1] if admitted is not None else encoder.compile_tables(metadata, catalog=catalog)
     adapter = v5_observation.compile_adapter(catalog, model_config=model_config, law_prior=law_prior)
     labels = rollout.compile_labels(metadata, labels_vocab)
     source_sha = hashlib.sha256(json.dumps(dict(public_source_sha256=source.metadata.source_hash,
@@ -407,9 +645,20 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     factory.functions.require_catalog(catalog)
     masks = dict(catalog.masks.__dict__)
     masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
-    python_config = LocalShowdownConfig(showdown_root=showdown_root, node_binary=node,
-        observation_spec=V4_REPLAY_OBSERVATION_SPEC, feature_masks=ObservationFeatureMasks(**masks),
-        category_vocab=catalog.vocabulary, set_belief_source=True)
+    p_kwargs = dict(showdown_root=showdown_root, node_binary=node, observation_spec=V4_REPLAY_OBSERVATION_SPEC,
+                    feature_masks=ObservationFeatureMasks(**masks), category_vocab=catalog.vocabulary, set_belief_source=True)
+    if declared_set_tables is not None:
+        # The registered P constructor: LocalShowdownEnv over a DeclaredSourceConfig carrying the SAME declared set
+        # source object W and D are built on (never the checkout's cached default source).
+        from pokezero.local_showdown import DeclaredSourceConfig
+        python_config = DeclaredSourceConfig(**p_kwargs, set_source=lineage.pin, set_source_tables=declared_set_tables)
+        constructors['p_config'] = dict(type='DeclaredSourceConfig', set_source=lineage.pin,
+                                        source_hash=declared_set_tables.world.source.metadata.source_hash,
+                                        constructor=_where(DeclaredSourceConfig))
+    else:
+        python_config = LocalShowdownConfig(**p_kwargs)
+        constructors['p_config'] = dict(type='LocalShowdownConfig', note='the checkout\'s cached default belief '
+                                        'source (witness and development runs only)')
     observe = scoped(jax.jit(lambda state, public, live: d_view(state, public, live, engine, tables)))
     return Readers(catalog, contract, source, metadata, engine, tables, adapter, model_config, labels, bindings,
                    factory, python_config, observe, recipe, law_prior, law_sha,
@@ -539,6 +788,7 @@ class CollectorLane:
         self.compiled = False
         self.compile_seconds = None
         self.lowering_id = None
+        self.successor_host = None
 
     def start(self, initialized, truth, *, stream_id, sampling_seed=1):
         import jax
@@ -619,6 +869,8 @@ class CollectorLane:
         status = int(np.asarray(carry.status)[0])
         from .v5_device_rollout import REFUSED
         refused = np.asarray([status == REFUSED])
+        if _PERSIST['dir'] is not None:
+            self.successor_host = jax.device_get(carry)      # the successor carry, kept for the persisted D shard
         return LaneStep(record, rows, carry.state, status, refused)
 
 
@@ -962,10 +1214,18 @@ class PairObserver:
         self.last_request = [None, None]          # per seat: the last request seen (own facts at the terminal)
         self.channel_mismatch = []
         self.display_violations = []
+        self.log_seen = 0
+        self.physical_species = None
+        self.stream_chunks = []                   # captured player-stream chunks per boundary (bridge)
+        self.game_inputs = []                     # per step: the actions (and witness chance tapes) the driver used
+        self.transcript_checked = bool(getattr(env, 'owner_transcripts', None) is not None)
         self.removed_kinds = Counter()
         self.w_first_step = [None, None]
         self.streams = [self.readers.factory.backend_game(owner_side=s, stream_id=self._stream_id(),
                                                           battle_id=f'{case}/p{s+1}') for s in (0, 1)]
+        self.w_lifecycle = [dict(seat=s, owner=f'p{s+1}', battle_id=f'{case}/p{s+1}',
+                                 stream_id=getattr(self.streams[s].backend.adapter, 'stream_id', None),
+                                 events=[dict(event='reset')]) for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
                                                                           for s in (0, 1)]
         self.p_refusal = [None, None]
@@ -1031,12 +1291,29 @@ class PairObserver:
         self.push_channels(derived)
         for seat in (0, 1):
             if transcripts is not None:
-                captured = [x for x in transcripts[seat][self.log_offsets[seat]:] if not x.startswith('|request|')]
+                chunk = list(transcripts[seat][self.log_offsets[seat]:])
+                captured = [x for x in chunk if not x.startswith('|request|')]
                 self.log_offsets[seat] = len(transcripts[seat])
+                # The captured player stream exactly as received over this interval, chunk boundary preserved
+                # (literal request lines included), for the CPU replay.
+                self.stream_chunks.append(dict(boundary=self.boundaries, seat=seat, lines=chunk))
                 if captured != derived[seat] and len(self.channel_mismatch) < 8:
                     self.channel_mismatch.append(dict(seat=seat, boundary=self.boundaries,
                         derived_sha256=_sha(derived[seat]), captured_sha256=_sha(captured),
                         derived_count=len(derived[seat]), captured_count=len(captured)))
+
+    def check_transcript(self, full_log, channels):
+        """The mandatory transcript check where the simulator's own per-seat channels are captured: the owner-channel
+        rule over the raw battle log since the previous boundary must equal the captured channels, seat by seat."""
+        seen = getattr(self, 'log_seen', 0)
+        derived = wire.owner_channels(list(full_log[seen:]))
+        self.log_seen = len(full_log)
+        self.transcript_checked = True
+        for seat in (0, 1):
+            captured = [x for x in channels[seat] if not x.startswith('|request|')]
+            if captured != derived[seat] and len(self.channel_mismatch) < 8:
+                self.channel_mismatch.append(dict(seat=seat, boundary=self.boundaries, derived_sha256=_sha(derived[seat]),
+                                                  captured_sha256=_sha(captured), source='simulator channels'))
 
     def push_channels(self, channels):
         """Each seat's own channel lines since the previous boundary (the simulator's channel rule)."""
@@ -1089,6 +1366,8 @@ class PairObserver:
             for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
                 views[seat][name] = np.asarray(out.frames[name][seat])
         self.pending = dict(state=_host_state(carry.state), engine_state_sha256=_tree_digest(carry.state),
+            successor=self.lane.successor_host,
+            pre=jax.device_get(carry) if _PERSIST['dir'] is not None else None,
             observations=views, view_consistent=consistent,
             trackers=jax.device_get(carry.public),
             errors=[int(np.asarray(o.error)[0]) for o in observations], requested=np.asarray(requested)[0].tolist(),
@@ -1112,7 +1391,16 @@ class PairObserver:
             owner.feed(list(public), step=index)
             if not requested:
                 return None
-            return (owner.view(request, step=index), None)
+            view = owner.view(request, step=index)
+            if _P_CONSTRUCTED['record'] is None:
+                # p_constructed once per run, after the first P view (so the dex and whitelist it consumed are
+                # recorded), from the owner's own environment (gpu_engine/a2_python_constructed.p_constructed).
+                try:
+                    from .a2_python_constructed import p_constructed
+                    _P_CONSTRUCTED['record'] = p_constructed(owner, registered_root=_P_CONSTRUCTED['root'])
+                except Exception as error:
+                    _P_CONSTRUCTED['record'] = dict(error=f'{type(error).__name__}: {error}'[:500])
+            return (view, None)
         except PRefused as refused:
             self.p_refusal[seat] = dict(refused.reason)
             return (None, self.p_refusal[seat])
@@ -1188,6 +1476,8 @@ class PairObserver:
             fed = public + ([] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
             p_views[seat] = self._p_step(seat, index, public, request[seat], sim[seat]['requested'])
             refusal = self.streams[seat].feed(fed)
+            self.w_lifecycle[seat]['events'].append(dict(event='feed', step=index, lines=len(fed),
+                                                         sha256=_sha(fed), refused=refusal is not None))
             if refusal is not None and self.w_first_step[seat] is None:
                 self.w_first_step[seat] = index
             self.delta[seat] = []
@@ -1224,7 +1514,9 @@ class PairObserver:
                     # cross-run identity checks without storing tensors.
                     tensor_sha256=_tensor_digest(pending['observations'][seat]),
                     rows_sha256=_tensor_digest({str(k): r for k, r in enumerate(lane_rows)}))
+            stream_line = getattr(self.streams[seat], 'request_line', None) if getattr(self, 'streams', None) else None
             self.rows.append(dict(index=index, seat=seat, sim=sim[seat], dev=dev, request=request[seat],
+                                  stream_request_sha256=None if stream_line is None else _sha(stream_line),
                                   lines=lines[seat], w=w_views[seat], p=p_views[seat], pending=pending))
         if pending is not None:
             self._boundary(index, request, battle, lines, pending, w_views, sim)
@@ -1312,7 +1604,10 @@ class PairObserver:
             facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
                                             self.vocab, rd.catalog, item_held_written=law_on,
                                             request=self.last_request[o], base_moves=self.base_moves[o]))
-            refusal = self.streams[o].feed(project_channel(lines[o], self.removed_kinds))
+            fed_terminal = project_channel(lines[o], self.removed_kinds)
+            refusal = self.streams[o].feed(fed_terminal)
+            self.w_lifecycle[o]['events'].append(dict(event='feed_terminal', step=int(step), lines=len(fed_terminal),
+                                                      sha256=_sha(fed_terminal), refused=refusal is not None))
             state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
             facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
                                             item_held_written=law_on, refusal=refusal,
@@ -1339,29 +1634,135 @@ def refusal_reason(text):
     return text
 
 
+def w_constructed_record(readers, out, kind):
+    """run.json's w_constructed[kind] (gpu_engine/a2_constructed.py); the leaf schema goes to its own file beside
+    run.json, named in the record with its sha256."""
+    from . import a2_constructed
+    record, schema_doc = a2_constructed.split_schema(a2_constructed.w_constructed(readers))
+    name = f'w_constructed.{kind}.schema.json'
+    blob = json.dumps(schema_doc, indent=1, sort_keys=True) + '\n'
+    (Path(out) / name).write_text(blob)
+    record['schema_file'] = dict(path=name, sha256=hashlib.sha256(blob.encode()).hexdigest())
+    return record
+
+
+def open_p_lifecycle(out, p_factory):
+    """With P on, open p_lifecycle.jsonl beside run.json as the Python owner's lifecycle sink (every PythonOwner event:
+    init, feed, request, view, refuse, calls on a refused stream, close; keyed by case, owner and sequence)."""
+    if p_factory is None:
+        return None
+    from . import a2_python_view
+    stream = open(Path(out) / 'p_lifecycle.jsonl', 'w', encoding='utf-8')
+    a2_python_view.LIFECYCLE_SINK['stream'] = stream
+    return stream
+
+
+def p_runtime_record(out, p_factory, p_lifecycle):
+    """run.json's p_runtime: P's runtime identity from this process's import record at the end of the run (module
+    origins and sha256, the P callables' origins; the full list in p_runtime_identity.json) and the lifecycle file."""
+    if p_factory is None:
+        return None
+    from . import a2_python_view, a2_runtime_identity
+    record = {}
+    if p_lifecycle is not None:
+        a2_python_view.LIFECYCLE_SINK['stream'] = None
+        p_lifecycle.close()
+        blob = (Path(out) / 'p_lifecycle.jsonl').read_bytes()
+        record['lifecycle_file'] = dict(path='p_lifecycle.jsonl', sha256=hashlib.sha256(blob).hexdigest(),
+                                        events=blob.count(b'\n'))
+    try:
+        identity = a2_runtime_identity.identity()
+        text = json.dumps(identity, indent=1, sort_keys=True) + '\n'
+        (Path(out) / 'p_runtime_identity.json').write_text(text)
+        record.update(identity_file=dict(path='p_runtime_identity.json', sha256=hashlib.sha256(text.encode()).hexdigest()),
+                      modules_sha256=identity['modules_sha256'], module_count=identity['module_count'],
+                      callables_sha256=identity['callables_sha256'],
+                      callable_errors=sorted(k for k, v in identity['callables'].items() if 'error' in v))
+    except Exception as error:
+        record['identity_error'] = f'{type(error).__name__}: {error}'[:500]
+    return record
+
+
 def _tree_digest(tree):
-    """sha256 over a pytree's leaves (host copies), in flattening order."""
-    import jax
-    leaves = jax.tree_util.tree_leaves(jax.device_get(tree))
-    return _tensor_digest({f'{i:05d}': leaf for i, leaf in enumerate(leaves)})
+    from .a2_digest import tree_digest
+    return tree_digest(tree)
 
 
 def _tensor_digest(arrays):
-    """sha256 over a mapping of arrays (or mappings of arrays), in key order: name, dtype, shape and raw bytes."""
-    h = hashlib.sha256()
-    def feed(prefix, value):
-        if isinstance(value, dict):
-            for key in sorted(value):
-                feed(f'{prefix}/{key}', value[key])
-            return
-        a = np.ascontiguousarray(np.asarray(value))
-        h.update(f'{prefix}|{a.dtype.str}|{a.shape}|'.encode())
-        h.update(a.tobytes())
-    feed('', arrays)
-    return h.hexdigest()
+    from .a2_digest import leaves_digest
+    return leaves_digest(arrays)
 
 
 _TIMING = {'out': None}
+_PERSIST = {'dir': None, 'bytes': 0, 'units': 0}
+MASK_FIELDS = ('requested', 'policy_valid', 'trainable', 'semantic_mask', 'hidden_mask')
+D_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask')
+
+
+def _terminal_carry(worker):
+    if _PERSIST['dir'] is None or getattr(worker, 'lane', None) is None or worker.lane.carry is None:
+        return None
+    import jax
+    return jax.device_get(worker.lane.carry)
+
+
+def persist_unit(unit, observer_rows, terminal=None):
+    """One compressed npz shard per unit (pair or witness case) of the D side as the collector produced it, keyed by
+    (step, seat): the D tensors, the five masks, the compacted learner rows, and per step the successor carry's
+    leaves; plus a replay index tying each (step, seat) to its boundary record (owner lines and requests) in
+    boundaries.jsonl(.gz), so W and P can be re-run on CPU against stored D."""
+    import jax
+    if _PERSIST['dir'] is None:
+        return None
+    arrays, index, carried = {}, [], set()
+    if terminal is not None:
+        # The terminal boundary's carry (no decision follows it), for the terminal rows' replay.
+        for i, leaf in enumerate(jax.tree_util.tree_leaves(terminal)):
+            arrays[f'terminal/carry/{i:05d}'] = np.asarray(leaf)
+        index.append(dict(kind='terminal'))
+    for item in observer_rows:
+        pending = item['pending']
+        if pending is None:
+            # A no-row boundary (no D view at this step): its Stage 1 device facts and kind, so the replay sees
+            # every boundary, not only the decided ones.
+            step, seat = int(item['index']), int(item['seat'])
+            arrays[f'{step}/{seat}/no_row'] = np.asarray(json.dumps(item.get('dev'), sort_keys=True, default=str))
+            index.append(dict(step=step, seat=seat, kind='no_row', boundary=dict(case=item.get('case'), step=step)))
+            continue
+        step, seat = int(item['index']), int(item['seat'])
+        view = pending['observations'][seat]
+        frames = pending['lane'].frames
+        for name in D_FIELDS:
+            arrays[f'{step}/{seat}/d/{name}'] = np.asarray(view[name])
+        for name in MASK_FIELDS:
+            if name in frames:
+                arrays[f'{step}/{seat}/mask/{name}'] = np.asarray(frames[name][seat])
+        for k, row in enumerate(r for r in pending['lane'].rows if int(r['owners']) == seat):
+            for field, value in row.items():
+                arrays[f'{step}/{seat}/row{k}/{field}'] = np.asarray(value)
+        arrays[f'{step}/{seat}/raw_legal_mask'] = np.asarray(view['legal_action_mask'])
+        arrays[f'{step}/{seat}/routes'] = np.asarray(pending['routes'][seat])
+        arrays[f'{step}/{seat}/error_bits'] = np.asarray(pending['errors'][seat])
+        arrays[f'{step}/{seat}/view_requested'] = np.asarray(pending['requested'][seat])
+        if step not in carried:
+            if pending.get('successor') is not None:
+                for i, leaf in enumerate(jax.tree_util.tree_leaves(pending['successor'])):
+                    arrays[f'{step}/carry/{i:05d}'] = np.asarray(leaf)
+            if pending.get('pre') is not None:
+                for i, leaf in enumerate(jax.tree_util.tree_leaves(pending['pre'])):
+                    arrays[f'{step}/pre_carry/{i:05d}'] = np.asarray(leaf)
+            arrays[f'{step}/gate_actions'] = np.asarray(pending['gate_actions'])
+            arrays[f'{step}/policy_actions'] = np.asarray(pending['policy'])
+            arrays[f'{step}/routing'] = np.asarray(json.dumps(pending['routing'], sort_keys=True, default=str))
+            carried.add(step)
+        index.append(dict(step=step, seat=seat, boundary=dict(case=unit, step=step)))
+    name = unit.replace('/', '__').replace(':', '_') + '.npz'
+    path = _PERSIST['dir'] / name
+    np.savez_compressed(path, **arrays)
+    size = path.stat().st_size
+    _PERSIST['bytes'] += size
+    _PERSIST['units'] += 1
+    return dict(shard=name, bytes=size, sha256=hashlib.sha256(path.read_bytes()).hexdigest(), keys=index)
 _MANIFEST = {'m': None}
 
 
@@ -1500,6 +1901,12 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                        dev=dev, w=w, p_refused=item.get('p') is not None and item['p'][0] is None)
         row = dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=index, seat=seat,
                    engine_state_sha256=None if item['pending'] is None else item['pending'].get('engine_state_sha256'),
+                   d_row_sha256=d_row_digest(item, seat), transcript_check=transcript_status(observer),
+                   server_request_sha256=None if item.get('request') is None else _sha(
+                       json.dumps(item['request'], sort_keys=True, separators=(',', ':'))),
+                   stream_request_line_sha256=item.get('stream_request_sha256'),
+                   w_obs_sha256=obs_digest(None if (item['w'] is None or item['w'][0] is None) else item['w'][0]),
+                   p_obs_sha256=obs_digest(None if (item.get('p') is None or item['p'][0] is None) else item['p'][0]),
                    turn=None if item['pending'] is None else item['pending']['turn'], fault=fault, source_tree=source_tree,
                    **{'class': cls},
                    stage1=dict(status='diff' if diffs else 'ok', diffs=diffs,
@@ -1583,6 +1990,8 @@ def terminal_rows(observer, *, identity_ok, request_steps, fault, source_tree, p
         sim = wire.sim_seat_facts(requests.get(('p1', 'p2')[seat]))
         diffs = [] if bool(requested[seat]) == sim['requested'] else ['requested']
         out.append(dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=int(request_steps),
+                        d_row_sha256=_tensor_digest({'terminal_requested': np.asarray(bool(requested[seat]))}),
+                        transcript_check=transcript_status(observer), w_obs_sha256=None, p_obs_sha256=None,
             seat=seat, turn=int(np.asarray(carry.state.turn)[0]), fault=fault, source_tree=source_tree,
             **{'class': 'GAME_IDENTITY_REFUSED' if not identity_ok else 'POST_DIVERGENCE' if post_divergence
                else 'TERMINAL_BOUNDARY'},
@@ -1733,8 +2142,12 @@ class BridgeWorker:
                              source_tree=self.source_tree, parity=parity)
         diverged = first_ineligible <= (record['request_steps'] or 0) and reason is not None
         snap = obs.last_snapshot
-        obs.terminal_boundary(record['request_steps'] or 0, None if snap is None else snap.bridge_snapshot.get('battle'),
-                              {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
+        if getattr(obs, 'physical_species', None) is not None:
+            # (A pair whose game never started — e.g. a gate HARNESS_ERROR before the first boundary — has no
+            # physical order and no terminal boundary to record; its rows refuse below.)
+            obs.terminal_boundary(record['request_steps'] or 0,
+                                  None if snap is None else snap.bridge_snapshot.get('battle'),
+                                  {} if snap is None else (snap.bridge_snapshot.get('boundaryRequests') or {}))
         if identity_ok:
             obs.run_hooks(first_ineligible if diverged else (record['request_steps'] or 0) + 1)
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
@@ -1774,6 +2187,20 @@ class BridgeWorker:
 
 class _Snapshot(NamedTuple):
     bridge_snapshot: dict
+
+
+def witness_sets_outside(scenarios, source):
+    """(scenario, species) pairs whose authored species the declared source does not carry (a randbat-legal witness
+    has none)."""
+    species = {_norm(name) for name in getattr(source, 'universes', {}) or ()}
+    out = []
+    for scenario in scenarios:
+        for team in scenario.get('teams') or ():
+            for mon in team:
+                name = _norm(mon.get('species', '')) if isinstance(mon, dict) else None
+                if name and species and name not in species:
+                    out.append((scenario.get('move') or scenario.get('name'), name))
+    return out
 
 
 def witness_catalog_source(scenarios, showdown, showdown_root):
@@ -1934,6 +2361,7 @@ class WitnessWorker:
         obs.original = None
         obs.vocab = vocab
         obs.push_channels(started['channels'][0])
+        obs.check_transcript(started['battles'][0].get('log') or [], started['channels'][0])
         obs.physical_species = tuple(tuple(wire.toid(m['species']) for m in team) for team in prepared['sets'])
         requests = started['requests'][0]
         battle = started['battles'][0]
@@ -1969,6 +2397,8 @@ class WitnessWorker:
                 status = 'SCRIPT_INVALID_FOR_ENGINE';first_divergence = step if first_divergence is None else first_divergence
                 actions = [max(0, a) for a in actions]
             chance = engine.chance([tape], [aux])
+            obs.game_inputs.append(dict(step=step, choices=list(script), engine_actions=list(actions), tape=tape,
+                                        aux={k: (list(v) if isinstance(v, tuple) else v) for k, v in aux.items()}))
             clock = time.monotonic()
             obs.advance(state, np.asarray([actions], np.int32), chance)
             advanced = time.monotonic()
@@ -1979,6 +2409,7 @@ class WitnessWorker:
             steps = step + 1
             state = self.lane.carry.state
             obs.push_channels(reply['channels'])
+            obs.check_transcript(reply['battle'].get('log') or [], reply['channels'])
             requests = reply['requests']
             battle = reply['battle']
             snapshot = reply['snapshot']
@@ -2007,6 +2438,7 @@ class WitnessWorker:
         case_row = dict(schema=R.SCHEMA_PAIR, case=case_name, request_steps=steps, status=status,
                         game_identity='ok' if not obs.display_violations else 'refused',
                         display_violations=obs.display_violations, removed_line_kinds=dict(obs.removed_kinds),
+                        channel_mismatch=obs.channel_mismatch, transcript_check=transcript_status(obs),
                         request_law_refused_boundaries=self.lane.request_law_refused_boundaries(), pre_tick=obs.pre_tick_log,
             first_divergence_step=first_divergence,
                         counts=dict(Counter(r['class'] for r in rows)), fault=self.fault, source_tree=self.source_tree,
@@ -2066,8 +2498,14 @@ def probe_wire_lines(readers, lines):
 
 
 def _bridge_pairs(text):
-    lo, hi = (int(x) for x in text.split(':'))
-    return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
+    """'FIRST:LAST' (the admitted addresses in that range) or a comma list of addresses (each must be admitted)."""
+    if ':' in text:
+        lo, hi = (int(x) for x in text.split(':'))
+        return [p for p in range(lo, hi + 1) if p % BRIDGE_MODULUS == BRIDGE_RESIDUE]
+    pairs = [int(x) for x in text.split(',') if x]
+    if any(p % BRIDGE_MODULUS != BRIDGE_RESIDUE for p in pairs):
+        raise SystemExit(f'refused: only p % {BRIDGE_MODULUS} == {BRIDGE_RESIDUE} is admitted')
+    return pairs
 
 
 def _source_tree():
@@ -2081,7 +2519,7 @@ def main(argv=None):
     p.add_argument('--pool', required=True, help='pool .npz (bridge: the band pool; witnesses: any pool whose '
                    'metadata defines the vocabulary and tables)')
     p.add_argument('--showdown-root', required=True)
-    p.add_argument('--node', default='node')
+    p.add_argument('--node', required=True, help='Node binary by ABSOLUTE path, exactly v22.22.2 (REFUSE_NODE_IDENTITY)')
     p.add_argument('--bridge-rows', help='bound bridge rows (acceptance outer rows or plain gate rows)')
     p.add_argument('--pairs', help='FIRST:LAST global pair addresses; only p %% 10 == 3 is admitted')
     p.add_argument('--witness', action='append', default=[], help='effect-probe scenario JSON (repeatable)')
@@ -2110,7 +2548,12 @@ def main(argv=None):
                    'called with (its weights never reach an observation)')
     p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
+    p.add_argument('--no-persist-d', action='store_true', help='do not persist the D shards (development only)')
+    p.add_argument('--registered-root', default=None, help='the registered December checkout; REFUSE_DEX_ROOT otherwise')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
+    p.add_argument('--witness-source', default='literal', choices=('literal', 'declared'),
+                   help='literal (default): the witnesses\' own authored sets; declared: randbat-legal witnesses on the '
+                        'recipe\'s declared set source and K1 prior (production W), refused for any set outside it')
     p.add_argument('--universe', default=None, help='a declared belief universe file: the witness literal source is '
                    'compiled from exactly it; the run\'s witnesses must equal its bound scenarios')
     p.add_argument('--run-name', default=None, help="the roster entry's name")
@@ -2142,6 +2585,16 @@ def main(argv=None):
         from . import a2_faults            # test-only; installed before anything compiles
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
+    node_identity = check_node_identity(a.node)
+    _P_CONSTRUCTED['root'] = a.registered_root or a.showdown_root
+    # Every process this run spawns (workers, the bridge, the P owner) reads the simulator root from the environment:
+    # set every root variable to the run's checkout explicitly, and record the dex root actually consumed.
+    root = str(Path(a.showdown_root).resolve())
+    for name in ROOT_VARIABLES:
+        os.environ[name] = root
+    dex_root = dex_root_record(root, node_identity)
+    if a.registered_root and str(Path(a.registered_root).resolve()) != root:
+        raise SystemExit(f'REFUSE_DEX_ROOT: the run reads {root}, not the registered checkout {a.registered_root}')
     recipe = load_recipe(a.recipe)
     applicability_sha = _file_sha(a.applicability)
     if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
@@ -2186,7 +2639,11 @@ def main(argv=None):
     facts_out = (out / 'facts.jsonl').open('x')
     a1_out = (out / 'a1_source.jsonl').open('x')
     _TIMING['out'] = (out / 'timing.jsonl').open('x')
-    import gzip
+    if not a.no_persist_d:
+        _PERSIST['dir'] = out / 'd_shards'
+        _PERSIST['dir'].mkdir()
+    replay_out = (out / 'replay.jsonl').open('x')
+    games_out = gzip.open(out / 'games.jsonl.gz', 'xt')
     boundaries_out = gzip.open(out / 'boundaries.jsonl.gz', 'xt') if a.pairs else (out / 'boundaries.jsonl').open('x')
     witnesses_run = []
     manifest = None
@@ -2240,6 +2697,8 @@ def main(argv=None):
     units = dict(expected=0, done=0, row_count_mismatches=[], step_limited=[])
     source_hashes = {}
     run_binding, run_constructors = SOURCE_BINDING, {}
+    run_constructed = {}      # w_constructed per reader set ('bridge', 'witness'): what W's constructor produced
+    p_lifecycle = open_p_lifecycle(out, p_factory)     # P's ordered per-stream lifecycle, as it happens
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
@@ -2254,6 +2713,7 @@ def main(argv=None):
                 raise SystemExit(4)
             source_hashes['real'] = readers.source.metadata.source_hash
             run_binding, run_constructors['bridge'] = readers.source_binding, readers.constructors
+            run_constructed['bridge'] = w_constructed_record(readers, out, 'bridge')
             if readers.law_prior is not None or readers.law_prior_sha256 is not None:
                 raise SystemExit('refused: a bridge or slice run uses the real public source and its hash-pinned K1 '
                                  'law prior; the uniform literal prior is for witnesses only')
@@ -2280,6 +2740,16 @@ def main(argv=None):
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
                         note_unit(units, f'pair:{pair}', pair_row, rows)
+                        if not NODE_CHILDREN['checked']:
+                            verify_node_children(node_identity, (a.showdown_root, recipe.get('set_source_root')))
+                        games_out.write(json.dumps(game_record(f'pair:{pair}', pair_row, worker.observer, dict(
+                            pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
+                            band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
+                        shard = persist_unit(f'pair:{pair}', worker.observer.rows,
+                                             terminal=_terminal_carry(worker))
+                        if shard is not None:
+                            replay_out.write(json.dumps(dict(unit=f'pair:{pair}', **shard), sort_keys=True) + '\n')
+                            replay_out.flush()
                         summary.update(pair_row['counts'])
                         run_removed.update(pair_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, pair_row['request_law_refused_boundaries'])
@@ -2315,10 +2785,25 @@ def main(argv=None):
                 _UNIVERSE.update(document=universe, sha256=_file_sha(a.universe))
             showdown = EP.Showdown(a.node, a.showdown_root)
             try:
-                source = witness_catalog_source(scenarios, showdown, a.showdown_root)
-                readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
-                source_hashes['witness_literal'] = readers.source.metadata.source_hash
+                if a.witness_source == 'declared':
+                    # Randbat-legal witnesses on the DECLARED source and its K1 prior: the bridge-style readers
+                    # (production W through JaxBackend), never a literal subset. Every authored set must belong to
+                    # the declared namespace; a witness outside it refuses here.
+                    if a.universe:
+                        raise SystemExit('refused: --universe binds a literal source; not with --witness-source declared')
+                    if not recipe.get('set_source_root'):
+                        raise SystemExit('refused: --witness-source declared needs the recipe set_source_root')
+                    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+                    outside = witness_sets_outside(scenarios, readers.source)
+                    if outside:
+                        raise SystemExit(f'refused: witness sets outside the declared source: {outside[:5]}')
+                    source_hashes['witness_declared'] = readers.source.metadata.source_hash
+                else:
+                    source = witness_catalog_source(scenarios, showdown, a.showdown_root)
+                    readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                    source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 run_constructors['witness'] = readers.constructors
+                run_constructed['witness'] = w_constructed_record(readers, out, 'witness')
                 if a.probe_lines:
                     (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
                         readers, json.loads(Path(a.probe_lines).read_text())), indent=1) + '\n')
@@ -2348,6 +2833,16 @@ def main(argv=None):
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
                         note_unit(units, case_row['case'], case_row, rows)
+                        if not NODE_CHILDREN['checked']:
+                            verify_node_children(node_identity, (a.showdown_root, recipe.get('set_source_root')))
+                        games_out.write(json.dumps(game_record(case_row['case'], case_row, worker.observer, dict(
+                            scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
+                            teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
+                        shard = persist_unit(case_row['case'], worker.observer.rows,
+                                             terminal=_terminal_carry(worker))
+                        if shard is not None:
+                            replay_out.write(json.dumps(dict(unit=case_row['case'], **shard), sort_keys=True) + '\n')
+                            replay_out.flush()
                         summary.update(case_row['counts'])
                         run_removed.update(case_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, case_row['request_law_refused_boundaries'])
@@ -2359,6 +2854,7 @@ def main(argv=None):
                 showdown.close()
     finally:
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
+        games_out.close()
         (out / 'coverage.json').write_text(json.dumps(dict(schema='pokezero.a2.coverage.v1', activations=[
             dict(case=v[0], step=v[1], reader=k.split('|')[0], token=int(k.split('|')[1].split(':')[0]),
                  kind=k.split('|')[1].split(':')[1], column=int(k.split('|')[1].split(':')[2]),
@@ -2369,6 +2865,15 @@ def main(argv=None):
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
             real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
+            d_shards=dict(dir='d_shards', units=_PERSIST['units'], bytes=_PERSIST['bytes'], index='replay.jsonl')
+                     if _PERSIST['dir'] is not None else None,
+            node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
+            arch=node_identity['arch'], dex_root_configured=dex_root,
+            w_p_source='online', process_identity=_PROCESS['identity'], p_constructed=_P_CONSTRUCTED['record'],
+            dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
+            process_isolation=dict(isolated=_PROCESS['kind'] is not None,
+                                   shared=sorted(k for k, v in ((_PROCESS['identity'] or {}).get('registries_at_start')
+                                                               or {}).items() if v)),
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
@@ -2376,6 +2881,8 @@ def main(argv=None):
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
+            w_constructed=run_constructed or None,
+            p_runtime=p_runtime_record(out, p_factory, p_lifecycle),
             pw_skipped_cells=[],   # P/W skips apply only to custom-set witnesses once P is integrated
             first_activation=dict(sorted(_ACTIVATION.items())), defaults_manifest_sha256=manifest_sha256,
             coverage_file='coverage.json',

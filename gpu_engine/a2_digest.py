@@ -37,8 +37,9 @@ Two families live here; every lane hashes through this one module so the same co
    {'__type__': class name, its instance attributes}; a callable only {'__callable__': its qualified name}. Use it as
    digest(name, lower(obj)) for objects a reader builds; digest() itself never guesses.
 
-   The schema lists every named leaf by path ('name/key/0/...'); a sequence's positions collapse to '[]' with a count
-   so a long vocabulary stays one schema line. Null leaves appear with kind 'null'.
+   The schema lists every named leaf by path ('name/key/...'); a sequence's positions collapse to '[]' (set members to
+   '{}'), and an entry '<path>/[]#' of kind 'sequence' gives the longest length seen there, so a long vocabulary stays
+   two schema lines. Null leaves appear with kind 'null'.
 
 2. The runner's per-row digests (kept byte-identical to what earlier runs recorded):
    `leaves_digest(mapping)`: sha256 over the mapping's leaves in sorted key order; nested mappings recurse with
@@ -195,7 +196,7 @@ def _leaf(leaves, path, kind, dtype=None, shape=None):
 def _count(leaves, path, n):
     if leaves is None:
         return
-    marker = leaves.setdefault(path + '#', dict(path=path, kind='sequence', dtype=None, shape=None, count=0))
+    marker = leaves.setdefault(path + '#', dict(path=path + '#', kind='sequence', dtype=None, shape=None, count=0))
     marker['count'] = max(marker['count'], n)
 
 
@@ -263,6 +264,10 @@ _PLAIN = (type(None), bool, int, float, str, bytes, Fraction, np.ndarray, np.gen
 def _lower(obj, memo, active):
     import enum
     import types
+    if isinstance(obj, np.ndarray) and (obj.dtype.hasobject or obj.dtype.fields is not None):
+        # object or structured arrays: their shape and each element, lowered
+        return {'__array__': list(obj.shape), 'dtype': obj.dtype.str if obj.dtype.fields is None else
+                [list(d) for d in obj.dtype.descr], 'items': [_lower(x, memo, active) for x in obj.reshape(-1).tolist()]}
     if isinstance(obj, _PLAIN):
         return obj
     key = id(obj)
@@ -290,7 +295,12 @@ def _lower_new(obj, memo, active, enum, types):
     if isinstance(obj, Mapping):
         return {_lower_key(k): _lower(v, memo, active) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
-        return [_lower(v, memo, active) for v in obj]
+        # Iterate through the base type: a sealed subclass may refuse __iter__ (pokezero.replay_rules.ReplayRules);
+        # a subclass keeps its type name beside its items.
+        items = [_lower(v, memo, active) for v in (tuple.__iter__(obj) if isinstance(obj, tuple) else list.__iter__(obj))]
+        if type(obj) in (list, tuple):
+            return items
+        return {'__type__': type(obj).__name__, 'items': items}
     if isinstance(obj, (set, frozenset)):
         members = [_lower(v, memo, active) for v in obj]
         if all(isinstance(m, (type(None), bool, int, float, str, bytes, Fraction)) for m in members):

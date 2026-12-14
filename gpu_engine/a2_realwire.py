@@ -97,7 +97,7 @@ class Game:
         self.w = [readers.factory.backend_game(owner_side=s, stream_id=1 + 2 * i + s, battle_id=f'{self.case}:p{s + 1}')
                   for s in (0, 1)]
         self.base_moves = ({}, {})       # per seat: {physical: move ids}, from the first request listing each Pokemon
-        self.p = [PythonOwner(readers, s, self.case) for s in (0, 1)]
+        self.p = [_python_owner(readers, s, self.case) for s in (0, 1)]
         import inspect
         extra = {}
         if manifest is None and 'own_pp_readers' in inspect.signature(a2_anchors.AnchorTracker).parameters:
@@ -145,6 +145,14 @@ class Game:
         p_view, p_ref = None, None
         try:
             p_view = self.p[s].view(request, step=step)
+            if _P_CONSTRUCTED.get('record') is None:
+                # p_constructed once per run, after the first P view (the dex and whitelist it consumed are then
+                # recorded), from the owner's own environment (a2_python_constructed.p_constructed, unchanged).
+                try:
+                    from .a2_python_constructed import p_constructed
+                    _P_CONSTRUCTED['record'] = p_constructed(self.p[s], registered_root=_P_CONSTRUCTED.get('root'))
+                except Exception as error:
+                    _P_CONSTRUCTED['record'] = dict(error=f'{type(error).__name__}: {error}'[:500])
         except PRefused as error:
             p_ref = error.reason
         return w_arrays, w_ref, p_view, p_ref
@@ -411,6 +419,26 @@ class Game:
                 self.env.close()
         except Exception:
             pass
+
+
+_P_CONSTRUCTED = {'record': None, 'root': None}
+_UNDECLARED = {'allow': False}
+
+
+def binding_unbound_expected(recipe):
+    """A development run whose P reads an undeclared (simulator-root) source: the recipe's development_source."""
+    return recipe.get('development_source') == 'from-root'
+
+
+def _python_owner(readers, side, case):
+    """a2_python_view.PythonOwner, unchanged; an undeclared P source is admitted only for a labelled development run
+    on the simulator root's own source (the owner's allow_undeclared, where the tree has it)."""
+    import inspect
+    from .a2_python_view import PythonOwner
+    extra = {}
+    if 'allow_undeclared' in inspect.signature(PythonOwner).parameters and _UNDECLARED['allow']:
+        extra['allow_undeclared'] = True
+    return PythonOwner(readers, side, case, **extra)
 
 
 def _chunk_env_class():
@@ -689,7 +717,8 @@ def main(argv=None):
     source_tree = _source_tree()
     # The set-source binding of both readers (term B). P's ledger source is read from a constructed owner.
     from .a2_python_view import PythonOwner
-    probe = PythonOwner(readers, 0, 'realwire:binding-probe')
+    _UNDECLARED['allow'] = a.diagnostic is not None and binding_unbound_expected(recipe)
+    probe = _python_owner(readers, 0, 'realwire:binding-probe')
     p_hash = None if probe.backend is None else probe.backend.env._belief_set_source.metadata.source_hash
     # The feature masks each reader is actually built with: W's catalog masks, P's encoder configuration.
     import dataclasses
@@ -785,6 +814,14 @@ def main(argv=None):
         header.update(w_p_source='offline_replay', replay=dict(online_run=Path(a.replay_of).name, receipt_sha256=None),
                       kind=online['kind'], diagnostic=online.get('diagnostic'))
         a.games = [i for i in a.games if i in online.get('games', [])]
+    # W's constructed contents (a2_constructed.w_constructed via the runner's record helper) and P's lifecycle sink
+    from . import observation_parity_gate as opg
+    try:
+        header['w_constructed'] = {'run': opg.w_constructed_record(readers, out, 'run')}
+    except Exception as error:
+        header['w_constructed'] = dict(error=f'{type(error).__name__}: {error}'[:500])
+    _P_CONSTRUCTED['root'] = a.showdown_root
+    p_lifecycle = opg.open_p_lifecycle(out, True) if hasattr(opg, 'open_p_lifecycle') else None
     rows_f = (out / 'rows.jsonl').open('x')
     games_f = (out / 'games.jsonl').open('x')
     anchors_f = (out / 'anchors.jsonl').open('x')
@@ -835,6 +872,9 @@ def main(argv=None):
                               error=(record.get('error') or {}).get('message', '')[:300])), flush=True)
         for r in refusals:
             print('REFUSAL ' + json.dumps(dict(case=game.case, **r))[:4000], flush=True)
+    header['p_constructed'] = _P_CONSTRUCTED['record']
+    if hasattr(opg, 'p_runtime_record'):
+        header['p_runtime'] = opg.p_runtime_record(out, True, p_lifecycle)
     for f in (rows_f, games_f, anchors_f, bounds_f, facts_f):
         f.close()
     (out / 'pw_columns.json').write_text(json.dumps(ledger.document(), indent=1, sort_keys=True))
