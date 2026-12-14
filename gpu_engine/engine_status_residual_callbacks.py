@@ -259,7 +259,7 @@ def record_status_residual(tape,side,physical,old_hp,new_hp,maximum,old_status,
 def _exact_decoded(value,expected):
     """Decoded JSON equal to expected with exact keys, lengths and primitive types (bool is not int, 1.0 is not 1)."""
     if type(value)is not type(expected):return False
-    if type(expected)is dict:return value.keys()==expected.keys() and all(_exact_decoded(value[k],expected[k])for k in expected)
+    if type(expected)is dict:return len(value)==len(expected) and all(type(k)is str for k in dict.keys(value)) and value.keys()==expected.keys() and all(_exact_decoded(dict.__getitem__(value,k),expected[k])for k in expected)
     if type(expected)is list:return len(value)==len(expected) and all(_exact_decoded(a,b)for a,b in zip(value,expected))
     return value==expected
 

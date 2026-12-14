@@ -47,6 +47,13 @@ DECLARED = {
         (b'if source_descriptor!=SINGLETON_SOURCE:', b'if not _exact_decoded(source_descriptor,SINGLETON_SOURCE):', 1),
         (b'# Positive source capability only for the absence of a status-handler tie.\n',
          _EXACT_DECODED + b'# Positive source capability only for the absence of a status-handler tie.\n', 1),
+        # A decoded mapping's keys are exact str before any comparison: a str subclass key otherwise compares and hashes
+        # like the expected key, and the value is then read through it.
+        (b'    if type(expected)is dict:return value.keys()==expected.keys() and '
+         b'all(_exact_decoded(value[k],expected[k])for k in expected)\n',
+         b'    if type(expected)is dict:return len(value)==len(expected) and '
+         b'all(type(k)is str for k in dict.keys(value)) and value.keys()==expected.keys() and '
+         b'all(_exact_decoded(dict.__getitem__(value,k),expected[k])for k in expected)\n', 1),
     ),
     'gpu_engine/engine_lifecycle_event_device.py': (
         # The device's immutable-table holder check admits the move ledger's registered simulator-revision rule

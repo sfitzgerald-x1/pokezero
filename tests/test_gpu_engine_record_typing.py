@@ -15,7 +15,13 @@ Covered objects:
   DeclaredRandomMismatch, DeclaredDirectedMismatch, DeclaredMismatches, PinnedUnreachable), and the unreachable
   declaration list reader;
 - gpu_engine/public_moves.PressureLedgerRule (a static pytree node inside MoveTables) and the Python ledger's rule
-  rows (pokezero.belief._SimulatorRules) as public_moves reads them.
+  rows (pokezero.belief._SimulatorRules) as public_moves reads them;
+- gpu_engine/engine_status_residual_callbacks._exact_decoded (decoded JSON compared with exact keys and types);
+- gpu_engine/engine_request_source.load_source_rules' metadata label check;
+- gpu_engine/pin_gate._both_chose_switch (action indices and strings of exact types).
+
+Known limit: record_digest encodes a record and a plain tuple of the same elements alike. It is a content digest
+with no production caller, not an identity or cache key.
 """
 from __future__ import annotations
 
@@ -489,6 +495,147 @@ class PressureLedgerRuleStaticKeyTests(unittest.TestCase):
             self.p._simulator_rule_rows(list(rows))
         with self.assertRaises(ImportError):
             self.p._simulator_rule_rows(MutableTuple(rows))
+
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Decoded-JSON comparison, the request-rule loader's metadata label, and the gate's switch detection
+# ---------------------------------------------------------------------------------------------------------------
+
+@unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
+class StatusResidualDecodedTests(unittest.TestCase):
+    """engine_status_residual_callbacks._exact_decoded: exact keys, lengths and primitive types, keys exact str."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import engine_status_residual_callbacks as status
+        cls.exact = staticmethod(status._exact_decoded)
+
+    def test_honest_nested_values_compare_exactly(self):
+        expected = dict(functions=dict(a='x' * 64), conditions=dict(brn=[10, 0, 6, 'y']), groups=dict(items=[]))
+        self.assertIs(self.exact(copy.deepcopy(expected), expected), True)
+        self.assertIs(self.exact(dict(expected, extra=1), expected), False)
+
+    def test_a_str_subclass_key_is_not_an_expected_key(self):
+        expected = {'a': 1, 'b': [True, 'z']}
+        for key in ('a', 'b'):
+            with self.subTest(key=key):
+                value = {(_Str(k) if k == key else k): copy.deepcopy(v) for k, v in expected.items()}
+                self.assertTrue(value.keys() == expected.keys())  # the lookalike key compares equal
+                self.assertFalse(self.exact(value, expected))
+        nested = {'outer': {'a': 1}}
+        self.assertFalse(self.exact({'outer': {_Str('a'): 1}}, nested))
+
+    def test_nested_primitive_types_are_exact(self):
+        expected = {'n': [10, 0], 'flag': False, 's': 'x'}
+        for path, bad in ((('n', 0), True), (('n', 1), 0.0), (('flag',), 0), (('s',), _Str('x')), (('n',), (10, 0)),
+                          (('n',), MutableList([10, 0]))):
+            with self.subTest(path=path, value=type(bad).__name__):
+                value = copy.deepcopy(expected)
+                if len(path) == 2:
+                    value[path[0]][path[1]] = bad
+                else:
+                    value[path[0]] = bad
+                self.assertFalse(self.exact(value, expected))
+
+
+class _LaterStage(Exception):
+    """Raised by the stand-in for every process after the HEAD check: the loader went past its label gate."""
+
+
+@unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
+class RequestRuleMetadataLabelTests(unittest.TestCase):
+    """engine_request_source.load_source_rules: the metadata label is an exact str equal to the engine revision."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import engine_request_source as req
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        cls.req, cls.revision = req, ENGINE_MECHANICS_REVISION
+
+    def load(self, metadata):
+        import subprocess
+        from unittest.mock import patch
+        calls = []
+
+        def run(cmd, *args, **kwargs):
+            calls.append(list(cmd))
+            if list(cmd[:1]) == ['git'] and 'rev-parse' in cmd:
+                return subprocess.CompletedProcess(cmd, 0, self.revision + '\n', '')
+            raise _LaterStage(cmd)
+        with patch.object(self.req.subprocess, 'run', side_effect=run):
+            try:
+                self.req.load_source_rules('/nonexistent-showdown-root', metadata)
+            except self.req.EngineShowdownRevisionError as error:
+                return 'refused', error, calls
+            except _LaterStage:
+                return 'passed', None, calls
+        return 'returned', None, calls
+
+    def test_an_exact_label_passes_the_gate(self):
+        outcome, _error, calls = self.load(dict(source_commit_label=self.revision, compiled_tree={}, vocabulary={}))
+        self.assertEqual(outcome, 'passed')
+        self.assertEqual(len(calls), 2)
+
+    def test_a_label_that_is_not_an_exact_str_is_refused_before_any_later_stage(self):
+        revision = self.revision
+
+        class Liar(str):
+            def __eq__(self, other):
+                return True
+
+            def __ne__(self, other):
+                return False
+
+            __hash__ = str.__hash__
+
+        class LyingMapping(dict):
+            def get(self, key, default=None):
+                return revision if key == 'source_commit_label' else dict.get(self, key, default)
+        for name, metadata in (
+                ('str subclass', dict(source_commit_label=_Str(revision))),
+                ('str subclass claiming equality', dict(source_commit_label=Liar('0' * 40))),
+                ('bytes', dict(source_commit_label=revision.encode())),
+                ('none', dict(source_commit_label=None)),
+                ('missing', dict()),
+                ('mapping whose get lies', LyingMapping(source_commit_label='0' * 40))):
+            with self.subTest(label=name):
+                outcome, error, calls = self.load(dict(metadata, compiled_tree={}, vocabulary={})
+                                                  if type(metadata) is dict else metadata)
+                self.assertEqual(outcome, 'refused')
+                self.assertIn('metadata source_commit_label', str(error))
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0][:1], ['git'])
+
+
+class PinGateSwitchActionTests(unittest.TestCase):
+    """pin_gate._both_chose_switch: action indices are exact int and action strings exact str."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import pin_gate
+        cls.both = staticmethod(pin_gate._both_chose_switch)
+
+    def test_exact_actions_decide(self):
+        self.assertIs(self.both({'p1': 4, 'p2': 5}), True)
+        self.assertIs(self.both({'p1': 3, 'p2': 5}), False)
+        self.assertIs(self.both({'p1': 'switch 2', 'p2': 'switch 3'}), True)
+        self.assertIs(self.both({'p1': 'move 1', 'p2': 'switch 3'}), False)
+        self.assertIs(self.both({'p1': 4}), False)
+        self.assertIs(self.both(None), False)
+
+    def test_lookalike_actions_are_not_switches(self):
+        class Index(int):
+            pass
+        for name, actions in (('int subclass', {'p1': Index(4), 'p2': 5}),
+                              ('both int subclass', {'p1': Index(4), 'p2': Index(5)}),
+                              ('str subclass', {'p1': _Str('switch 2'), 'p2': 'switch 3'}),
+                              ('both str subclass', {'p1': _Str('switch 2'), 'p2': _Str('switch 3')}),
+                              ('bool', {'p1': True, 'p2': True}),
+                              ('float', {'p1': 4.0, 'p2': 5.0}),
+                              ('list claiming str', {'p1': MutableList(['switch 2']), 'p2': 'switch 3'})):
+            with self.subTest(actions=name):
+                self.assertIs(self.both(actions), False)
 
 
 if __name__ == '__main__':

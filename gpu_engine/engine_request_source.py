@@ -122,10 +122,14 @@ def load_source_rules(showdown_root, metadata, *, node='node'):
         raise ValueError('verified source rule loader must remain outside outer JIT')
     root = Path(showdown_root).resolve()
     _require_engine_head(root)
-    if isinstance(metadata, dict) and metadata.get('source_commit_label') != ENGINE_MECHANICS_REVISION:
-        raise EngineShowdownRevisionError(
-            f'engine mechanics Showdown revision mismatch: metadata source_commit_label '
-            f'{metadata.get("source_commit_label")!r} != ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
+    if isinstance(metadata, dict):
+        # Read without the mapping's own methods, and compare only an exact str: a str subclass answers == and !=
+        # however it likes.
+        label = dict.get(metadata, 'source_commit_label')
+        if type(label) is not str or label != ENGINE_MECHANICS_REVISION:
+            raise EngineShowdownRevisionError(
+                f'engine mechanics Showdown revision mismatch: metadata source_commit_label '
+                f'{type(label).__name__} {label!r} != ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')
     script = Path(__file__).with_name('request_source_rules.cjs')
     result = subprocess.run([node,str(script),str(root)],
         input=json.dumps(metadata,allow_nan=False),text=True,capture_output=True,check=True)

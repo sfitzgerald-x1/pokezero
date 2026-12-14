@@ -49,6 +49,10 @@ ROWS = (
      '        return tuple.__getitem__(self, 0) == tuple.__getitem__(other, 0)\n',
      '        return tuple.__eq__(self, other)\n',
      T + 'PressureLedgerRuleStaticKeyTests.test_a_plain_tuple_neither_equals_nor_hashes_like_a_rule'),
+    ('decoded mapping keys not required to be exact str', 'gpu_engine/engine_status_residual_callbacks.py',
+     'all(type(k)is str for k in dict.keys(value)) and ',
+     '',
+     T + 'StatusResidualDecodedTests.test_a_str_subclass_key_is_not_an_expected_key'),
 )
 
 _MUTATION_TEXT = r'''

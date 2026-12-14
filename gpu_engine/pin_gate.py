@@ -301,9 +301,10 @@ def _both_chose_switch(showdown_actions: dict | None) -> bool:
     if 'p1' not in showdown_actions or 'p2' not in showdown_actions:
         return False
     a1, a2 = showdown_actions['p1'], showdown_actions['p2']
-    if isinstance(a1, int) and isinstance(a2, int):
+    # Exact types only: a bool is not an action index, and a str subclass is not an action string.
+    if type(a1) is int and type(a2) is int:
         return a1 >= 4 and a2 >= 4
-    if isinstance(a1, str) and isinstance(a2, str):
+    if type(a1) is str and type(a2) is str:
         return a1.startswith('switch') and a2.startswith('switch')
     return False
 
