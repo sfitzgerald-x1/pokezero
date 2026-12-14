@@ -351,37 +351,55 @@ class CollectorLane:
         return LaneStep(record, rows, carry.state, status, refused)
 
 
-BRIDGE_ADAPTED_KINDS = frozenset({'tier', 'raw', 'debug', 'win', 'tie'})
+# The frozen permitted removals (extension 5): whole lines, compared byte for byte. Both occur only with authored
+# witness sets, never in a Random Battle game: Splash's '|-nothing' message (no public fact; the owner wire has no
+# consumer for it) and the start-of-battle EV-limit warning for authored EVs. Nothing else is removed: the Custom Game
+# setup lines and the simulator's debug lines go to the owner wire as they are (public_annotations admits them), and
+# |win|/|tie| are consumed as terminal lifecycle controls (feed_owner), not removed.
+FROZEN_REMOVALS = ('|-nothing', "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other player is.")
 
 
-REGISTERED_ADAPTED_KINDS = frozenset({'tier', 'raw', 'debug', 'win', 'tie', '-nothing', 'bigerror'})
-
-
-def adapt_wire(lines, removed):
-    """effect_probe_device.wire_lines (the registered format adaptation, applied identically to every reader's owner
-    channel on every run), counting each removed or replaced line by kind into `removed` (a Counter), and checking
-    that it did nothing else: the output is the input with whole lines of registered kinds removed, the |tier| header
-    replaced by the Random Battle header, and every other line byte-identical and in order. Any other change raises."""
-    from .effect_probe_device import wire_lines, TIER_LINE
-    lines = list(lines)
-    out = wire_lines(lines)
-    k = 0
+def project_channel(lines, removed):
+    """The byte-preserving ordered projection of one owner channel: the input with only whole lines equal to a
+    FROZEN_REMOVALS entry removed, order kept, every other line byte-identical. Counts removals by line into
+    `removed` (a Counter keyed by the removed line)."""
+    out = []
     for line in lines:
-        kind = line.split('|')[1] if line.startswith('|') and line.count('|') >= 1 else ''
-        if k < len(out) and out[k] == line:
-            k += 1
-            continue
-        if kind == 'tier' and k < len(out) and out[k] == TIER_LINE:
-            removed['tier'] += 1
-            k += 1
-            continue
-        if kind in REGISTERED_ADAPTED_KINDS:
-            removed[kind] += 1
-            continue
-        raise ValueError(f'wire adaptation changed a line outside its registered kinds: kind={kind!r}')
-    if k != len(out):
-        raise ValueError('wire adaptation added or reordered lines')
+        if line in FROZEN_REMOVALS:
+            removed[line] += 1
+        else:
+            out.append(line)
     return out
+
+
+def feed_owner(stream, lines):
+    """Feed one owner's projected channel delta to its reader the way the live owning actor does
+    (live_protocol_actor ingest): a canonical |win|/|tie| line is consumed as a terminal lifecycle control, never fed
+    to the feature fold, after the preceding segment is fed and with no held public line pending; nothing but '|' may
+    follow it. Returns the reader's refusal or None."""
+    from pokezero.live_protocol_actor import _terminal
+    segment = []
+    for line in lines:
+        if getattr(stream, 'terminal_line', None) is not None:
+            if line != '|':
+                return stream._refuse(ValueError('post-terminal owner input'), 'TERMINAL')
+            continue
+        try:
+            terminal = _terminal(line)
+        except ValueError as error:
+            return stream._refuse(error, 'TERMINAL')
+        if terminal:
+            if segment:
+                refusal = stream.feed(segment)
+                segment = []
+                if refusal is not None:
+                    return refusal
+            if getattr(stream.adapter.host, 'deferred_activation', None) is not None:
+                return stream._refuse(ValueError('held public line at the terminal control'), 'TERMINAL')
+            stream.terminal_line = line
+        else:
+            segment.append(line)
+    return stream.feed(segment) if segment else (dict(stream.refusal) if stream.refusal is not None else None)
 
 
 def all_routes(observation, state, seat):
@@ -763,12 +781,9 @@ class PairObserver:
         w_views = [None, None]
         lines = (list(self.delta[0]), list(self.delta[1]))
         for seat in (0, 1):
-            # The owner readers admit the Gen 3 Random Battle wire; the Custom Game lines it never carries are dropped
-            # exactly as the effect-probe device mode drops them (effect_probe_device.wire_lines: |debug|, the |raw|
-            # rule box, Splash's |-nothing|, the EV-limit warning, |win|/|tie|, and the |tier| header replaced).
-            fed = adapt_wire(self.delta[seat], self.removed_kinds) + ([] if request[seat] is None
-                                                                     else ['|request|' + json.dumps(request[seat])])
-            refusal = self.streams[seat].feed(fed)
+            fed = project_channel(self.delta[seat], self.removed_kinds) + (
+                [] if request[seat] is None else ['|request|' + json.dumps(request[seat])])
+            refusal = feed_owner(self.streams[seat], fed)
             self.delta[seat] = []
             if sim[seat]['requested'] and refusal is None:
                 arrays, refusal = self.streams[seat].view()
@@ -853,7 +868,7 @@ class PairObserver:
         for o in (0, 1):
             facts_d.append(a2_facts.facts_D(trackers, view_arrays(observations[o]), o, self.physical_species,
                                             self.vocab, rd.catalog, item_held_written=law_on))
-            refusal = self.streams[o].feed(adapt_wire(lines[o], self.removed_kinds))
+            refusal = feed_owner(self.streams[o], project_channel(lines[o], self.removed_kinds))
             state = None if refusal is not None else jax.device_get(self.streams[o].adapter.state)
             facts_w.append(a2_facts.facts_W(state, None, o, self.physical_species, rd.catalog,
                                             item_held_written=law_on, refusal=refusal))
@@ -1079,7 +1094,7 @@ class BridgeWorker:
         compared = {k: (record.get(k), None if bound is None else bound.get(k))
                     for k in BRIDGE_COMPARED_KEYS if k in record}
         mismatched = sorted(k for k, (a, b) in compared.items() if bound is None or a != b)
-        adapted_outside = sorted(set(obs.removed_kinds) - BRIDGE_ADAPTED_KINDS)
+        adapted_outside = sorted(obs.removed_kinds)        # no removal is permitted in a Random Battle game
         identity_ok = (bound is not None and not mismatched and not obs.channel_mismatch and not obs.display_violations
                        and not adapted_outside)
         first_ineligible, reason = eligible_steps(bound if bound is not None else record)
@@ -1368,8 +1383,10 @@ def main(argv=None):
                   forced_actor='the collector tick runs with its actor forward replaced by forced logits that select '
                                "the gate driver's action; observation tensors, masks and row selection are unchanged",
                   harness_disclosures=[percent_hp_prelude.__doc__.strip(),
-                      'owner readers are fed each channel through effect_probe_device.wire_lines (the Custom Game '
-                      'lines the Random Battle wire never carries are dropped; the |tier| header is replaced)'],
+                      'owner readers are fed the byte-preserving ordered projection of each channel '
+                      '(observation_parity_gate.project_channel: only whole FROZEN_REMOVALS lines removed, none '
+                      'permitted on bridge games); |win|/|tie| are consumed as terminal lifecycle controls'],
+                  frozen_removals=list(FROZEN_REMOVALS),
                   execution=a.execution, started=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     from .device_observation_parity import AgreementParity
     parity = AgreementParity(source_bindings=dict(source_tree=source_tree, recipe_sha256=recipe['recipe_sha256']),

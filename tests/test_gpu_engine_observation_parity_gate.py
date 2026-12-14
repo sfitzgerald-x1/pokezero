@@ -130,27 +130,54 @@ class ParityTests(unittest.TestCase):
                          ('move:hiddenpower', 'move:tackle', 'switch:starmie'))
 
 
-class WireAdaptationTests(unittest.TestCase):
-    def test_removes_only_whole_registered_lines_and_replaces_the_tier_header(self):
-        from collections import Counter
-        from gpu_engine.effect_probe_device import EV_LIMIT_WARNING, TIER_LINE
-        lines = ['|player|p1|p1|', '|tier|[Gen 3] Custom Game', '|raw|<div>Sleep Clause Mod</div>', '|debug|x',
-                 EV_LIMIT_WARNING, '|move|p1a: A|Splash|p1a: A', '|-nothing', '|bigerror|other', '|turn|2', '|win|p1']
-        removed = Counter()
-        out = G.adapt_wire(lines, removed)
-        self.assertEqual(out, ['|player|p1|p1|', TIER_LINE, '|move|p1a: A|Splash|p1a: A', '|bigerror|other', '|turn|2'])
-        self.assertEqual(removed, Counter({'tier': 1, 'raw': 1, 'debug': 1, 'bigerror': 1, '-nothing': 1, 'win': 1}))
-        self.assertEqual(sorted(set(removed) - G.BRIDGE_ADAPTED_KINDS), ['-nothing', 'bigerror'])
+class OrderedProjectionTests(unittest.TestCase):
+    """The channel projection is byte-preserving and ordered: only whole FROZEN_REMOVALS lines are removed."""
 
-    def test_any_other_change_raises(self):
+    def check_projection(self, lines):
         from collections import Counter
-        from unittest import mock
-        with mock.patch('gpu_engine.effect_probe_device.wire_lines', lambda lines: list(reversed(lines))):
-            with self.assertRaises(ValueError):
-                G.adapt_wire(['|a|1', '|b|2'], Counter())
-        with mock.patch('gpu_engine.effect_probe_device.wire_lines', lambda lines: [x.replace('1', '9') for x in lines]):
-            with self.assertRaises(ValueError):
-                G.adapt_wire(['|a|1'], Counter())
+        removed = Counter()
+        out = G.project_channel(lines, removed)
+        self.assertEqual(out, [x for x in lines if x not in G.FROZEN_REMOVALS])
+        it = iter(lines)
+        for line in out:                      # an ordered subsequence of the input, every kept line byte-identical
+            self.assertTrue(any(line == x for x in it))
+        self.assertEqual(sum(removed.values()), len(lines) - len(out))
+        self.assertTrue(set(removed) <= set(G.FROZEN_REMOVALS))
+        return out, removed
+
+    def test_minimal_frozen_set(self):
+        self.assertEqual(len(G.FROZEN_REMOVALS), 2)
+        lines = ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40', G.FROZEN_REMOVALS[1],
+                 '|move|p1a: A|Splash|p1a: A', '|-nothing', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1']
+        out, removed = self.check_projection(lines)
+        self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40',
+                               '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1'])
+        self.assertEqual(sum(removed.values()), 2)
+
+    def test_every_committed_scenario_script_line_is_kept_unless_frozen(self):
+        """Every literal line authored in a committed effect-probe scenario (expected Showdown lines) projects as the
+        ordered projection; the simulator transcripts themselves are checked at run time by the runner."""
+        for path in sorted((ROOT / 'gpu_engine/effect_probes').glob('*.json')):
+            document = json.loads(path.read_text())
+            for lines in (document.get('showdown_lines') or {}).values():
+                self.check_projection(list(lines))
+
+    def test_terminal_controls_are_consumed_not_fed(self):
+        fed = []
+        class Stream:
+            refusal = None
+            adapter = NS(host=NS(deferred_activation=None))
+            def feed(self, lines):
+                fed.append(list(lines));return None
+            def _refuse(self, error, kind='ALL'):
+                self.refusal = dict(kind=kind, reason=str(error));return dict(self.refusal)
+        s = Stream()
+        self.assertIsNone(G.feed_owner(s, ['|turn|9', '|win|p1', '|']))
+        self.assertEqual(fed, [['|turn|9']])
+        self.assertEqual(s.terminal_line, '|win|p1')
+        self.assertEqual(G.feed_owner(s, ['|turn|10'])['kind'], 'TERMINAL')
+        held = Stream();held.adapter = NS(host=NS(deferred_activation=('x',)))
+        self.assertEqual(G.feed_owner(held, ['|tie'])['kind'], 'TERMINAL')
 
 
 class WitnessLawPriorTests(unittest.TestCase):
