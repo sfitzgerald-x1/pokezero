@@ -285,11 +285,12 @@ def _toid(name):
 def _mon_dict(belief, *, transform_key):
     """One belief-ledger Pokemon as the carry dictionary a2_facts reads (the same keys the device and fold readers
     give it). P keeps no pending sleep-cant counter and no copied-slot ledger: they read 0 and ()."""
+    from .a2_wire import canonical_move
     uses = {_toid(m): int(n) for m, n in belief.move_uses}
     return dict(species=_toid(belief.transform_species) if transform_key and belief.transformed and belief.transform_species
                 else _toid(belief.species),
                 ledger_species=_toid(belief.species),
-                moves=tuple((m, uses.get(_toid(m), 0)) for m in belief.revealed_moves),
+                moves=tuple((canonical_move(m), uses.get(_toid(m), 0)) for m in belief.revealed_moves),
                 shown_item=_toid(belief.revealed_item), item_removed=bool(belief.item_removed),
                 sleep_turns=int(belief.sleep_turns), sleep_skipped_turns=int(belief.sleep_skipped_turns),
                 rest_sleep=bool(belief.rest_sleep), sleep_cant_pending=0, status=str(belief.status or ''))
