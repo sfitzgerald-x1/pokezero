@@ -612,6 +612,60 @@ class AdversaryTests(unittest.TestCase):
                 self.assert_refused(f'{label}: reversed equality', lambda: bad == good)
                 self.assert_refused(f'{label}: hash', lambda: hash(bad))
 
+    # Rule 9b: every method and property of the record, called through every receiver a caller could hand it.
+    RECORD_METHODS = {'identity': lambda r: set_source.SetSourceLineage.identity(r),
+                      'sha256': lambda r: set_source.SetSourceLineage.sha256.fget(r),
+                      '__eq__ (receiver)': lambda r: set_source.SetSourceLineage.__eq__(r, set_source.LINEAGES[DEC]),
+                      '__ne__ (receiver)': lambda r: set_source.SetSourceLineage.__ne__(r, set_source.LINEAGES[DEC]),
+                      '__eq__ (operand)': lambda r: set_source.SetSourceLineage.__eq__(set_source.LINEAGES[DEC], r),
+                      '__ne__ (operand)': lambda r: set_source.SetSourceLineage.__ne__(set_source.LINEAGES[DEC], r),
+                      '__hash__': lambda r: set_source.SetSourceLineage.__hash__(r)}
+
+    def test_every_method_refuses_a_foreign_receiver_called_unbound(self):
+        good = set_source.LINEAGES[DEC]
+        for label, receiver in (('a plain tuple of the fields', tuple(good)), ('None', None),
+                                ('a list of the fields', list(good))):
+            for method, call in self.RECORD_METHODS.items():
+                if method.endswith('(operand)') and label != 'a plain tuple of the fields':
+                    continue   # a non-tuple operand compares unequal by design (below)
+                self.assert_refused(f'{method} <- {label}', lambda: call(receiver))
+        # The review's reproductions, spelled out: neither returns False any more.
+        self.assert_refused('__ne__(tuple(good), good)', lambda: set_source.SetSourceLineage.__ne__(tuple(good), good))
+        self.assert_refused('__ne__(None, None)', lambda: set_source.SetSourceLineage.__ne__(None, None))
+        self.assertIs(set_source.SetSourceLineage.__eq__(good, None), False)
+        self.assertIs(set_source.SetSourceLineage.__ne__(good, None), True)
+
+    def test_inequality_refuses_every_malformed_record_in_both_directions(self):
+        good = set_source.LINEAGES[DEC]
+        for label, make in self.records(good).items():
+            if label.startswith('substituted'):
+                continue
+            self.assert_refused(f'good != {label}', lambda: good != make())
+            self.assert_refused(f'{label} != good', lambda: make() != good)
+
+    def test_an_overriding_subclass_gets_nothing_through_an_inherited_method(self):
+        good = set_source.LINEAGES[DEC]
+        registered_identity = dict(DECEMBER_RECORD, vocabulary_recipe={'oov_buckets': 16, 'include_feature_pack_v4': True})
+
+        class Lying(set_source.SetSourceLineage):
+            def identity(self):          # returns the registered answer for a malformed record
+                return dict(registered_identity)
+
+            def __eq__(self, other):     # claims equality with anything
+                return True
+
+            __hash__ = set_source.SetSourceLineage.__hash__
+
+        malformed = Lying(**dict(DECEMBER_RECORD, category_vocab_size=-1))
+        lookalike = Lying(**DECEMBER_RECORD)   # every field registered, but not the record's own class
+        for label, record in (('a malformed subclass', malformed), ('a well-formed subclass', lookalike)):
+            for method, call in self.RECORD_METHODS.items():
+                self.assert_refused(f'{method} <- {label}', lambda: call(record))
+            self.assert_refused(f'inherited sha256 <- {label}', lambda: record.sha256)
+            self.assert_refused(f'inherited != <- {label}', lambda: record != good)
+            self.assert_refused(f'inherited hash <- {label}', lambda: hash(record))
+            self.assert_refused(f'dictionary lookup <- {label}', lambda: {good: 'registered'}.get(record))
+
     def test_the_payload_refuses_a_non_str_mapping_key(self):
         @dataclasses.dataclass(frozen=True)
         class Meta:

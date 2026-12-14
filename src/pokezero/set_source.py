@@ -77,11 +77,13 @@ class SetSourceLineage(NamedTuple):
         """Every field and the vocabulary recipe. The record is checked first (``_intact``): an over-long, shortened or
         mistyped instance refuses here instead of hashing to a good record's digest or crashing."""
         _require_intact(self)
-        return dict(self._asdict(), vocabulary_recipe=dict(VOCABULARY_RECIPE))
+        return dict(zip(SetSourceLineage._fields, tuple.__iter__(self)), vocabulary_recipe=dict(VOCABULARY_RECIPE))
 
+    # Rule 9b: no method reaches another through ``self`` (a subclass or a foreign receiver could answer instead); each
+    # calls the defining class's implementation by name, so its validation always runs.
     @property
     def sha256(self) -> str:
-        return _sha(self.identity())
+        return _sha(SetSourceLineage.identity(self))
 
     # Equality and hashing validate first (rule 9; the choice of #2085's SetVersion): both operands must be intact records.
     # A malformed record, or another tuple-derived value, REFUSES (SetSourceError); a value that is not tuple-derived
@@ -96,7 +98,7 @@ class SetSourceLineage(NamedTuple):
         return tuple.__eq__(self, other)
 
     def __ne__(self, other: Any) -> bool:
-        return not self.__eq__(other)
+        return not SetSourceLineage.__eq__(self, other)
 
     def __hash__(self) -> int:
         _require_intact(self)
