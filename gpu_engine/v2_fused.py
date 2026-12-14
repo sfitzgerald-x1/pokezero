@@ -503,6 +503,10 @@ def argument_parser():
     parser.add_argument('--mode', default='cudagraphs')
     parser.add_argument('--native-embedding-backward', action='store_true',
         help='opt in to native category-embedding backward; must match on resume')
+    parser.add_argument('--learner-token-backward', nargs=2, metavar=('MODE', 'PARENT_CHECKPOINT_SHA256'),
+        help='bind fixed-role-fp32-v1 at this committed native checkpoint; keep the same pair on resume')
+    parser.add_argument('--fixed-token-startup', action='store_true',
+        help='use the named scratch initializer as the fixed reduction anchor from update one')
     parser.add_argument('--fallback-random', action='store_true',
         help='opt in to compiler native random/dropout (compiled modes); must match on resume')
     parser.add_argument('--learner-precision', choices=('float32', 'bfloat16'), default=None,
@@ -547,6 +551,14 @@ def argument_parser():
 def parse_args(argv=None):
     parser = argument_parser()
     args = parser.parse_args(argv)
+    if args.fixed_token_startup and (not args.learner_token_backward or args.branch_from or args.cooldown_child):
+        parser.error('--fixed-token-startup requires a fixed scratch initializer')
+    if args.learner_token_backward:
+        mode, parent_digest = args.learner_token_backward
+        if mode != v2_fused_state.FIXED_ROLE_FP32 or not re.fullmatch('[a-f0-9]{64}', parent_digest):
+            parser.error('--learner-token-backward requires fixed-role-fp32-v1 and its parent checkpoint SHA-256')
+        if not args.declaration or not (args.require_resume or args.fixed_token_startup) or args.adopt_2m_prefix_runtime:
+            parser.error('--learner-token-backward requires a native --declaration --require-resume')
     if args.freeze_gc_after_warmup is None:
         args.freeze_gc_after_warmup = args.profile == 'v2-production'
     if args.lr_start is None and args.lr_warmup_updates is not None:
@@ -681,6 +693,16 @@ def _validated_on_all_ranks(distribution, action):
             raise error_type(f'resume inputs failed on rank {rank}: {message}') from error
     return result
 
+
+def _load_committed_checkpoint(path, checkpoint_sha256, reports, args, **options):
+    """Restore the latest snapshot with the original adoption SHA from the command line."""
+    from pokezero import v2_trainer
+
+    if args.learner_token_backward:
+        options.update(learner_token_backward=args.learner_token_backward, committed_report=reports[-1])
+    return v2_trainer.load_checkpoint(path, expected_checkpoint_sha256=checkpoint_sha256, **options)
+
+
 def _parent_proof(root, state, snapshot, checkpoint_sha256):
     """The parent checkpoint's writer receipt, re-rooted at the parent output."""
     proof = state.get('checkpoint_encoding_receipts', {}).get(checkpoint_sha256)
@@ -767,6 +789,7 @@ def chained_cooldown_parent(root, state, checkpoint_sha256, model_sha256, lr_sta
     roots = dict(ancestor['roots'])
     roots.update({item.archive_sha256: root for item in (*own, local)})
     return dict(snapshot=replace(local, iteration=local.iteration + offset), history=history,
+                learner_token_backward=v2_fused_state.token_backward(training.get('mode', {})),
                 origin=(training['steps'], training['rows'], start_game), campaign=campaign,
                 proof=_parent_proof(root, state, local, checkpoint_sha256), row_order=state['row_order'],
                 roots=roots, ancestor=binding)
@@ -827,6 +850,7 @@ def cooldown_parent(root, checkpoint_sha256, model_sha256, lr_start_policy, cool
     if any(not (root / path).resolve().is_relative_to(root) for path in paths):
         raise ValueError('cooldown inputs must resolve within the parent output')
     return dict(snapshot=snapshot, history=history, origin=(training['steps'], training['rows'], start_game),
+                learner_token_backward=v2_fused_state.token_backward(training.get('mode', {})),
                 campaign=campaign, proof=_parent_proof(root, state, snapshot, checkpoint_sha256),
                 row_order=state['row_order'],
                 roots={item.archive_sha256: root for item in (*history, snapshot)})
@@ -893,6 +917,79 @@ def adopt_2m_prefix(out, args, saved, plan, material=None):
                 previous_runtime_sha256=previous_runtime_ref['sha256'])
 
 
+# Launch-time checks of the fixed token backward declaration, one per decision point in main(); each is tested directly.
+def check_token_backward_ranks(args, distribution):
+    if args.learner_token_backward and (distribution is None or distribution.world_size != 4):
+        raise ValueError('scale learner token backward requires four distributed learner ranks')
+
+
+def check_token_backward_plan(plan, distribution, matmul_precision):
+    if (not getattr(plan, 'compact', False) or plan.train.precision != 'float32' or matmul_precision != 'highest'
+            or plan.model.width != 512 or plan.train.batch_size // distribution.world_size != 512):
+        raise ValueError('scale token backward requires the compact FP32-highest campaign, width 512 and 512 rows per rank')
+
+
+def check_fixed_startup_anchor(args, first):
+    if args.fixed_token_startup and first.checkpoint_sha256 != args.learner_token_backward[1]:
+        raise ValueError('fixed startup requires the original reference checkpoint SHA-256')
+
+
+def check_token_backward_resume_owner(args, own_checkpoint):
+    if args.learner_token_backward and not own_checkpoint:
+        raise ValueError('scale token backward needs a native resume of this run, outside branch warm-start')
+
+
+def check_cooldown_parent_token_backward(parent):
+    if parent['learner_token_backward'] is not None:
+        raise ValueError('a fixed token backward checkpoint requires a native resume')
+
+
+def load_scratch_weights(runtime, path, initializer, proof, initial_train, *, checkpoint_sha256, fixed_request=None):
+    """Load verified original weights and bind the same scratch lineage on every learner rank."""
+    from gpu_engine import v2_bench_trainer as bench
+    from gpu_engine.v2_distributed import Distribution
+    from pokezero import checkpoint_self_moves as encoding, v2_trainer as trainer
+    distribution = Distribution(runtime.rank, runtime.world_size, runtime.process_group) if runtime.world_size > 1 else None
+
+    def verify():
+        if (runtime.learner_token_backward is not None or runtime.steps or runtime.rows
+                or runtime.cursor is not None or runtime.window is not None or runtime.order is not None):
+            raise ValueError('scratch weights must be loaded into a fresh, unbound runtime')
+        model, loss, train, weights, loaded = bench.configurations(
+            path, expected_checkpoint_sha256=checkpoint_sha256, expected_self_moves=runtime.self_moves,
+            off_provenance=proof, weights_only_initializer=initializer)
+        if (model, loss, train) != (runtime.model_config, runtime.loss_config, initial_train):
+            raise ValueError('initial checkpoint recipe differs from plan')
+        if fixed_request is not None and (
+                type(initializer) is not encoding.WeightsOnlyInitializer or not isinstance(fixed_request, (list, tuple))
+                or tuple(fixed_request) != (trainer.FIXED_ROLE_FP32, checkpoint_sha256)
+                or loaded['checkpoint_sha256'] != checkpoint_sha256
+                or runtime.world_size != 4 or not runtime.v2_config.distributed_rows
+                or runtime.v2_config.mode == 'reference' or runtime.train_config.precision != 'float32'):
+            raise ValueError('fixed scratch startup requires the verified initializer and a fresh four-rank FP32 learner')
+        return weights
+
+    weights = _validated_on_all_ranks(distribution, verify)
+    if distribution is not None:
+        binding = (checkpoint_sha256, tuple(fixed_request) if fixed_request else None)
+        if any(other != binding for other in distribution.gather(binding)):
+            raise ValueError('ranks must use the same scratch initializer and fixed gradient mode')
+    if runtime.v5_calc is not None:
+        from pokezero import v5_calc_model as layer
+        missing, unexpected = runtime.model.load_state_dict(weights, strict=False)
+        if set(missing) != set(layer.layer_keys(runtime.model_config.width)) or unexpected:
+            raise ValueError('initializer plus the v5 calculator layer must add exactly the layer')
+    elif runtime.damage_calc is not None:
+        from pokezero import damage_calc_model as layer
+        missing, unexpected = runtime.model.load_state_dict(weights, strict=False)
+        if set(missing) != set(layer.PARAM_KEYS) or unexpected:
+            raise ValueError('initializer plus damage-calc projection must add exactly the projection')
+    else:
+        runtime.model.load_state_dict(weights)
+    if fixed_request is not None:
+        runtime._token_backward_parent_sha256 = checkpoint_sha256
+
+
 def main(argv=None, *, distribution=None):
     args = parse_args(argv)
     lr_start = args.lr_start
@@ -921,6 +1018,7 @@ def main(argv=None, *, distribution=None):
         segment_owner = f'{segment_job}:{attempt}'
     if args.require_resume and not state_path.is_file():
         raise ValueError('--require-resume needs a committed state.json in --out')
+    check_token_backward_ranks(args, distribution)
     if args.adopt_2m_prefix_runtime and distribution is None:
         raise ValueError('2M prefix adoption requires distributed resume')
     (out / 'artifacts').mkdir(parents=True, exist_ok=True);(out / 'audit').mkdir(exist_ok=True)
@@ -931,7 +1029,7 @@ def main(argv=None, *, distribution=None):
             raise RuntimeError(f'cannot safely write the shared JAX cache: {atomic_compilation_cache.STATUS["reason"]}')
     import torch
     from pokezero import v5_run as runs, v2_trainer as v2t
-    from gpu_engine import v5_model, v2_collector as v2c, v2_bench_trainer as bench
+    from gpu_engine import v5_model, v2_collector as v2c
     from pokezero import checkpoint_self_moves as encoding
     from gpu_engine.v5_device_backend import RuntimeBackend
     context = prepare(args);plan = context['plan']
@@ -1000,6 +1098,11 @@ def main(argv=None, *, distribution=None):
     declaration_bytes = runs._json(manifest).encode()
     declaration_sha256 = hashlib.sha256(declaration_bytes).hexdigest()
     compact = getattr(plan, 'compact', False)
+    if args.learner_token_backward:
+        check_token_backward_plan(plan, distribution, torch.get_float32_matmul_precision())
+        context['declared']['learner_token_backward'] = args.learner_token_backward[0]
+        if args.fixed_token_startup:
+            context['declared']['fixed_token_startup_sha256'] = args.learner_token_backward[1]
     if (args.recipe is not None or args.learner_precision is not None or lr_start is not None
             or args.frozen_opponent):
         context['declared']['effective_plan_sha256'] = declaration_sha256
@@ -1119,6 +1222,7 @@ def main(argv=None, *, distribution=None):
         first = replace(parent['snapshot'], iteration=-1)
         inherited_history = tuple(parent['history'])
         roots = dict(parent['roots'], **{first.archive_sha256: parent_root})
+    check_fixed_startup_anchor(args, first)
     v2_config = v2t.V2Config(mode=args.mode, order=args.order, optimizer='fused', check_interval=args.check_interval,
         distributed_rows=distribution is not None, native_embedding_backward=args.native_embedding_backward,
         fallback_random=args.fallback_random, lr_start=lr_start, campaign=base_campaign)
@@ -1201,6 +1305,9 @@ def main(argv=None, *, distribution=None):
                     for key in ('declaration_sha256', 'effective_plan_sha256', 'runtime_sha256'):
                         declared[key] = context['declared'][key]
                     binding = dict(saved, distribution=dict(old_distribution, declared=declared))
+                if args.learner_token_backward:
+                    binding = dict(saved, distribution=v2_fused_state.token_backward_resume_contract(
+                        saved, *args.learner_token_backward, startup=args.fixed_token_startup))
                 distribution.check_resume(binding)
             elif 'distribution' in saved:
                 raise ValueError('distributed fused run requires its original placement on resume')
@@ -1229,11 +1336,12 @@ def main(argv=None, *, distribution=None):
         for snapshot in snapshots[1:]:roots[snapshot.archive_sha256] = v2_fused_state.branch_owner(branch, out, snapshot.iteration)
         checkpoint = v2_fused_state.branch_owner(branch, out, snapshots[-1].iteration) / snapshots[-1].checkpoint
         own_checkpoint = snapshots[-1].iteration >= branch_round
+        check_token_backward_resume_owner(args, own_checkpoint)
         expected_loss = replace(plan.loss, **args.loss_override) if args.loss_override and own_checkpoint else plan.loss
-        runtime = v2t.load_checkpoint(checkpoint, enable_v5=True, v2_config=v2_config, expected_model_config=plan.model,
+        runtime = _load_committed_checkpoint(checkpoint, snapshots[-1].checkpoint_sha256, reports, args,
+            enable_v5=True, v2_config=v2_config, expected_model_config=plan.model,
             expected_loss_config=expected_loss, expected_train_config=plan.train, device='cuda',
-            expected_self_moves=plan.self_moves, expected_checkpoint_sha256=snapshots[-1].checkpoint_sha256,
-            off_provenance=off_provenance, damage_calc=damage_calc, v5_calc=v5_calc,
+            expected_self_moves=plan.self_moves, off_provenance=off_provenance, damage_calc=damage_calc, v5_calc=v5_calc,
             # A branch's first load reads the SOURCE checkpoint: it may predate the layer and use another rank count.
             calc_warm_start=not own_checkpoint, allow_world_size_change=branch is not None and not own_checkpoint,
             set_posterior_law=getattr(plan, 'set_posterior_law', None), law_warm_start=branch is not None and not own_checkpoint, **placement)
@@ -1249,6 +1357,7 @@ def main(argv=None, *, distribution=None):
                 step_down_games=advanced.step_down_games)
         log('RESUMED', completed_iterations=len(reports), checkpoint=str(checkpoint), steps=runtime.steps, row_order=row_order)
     elif parent is not None:
+        check_cooldown_parent_token_backward(parent)
         snapshots = [first]; reports = []; row_order = parent['row_order']; encoding_receipts = {}
         proof = encoding.off_from_receipt(parent['proof']) if not plan.self_moves and parent['proof'] is not None else None
         runtime = v2t.load_campaign_cooldown(parent_root / first.checkpoint,
@@ -1272,24 +1381,12 @@ def main(argv=None, *, distribution=None):
         snapshots = [first];reports = [];row_order = args.row_order or 'file'
         encoding_receipts = {}
         initializer, proof = encoding.original_initializer(args.reference_run, first)
-        model, loss, train, weights, _ = bench.configurations(Path(args.reference_run, first.checkpoint),
-            expected_checkpoint_sha256=first.checkpoint_sha256,expected_self_moves=plan.self_moves,
-            off_provenance=proof,weights_only_initializer=initializer)
-        if model != plan.model or loss != plan.loss or train != initial_train:raise ValueError('initial checkpoint recipe differs from plan')
         runtime = v2t.create(plan.model, plan.loss, plan.train, v2_config, enable_v5=True, device='cuda',
             self_moves=plan.self_moves, damage_calc=damage_calc, set_posterior_law=getattr(plan, 'set_posterior_law', None),
             v5_calc=v5_calc, **placement)
-        if v5_calc is not None:
-            from pokezero import v5_calc_model as v5_layer
-            missing, unexpected = runtime.model.load_state_dict(weights, strict=False)
-            if set(missing) != set(v5_layer.layer_keys(plan.model.width)) or unexpected:
-                raise ValueError('initializer plus the v5 calculator layer must add exactly the layer')
-        elif damage_calc is None:
-            runtime.model.load_state_dict(weights)
-        else:
-            missing, unexpected = runtime.model.load_state_dict(weights, strict=False)
-            if set(missing) != set(calc_model.PARAM_KEYS) or unexpected:
-                raise ValueError('initializer plus damage-calc projection must add exactly the projection')
+        load_scratch_weights(runtime, Path(args.reference_run, first.checkpoint), initializer, proof, initial_train,
+                             checkpoint_sha256=first.checkpoint_sha256,
+                             fixed_request=args.learner_token_backward if args.fixed_token_startup else None)
     if args.learner_dropout is not None:
         changed = v2t.set_learner_dropout(runtime.model, args.learner_dropout)
         if changed != 2 * plan.model.layers:

@@ -31,6 +31,16 @@ from .v5_loss import V5LossConfig
 
 SCHEMA = 'pokezero.finite_run.v5'
 LEGACY_EVALUATION_INTERVAL_GAMES = 500_000
+# The trunk shapes a run may declare, as (width, layers, attention heads, role-expert width). The first is the
+# original Phase C shape and the only one a literal bank may use; range-declared (compact) banks may also declare the
+# deeper shape with wider role experts. The value head (512, 512) with 101 bins is common to both. Every site that
+# checks a run's trunk shape reads this tuple; widening it is a reviewed change.
+RUN_SHAPES = ((512, 3, 8, 512), (512, 6, 8, 2048))
+ORIGINAL_RUN_SHAPE = RUN_SHAPES[0]
+
+
+def run_shape(model):
+    return (model.width, model.layers, model.attention_heads, model.expert_width)
 
 
 class MissingDependency(RuntimeError):pass
@@ -400,8 +410,10 @@ class Plan:
                 or self.loss.arm!=self.model.arm or type(self.watchdog) is not Watchdog
                 or not self.iterations or any(not x or any(type(b) not in (Batch, CampaignBatch) for b in x) for x in self.iterations)):
             raise ValueError('explicit same-arm scratch model/loss/trainer and finite declaration required')
-        if (self.model.width,self.model.layers,self.model.attention_heads,self.model.expert_width,self.model.value_hidden,self.model.value_bins)!=(512,3,8,512,(512,512),101):
-            raise ValueError('initial Phase C512x3/three512-role-expert architecture required')
+        if (self.model.value_hidden,self.model.value_bins)!=((512,512),101) or run_shape(self.model) not in RUN_SHAPES:
+            raise ValueError('declared trunk shape outside RUN_SHAPES or Phase C value head differs')
+        if not self.compact and run_shape(self.model)!=ORIGINAL_RUN_SHAPE:
+            raise ValueError('literal banks require the original Phase C 512x3 shape')
         if self.model.arm!='A' and (self.model.value_sigma_ratio!=.75 or self.loss.entropy_coefficient<=0
                 or self.loss.uniform_kl_coefficient<=0 or self.loss.auxiliary_weight<=0):
             raise ValueError('declared Phase C HL-Gauss sigma/entropy/uniform-KL/auxiliary treatment required')
