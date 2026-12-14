@@ -79,6 +79,8 @@ class DeviceHeldoutBankTests(unittest.TestCase):
         _, document, _, labels = declaration(root)
         if enabled:
             document['self_moves'] = True
+        set_source.write_declaration(document, 'sets-24c80eef')
+        mechanics_revision.write_declaration(document, ENGINE_MECHANICS_REVISION)
         document['actors'][1] = dict(archive=dict(path='/unit/second.npz', sha256='3' * 64), checkpoint_sha256='4' * 64)
         dec_meta = dict(source_commit_label=ENGINE_MECHANICS_REVISION)
         set_source.write_declaration(dec_meta, 'sets-24c80eef')
