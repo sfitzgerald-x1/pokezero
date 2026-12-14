@@ -134,6 +134,8 @@ def _apply_roll_path(enumerate_rolls: bool) -> None:
 
 
 import poke_engine  # noqa: E402
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/engine_transition_differential.py')
 import pokezero_search  # noqa: E402
 
 from pokezero.dex import load_showdown_dex, normalize_id  # noqa: E402

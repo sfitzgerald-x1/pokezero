@@ -18,6 +18,8 @@ def worker(args):
     if os.environ.get("POKEZERO_ENUMERATE_ROLLS") != "1":
         raise RuntimeError("fresh-process exact-roll opt-in required")
     import torch
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/bench_one_ply_exact_native.py')
     import pokezero_search as native
     from pokezero.one_ply_exact import exact_one_ply, sample_equilibrium
     from pokezero.shallow_exact_native import NativeExactBackend, NativePosition, validate_encoder_frame

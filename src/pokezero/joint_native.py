@@ -135,6 +135,9 @@ class NativeJointPosterior:
     A failed certificate raises; the serving caller owns stage-1 fallback.
     """
     def __init__(self, model, manifest, table, *, legality_cache=None, deadline=None, **kwargs):
+        # The search crate's joint generator runs only on the set source it was built for (search_world).
+        from .search_world import require_undeclared
+        require_undeclared('joint_native.NativeJointPosterior', set_source=table)
         import pokezero_search as native
         self.deadline = deadline
         check_deadline(deadline, .225 if deadline is not None else None)

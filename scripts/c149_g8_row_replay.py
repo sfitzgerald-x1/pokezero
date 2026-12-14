@@ -45,6 +45,8 @@ def _party_display(state_str: str) -> dict[str, list[str]]:
 
 def replay(row: Mapping[str, Any]) -> dict[str, Any]:
     import poke_engine
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/c149_g8_row_replay.py')
     import pokezero_search
 
     from cert_sweep_reread import reread_row

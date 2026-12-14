@@ -102,6 +102,8 @@ def main(argv=None) -> int:
     parser.add_argument("--out", default=None, help="Optional markdown output path.")
     args = parser.parse_args(argv)
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/bench_multiply_search.py')
     import pokezero_search
 
     depths = [int(x) for x in args.depths.split(",") if x.strip()]

@@ -106,6 +106,8 @@ def _has_from(parts: Sequence[str]) -> bool:
 def _native_modules() -> tuple[Any | None, Any | None, str | None]:
     """Load optional native consumers only when a native comparison is needed."""
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/attest_damage_arithmetic_tail.py')
     try:
         return importlib.import_module("poke_engine"), importlib.import_module("pokezero_search"), None
     except BaseException as error:  # pyo3 panics and missing wheels must fail closed

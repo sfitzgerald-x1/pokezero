@@ -1497,6 +1497,9 @@ def render_projection_mismatch(
     Returns ``(mismatches, diagnostics)``.
     """
 
+    # The search crate's branch renderer runs only on the world it was built for (search_world).
+    from .search_world import require_undeclared_environment
+    require_undeclared_environment('public_projection.render_projection_mismatch')
     if module is None:
         import pokezero_search as module  # noqa: PLC0415
 

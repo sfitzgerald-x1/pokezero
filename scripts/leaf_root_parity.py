@@ -49,6 +49,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/leaf_root_parity.py')
 import pokezero_search  # noqa: E402
 
 from pokezero.env import BattleStartOverride  # noqa: E402

@@ -182,6 +182,8 @@ def replay_seat(*, player_id: str, showdown_root: Path, tables_json: str) -> Sea
             f"{player_id}: forced replacement was not switch-only: {live_legal}"
         )
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/force_switch_prior_replay.py')
     import pokezero_search
 
     state = build_poke_engine_state(world.spec)
