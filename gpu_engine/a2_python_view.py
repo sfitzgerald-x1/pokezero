@@ -88,6 +88,8 @@ class PythonOwner:
             with consuming(self):
                 self.backend = PythonBackend(self.contract, config=config, battle_id=self.battle_id,
                                              owner=self.owner, stream_id=self.stream_id)
+            from .a2_python_constructed import instrument_env
+            instrument_env(self)
         except Exception as error:
             self._record(error, 'construct')
 

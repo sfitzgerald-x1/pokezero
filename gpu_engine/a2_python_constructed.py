@@ -63,6 +63,28 @@ def install_dex_probe():
     return probe
 
 
+def instrument_env(owner):
+    """Declared readers take their dex through the env's own `_mechanics_dex(root)` seam (the verified checkout's
+    checked copy) instead of the module cache; record those reads too, on this env only. Absent seam: nothing to do."""
+    env = getattr(owner.backend, 'env', None)
+    seam = getattr(env, '_mechanics_dex', None)
+    if seam is None or getattr(seam, '_a2_dex_probe', False):
+        return
+    key = id(owner)
+
+    def probe(root, *args, **kwargs):
+        dex = seam(root, *args, **kwargs)
+        frame = sys._getframe(1)
+        with _LOCK:
+            _RECORDS.setdefault(key, []).append(dict(site='%s:%d' % (frame.f_code.co_name, frame.f_lineno),
+                                                     key=str(root), resolved=str(Path(root).expanduser().resolve()),
+                                                     id=id(dex), seam='_mechanics_dex'))
+        return dex
+    probe._a2_dex_probe = True
+    probe.__wrapped__ = seam
+    env._mechanics_dex = probe
+
+
 class consuming:
     """Context: dex reads inside it are attributed to `owner`."""
     def __init__(self, owner):
