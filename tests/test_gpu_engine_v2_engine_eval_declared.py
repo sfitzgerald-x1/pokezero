@@ -1240,7 +1240,6 @@ class AttemptTests(unittest.TestCase):
         self.assertTrue((first.path / 'receipt.json').exists() and (second.path / 'receipt.json').exists())
 
     def test_only_a_pod_record_that_classifies_an_interruption_of_the_original_pod_is_accepted(self):
-        attempt = self.open()
         for label, pod in {'another pod': _pod(uid='00000000-0000-0000-0000-000000000000'),
                            'NotReady only': _pod(phase='Running', disruption='NodeNotReady'),
                            'a clean exit': _pod(exit_code=0, reason='Completed'),
@@ -1258,9 +1257,14 @@ class AttemptTests(unittest.TestCase):
                            'one container of another name': _pod(containers=[_container('sidecar')]),
                            'no container': _pod(containers=[]),
                            'no record': None}.items():
-            with self.subTest(label=label), self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible'):
-                runner.classify_interruption(self.match, 1, pod)
-        self.assertFalse((attempt.path / runner._TERMINAL).exists())
+            with self.subTest(label=label):
+                # a fresh match per case: each refusal stands on its own, never on an earlier case's decision
+                match = self.match.parent / ('p-' + hashlib.sha256(label.encode()).hexdigest()[:12])
+                opened = runner.open_attempt(match, self.identity, owner='job-1', pod_uid=UID)
+                with self.assertRaisesRegex(runner.DeclaredEvaluationError, 'not eligible'):
+                    runner.classify_interruption(match, 1, pod)
+                self.assertFalse((opened.path / runner._TERMINAL).exists())
+        attempt = self.open()
         runner.classify_interruption(self.match, 1, _pod(exit_code=None, reason=None))
         decision = json.loads((attempt.path / runner._TERMINAL).read_bytes())
         retained = attempt.path / runner._EVIDENCE_FILE
@@ -1441,21 +1445,31 @@ class AttemptTests(unittest.TestCase):
                                           pod_uid=UID), 5)
         self.assertFalse(nothing.exists())
 
-    def test_the_supervisor_records_an_exit_only_in_the_attempt_its_child_opened(self):
+    def supervise_nothing(self):
+        """supervise() around a child that opens no attempt (a cache-only or refused invocation)."""
         import sys
-        from pokezero import v2_gate_refusal
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.getcwd(), os.path.join(os.getcwd(), 'src')]))
-        nothing = [sys.executable, '-c', 'raise SystemExit(0)']   # a cache-only or refused invocation
-        # an earlier complete attempt without its exit record: a later child that opens nothing supplies none
+        return runner.supervise([sys.executable, '-c', 'raise SystemExit(0)'], self.match, owner='job-1',
+                                pod_uid=UID, env=env)
+
+    def complete_earlier(self):
         earlier = self.open()
         runner.record_admission(earlier, 'f' * 64)
         runner.finish_attempt(earlier, self.receipt(earlier))
-        self.assertEqual(runner.supervise(nothing, self.match, owner='job-1', pod_uid=UID, env=env), 0)
+        return earlier
+
+    def test_a_child_that_opens_no_attempt_supplies_no_exit_for_an_earlier_one(self):
+        from pokezero import v2_gate_refusal
+        earlier = self.complete_earlier()   # complete, its exit not yet recorded
+        self.assertEqual(self.supervise_nothing(), 0)
         self.assertFalse((earlier.path / v2_gate_refusal.EXIT_RECORD).exists())
-        # its exit recorded: a later cache-only invocation under the same owner and pod replaces nothing
+
+    def test_a_cache_only_invocation_replaces_no_recorded_exit(self):
+        from pokezero import v2_gate_refusal
+        earlier = self.complete_earlier()
         _exit(earlier.path, 'job-1', 0)
         before = (earlier.path / v2_gate_refusal.EXIT_RECORD).read_bytes()
-        self.assertEqual(runner.supervise(nothing, self.match, owner='job-1', pod_uid=UID, env=env), 0)
+        self.assertEqual(self.supervise_nothing(), 0)   # no FileExistsError
         self.assertEqual((earlier.path / v2_gate_refusal.EXIT_RECORD).read_bytes(), before)
         self.assertEqual(v2_gate_refusal.uncleared_entries(self.match), [])
 
