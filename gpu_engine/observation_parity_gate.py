@@ -160,14 +160,17 @@ def _backend():
 def control_record(a, source_tree, recipe):
     """run.json 'control' for historical controls and their counterparts: tree, lowering id, input and configuration
     digests; for the control itself also the exact patch, the clean counterpart and where the fault fires."""
-    if a.run_kind not in ('overlay', 'nseat', 'before_fix', 'after_fix', 'counterpart'):
+    if a.run_kind not in ('overlay', 'nseat', 'before_fix', 'after_fix', 'counterpart', 'eager_crosscheck'):
         return None
     inputs = hashlib.sha256()
     for path in [a.pool] + list(a.witness) + ([a.bridge_rows] if a.bridge_rows else []):
         inputs.update(Path(path).name.encode() + b'\0' + hashlib.sha256(Path(path).read_bytes()).digest())
     config = hashlib.sha256(json.dumps(dict(recipe={k: v for k, v in recipe.items() if k != 'recipe_sha256'},
         execution=a.execution, pairs=a.pairs, witness_dir=a.witness_dir), sort_keys=True, default=str).encode()).hexdigest()
-    out = dict(tree=source_tree, lowering_id=_LOWERING['id'], inputs_sha256=inputs.hexdigest(), config_sha256=config)
+    if a.run_kind == 'eager_crosscheck':
+        # Its partner is a compiled_gpu run with the identical inputs_sha256.
+        return dict(clean_counterpart=a.clean_counterpart, inputs_sha256=inputs.hexdigest())
+    out = dict(tree=source_tree, inputs_sha256=inputs.hexdigest(), config_sha256=config)   # lowering_id is top-level
     if a.run_kind in ('overlay', 'nseat', 'before_fix'):
         out.update(patch_sha256=_file_sha(a.control_patch), clean_counterpart=a.clean_counterpart,
                    fires_at=json.loads(a.fires_at) if a.fires_at else [])
@@ -2113,7 +2116,7 @@ def main(argv=None):
     p.add_argument('--run-name', default=None, help="the roster entry's name")
     p.add_argument('--applicability', default=None, help='the frozen applicability file (its sha256 is recorded)')
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion',
-                                                            'before_fix', 'after_fix', 'counterpart'))
+                                                            'before_fix', 'after_fix', 'counterpart', 'eager_crosscheck'))
     p.add_argument('--control-patch', default=None, help='historical control: the exact patch or shim file (sha256 bound)')
     p.add_argument('--clean-counterpart', default=None, help="historical control: the counterpart run's name")
     p.add_argument('--fires-at', default=None, help='historical control: JSON list of {case, step} where the fault fires')
