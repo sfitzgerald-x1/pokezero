@@ -7,6 +7,7 @@ Showdown protocol seats (`p1`/`p2`) and PokeZero's player-relative model input.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+import contextvars
 import hashlib
 import json
 import functools
@@ -4453,6 +4454,53 @@ def _wish_turns_remaining(replay: ShowdownReplayState, slot: str) -> int:
     return remaining if 1 <= remaining <= 2 else 0
 
 
+PYTHON_LAW_NOT_THREADED = "REFUSE_PYTHON_BACKEND_LAW_NOT_THREADED"
+
+
+class PythonLawNotThreaded(ValueError):
+    """The Python encoder under a declared set-posterior law. No Python caller hands the law's rows to
+    ``normalize_for_player`` (its optional ``set_posterior_law_rows``), so a Python observation under the law summarises
+    the opponent belief tokens from candidate lists instead of the law's support: it is not the observation the served
+    checkpoint reads. Refused by name wherever such an observation could reach a forward pass. This refusal is lifted
+    ONLY by a change that threads the law into the Python reader AND passes the observation-parity leg with the Python
+    view fully gated; nothing else may remove it."""
+
+
+# The one reference capability: issued once, to the comparison's reference-only backend type
+# (live_protocol_actor.PythonReferenceBackend), which presents it, with itself as holder, only around its own encode.
+# There is no argument or attribute a caller can set: the permission is the issued object together with a holder whose
+# exact type is that backend.
+_LAW_REFERENCE = contextvars.ContextVar("python_law_reference", default=None)
+_LAW_REFERENCE_ISSUED: list = []
+
+
+def _issue_law_reference_capability() -> object:
+    if _LAW_REFERENCE_ISSUED:
+        raise RuntimeError("the Python law reference capability is issued once")
+    capability = object()
+    _LAW_REFERENCE_ISSUED.append(capability)
+    return capability
+
+
+def _law_reference_held() -> bool:
+    held = _LAW_REFERENCE.get()
+    if type(held) is not tuple or len(held) != 2 or not _LAW_REFERENCE_ISSUED:
+        return False
+    capability, holder = held
+    from .live_protocol_actor import PythonReferenceBackend
+    return capability is _LAW_REFERENCE_ISSUED[0] and type(holder) is PythonReferenceBackend
+
+
+def require_python_law_threaded(law: Any, *, context: str) -> None:
+    """Refuse (PythonLawNotThreaded) a Python observation under a declared set-posterior law, unless the encode runs
+    inside the reference-only backend's own encode (a comparison's reference view, whose product never reaches an
+    actor)."""
+    if law is not None and not _law_reference_held():
+        raise PythonLawNotThreaded(
+            f"{PYTHON_LAW_NOT_THREADED}: {context}: set-posterior law {law!r} is declared, but the Python reader does "
+            f"not thread the law (its observation would not be the one the checkpoint reads)")
+
+
 def observation_from_player_state(
     state: PlayerRelativeBattleState,
     *,
@@ -4481,6 +4529,8 @@ def observation_from_player_state(
     legacy writer rows into a grouped public layout (docs/observation_v3_spec.md). Anything else
     refuses loudly here rather than encoding an undeclared hybrid.
     """
+    # Every Python observation passes here, so the law refusal sits here (see PythonLawNotThreaded).
+    require_python_law_threaded(getattr(feature_masks, "set_posterior_law", None), context="Python observation encode")
     if spec.schema_version not in REPLAY_OBSERVATION_SPECS_BY_SCHEMA:
         supported = ", ".join(repr(version) for version in REPLAY_OBSERVATION_SPECS_BY_SCHEMA)
         raise ValueError(

@@ -155,5 +155,22 @@ class RealServingConstructorsTests(unittest.TestCase):
         self.assertEqual(type(caught.exception).__name__, 'SimulatorRevisionMismatch')
 
 
+class RegistryDigestPinTests(unittest.TestCase):
+    """The revision -> rules-digest mapping each contract revision relies on, pinned. A change to a rules record is a
+    deliberate update of these literals, never a silent drift."""
+
+    PINNED = {
+        APRIL: '4d1ae7aefaf45ed945ea678ded7d17bd8556c72a69eb5ea1d0a2845fb2b5b31b',
+        DECEMBER: '2445fe179f10725279e70948081d9b8c198f61ef6d0c2f1ca1cb27d130db8063',
+    }
+
+    def test_each_revisions_rules_hash_to_the_pinned_digest(self):
+        from pokezero import replay_rules
+        self.assertEqual(set(replay_rules.DESCRIBED_REVISIONS), set(self.PINNED))
+        for revision, digest in self.PINNED.items():
+            with self.subTest(revision=revision[:8]):
+                self.assertEqual(replay_rules.described_rules(revision).digest, digest)
+
+
 if __name__ == '__main__':
     unittest.main()
