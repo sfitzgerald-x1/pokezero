@@ -254,16 +254,17 @@ class DevicePossessionStripTests(unittest.TestCase):
                                    initial_tie=j.zeros(n, j.int32), effect=j.zeros((n, 2, 4), j.int32))
 
     def play(self):
-        """[(state, trackers)] on the host after each of the four steps (a fresh compile, so a patched rule is traced)."""
-        j = self.j;table = self.table
-        step = self.jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, table, tk, chance_inputs=c))
-        init = self.t.initialize_with_public(self.initial, table);state, trackers = init.state, init.trackers
-        out = []
-        for k in range(4):
-            actions = j.asarray([[a[k][0], a[k][1]] for _, _, _, a in LANES], j.int32)
-            result = step(state, actions, trackers, self.chance())
-            self.assertFalse(bool(np.asarray(result.step.invalid_actions).any()), f'step {k}')
-            state, trackers = result.step.state, result.trackers;out.append(self.jax.device_get((state, trackers)))
+        """[(state, trackers)] on the host after each of the four steps. Eager (jax.disable_jit), as the effect probe's device
+        mode runs step_with_public: its CPU compile peaks above 16 GiB even on this table; op by op it is the same engine
+        code, and a patched rule is read at every call."""
+        j = self.j;table = self.table;out = []
+        with self.jax.disable_jit():
+            init = self.t.initialize_with_public(self.initial, table);state, trackers = init.state, init.trackers
+            for k in range(4):
+                actions = j.asarray([[a[k][0], a[k][1]] for _, _, _, a in LANES], j.int32)
+                result = self.t.step_with_public(state, actions, table, trackers, chance_inputs=self.chance())
+                self.assertFalse(bool(np.asarray(result.step.invalid_actions).any()), f'step {k}')
+                state, trackers = result.step.state, result.trackers;out.append(self.jax.device_get((state, trackers)))
         return out
 
     @staticmethod
