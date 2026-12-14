@@ -503,36 +503,110 @@ class AttributionAndReceiptTests(unittest.TestCase):
             make(rand_ord={'p1_first': 1, 'p2_first': 1})
 
     def test_registered_records_and_registries_are_immutable_values(self):
+        from collections import UserString
+
         unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE, repo_root=ROOT)
         dm = pgr.load_declared_mismatches(gate.DEFAULT_DECLARED_MISMATCHES_FILE)
+        # Independently spelled-out expected values (never comparing a registered object to itself).
+        expected_cause_ids = (
+            'pressure_sleep_talk',
+            'white_herb_intimidate',
+            'encore_slower_after_moved',
+            'simultaneous_weather_switch_in',
+            'forecast_vs_air_lock_double_faint',
+            'spikes_ko_simultaneous_replacement',
+            'knock_off_then_trick',
+            'equal_speed_switch_in',
+            'grudge_recoil_ko',
+            'trace_copies_truant_switch_in',
+        )
+        self.assertEqual(pgr.CAUSE_IDS, expected_cause_ids)
+        self.assertEqual(pgr.REGISTERED_CONSTRUCTOR_RANGE, (3508000000, 3508020000))
+        pgr.validate_cause_registry(pgr.CAUSES)
+
+        cause_rec = pgr.CauseSpec('pressure_sleep_talk', 'Pressure with Sleep Talk')
+        unreach_rec = pgr.UnreachableCause(
+            'grudge_recoil_ko', 'Zero sets carry Grudge',
+            'gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json', 'a' * 64,
+        )
         rand_entry = pgr.DeclaredRandomMismatch(1, 2, '0:0:pp', 'reason', False, '')
         dir_entry = pgr.DeclaredDirectedMismatch('pin_x', 0, '0:0:hp', 'reason', False, '')
+        dm_rec = pgr.DeclaredMismatches(pgr.DECLARED_MISMATCHES_SCHEMA, (rand_entry,), (dir_entry,))
 
-        # Every record type must reject vars() update, object.__setattr__, re-init, and attribute assignment.
-        for record, field, replacement in (
-            (pgr.CAUSES[0], 'id', 'other'),
-            (unreach[0], 'cause', 'other'),
-            (dm, 'schema', 'other'),
-            (rand_entry, 'field', 'other'),
-            (dir_entry, 'field', 'other'),
-        ):
-            self.assertIsInstance(record, tuple)
-            with self.assertRaises(TypeError):
-                vars(record).update({field: replacement})
-            with self.assertRaises(AttributeError):
-                object.__setattr__(record, field, replacement)
-            with self.assertRaises(TypeError):
-                record.__init__(*record)
-            with self.assertRaises(AttributeError):
-                setattr(record, field, replacement)
+        class _StrSub(str):
+            pass
 
-        # Every registry must be a tuple or read-only MappingProxyType.
-        self.assertIsInstance(pgr.CAUSES, tuple)
-        self.assertIsInstance(pgr.CAUSE_IDS, tuple)
-        self.assertIsInstance(pgr.REGISTERED_CONSTRUCTOR_RANGE, tuple)
-        self.assertIsInstance(unreach, tuple)
-        self.assertIsInstance(dm.random_mismatches, tuple)
-        self.assertIsInstance(dm.directed_mismatches, tuple)
+        # Full WORKER-RULES.md validator checklist for every immutable record type:
+        specs = (
+            (cause_rec, pgr.CauseSpec, pgr.validate_cause_spec, 'id', '', ('id', UserString('pressure_sleep_talk')), ('id', _StrSub('pressure_sleep_talk'))),
+            (unreach_rec, pgr.UnreachableCause, pgr.validate_unreachable_cause, 'cause', 'not_a_cause', ('cause', UserString('grudge_recoil_ko')), ('census_sha256', _StrSub('a' * 64))),
+            (rand_entry, pgr.DeclaredRandomMismatch, pgr.validate_declared_random_mismatch, 'field', '0:0:*', ('field', UserString('0:0:pp')), ('pair', True)),
+            (dir_entry, pgr.DeclaredDirectedMismatch, pgr.validate_declared_directed_mismatch, 'field', '0:0:?', ('scenario', UserString('pin_x')), ('step', False)),
+            (dm_rec, pgr.DeclaredMismatches, pgr.validate_declared_mismatches, 'schema', 'wrong.schema', ('schema', UserString(pgr.DECLARED_MISMATCHES_SCHEMA)), ('random_mismatches', [])),
+        )
+        for record, cls, validator, bad_field, bad_val, (us_field, us_val), (sub_field, sub_val) in specs:
+            with self.subTest(record=cls.__name__):
+                self.assertIs(type(record), cls)
+                validator(record)
+                # Record digest covers every element.
+                self.assertEqual(len(pgr.record_digest(record)), 64)
+                # 1. vars() update fails
+                with self.assertRaises(TypeError):
+                    vars(record).update({bad_field: bad_val})
+                # 2. object.__setattr__ fails
+                with self.assertRaises(AttributeError):
+                    object.__setattr__(record, bad_field, bad_val)
+                # 3. re-initialisation fails
+                with self.assertRaises(TypeError):
+                    record.__init__(*record)
+                # 4. attribute assignment fails
+                with self.assertRaises(AttributeError):
+                    setattr(record, bad_field, bad_val)
+                # 5. item assignment fails
+                with self.assertRaises(TypeError):
+                    record[0] = bad_val
+                # 6. _replace() with an invalid value fails
+                with self.assertRaises(pgr.Refused):
+                    record._replace(**{bad_field: bad_val})
+                # 7. subclass instance fails (exact type, not isinstance)
+                class _Sub(cls):
+                    __slots__ = ()
+                sub_inst = tuple.__new__(_Sub, tuple(record))
+                with self.assertRaises(pgr.Refused):
+                    validator(sub_inst)
+                # 8. plain tuple of right length fails
+                with self.assertRaises(pgr.Refused):
+                    validator(tuple(record))
+                # 9. over-long exact instance fails BEFORE field access
+                over_long = tuple.__new__(cls, (*record, 'extra'))
+                with self.assertRaises(pgr.Refused):
+                    validator(over_long)
+                # 10. shortened exact instance fails BEFORE field access (Refused, not IndexError)
+                shortened = tuple.__new__(cls, tuple(record)[:-1])
+                with self.assertRaises(pgr.Refused):
+                    validator(shortened)
+                # 11. UserString / str-like / bool-as-int in primitive field fails
+                raw_us = list(record)
+                raw_us[cls._fields.index(us_field)] = us_val
+                with self.assertRaises(pgr.Refused):
+                    validator(tuple.__new__(cls, raw_us))
+                raw_sub = list(record)
+                raw_sub[cls._fields.index(sub_field)] = sub_val
+                with self.assertRaises(pgr.Refused):
+                    validator(tuple.__new__(cls, raw_sub))
+                # 12. omitted constructor field fails
+                with self.assertRaises(TypeError):
+                    cls(*tuple(record)[:-1])
+
+        # Every registry container must be exact tuple or read-only MappingProxyType.
+        self.assertIs(type(pgr.CAUSES), tuple)
+        self.assertIs(type(pgr.CAUSE_IDS), tuple)
+        self.assertIs(type(pgr.REGISTERED_CONSTRUCTOR_RANGE), tuple)
+        self.assertIs(type(unreach), tuple)
+        self.assertIs(type(dm.random_mismatches), tuple)
+        self.assertIs(type(dm.directed_mismatches), tuple)
+        with self.assertRaises(pgr.Refused):
+            pgr.validate_cause_registry(list(pgr.CAUSES))
         for reg in (pgr.CAUSE_LABELS, pgr.SCHEMA_REGISTRY, pgr.KEY_SET_REGISTRY):
             with self.assertRaises(TypeError):
                 reg['new_key'] = 'mutated'

@@ -2,19 +2,19 @@
   "schema": "pokezero.effect_probe.scenario.v1",
   "move": "pin_trace_truant_forced_gardevoir",
   "pin_cause": "trace_copies_truant_switch_in",
-  "note": "Cause 10 (pair 3805): Hitmonlee faints to Slaking Return; Gardevoir (Trace) replaces and Traces Truant; next turn Gardevoir acts with Psychic in Dec 24c80eef vs loafs in April engine.",
+  "note": "Cause 10 (pair 3805 exact reproduction): Shedinja faints to Toxic during Residual while Slaking (Truant) is active; Gardevoir (Trace) replaces mid-Residual and Traces Truant; on the next turn Showdown lets Gardevoir act with Psychic while current engine makes it loaf.",
   "teams": [
     [
       {
-        "species": "Hitmonlee",
-        "level": 20,
-        "ability": "Limber",
+        "species": "Shedinja",
+        "level": 75,
+        "ability": "Wonder Guard",
         "item": "",
         "moves": [
           "splash",
           "protect",
-          "tackle",
-          "meditate"
+          "scratch",
+          "shadowball"
         ]
       },
       {
@@ -85,9 +85,9 @@
         "ability": "Truant",
         "item": "Leftovers",
         "moves": [
+          "toxic",
           "return",
           "earthquake",
-          "shadowball",
           "splash"
         ]
       },
