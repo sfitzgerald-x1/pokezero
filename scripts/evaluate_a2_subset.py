@@ -173,7 +173,8 @@ REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2d
                           '3a69a71f4ceb9ec7bca4ce98bb649e5bb1a07f12e1b1a6a82dd86fbda6e6945c',
                           '070d3483ab4bf44f8d75e4a3ecbcf2f90834c03078b30342e0043af775e5ba14',
                           '509b2da192494113d2533990d4b6599ceaed8355d43b5293dcb939245d047b78',
-                          'ee4e77bac73387e872ba318475a6538f04169113d8e3d8f74d16326dce6cb682')
+                          'ee4e77bac73387e872ba318475a6538f04169113d8e3d8f74d16326dce6cb682',
+                          'd93ac270507833e8ff1c8adc1926a7a5c60125bc11eee12c055540cce21ffc35')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -184,7 +185,7 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 extension 5, note on |debug| lines (', 'A2 extension 5(c), note on the frozen removal list (',
                           'A2 extension 5(d–e), registration note (', 'A2 note: the reviewer\'s ruling on own PP and P activation (',
                           'A2 registration note (2026-12-14 17:03Z',
-                          'A2 registration note (2026-12-14 17:57Z')
+                          'A2 registration note (2026-12-14 17:57Z', 'A2 registration note (2026-12-14 18:48Z')
 # Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
 # run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), inputs_sha256,
 # config_sha256, clean_counterpart (a run name), fires_at [{case, step}]} and, like every run, d_execution and an
@@ -935,6 +936,7 @@ def activation_ledger(runs, roster, manifest_mod, manifest_path, v, out_path=Non
         d_only = by_name[name].meta['kind'] in D_ONLY_KINDS
         for cell, at in ledger.items():
             if d_only and not cell.startswith('D|'):continue              # never evidence for a W or P cell
+            if is_custom(by_name[name]) and cell.startswith('W|'):continue  # lower construction: never production W
             if cell not in first:first[cell] = dict(run=name, order=order, case=at[0], step=at[1])
     manifest = manifest_mod.load(manifest_path)
     justify = getattr(manifest, 'justification', None)
@@ -1253,6 +1255,17 @@ def check_replay_equality(runs, receipt, receipt_sha, v):
 LAW3_PRIOR_COMMIT = 'aea3a15f3'
 # Superseded trees (force-updated away): a run whose source_tree is one of these is non-current and refuses.
 SUPERSEDED_TREES = ('8a494383',)
+# Custom-set witnesses (the witness-constructor ruling, 18:48Z). A custom-set witness run (run.json pw_skipped_cells
+# present) qualifies only with: the registered two-construction W equivalence receipt passing (--w-equivalence-receipt,
+# schema W_EQUIVALENCE_SCHEMA, verdict PASS); a witness-mode consumed check; and a process-isolation record
+# (run.json process_isolation = {isolated: true, shared: []}: no registry or cache shared with declared runs). Its W
+# cells are lower-construction evidence, never production admission, so its first activations count for D and P only.
+REGISTERED_W_EQUIVALENCE_SHA256 = None
+W_EQUIVALENCE_SCHEMA = 'pokezero.a2.w_equivalence.v1'
+
+
+def is_custom(run):
+    return run.meta.get('pw_skipped_cells') is not None
 # Defence in depth: run.json law_prior_consumed_sha256 (the prior W's fold and D's law tables actually read, from the
 # consumed-object check) must equal the registered lineage K1 prior on law-3 runs. Unregistered fails (or is a TRIAL
 # deviation); a different value refuses.
@@ -1291,6 +1304,22 @@ def check_consumed(runs, v):
             if qualifying:raise Refuse(f'REFUSE_CONSUMED_INCOMPLETE {run.name}: {p}')
             v.fail(run.name, 'trial_deviation', f'REFUSE_CONSUMED_INCOMPLETE: {p}')
         if not problems:v.count('consumed_check.complete')
+
+
+def check_custom_witnesses(runs, v, w_equivalence_ok):
+    for run in runs:
+        if not is_custom(run):continue
+        qualifying = run.meta.get('qualifying') is True;problems = []
+        if not w_equivalence_ok:problems.append('no passing registered W equivalence receipt')
+        cc = run.meta.get('consumed_check')
+        if not isinstance(cc, dict) or cc.get('mode') != 'witness':problems.append('the consumed check is not in witness mode')
+        iso = run.meta.get('process_isolation')
+        if not isinstance(iso, dict) or iso.get('isolated') is not True or iso.get('shared'):
+            problems.append(f'no process isolation from declared runs ({canonical(iso)[:120]})')
+        for p in problems:
+            if qualifying:raise Refuse(f'REFUSE_CUSTOM_WITNESS {run.name}: {p}')
+            v.fail(run.name, 'trial_deviation', f'REFUSE_CUSTOM_WITNESS: {p}')
+        v.count('custom_witness.runs')
 
 
 def check_law3_prior(runs, v):
@@ -1563,6 +1592,15 @@ def evaluate(args):
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     check_execution(runs, v)
     check_law3_prior(runs, v)
+    w_equivalence_ok = False
+    if args.w_equivalence_receipt:
+        got = hashlib.sha256(Path(args.w_equivalence_receipt).read_bytes()).hexdigest()
+        doc = read_json(args.w_equivalence_receipt, W_EQUIVALENCE_SCHEMA)
+        if REGISTERED_W_EQUIVALENCE_SHA256 is None:v.fail('-', 'frozen_inputs', 'the W equivalence receipt is not registered yet')
+        elif got != REGISTERED_W_EQUIVALENCE_SHA256:raise Refuse('--w-equivalence-receipt is not the registered receipt')
+        else:w_equivalence_ok = doc.get('verdict') == 'PASS'
+        inputs['w_equivalence_sha256'] = got
+    check_custom_witnesses(runs, v, w_equivalence_ok)
     check_consumed(runs, v)
     record = node_shas = None
     if args.consumed_registration:
@@ -1633,6 +1671,7 @@ def main(argv=None):
     ap.add_argument('--guard', help="the source guard's verdict (guard.json)")
     ap.add_argument('--guard-branches', help="the guard's branch table (a2_source_guard_branches.table_document() as JSON)")
     ap.add_argument('--guard-scenarios', help='gpu_engine/a2_witnesses/guard: the directed witnesses with their a2_guard')
+    ap.add_argument('--w-equivalence-receipt', help='the registered two-construction W equivalence receipt')
     ap.add_argument('--replay-receipt', help='the registered online-vs-offline replay-equality receipt')
     ap.add_argument('--consumed-registration', help='the registered runtime registration: dex root (head, compiled tree, '
                                                     'per-site paths) and the Node binaries')

@@ -533,12 +533,31 @@ class EvaluatorTests(unittest.TestCase):
         return {'--p-setsource-cells': ('cells.json', self.CELLS), '--manifest-module': ('a2_manifest.py', self.MANIFEST_MOD),
                 '--manifest': ('m.json', json.dumps({'cells': list(manifest_cells)}))}
 
+    W_EQUIV = json.dumps({'schema': 'pokezero.a2.w_equivalence.v1', 'verdict': 'PASS'})
+
+    def custom(self, fx, cells=('opponent:numeric:3', 'opponent:numeric:4'), mode='witness', isolated=True):
+        m = fx.runs['fault-sleep']['meta']
+        m.update(pw_skipped_cells=list(cells), process_isolation={'isolated': isolated, 'shared': []})
+        m['consumed_check'] = dict(m['consumed_check'], mode=mode)
+
+    def custom_files(self):
+        return dict(self.cells_files(), **{'--w-equivalence-receipt': ('weq.json', self.W_EQUIV)})
+
     def test_skipped_cells_equal_the_frozen_set(self):
-        ok = lambda fx: fx.runs['fault-sleep']['meta'].update(pw_skipped_cells=['opponent:numeric:3', 'opponent:numeric:4'])
-        rc, v = self.run_extra(ok, self.cells_files());self.assertEqual(rc, 0, v and v['failures'])
-        bad = lambda fx: fx.runs['fault-sleep']['meta'].update(pw_skipped_cells=['opponent:numeric:3'])
-        rc, v = self.run_extra(bad, self.cells_files());self.assertEqual(rc, 1)
-        self.assertIn('skipped_cells', {f['check'] for f in v['failures']})
+        from unittest import mock
+        with mock.patch.object(ev, 'REGISTERED_W_EQUIVALENCE_SHA256', hashlib.sha256(self.W_EQUIV.encode()).hexdigest()):
+            rc, v = self.run_extra(self.custom, self.custom_files());self.assertEqual(rc, 0, v and v['failures'])
+            rc, v = self.run_extra(lambda fx: self.custom(fx, cells=['opponent:numeric:3']), self.custom_files())
+            self.assertEqual(rc, 1);self.assertIn('skipped_cells', {f['check'] for f in v['failures']})
+            for name, m in (('mode', lambda fx: self.custom(fx, mode='declared')),
+                            ('isolation', lambda fx: self.custom(fx, isolated=False))):
+                with self.subTest(name):
+                    rc, v = self.run_extra(m, self.custom_files());self.assertEqual(rc, 1)
+                    self.assertIn('REFUSE_CUSTOM_WITNESS', json.dumps(v['failures']))
+        rc, v = self.run_extra(self.custom, self.cells_files())            # no W equivalence receipt
+        self.assertEqual(rc, 1);self.assertIn('W equivalence', json.dumps(v['failures']))
+        def qualifying(fx):self.custom(fx);fx.runs['fault-sleep']['meta']['qualifying'] = True
+        rc, v = self.run_extra(qualifying, self.cells_files());self.assertEqual(rc, 2)
 
     def coverage_files(self, cite_case=None, default=0):
         files = self.cells_files()
