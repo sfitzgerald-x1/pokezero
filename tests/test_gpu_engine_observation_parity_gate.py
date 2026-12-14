@@ -379,5 +379,34 @@ class PythonViewCopyTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(data).hexdigest(), self.PINNED_SHA256)
 
 
+class EarlyExitTests(unittest.TestCase):
+    """A run exits non-zero unless every expected unit wrote its complete rows."""
+
+    def units(self, expected):
+        return dict(expected=expected, done=0, row_count_mismatches=[], step_limited=[])
+
+    def test_early_return_refuses(self):
+        u = self.units(3)
+        G.note_unit(u, 'pair:3', dict(request_steps=2, status='MATCHED_TERMINAL'), [None] * 6)
+        verdict = G.completeness_verdict(u)
+        self.assertFalse(verdict['complete'])
+        self.assertIn('UNITS_DONE_1_OF_3', verdict['reasons'])
+
+    def test_nothing_expected_refuses(self):
+        self.assertIn('NO_UNITS_EXPECTED', G.completeness_verdict(self.units(0))['reasons'])
+
+    def test_row_accounting_and_stops(self):
+        u = self.units(2)
+        G.note_unit(u, 'a', dict(request_steps=3, status='SCRIPT_END'), [None] * 8)   # complete: 2*3 + 2
+        G.note_unit(u, 'b', dict(request_steps=3, status='STEP_LIMIT'), [None] * 7)
+        v = G.completeness_verdict(u)
+        self.assertEqual(sorted(v['reasons']), ['ROW_COUNT_MISMATCH', 'STEP_LIMITED'])
+        u2 = self.units(1)
+        G.note_unit(u2, 'a', dict(request_steps=3, status='SCRIPT_END'), [None] * 8)
+        self.assertTrue(G.completeness_verdict(u2)['complete'])
+        self.assertFalse(G.completeness_verdict(u2, budget_stop=dict(before_pair=13))['complete'])
+        self.assertFalse(G.completeness_verdict(u2, refusal=dict(code='REFUSE_MECHANICS_CHECKOUT'))['complete'])
+
+
 if __name__ == '__main__':
     unittest.main()

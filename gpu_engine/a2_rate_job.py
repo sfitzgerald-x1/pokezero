@@ -123,10 +123,17 @@ def recipe(path, vocab, sha, law, **extra):
     return path
 
 
-def runner(args, *, timeout):
+FAILURES = []
+
+
+def runner(args, *, timeout, stage=None):
+    """One runner invocation; a non-zero exit (the runner exits non-zero unless its expected rows are complete) is a
+    failed stage, and the job then exits non-zero."""
     started = time.monotonic()
     r = run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args], timeout=timeout, cwd=SRC)
     r['seconds'] = round(time.monotonic() - started, 1)
+    if r['code'] != 0:
+        FAILURES.append(dict(stage=stage or args[-1], code=r['code'], err=r['err'][-800:]))
     return r
 
 
@@ -157,6 +164,10 @@ def main():
                                   note=None if passed else 'preflight failed: the fallback (October) runtime simulator'))
     vocab, sha, pool, built = build_inputs(sim_root, node)
     record('inputs.json', dict(vocab_sha256=sha, pool_build=built))
+    if built['code'] != 0 or not pool.exists():
+        FAILURES.append(dict(stage='inputs', code=built['code'], err=built['err'][-800:]))
+        record('rates.json', dict(failures=FAILURES, complete=False))
+        sys.exit(6)
     rates = dict(simulator_root=str(sim_root), preflight_passed=passed)
     out = out_dir()
     # 3. Witnesses, compiled: pin_n28 first, then the whole effect-probe directory within the budget.
@@ -222,9 +233,14 @@ def main():
                                        differing=[(c, e) for c, e in zip(compiled, eager) if c != e][:20],
                                        eager_run=dict(r, out=r['out'][-1500:]), eager_timing=timings(e1)))
     rates['finished'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    rates['failures'] = FAILURES
+    rates['complete'] = not FAILURES
     record('rates.json', rates)
     for name in ('pool.npz', 'vocab.json'):
         (out / name).unlink(missing_ok=True)
+    if FAILURES:
+        print(json.dumps(dict(incomplete=FAILURES)), file=sys.stderr, flush=True)
+        sys.exit(6)
 
 
 if __name__ == '__main__':

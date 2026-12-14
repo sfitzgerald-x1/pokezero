@@ -152,6 +152,35 @@ class Readers(NamedTuple):
     constructors: object = None     # {reader part: 'file:line'} of each constructor used
 
 
+def note_unit(units, key, unit_row, rows):
+    """Count one replayed unit and check its row accounting: 2 rows per decided request step + 2 terminal rows."""
+    units['done'] += 1
+    steps = int(unit_row.get('request_steps') or 0)
+    if len(rows) != 2 * steps + 2:
+        units['row_count_mismatches'].append(dict(unit=key, rows=len(rows), expected=2 * steps + 2))
+    if unit_row.get('status') == 'STEP_LIMIT':
+        units['step_limited'].append(key)
+
+
+def completeness_verdict(units, budget_stop=None, refusal=None):
+    """The run's verdict from its counts: complete only when every expected unit is done with complete rows, nothing
+    was step-limited, no budget stop and no refusal, and at least one unit was expected."""
+    reasons = []
+    if units['expected'] == 0:
+        reasons.append('NO_UNITS_EXPECTED')
+    if units['done'] != units['expected']:
+        reasons.append(f"UNITS_DONE_{units['done']}_OF_{units['expected']}")
+    if units['row_count_mismatches']:
+        reasons.append('ROW_COUNT_MISMATCH')
+    if units['step_limited']:
+        reasons.append('STEP_LIMITED')
+    if budget_stop:
+        reasons.append('BUDGET_STOP')
+    if refusal:
+        reasons.append('REFUSED')
+    return dict(units, complete=not reasons, reasons=reasons)
+
+
 def _file_sha(path):
     return None if not path else hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -2149,6 +2178,7 @@ def main(argv=None):
     witness_w_refusals = 0
     run_removed = Counter()
     run_law_refused = None
+    units = dict(expected=0, done=0, row_count_mismatches=[], step_limited=[])
     source_hashes = {}
     run_binding, run_constructors = SOURCE_BINDING, {}
     try:
@@ -2175,6 +2205,7 @@ def main(argv=None):
                                       source_tree=source_tree, constructor_source=constructor, step_limit=a.max_steps,
                                       python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
+                units['expected'] += len(list(_bridge_pairs(a.pairs)))
                 try:
                     for pair in _bridge_pairs(a.pairs):
                         if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
@@ -2189,6 +2220,7 @@ def main(argv=None):
                             rows_out.write(R.canonical_line(R.to_jsonable(row)))
                         pairs_out.write(R.canonical_line(R.to_jsonable(pair_row)))
                         rows_out.flush();pairs_out.flush()
+                        note_unit(units, f'pair:{pair}', pair_row, rows)
                         summary.update(pair_row['counts'])
                         run_removed.update(pair_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, pair_row['request_law_refused_boundaries'])
@@ -2238,6 +2270,7 @@ def main(argv=None):
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree,
                                        python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
+                units['expected'] += sum(len(list(EP.enumerate_cases(sc))) for sc in scenarios)
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
                         if a.budget_seconds is not None and time.monotonic() - run_started > a.budget_seconds:
@@ -2255,6 +2288,7 @@ def main(argv=None):
                             rows_out.write(R.canonical_line(R.to_jsonable(row)))
                         cases_out.write(R.canonical_line(R.to_jsonable(dict(case_row, scenario_path=str(path)))))
                         rows_out.flush();cases_out.flush()
+                        note_unit(units, case_row['case'], case_row, rows)
                         summary.update(case_row['counts'])
                         run_removed.update(case_row['removed_line_kinds'])
                         run_law_refused = _add_optional(run_law_refused, case_row['request_law_refused_boundaries'])
@@ -2293,11 +2327,21 @@ def main(argv=None):
                   parity=parity.report(),
                   files={name: hashlib.sha256((out / name).read_bytes()).hexdigest() for name in ('rows.jsonl', 'pairs.jsonl', 'cases.jsonl', 'anchors.jsonl', 'facts.jsonl',
                                                                        'run.json')})
-    status = 0
+    # EARLY-EXIT RULE: the run succeeds only if every expected unit (pair or witness case) was replayed and wrote its
+    # complete rows (two per decided request step plus the two terminal rows), with no budget or step-limit stop.
+    verdict = completeness_verdict(units, header.get('budget_stop'), header.get('refusal'))
+    header['completeness'] = verdict
+    try:
+        doc = json.loads((out / 'run.json').read_text())
+        doc['completeness'] = verdict
+        (out / 'run.json').write_text(json.dumps(doc, indent=1, sort_keys=True) + '\n')
+    except (OSError, ValueError):
+        pass
+    status = 0 if verdict['complete'] else 5
     if a.expect_w_refusals is not None:
         header['witness_w_refusals'] = dict(expected=a.expect_w_refusals, observed=witness_w_refusals,
                                             met=witness_w_refusals == a.expect_w_refusals)
-        status = 0 if witness_w_refusals == a.expect_w_refusals else 1
+        status = status if witness_w_refusals == a.expect_w_refusals else 1
     (out / 'receipt.json').write_text(json.dumps(R.to_jsonable(header), indent=1, sort_keys=True, default=str) + '\n')
     return status
 
