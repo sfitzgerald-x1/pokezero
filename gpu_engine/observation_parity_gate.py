@@ -1200,6 +1200,7 @@ class PairObserver:
         self.gate = pin_gate.GameStepObserver()
         self.readers, self.lane, self.source, self.hooks = readers, lane, source, tuple(hooks)
         self.python_owner = python_owner          # callable(readers, owner_side, case) -> P owner, or None
+        self.consumed_seal = None                 # a2_consumed_check.Seal: every P owner is checked when built
         self.routes_fn = None
 
     # ---- the gate observer's interface, forwarded -------------------------------------------------------------------
@@ -1228,6 +1229,10 @@ class PairObserver:
                                  events=[dict(event='reset')]) for s in (0, 1)]
         self.p_owners = [None, None] if self.python_owner is None else [self.python_owner(self.readers, s, case)
                                                                           for s in (0, 1)]
+        if self.consumed_seal is not None:
+            for owner in self.p_owners:
+                if owner is not None:
+                    self.consumed_seal.check_p_owner(owner, case=case)   # refuses REFUSE_CONSUMED_* by name
         self.p_refusal = [None, None]
         self.last_snapshot = None
         self.hook_rows = []
@@ -2550,6 +2555,11 @@ def main(argv=None):
     p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
     p.add_argument('--no-persist-d', action='store_true', help='do not persist the D shards (development only)')
     p.add_argument('--registered-root', default=None, help='the registered December checkout; REFUSE_DEX_ROOT otherwise')
+    p.add_argument('--consumed-registration', default=None, help='the registered runtime document of the independent '
+                   'consumed-object check (a2_consumed_check); required unless --no-consumed-check')
+    p.add_argument('--consumed-registration-sha256', default=None)
+    p.add_argument('--no-consumed-check', action='store_true', help='skip the consumed-object check: DEVELOPMENT ONLY, '
+                   'recorded in run.json, and the run can never be complete')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
     p.add_argument('--witness-source', default='literal', choices=('literal', 'declared'),
                    help='literal (default): the witnesses\' own authored sets; declared: randbat-legal witnesses on the '
@@ -2689,6 +2699,61 @@ def main(argv=None):
             anchors_out.write(R.canonical_line(R.to_jsonable(row)))
         observer.hook_rows = []
         anchors_out.flush()
+    # The independent consumed-object check (a2_consumed_check): after W is built, per P owner, after every unit and
+    # at the end. A refusal stops the run; run.json always records the count of checked items against the stated list.
+    consumed = dict(seals={}, done={}, refusal=None, record=None, registration=None)
+    if not a.no_consumed_check:
+        from . import a2_consumed_check as CC
+        if not a.consumed_registration:
+            p.error('--consumed-registration is required (or --no-consumed-check, development only)')
+        consumed['registration'] = CC.load_registration(a.consumed_registration, a.consumed_registration_sha256)
+
+    def consumed_begin(segment, readers, worker):
+        if a.no_consumed_check:
+            return
+        node_paths = dict(runner=node_identity['path'], python_config=readers.python_config.node_binary,
+                          worker=getattr(worker, 'node', None) or a.node)
+        try:
+            seal = CC.check_consumed(CC.consumed_from_readers(readers, node_paths=node_paths),
+                                     consumed['registration'])
+        except CC.ConsumedRefusal as refusal:
+            consumed['refusal'] = dict(segment=segment, code=refusal.code, item=refusal.item, detail=refusal.detail)
+            if getattr(refusal, 'seal', None) is not None:
+                consumed['seals'][segment] = refusal.seal
+            header['refusal'] = dict(code=refusal.code, gate='consumed-object-check', reason=str(refusal)[:2000])
+            raise
+        consumed['seals'][segment], consumed['done'][segment] = seal, 0
+        worker.observer.consumed_seal = seal
+
+    def consumed_unit(segment, unit):
+        seal = consumed['seals'].get(segment)
+        if seal is not None:
+            consumed['done'][segment] += 1
+            seal.recheck(unit)
+
+    def consumed_final():
+        if consumed['record'] is not None:
+            return consumed['record']
+        if a.no_consumed_check:
+            record = dict(complete=False, development_only=True, reasons=['NOT_RUN'])
+        else:
+            segments = {name: seal.final(p_owners_expected=2 * consumed['done'].get(name, 0) if p_factory else 0,
+                                         runner_node_children=NODE_CHILDREN['record'])
+                        for name, seal in sorted(consumed['seals'].items())}
+            reasons = sorted({r for rec in segments.values() for r in rec['reasons']}
+                             | ({consumed['refusal']['code']} if consumed['refusal'] else set())
+                             | (set() if segments else {'NO_SEGMENT_CHECKED'}))
+            # The K1 prior the declared segment's readers actually consumed (W's fold; D's law tables equal its tables).
+            declared = [rec for rec in segments.values() if rec['mode'] == 'declared']
+            prior = (declared[0]['items'].get('prior.w_fold') or {}).get('sha256') if declared else None
+            modes = sorted({rec['mode'] for rec in segments.values()})
+            record = dict(schema=CC.SCHEMA, registration_sha256=consumed['registration'].sha256, segments=segments,
+                          mode=modes[0] if len(modes) == 1 else ('mixed' if modes else None),
+                          law_prior_consumed_sha256=prior, refusal=consumed['refusal'], reasons=reasons,
+                          complete=not reasons)
+        consumed['record'] = record
+        return record
+
     summary = Counter()
     run_started = time.monotonic()
     witness_w_refusals = 0
@@ -2724,6 +2789,7 @@ def main(argv=None):
                                       source_tree=source_tree, constructor_source=constructor, step_limit=a.max_steps,
                                       python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
+                consumed_begin('bridge', readers, worker)   # W built: the independent consumed-object check
                 units['expected'] += len(list(_bridge_pairs(a.pairs)))
                 try:
                     for pair in _bridge_pairs(a.pairs):
@@ -2745,6 +2811,7 @@ def main(argv=None):
                         games_out.write(json.dumps(game_record(f'pair:{pair}', pair_row, worker.observer, dict(
                             pair=pair, seed_offset=pair, action_rng=f'gpu-fidelity-actions-v1:{pair}',
                             band_seeds=[BAND_LO + 2 * pair, BAND_LO + 2 * pair + 1])), sort_keys=True, default=str) + '\n')
+                        consumed_unit('bridge', f'pair:{pair}')
                         shard = persist_unit(f'pair:{pair}', worker.observer.rows,
                                              terminal=_terminal_carry(worker))
                         if shard is not None:
@@ -2814,6 +2881,7 @@ def main(argv=None):
                 worker = WitnessWorker(readers, showdown, metadata, fault=a.fault, source_tree=source_tree,
                                        python_owner=p_factory)
                 worker.observer.pre_tick = pre_tick_hook
+                consumed_begin('witness', readers, worker)  # W built: the independent consumed-object check
                 units['expected'] += sum(len(list(EP.enumerate_cases(sc))) for sc in scenarios)
                 for path, scenario in zip(scenario_paths, scenarios):
                     for case in EP.enumerate_cases(scenario):
@@ -2838,6 +2906,7 @@ def main(argv=None):
                         games_out.write(json.dumps(game_record(case_row['case'], case_row, worker.observer, dict(
                             scenario_path=str(path), scenario_sha256=_file_sha(path), seed=scenario.get('seed'),
                             teams=scenario.get('teams'))), sort_keys=True, default=str) + '\n')
+                        consumed_unit('witness', case_row['case'])
                         shard = persist_unit(case_row['case'], worker.observer.rows,
                                              terminal=_terminal_carry(worker))
                         if shard is not None:
@@ -2869,6 +2938,8 @@ def main(argv=None):
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
+            consumed_check=consumed_final(),
+            law_prior_consumed_sha256=consumed_final().get('law_prior_consumed_sha256'),
             w_p_source='online', process_identity=_PROCESS['identity'], p_constructed=_P_CONSTRUCTED['record'],
             dex_root=(_P_CONSTRUCTED['record'] or {}).get('dex_root'), node_children=NODE_CHILDREN['record'], precision=production_precision(), witness_source=a.witness_source,
             process_isolation=dict(isolated=_PROCESS['kind'] is not None,
@@ -2906,6 +2977,12 @@ def main(argv=None):
     except (OSError, ValueError):
         pass
     status = 0 if verdict['complete'] else 5
+    # The independent consumed-object check: complete only when every stated item was checked (never from the
+    # absence of a failure); otherwise the run exits non-zero.
+    consumed = consumed_final()
+    header['consumed_check'] = consumed
+    if status == 0 and not consumed['complete']:
+        status = 6
     if a.expect_w_refusals is not None:
         header['witness_w_refusals'] = dict(expected=a.expect_w_refusals, observed=witness_w_refusals,
                                             met=witness_w_refusals == a.expect_w_refusals)
