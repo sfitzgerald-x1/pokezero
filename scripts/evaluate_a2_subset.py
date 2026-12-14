@@ -7,7 +7,7 @@ usage: evaluate_a2_subset.py --run DIR [--run DIR ...] --bridge-rows ROWS.jsonl 
            [--out verdict.json] [--recheck verdict.json]
 
 Each --run DIR holds one run of the runner on one tree, with one fault or none:
-  run.json        {"schema": RUN_SCHEMA, "name": str, "kind": "clean"|"fault"|"overlay"|"nseat"|"companion",
+  run.json        {"schema": RUN_SCHEMA, "name": str, "kind": "clean"|"fault"|"overlay"|"nseat"|"companion"|"counterpart"|"before_fix"|"after_fix",
                    "fault": null|name, "family": null|"pp"|"item"|"sleep"|"seat", "witnesses": [case, ...],
                    "source_tree": sha, "prior": "k1"|"literal"}  (literal only on witness-only runs)
   rows.jsonl      pokezero.observation_parity_row.v1, one per (source, case, step, seat)
@@ -74,7 +74,10 @@ REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED', 'D_ERROR', 'GAME_IDENTITY_REFUSED')
 REGISTERED_DUP_SPECIES_SHA256 = '3b99f23d011f90144f57b885780a3aff5e586ae9d0d29f528d359649d9bc8670'
 CELL_ROLES = ('field', 'own', 'opponent', 'actions', 'stats')
 CELL_KINDS = ('numeric', 'categorical')
-KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix')
+KINDS = ('clean', 'fault', 'overlay', 'nseat', 'companion', 'before_fix', 'after_fix', 'counterpart')
+# A counterpart: the clean tree's witness-only run bound as a historical control's clean counterpart (identical
+# inputs and configuration). It is held to every clean check except the slice accounting.
+CLEAN_KINDS = ('clean', 'companion', 'counterpart')
 FAMILIES = ('pp', 'item', 'sleep', 'seat')
 ANCHOR_FAMILY = {'S-PP': 'pp', 'S-ITEM': 'item', 'S-SLEEP': 'sleep'}
 CLASSIFIED = ('UNANCHORED_SIMULATOR', 'NOT_REPRESENTED')
@@ -163,7 +166,8 @@ BELIEF_READERS = ('D', 'W')
 REGISTERED_PLAN_SHA256 = ('9ea43d66d78053e400db8580f8d0bd4dee7deae71c763dbad8b2de8a7a2d51e3',
                           '3a69a71f4ceb9ec7bca4ce98bb649e5bb1a07f12e1b1a6a82dd86fbda6e6945c',
                           '070d3483ab4bf44f8d75e4a3ecbcf2f90834c03078b30342e0043af775e5ba14',
-                          '509b2da192494113d2533990d4b6599ceaed8355d43b5293dcb939245d047b78')
+                          '509b2da192494113d2533990d4b6599ceaed8355d43b5293dcb939245d047b78',
+                          'ee4e77bac73387e872ba318475a6538f04169113d8e3d8f74d16326dce6cb682')
 # The frozen removal list per run kind (extension 5(c)): witness runs may remove the whole |debug| kind plus exactly two
 # whole lines, counted under '-nothing' ('|-nothing') and 'bigerror_ev_limit' (the 510-EV-limit warning); slice and
 # bridge pairs only |debug|; the real-wire leg nothing at all.
@@ -173,7 +177,15 @@ REQUIRED_PLAN_SECTIONS = ('Addendum A2 (', 'Addendum A2, extension 1 (', 'Addend
                           'A2 extension 4 (', 'A2 extension 5 (', 'A2 extension 5, preregistration note (',
                           'A2 extension 5, note on |debug| lines (', 'A2 extension 5(c), note on the frozen removal list (',
                           'A2 extension 5(d–e), registration note (', 'A2 note: the reviewer\'s ruling on own PP and P activation (',
-                          'A2 registration note (2026-12-14 17:03Z')
+                          'A2 registration note (2026-12-14 17:03Z',
+                          'A2 registration note (2026-12-14 17:57Z')
+# Historical controls (the reviewer's compiled-reader ruling, item 4): a hash-only binding refuses. Each control run's
+# run.json carries control = {tree, patch_sha256 (allowlisted for its kind in --control-allowlist), lowering_id (derived
+# independently of the run), inputs_sha256, config_sha256, clean_counterpart (a run name), fires_at [{case, step}]};
+# the counterpart's run.json carries control = {tree, lowering_id, inputs_sha256, config_sha256}. Every row of both runs
+# carries engine_state_sha256, the engine state digest at its boundary.
+HISTORICAL_KINDS = ('overlay', 'nseat', 'before_fix')
+CONTROL_ALLOWLIST_SCHEMA = 'pokezero.a2.control_allowlist.v1'
 # A1 source facts. 'attract' (bool) against each reader's PublicFacts.active[side].volatiles containing 'attract' (the
 # holder must be that side's active) and the A1 rows' sim bit; 'attract_source' (stable physical index, -1 none)
 # against the A1 hook's rows (a1_source.jsonl: engine_source and sim_source), joined on (case, step, side, physical).
@@ -426,7 +438,7 @@ def check_identity_and_divergence(run, bridge, v):
 
 
 def check_refusals_and_parity(run, v, expected_w=None):
-    clean = run.meta['kind'] in ('clean', 'companion')
+    clean = run.meta['kind'] in CLEAN_KINDS
     for k, r in sorted(run.by_key.items()):
         if r['class'] in REFUSAL_CLASSES and not (r['class'] == 'W_REFUSED' and k[0] == 'witness' and expected_w is not None):
             v.fail(run.name, 'refusals', f'{k}: {r["class"]}')
@@ -448,7 +460,7 @@ def check_refusals_and_parity(run, v, expected_w=None):
 
 
 def check_anchors(run, v):
-    clean = run.meta['kind'] in ('clean', 'companion')
+    clean = run.meta['kind'] in CLEAN_KINDS
     for a in run.anchors:
         where = f'{a["case"]} step {a["step"]} {a["anchor"]} {a["key"]}'
         if a['status'] == 'fail' and clean:v.fail(run.name, 'anchors', where)
@@ -758,7 +770,7 @@ def check_witness_coverage(runs, manifest_doc, v):
                'realwire': any(r.meta.get('real_wire') for r in runs)}
     by_case = {}
     for r in runs:
-        if r.meta['kind'] not in ('clean', 'companion'):continue
+        if r.meta['kind'] not in CLEAN_KINDS:continue
         for (source, case, step, seat), row in r.by_key.items():by_case.setdefault((case, step), []).append(row)
     counts = {}
     for inv in manifest_doc.get('inventory', ()):
@@ -934,6 +946,71 @@ def stage1_diffs(row):
     return sorted(set(diffs or []))
 
 
+def _hex64(x):
+    return isinstance(x, str) and len(x) == 64 and all(c in '0123456789abcdef' for c in x)
+
+
+def _fires(run, case, step, kind, expects, collector, capabilities, universe, plan_sha256):
+    """The steps of `case` at which the control's registered fault is detected: an S-PP anchor fail (overlay), an
+    OWNERSHIP_DIFF row (seat control), an authored-fact failure (before-fix extraction)."""
+    if kind == 'overlay':
+        return {a['step'] for a in run.anchors if a['case'] == case and a['anchor'].startswith('S-PP.') and a['status'] == 'fail'}
+    if kind == 'nseat':
+        return {k[2] for k, r in run.by_key.items() if k[0] == 'witness' and k[1] == case and r['class'] == 'OWNERSHIP_DIFF'}
+    probe = Verdict()
+    check_authored(run, [e for e in expects if f"{e['dir']}/{e['scenario']}/{e['case_id']}" == case], collector,
+                   capabilities, probe, universe, plan_sha256)
+    return {int(f['detail'].split(' step ', 1)[1].split(' ', 1)[0]) for f in probe.failures
+            if f['check'] == 'authored' and f['detail'].startswith(f'{case} step ')}
+
+
+def check_control_bindings(runs, v, allowlist, expects=(), collector=None, capabilities=None, universe=None, plan_sha256=None):
+    """Item 4 of the compiled-reader ruling: each historical control is bound to its tree, its allowlisted patch, an
+    independent lowering and the clean counterpart's identical inputs and configuration; its fault fires at the declared
+    boundary and nowhere earlier, and the engine state digests equal the counterpart's up to and including it."""
+    by_name = {r.name: r for r in runs}
+    for run in runs:
+        kind = run.meta['kind']
+        if kind not in HISTORICAL_KINDS:continue
+        c = run.meta.get('control')
+        if not isinstance(c, dict):v.fail(run.name, 'control_binding', 'no control binding (a hash-only control is refused)');continue
+        if allowlist is None:raise Refuse(f'{run.name}: a historical control needs --control-allowlist')
+        missing = [k for k in ('tree', 'patch_sha256', 'lowering_id', 'inputs_sha256', 'config_sha256', 'clean_counterpart',
+                               'fires_at') if not c.get(k)]
+        if missing:v.fail(run.name, 'control_binding', f'control binding lacks {missing}');continue
+        if not (isinstance(c['tree'], str) and len(c['tree']) == 40) or not all(_hex64(c[k]) for k in
+                ('patch_sha256', 'inputs_sha256', 'config_sha256')):
+            v.fail(run.name, 'control_binding', 'control binding: tree is a 40-hex commit, the digests 64-hex');continue
+        if c['patch_sha256'] not in allowlist.get(kind, ()):
+            v.fail(run.name, 'control_binding', f'patch {c["patch_sha256"][:12]} is not allowlisted for {kind}')
+        clean = by_name.get(c['clean_counterpart'])
+        cc = clean.meta.get('control') if clean is not None else None
+        if clean is None or clean.meta['kind'] in HISTORICAL_KINDS or not isinstance(cc, dict):
+            v.fail(run.name, 'control_binding', f'no bound clean counterpart {c["clean_counterpart"]!r}');continue
+        for k in ('inputs_sha256', 'config_sha256'):
+            if cc.get(k) != c[k]:v.fail(run.name, 'control_binding', f'{k} differs from the clean counterpart\'s')
+        if not cc.get('lowering_id'):v.fail(run.name, 'control_binding', 'the clean counterpart records no lowering_id')
+        for at in c['fires_at']:
+            case, step = at.get('case'), at.get('step')
+            where = f'{case} step {step}'
+            if not isinstance(case, str) or type(step) is not int:raise Refuse(f'{run.name}: malformed fires_at {at!r}')
+            got = _fires(run, case, step, kind, expects, collector, capabilities, universe, plan_sha256)
+            if step not in got:v.fail(run.name, 'control_binding', f'{where}: the fault does not fire at its boundary')
+            early = sorted(s for s in got if s < step)
+            if early:v.fail(run.name, 'control_binding', f'{where}: the fault fires earlier, at steps {early}')
+            if _fires(clean, case, step, kind, expects, collector, capabilities, universe, plan_sha256) & {step}:
+                v.fail(run.name, 'control_binding', f'{where}: the clean counterpart detects it too')
+            keys = sorted(k for k in run.by_key if k[1] == case and k[2] <= step)
+            if not keys:v.fail(run.name, 'control_binding', f'{where}: no rows up to the boundary');continue
+            for k in keys:
+                mine, theirs = run.by_key[k].get('engine_state_sha256'), (clean.by_key.get(k) or {}).get('engine_state_sha256')
+                if not _hex64(mine) or mine != theirs:
+                    v.fail(run.name, 'control_binding', f'{case} step {k[2]} seat {k[3]}: engine state digest '
+                           f'{"missing" if not _hex64(mine) else "differs from the clean counterpart"} before the fault')
+                    break
+        v.count(f'control_binding.{run.name}')
+
+
 def check_controls(runs, v, nseat=None, expects=(), collector=None, capabilities=None, universe=None, plan_sha256=None):
     by_kind = {}
     for r in runs:by_kind.setdefault(r.meta['kind'], []).append(r)
@@ -1087,7 +1164,7 @@ def evaluate(args):
         check_anchors(run, v)
         check_removed_lines(run, v)
         check_request_law(run, v)
-        if run.meta['kind'] in ('clean', 'companion'):
+        if run.meta['kind'] in CLEAN_KINDS:
             check_authored(run, expects, collector, capabilities, v, universe, plan_sha256)
             check_no_conflicts(run, v)
         elif run.meta['kind'] == 'fault' and run.meta['fault'] == 'prior_shared':
@@ -1099,6 +1176,13 @@ def evaluate(args):
         if module is not None:check_unanchored(run, module, capabilities, v, own_pp_readers)
         if manifest_obj is not None:check_pp_validity(run, manifest_obj, v)
     check_controls(runs, v, nseat, expects, collector, capabilities, universe, plan_sha256)
+    allowlist = None
+    if args.control_allowlist:
+        doc = read_json(args.control_allowlist, CONTROL_ALLOWLIST_SCHEMA)
+        if not isinstance(doc.get('patches'), dict) or set(doc['patches']) - set(HISTORICAL_KINDS):
+            raise Refuse('--control-allowlist: patches {kind: [sha256, ...]} over the historical control kinds')
+        allowlist = {k: tuple(x) for k, x in doc['patches'].items()}
+    check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     if manifest_doc is not None:check_witness_coverage(runs, manifest_doc, v)
     if args.roster:
         roster_bytes = Path(args.roster).read_bytes();roster = read_json(args.roster, 'pokezero.a2.run_roster.v1')
@@ -1137,6 +1221,7 @@ def main(argv=None):
     ap.add_argument('--manifest', help='a2_manifest.json')
     ap.add_argument('--roster', help='gpu_engine/a2_registration/a2_run_roster.json: the frozen run roster (order = roster order)')
     ap.add_argument('--coverage-out', help='write the merged first-activation ledger (coverage.json) here')
+    ap.add_argument('--control-allowlist', help='the registered patch/shim allowlist of the historical controls')
     ap.add_argument('--nseat-expected', help='the seat control\'s frozen expected ownership differences on the pre-fix tree')
     ap.add_argument('--plan', required=True, help='an archived frozen copy of the acceptance plan (registration/); it must hold '
                     'every section the evaluator relies on, and its sha256 gates the authored law_posterior tolerance')

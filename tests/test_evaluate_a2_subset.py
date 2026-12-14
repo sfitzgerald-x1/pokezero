@@ -90,6 +90,12 @@ class Fixture:
         s = self.witness_run('nseat', 'nseat', 'seat', [SEAT], case=SEAT)
         s['rows'][2] = row('witness', SEAT, 1, 0, cls='OWNERSHIP_DIFF', stage1={'diffs': ['dev_row', 'dev_kind']})
         self.runs['nseat'] = s
+        # The historical controls' clean counterparts (identical inputs and configuration) and their bindings.
+        self.runs['overlay-clean'] = self.witness_run('overlay-clean', 'counterpart', 'pp', [PPW], case=PPW)
+        self.runs['nseat-clean'] = self.witness_run('nseat-clean', 'counterpart', 'seat', [SEAT], case=SEAT)
+        self.allowlist = {'overlay': ['1' * 64], 'nseat': ['4' * 64], 'before_fix': ['5' * 64]}
+        self.bind('overlay', 'overlay-clean', PPW, 1, '1' * 64)
+        self.bind('nseat', 'nseat-clean', SEAT, 1, '4' * 64)
         self.expect = dict(schema=ev.EXPECT_SCHEMA, scenario='a2_slp_x', case_id='base', simulator='24c80eef',
                            authored_by='hand-authored from simulator source',
                            facts=[dict(step=1, seat_observer=1, side=0, physical=0, family='sleep',
@@ -117,6 +123,12 @@ class Fixture:
         self.plan_sections = ev.REQUIRED_PLAN_SECTIONS
         self.capabilities = {'readers': {'D': {'knocked_mark': True}, 'W': {'knocked_mark': True},
                                          'P': {'knocked_mark': False}}}
+
+    def bind(self, name, counterpart, case, step, patch):
+        same = dict(inputs_sha256='2' * 64, config_sha256='3' * 64)
+        self.runs[name]['meta']['control'] = dict(same, tree='a' * 40, patch_sha256=patch, lowering_id=f'lowering-{name}',
+                                                  clean_counterpart=counterpart, fires_at=[dict(case=case, step=step)])
+        self.runs[counterpart]['meta']['control'] = dict(same, tree='b' * 40, lowering_id=f'lowering-{counterpart}')
 
     def witness_rows(self, case):
         rows = [row('witness', case, s, seat) for s in range(2) for seat in (0, 1)]
@@ -170,6 +182,7 @@ class Fixture:
         for name, r in self.runs.items():
             d = self.root / name;d.mkdir(parents=True, exist_ok=True)
             (d / 'run.json').write_text(json.dumps(r['meta']))
+            for x in r['rows']:x.setdefault('engine_state_sha256', hashlib.sha256(f"{x['case']}|{x['step']}".encode()).hexdigest())
             for f in ('rows', 'pairs', 'anchors', 'facts', 'boundaries'):
                 (d / f'{f}.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in r[f]))
             dirs.append(str(d))
@@ -185,10 +198,11 @@ class Fixture:
         (self.root / 'nseat.json').write_text(json.dumps({'schema': 'pokezero.a2.nseat_expected.v1',
                                                           'rows': self.nseat_rows}))
         (self.root / 'plan.md').write_text(''.join(f'## {h}x)\n\ntext\n' for h in self.plan_sections))
+        (self.root / 'allow.json').write_text(json.dumps({'schema': ev.CONTROL_ALLOWLIST_SCHEMA, 'patches': self.allowlist}))
         return ['--bridge-rows', str(self.root / 'bridge.jsonl'), '--slice-pairs', ','.join(map(str, SLICE)),
                 '--expect-dir', str(e), '--applicability', str(self.root / 'app.py'),
                 '--capabilities', str(self.root / 'caps.json'), '--plan', str(self.root / 'plan.md'),
-                '--nseat-expected', str(self.root / 'nseat.json'),
+                '--nseat-expected', str(self.root / 'nseat.json'), '--control-allowlist', str(self.root / 'allow.json'),
                 '--roster', str(self.root / 'roster.json'), '--manifest-module', str(self.root / 'mm.py'),
                 '--manifest', str(self.root / 'mm.json')] + [x for d in dirs for x in ('--run', d)]
 
@@ -803,12 +817,38 @@ class EvaluatorTests(unittest.TestCase):
             for f in r['facts']:
                 for reader in ev.READERS:f['facts'][reader][1]['opponent'][0]['sleep_raw'][0] = value
             fx.runs[name] = r
+        fx.bind('before', 'after', WIT, 1, '5' * 64)
 
     def test_before_after_extraction_control(self):
         rc, v, err = self.run_eval(lambda fx: self.before_after(fx))
         self.assertEqual(rc, 0, (err, v and v['failures']))
         self.assert_fails('controls', lambda fx: self.before_after(fx, before_value=1))
         self.assert_fails('controls', lambda fx: self.before_after(fx, after_value=2))
+
+    def test_historical_control_bindings(self):
+        rc, v, err = self.run_eval(lambda fx: None)
+        self.assertEqual(rc, 0, (err, v and v['failures']))
+        def cut(name, key):
+            def m(fx):fx.runs[name]['meta']['control'].pop(key)
+            return m
+        self.assert_fails('control_binding', lambda fx: fx.runs['overlay']['meta'].pop('control'))   # hash-only refused
+        self.assert_fails('control_binding', cut('overlay', 'lowering_id'))
+        self.assert_fails('control_binding', lambda fx: fx.runs['nseat']['meta']['control'].update(patch_sha256='9' * 64))
+        self.assert_fails('control_binding', lambda fx: fx.runs['overlay-clean']['meta']['control'].update(config_sha256='8' * 64))
+        self.assert_fails('control_binding', lambda fx: fx.runs['overlay']['meta']['control'].update(clean_counterpart='nope'))
+        # (b) the fault must fire at its declared boundary, and not earlier
+        self.assert_fails('control_binding', lambda fx: fx.runs['overlay']['meta']['control'].update(
+            fires_at=[dict(case=PPW, step=0)]))
+        def earlier(fx):fx.runs['overlay']['anchors'].append(anchor(PPW, 0, name='S-PP.effective', status='fail', d=9, w=9, p=9, expected=8))
+        self.assert_fails('control_binding', earlier)
+        # (c) no engine divergence before the boundary
+        def diverged(fx):
+            for x in fx.runs['nseat']['rows']:
+                if x['step'] == 0:x['engine_state_sha256'] = '7' * 64
+        self.assert_fails('control_binding', diverged)
+        def no_digest(fx):
+            for x in fx.runs['overlay']['rows']:x['engine_state_sha256'] = None
+        self.assert_fails('control_binding', no_digest)
 
     def test_refuses_a_before_after_control_without_commits(self):
         def m(fx):
