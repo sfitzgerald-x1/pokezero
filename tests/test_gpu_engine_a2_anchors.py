@@ -244,7 +244,7 @@ def sleep_facts(bt, boundaries, counts, declared, *, rest, wrong=None, wrong_rea
 
 class SleepAnchorTests(unittest.TestCase):
     def _rows(self, boundaries, capabilities=NO_MARK, corrupt=None):
-        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=capabilities, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
         return run(boundaries, tracker), tracker
 
     def _case(self, wrong=None, wrong_readers=(), revealed=False, **kw):
@@ -408,7 +408,7 @@ def pp_facts(bt, bs, declared, raw_per_step, *, wrong=None):
 
 class PPAnchorTests(unittest.TestCase):
     def _rows(self, bs, corrupt=None):
-        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=NO_MARK, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=NO_MARK, corrupt=corrupt)
         return run(bs, tracker), tracker
 
     def test_one_pp_caller_pressure_clamp_raw_and_effective_separately(self):
@@ -516,11 +516,11 @@ class PPAnchorTests(unittest.TestCase):
         for b in bs:
             history.update(b)
         cells = {(c['observer'], c['anchor'], c['key']): c['classification']
-                 for c in app.cells(history, bs[-1], NO_MARK, READERS) if c['side'] == 0 and c['physical'] == 0}
+                 for c in app.cells(history, bs[-1], NO_MARK) if c['side'] == 0 and c['physical'] == 0}
         self.assertEqual(cells[(1, 'S-PP.raw', 'move:bodyslam')], 'copied_slot')
         self.assertEqual(cells[(1, 'S-PP.raw', 'move:transform')], app.ANCHORED)
-        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK, READERS),
-                         [c for b in bs[-1:] for c in app.enumerate_cells(b, NO_MARK, READERS)])
+        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK),
+                         [c for b in bs[-1:] for c in app.enumerate_cells(b, NO_MARK)])
 
     def test_failed_move_with_blanked_target_still_pays_pressure(self):
         """A failed Encore prints `|move|X|Encore||[still]`: the target field is blanked (sim/battle.ts:3206-3210) but
@@ -533,7 +533,7 @@ class PPAnchorTests(unittest.TestCase):
         bt.lines(f'|move|{bt.name(0, 0)}|Encore||[still]', f'|-fail|{bt.name(0, 0)}')
         bt.m(0, 0)['moveSlots'][0]['pp'] -= 2
         b1 = bt.boundary()
-        tracker = anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK)
+        tracker = anchors.AnchorTracker('t', None, capabilities=NO_MARK)
         rows = tracker.observe(b0) + tracker.observe(b1)
         self.assertEqual(tracker.identity_failures, 0, [r for r in rows if r['reason'] == 'ANCHOR_RULE_SELF_CHECK'])
 
@@ -638,7 +638,7 @@ def item_facts(bt, bs, declared, *, wrong_readers=(), knocked=None):
 
 class ItemAnchorTests(unittest.TestCase):
     def _rows(self, bs, capabilities=NO_MARK, corrupt=None):
-        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=capabilities, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
         return run(bs, tracker), tracker
 
     def _h(self, rows, anchor):
@@ -683,22 +683,22 @@ class ItemAnchorTests(unittest.TestCase):
 
 class CorruptedControlTests(unittest.TestCase):
     def _detected(self, bs, corrupt, anchor_prefix, capabilities=NO_MARK):
-        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=capabilities, corrupt=corrupt)
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=capabilities, corrupt=corrupt)
         rows = run(bs, tracker)
         return [r for r in fails(rows) if r['anchor'].startswith(anchor_prefix)]
 
     def test_each_corruption_is_caught(self):
         bt, bs, counts, declared = sleep_case()
         clean_sleep = sleep_facts(bt, bs, counts, declared, rest=False)
-        self.assertFalse(fails(run(clean_sleep, anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK))))
+        self.assertFalse(fails(run(clean_sleep, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
         self.assertTrue(self._detected(clean_sleep, 'timer_off_by_one', 'S-SLEEP'))
         bt, bs, dc = pp_case()
         clean_pp = pp_facts(bt, bs, dc, [15, 17])
-        self.assertFalse(fails(run(clean_pp, anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK))))
+        self.assertFalse(fails(run(clean_pp, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
         self.assertTrue(self._detected(clean_pp, 'no_clamp', 'S-PP.raw'))
         bt, bs, dc = item_case()
         clean_item = item_facts(bt, bs, dc)
-        self.assertFalse(fails(run(clean_item, anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK))))
+        self.assertFalse(fails(run(clean_item, anchors.AnchorTracker('t', None, capabilities=NO_MARK))))
         self.assertTrue(self._detected(clean_item, 'possession_from_shown', 'S-ITEM.possession'))
         self.assertTrue(self._detected(clean_item, 'swap_physical', 'S-ITEM'))
         self.assertTrue(self._detected(clean_item, 'swap_seat', ''))
@@ -727,12 +727,12 @@ class ApplicabilityTests(unittest.TestCase):
         for b in bs:
             history.update(b)
         self.assertIsNone(history.possession_reason(history.mons[1][0]))
-        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK, READERS),
-                         [c for c in app.enumerate_cells(bs[-1], NO_MARK, READERS)])
+        self.assertEqual(app.enumerate_cells(bs[-1], NO_MARK),
+                         [c for c in app.enumerate_cells(bs[-1], NO_MARK)])
         incremental = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['classification'])
-                       for c in app.cells(history, bs[-1], NO_MARK, READERS) if c['classification'] != app.ANCHORED}
+                       for c in app.cells(history, bs[-1], NO_MARK) if c['classification'] != app.ANCHORED}
         alone = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['reason'])
-                 for c in app.enumerate_cells(bs[-1], NO_MARK, READERS)}
+                 for c in app.enumerate_cells(bs[-1], NO_MARK)}
         self.assertEqual(incremental, alone)
 
     def test_white_herb_received_through_trick_is_anchored_on_simulator_truth(self):
@@ -752,10 +752,10 @@ class ApplicabilityTests(unittest.TestCase):
         history = app.History()
         for b in bs:
             history.update(b)
-        cells = {(c['observer'], c['anchor']): c['classification'] for c in app.cells(history, bs[-1], NO_MARK, READERS)
+        cells = {(c['observer'], c['anchor']): c['classification'] for c in app.cells(history, bs[-1], NO_MARK)
                  if c['side'] == 0 and c['physical'] == 0}
         self.assertEqual(cells[(1, 'S-ITEM.possession')], app.ANCHORED)
-        tracker = anchors.AnchorTracker('t', None, own_pp_readers=READERS, capabilities=NO_MARK)
+        tracker = anchors.AnchorTracker('t', None, capabilities=NO_MARK)
         rows = []
         for b in bs:
             rows += tracker.observe(b)
@@ -767,7 +767,7 @@ class ApplicabilityTests(unittest.TestCase):
     def test_reported_classifications_equal_the_predicate_enumeration(self):
         bt, bs, dc = item_case('drag')
         bs = item_facts(bt, bs, dc)
-        tracker = anchors.AnchorTracker('test/base', None, own_pp_readers=READERS, capabilities=NO_MARK)
+        tracker = anchors.AnchorTracker('test/base', None, capabilities=NO_MARK)
         reported, expected = set(), set()
         history = app.History()
         for b in bs:
@@ -788,43 +788,10 @@ class ApplicabilityTests(unittest.TestCase):
         from gpu_engine.a2_records import to_jsonable
         alone = set()
         for b in bs:
-            for c in app.enumerate_cells(json.loads(json.dumps(to_jsonable(b))), NO_MARK, READERS):
+            for c in app.enumerate_cells(json.loads(json.dumps(to_jsonable(b))), NO_MARK):
                 alone.add((b.step, c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['reader'],
                            c['status'], c['reason']))
         self.assertEqual(alone, expected)
-
-    def test_own_pp_cells_follow_the_recipe_manifest(self):
-        """Own role: no S-PP.raw cell ever; S-PP.effective cells exist exactly for the readers whose manifest writes
-        the own-token PP columns (self_moves on: the sm and sm_law3 recipes), and none with self_moves off."""
-        class Manifest:
-            def __init__(self, own_pp):
-                self.own_pp = own_pp
-
-            def writes(self, role, kind, name, reader):
-                return self.own_pp if (role, kind, name) == ('own', 'numeric', 'OPP_MOVE_PP_OFFSET') else True
-        bt, bs, dc = pp_case(sleep_talk_pp=10)
-        bs = pp_facts(bt, bs, dc, [6, 8])
-        for recipe, own_pp in (('sm', True), ('sm_law3', True), ('off', False)):
-            tracker = anchors.AnchorTracker('t', Manifest(own_pp), capabilities=NO_MARK)
-            rows = []
-            for b in bs:
-                rows += tracker.observe(b)
-            own = [r for r in rows if r['role'] == 'own' and r['anchor'].startswith('S-PP.') and r['anchor'] != 'S-PP.own_fraction']
-            self.assertFalse([r for r in own if r['anchor'] == 'S-PP.raw'], recipe)
-            effective = [r for r in own if r['anchor'] == 'S-PP.effective' and r['key'].startswith('move:')]
-            self.assertEqual(bool(effective), own_pp, recipe)
-            if own_pp:
-                self.assertTrue(all(r['readers'] == ['D', 'P', 'W'] for r in effective))
-            opp = [r for r in rows if r['role'] == 'opponent' and r['anchor'] == 'S-PP.raw']
-            self.assertTrue(opp, recipe)
-            history = app.History()
-            for b in bs:
-                history.update(b)
-            cells = app.cells(history, bs[-1], NO_MARK, app.own_pp_readers_from(Manifest(own_pp)))
-            self.assertFalse([c for c in cells if c['role'] == 'own' and c['anchor'] == 'S-PP.raw'])
-            self.assertEqual(bool([c for c in cells if c['role'] == 'own' and c['anchor'] == 'S-PP.effective']), own_pp)
-        with self.assertRaises(ValueError):
-            anchors.AnchorTracker('t', None, capabilities=NO_MARK)
 
     def test_classifications_are_only_the_registered_ones(self):
         self.assertEqual(app.CLASSIFICATIONS, {'copied_slot': 'excluded', 'undetermined_possession': 'excluded',

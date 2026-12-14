@@ -19,7 +19,7 @@ from pathlib import Path
 
 from gpu_engine import a2_anchors as anchors
 from gpu_engine import a2_applicability as app
-from gpu_engine.a2_records import Boundary, READERS
+from gpu_engine.a2_records import Boundary
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE_DIRS = tuple(ROOT / 'gpu_engine' / d for d in ('effect_probes', 'pin_gate_scenarios', 'a2_witnesses'))
@@ -69,7 +69,7 @@ class SimulatorIdentityTests(unittest.TestCase):
         summary, problems = {}, []
         for case, rows in sorted(by_case.items()):
             name = case.rsplit('/', 1)[0]
-            tracker = anchors.AnchorTracker(case, None, own_pp_readers=READERS, capabilities=NO_MARK)
+            tracker = anchors.AnchorTracker(case, None, capabilities=NO_MARK)
             counts = Counter()
             cursor = 0
             for row in rows:
@@ -87,9 +87,9 @@ class SimulatorIdentityTests(unittest.TestCase):
                     counts['script_choice_replaced'] += 1
                 # the evaluator's per-boundary enumeration equals the tracker's incremental one
                 incremental = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['classification'])
-                               for c in app.cells(tracker.history, b, NO_MARK, READERS) if c['classification'] != app.ANCHORED}
+                               for c in app.cells(tracker.history, b, NO_MARK) if c['classification'] != app.ANCHORED}
                 alone = {(c['observer'], c['side'], c['physical'], c['anchor'], c['key'], c['reason'])
-                         for c in app.enumerate_cells(b, NO_MARK, READERS)}
+                         for c in app.enumerate_cells(b, NO_MARK)}
                 if incremental != alone:
                     problems.append(dict(case=case, step=row['step'], reason='ENUMERATION_NOT_PURE'))
             counts.update(tracker.stats)
