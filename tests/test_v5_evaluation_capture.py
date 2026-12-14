@@ -441,15 +441,17 @@ class OriginalEvaluationCaptureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ref,document=bank(root);directory=root/'capture';prepared=object();pool=object();vocabulary=object()
             config=NS(category_vocabulary_sha256='b'*64,label_vocabulary=fixture.vocabulary())
-            learner=NS(config=config);opponent=NS(config=config);constructed=object();calls=[]
             from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+            from pokezero import mechanics_revision,set_source
+            from pokezero.live_protocol_actor import ActorContract
+            dec_meta={}
+            set_source.write_declaration(dec_meta,'sets-24c80eef')
+            mechanics_revision.write_declaration(dec_meta,ENGINE_MECHANICS_REVISION)
+            learner=NS(config=config,metadata=json.dumps(dec_meta));opponent=NS(config=config,metadata=json.dumps(dec_meta));constructed=object();calls=[]
             class Public:pass
-            class Contract:
-                def require_set_source_fields(self):return None
-            contract=Contract();contract.category_vocab_sha256='d'*64;contract.feature_masks=();contract.belief_set_source_hash='e'*64
-            contract.set_source='sets-24c80eef';contract.mechanics_revision=ENGINE_MECHANICS_REVISION;contract.showdown_revision=ENGINE_MECHANICS_REVISION
+            contract=ActorContract.for_set_source('sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
             public=Public();public.set_belief_source=True;public.category_vocab=vocabulary;public.feature_masks=()
-            runtime=dict(catalog=NS(vocabulary=vocabulary,source=NS(source_hash='e'*64)),frame_witness_compiled=object())
+            runtime=dict(catalog=NS(vocabulary=vocabulary,source=NS(source_hash=contract.belief_set_source_hash)),frame_witness_compiled=object())
             def construct(actual,indices,**kwargs):
                 self.assertIs(actual,pool)
                 event=json.loads((directory/'capture-journal.jsonl').read_text().splitlines()[-1])
@@ -471,7 +473,7 @@ class OriginalEvaluationCaptureTests(unittest.TestCase):
             fakes={'gpu_engine.v5_collection':fake_original,'gpu_engine.v5_selfplay':NS(collect_paired=collect),
                 'gpu_engine.source_provenance':NS(_pool=lambda *a,**k:{'pool_sha256':'e'*64}),
                 'gpu_engine.v5_depth1_provider':NS(_actor=actor),
-                'pokezero.live_protocol_actor':NS(ActorContract=Contract,_vocab_sha=lambda v:'d'*64,_mask_values=lambda x:()),
+                'pokezero.live_protocol_actor':NS(ActorContract=ActorContract,_vocab_sha=lambda v:contract.category_vocab_sha256,_mask_values=lambda x:contract.feature_masks),
                 'pokezero.local_showdown':NS(LocalShowdownConfig=Public)}
             with mocked_modules(fakes):
                 references=producer.collect_declared_bank(ref,prepared=prepared,pool=pool,learner=learner,opponent=opponent,

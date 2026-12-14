@@ -115,17 +115,30 @@ class DeviceRuntimeTests(unittest.TestCase):
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')
 class RunChecksTests(unittest.TestCase):
     def test_device_backend_refuses_a_plan_that_differs_from_its_tables(self):
-        import json
+        from typing import NamedTuple
+        from gpu_engine import v5_device_backend
         from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
-        from gpu_engine.v5_device_backend import Prepared, RuntimeBackend
+        from gpu_engine.v5_device_backend import RuntimeBackend
         from pokezero import mechanics_revision, set_source
+        class _Eng(NamedTuple):
+            tag: int
+        class _Obs(NamedTuple):
+            belief: object
         meta = {'source_commit_label': ENGINE_MECHANICS_REVISION}
         set_source.write_declaration(meta, 'sets-24c80eef')
         mechanics_revision.write_declaration(meta, ENGINE_MECHANICS_REVISION)
-        meta_json = json.dumps(meta)
+        dec_hash = set_source.lineage('sets-24c80eef').source_hash
         for catalog_on, plan_on in ((False, True), (True, False)):
-            prepared = Prepared(SimpleNamespace(masks=SimpleNamespace(self_moves=catalog_on)), None, None,
-                SimpleNamespace(belief=None), 'p' * 64, meta_json, meta_json, 'c' * 64, 7)
+            source = SimpleNamespace(metadata=SimpleNamespace(source_hash=dec_hash))
+            cat = SimpleNamespace(source=SimpleNamespace(source_hash=dec_hash), vocabulary=SimpleNamespace(size=7),
+                                  masks=SimpleNamespace(self_moves=catalog_on))
+            pool = SimpleNamespace(metadata=lambda: dict(meta))
+            with (mock.patch.object(v5_device_backend.source_provenance, '_pool', return_value={'pool_sha256': 'p' * 64}),
+                  mock.patch.object(v5_device_backend.transition, 'tables_from_metadata', return_value=_Eng(1 if catalog_on else 2)),
+                  mock.patch.object(v5_device_backend.encoder, 'compile_tables', return_value=_Obs(None)),
+                  mock.patch('pokezero.v5_phasec.category_binding', return_value='c' * 64)):
+                prepared = v5_device_backend.prepare(cat, source, pool, source_commit='a' * 40,
+                                                     mechanics_revision=ENGINE_MECHANICS_REVISION)
             backend = RuntimeBackend(prepared, None)
             plan = SimpleNamespace(model=SimpleNamespace(arm='B'), pool_sha256='p' * 64, self_moves=plan_on,
                 set_source='sets-24c80eef', mechanics_revision=ENGINE_MECHANICS_REVISION)

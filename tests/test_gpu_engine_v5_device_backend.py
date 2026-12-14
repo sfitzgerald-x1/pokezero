@@ -21,11 +21,34 @@ from tests import test_gpu_engine_v5_device_actor_bank as bank_tests
 from tests.test_v5_run import plan as original_plan
 
 
+from typing import NamedTuple
+
+
+class _InertEng(NamedTuple):
+ tag:int
+
+
+class _InertObs(NamedTuple):
+ belief:object
+
+
 def _december_meta(**extra):
  doc=dict(extra)
  set_source.write_declaration(doc,'sets-24c80eef')
  mechanics_revision.write_declaration(doc,ENGINE_MECHANICS_REVISION)
  return doc
+
+
+def _admitted_prepared(*,source,metadata,pool_sha256,category_sha256='1'*64,category_size=16,
+  source_commit='a'*40,self_moves=False,belief=None,tag=1):
+ source_hash=source.metadata.source_hash
+ catalog=NS(source=NS(source_hash=source_hash),vocabulary=NS(size=category_size),masks=NS(self_moves=self_moves))
+ pool=NS(metadata=lambda:dict(metadata))
+ with (patch.object(b.source_provenance,'_pool',return_value={'pool_sha256':pool_sha256}),
+       patch.object(b.transition,'tables_from_metadata',return_value=_InertEng(tag)),
+       patch.object(b.encoder,'compile_tables',return_value=_InertObs(belief)),
+       patch('pokezero.v5_phasec.category_binding',return_value=category_sha256)):
+  return b.prepare(catalog,source,pool,source_commit=source_commit,mechanics_revision=ENGINE_MECHANICS_REVISION)
 
 
 def inputs():
@@ -35,8 +58,9 @@ def inputs():
   set_source='sets-24c80eef',mechanics_revision=ENGINE_MECHANICS_REVISION)
  metadata=_december_meta(source_commit_label=ENGINE_MECHANICS_REVISION,
   vocabulary={'moves':['_none','tackle','struggle'],'species':['_none','gardevoir','snorlax']})
- prepared=b.Prepared(NS(source=object()),object(),object(),NS(belief=None),plan.pool_sha256,json.dumps(metadata),
-  json.dumps({'source_commit':'a'*40}),'1'*64,16)
+ dec_hash=set_source.lineage('sets-24c80eef').source_hash
+ prepared=_admitted_prepared(source=NS(metadata=NS(source_hash=dec_hash)),metadata=metadata,
+  pool_sha256=plan.pool_sha256,category_sha256='1'*64,category_size=16,source_commit='a'*40,tag=1)
  return plan,prepared,carry
 
 
