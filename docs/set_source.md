@@ -121,15 +121,25 @@ A declared pin follows the run from its declaration to every place its checkpoin
   vocabulary, and each env reads its own copy of the source, rebuilt from the checked content and bound to its belief
   engine. Every read re-checks them (`LocalShowdownEnv._check_declared_reader`, at observation and at the backend's
   ingest and encode), as well as own_moves' always-Pressure species against the declared source. Materialization and
-  restore refuse a belief engine that does not read the env's own source before installing anything.
+  restore refuse a belief engine that does not read the env's own source before installing anything; snapshot
+  restoration and cached tracker reuse likewise require every annotation tracker (`Tier2LiveTracker`,
+  `InvestmentLiveTracker`) to be of its exact class and carry this env's own verified dex and (for Tier-2) its declared
+  Choice Band whitelist, refusing by name before anything is installed. Cross-environment public materialization between
+  two declared environments is unsupported (each owns its own source object) and is refused by name before anything is
+  installed. `DeclaredSourceConfig` is for the process-free `PythonBackend` and refuses simulator-owning operations
+  (validating or launching a Node BattleStream bridge, `reset`, and related bridge calls) by name.
   `PythonBackend` requires the exact declared carrier whenever either the contract or the config declares, and both
   must name the same set source. The config also carries its mechanics checkout exactly as
   `declared_binding.verify_mechanics_checkout` returned it (`mechanics_checkout=`): the env's root is that checkout's,
   never `POKEZERO_SHOWDOWN_ROOT`; observation, own PP and the trackers read the env's own copy of the verifier's dex
   (`checked_dex`), checked against the verifier's digest at each use, never the path-keyed dex cache; the Choice Band
   whitelist is cached by the source's payload digest and the dex's digest; and the checkout's revision must be the
-  contract's Showdown revision. Every other config loads the cached default source of its checkout, exactly as
-  before, and reaches none of these checks (`tests/test_set_source_python_reader.py`).
+  contract's Showdown revision. Limit: the reader defends untrusted data crossing its supported APIs (construction,
+  snapshot, restore, materialization); deliberate replacement of executable behaviour inside the trusted process —
+  instance-level method replacement (such as `object.__setattr__` of a method on a live vocabulary or dex) and
+  substituting the internal belief-engine class — is outside what the reader defends. Every other config loads the
+  cached default source of its checkout, exactly as before, and reaches none of these checks
+  (`tests/test_set_source_python_reader.py`).
 
 ## A declared mechanics revision
 

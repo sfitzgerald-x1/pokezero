@@ -82,6 +82,40 @@ def _play(backend):
     return backend.encode(SimpleNamespace(own_request_line=lines[-1]))
 
 
+def _snapshot_of(env):
+    """A restorable LocalShowdownSnapshot of ``env``'s local Python state (no Node bridge)."""
+    from pokezero.local_showdown import LocalShowdownSnapshot
+    env._sync_incremental_state()
+    return LocalShowdownSnapshot(
+        battle_token='b1',
+        battle_id=env._battle_id,
+        format_id=env._format_id,
+        observation_format_id=env._observation_format_id,
+        bridge_snapshot={},
+        protocol_lines=tuple(env._lines),
+        latest_requests=dict(env._latest_requests),
+        first_requests=dict(env._first_requests),
+        request_history={player: tuple(items) for player, items in env._request_history.items()},
+        replay=env._parser.snapshot(),
+        belief_engine=env._belief_engine.clone(),
+        latest_turn=env._latest_turn,
+        terminal=env._terminal,
+        annotation_cache=env._annotation_cache(),
+    )
+
+
+def _turn_two():
+    from test_saved_player_projection import request
+    return ['|move|p2a: Gengar|Thunderbolt|p1a: Blissey', '|-damage|p1a: Blissey|250/400', '|turn|2',
+            request('p1', move='softboiled', hp='250/400')]
+
+
+def _turn_three():
+    from test_saved_player_projection import request
+    return ['|move|p1a: Blissey|Soft-Boiled|p1a: Blissey', '|-heal|p1a: Blissey|400/400', '|turn|3',
+            request('p1', move='seismictoss', hp='400/400')]
+
+
 def _same_observation(test, one, two):
     import numpy as np
     for name in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
@@ -183,7 +217,9 @@ class UndeclaredReaderTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for name in names:
                 stack.enter_context(mock.patch.object(local_showdown, name, side_effect=refuse))
-            for name in ('_check_declared_reader', '_check_installed_engine', '_checked_declared_dex', '_cb_whitelist_key'):
+            for name in ('_check_declared_reader', '_check_installed_engine', '_check_installed_trackers',
+                         '_check_tier2_tracker', '_check_investment_tracker', '_refuse_declared_bridge',
+                         '_checked_declared_dex', '_cb_whitelist_key'):
                 stack.enter_context(mock.patch.object(LocalShowdownEnv, name, side_effect=refuse))
             # the dex and the Choice Band whitelist come from exactly today's calls: the path-keyed dex cache of the
             # resolved root, and the whitelist cache keyed by the source hash
@@ -207,6 +243,12 @@ class UndeclaredReaderTests(unittest.TestCase):
                                       format_id='gen3randombattle', observation_format_id='gen3randombattle')
             with self.assertRaisesRegex(LocalShowdownError, 'Cannot restore before reset'):
                 env.restore(foreign)
+            # public_materialization_state and local snapshot restore on an undeclared reader never touch declared checks
+            state = backend.env.public_materialization_state('p1')
+            self.assertEqual(state.player_id, 'p1')
+            snap = _snapshot_of(backend.env)
+            backend.env._restore_local_snapshot_state(snap)
+            backend.env.observe('p1')
 
 
 @unittest.skipUnless(ROOT and DEC_ROOT, NEEDS_BOTH)
@@ -761,6 +803,226 @@ class DeclaredMechanicsTests(unittest.TestCase):
             backend.ingest(_lines())
         backend.env._simulator_revision = self.pin.revision
         _play(backend)
+
+    # Restored trackers, repeated ingest/observe, Node bridge refusal, cross-env materialization ---------------------
+    def test_restored_trackers_from_other_mechanics_or_substituted_inputs_are_refused_before_installation(self):
+        from pokezero.investment import InvestmentLiveTracker
+        from pokezero.local_showdown import SnapshotAnnotationCache
+        from pokezero.tier2 import Tier2LiveTracker
+        backend_pin = _backend(self.april, self.config(self.pin))
+        backend_dec = _backend(self.december, self.config(self.dec))
+        _play(backend_pin)
+        _play(backend_dec)
+        env = backend_pin.env
+        self.assertIn('p1', env._tier2_trackers)
+        self.assertIn('p1', env._investment_trackers)
+        snap_pin = _snapshot_of(env)
+        snap_dec = _snapshot_of(backend_dec.env)
+        # tracker clones carrying substituted dex / whitelist / subclasses
+        t2_other_dex = snap_pin.annotation_cache.tier2_trackers['p1'].clone()
+        t2_other_dex._dex = dataclasses.replace(env._declared_dex)
+        t2_other_wl = snap_pin.annotation_cache.tier2_trackers['p1'].clone()
+        t2_other_wl._whitelist = dict(t2_other_wl._whitelist)
+        inv_other_dex = snap_pin.annotation_cache.investment_trackers['p1'].clone()
+        inv_other_dex._dex = self.dec.dex
+        T2Sub = type('ForeignTier2', (Tier2LiveTracker,), {})
+        t2_sub = T2Sub.__new__(T2Sub)
+        t2_sub.__dict__.update(snap_pin.annotation_cache.tier2_trackers['p1'].__dict__)
+        InvSub = type('ForeignInvestment', (InvestmentLiveTracker,), {})
+        inv_sub = InvSub.__new__(InvSub)
+        inv_sub.__dict__.update(snap_pin.annotation_cache.investment_trackers['p1'].__dict__)
+        cases = (
+            ('trackers from another mechanics checkout', snap_dec.annotation_cache,
+             "Tier-2 tracker whose dex is not this env's verified mechanics dex"),
+            ('Tier-2 tracker with detached dex copy',
+             SnapshotAnnotationCache(tier2_trackers={'p1': t2_other_dex},
+                                     investment_trackers=snap_pin.annotation_cache.investment_trackers),
+             "Tier-2 tracker whose dex is not this env's verified mechanics dex"),
+            ('Tier-2 tracker with substituted whitelist',
+             SnapshotAnnotationCache(tier2_trackers={'p1': t2_other_wl},
+                                     investment_trackers=snap_pin.annotation_cache.investment_trackers),
+             "Tier-2 tracker whose Choice Band whitelist is not this env's declared whitelist"),
+            ('investment tracker with other mechanics dex',
+             SnapshotAnnotationCache(tier2_trackers=snap_pin.annotation_cache.tier2_trackers,
+                                     investment_trackers={'p1': inv_other_dex}),
+             "investment tracker whose dex is not this env's verified mechanics dex"),
+            ('Tier-2 tracker subclass',
+             SnapshotAnnotationCache(tier2_trackers={'p1': t2_sub},
+                                     investment_trackers=snap_pin.annotation_cache.investment_trackers),
+             'not exactly a Tier2LiveTracker'),
+            ('investment tracker subclass',
+             SnapshotAnnotationCache(tier2_trackers=snap_pin.annotation_cache.tier2_trackers,
+                                     investment_trackers={'p1': inv_sub}),
+             'not exactly an InvestmentLiveTracker'),
+            ('non-SnapshotAnnotationCache object',
+             SimpleNamespace(tier2_trackers={}, investment_trackers={}),
+             'not exactly a SnapshotAnnotationCache'),
+        )
+        before_engine, before_parser = env._belief_engine, env._parser
+        before_t2, before_inv = dict(env._tier2_trackers), dict(env._investment_trackers)
+        before_lines = list(env._lines)
+        restore_paths = (
+            ('_restore_local_snapshot_state', env._restore_local_snapshot_state),
+            ('restore', env.restore),
+            ('restore_search_snapshot', env.restore_search_snapshot),
+            ('step_from_search_snapshot', lambda s: env.step_from_search_snapshot(s, {})),
+        )
+        for label, cache, refusal in cases:
+            bad = replace(snap_pin, annotation_cache=cache, battle_id='tampered-battle')
+            for path_name, use in restore_paths:
+                with self.subTest(case=label, path=path_name):
+                    with self.assertRaisesRegex(SetSourceError, refusal):
+                        use(bad)
+                    self.assertEqual(env._battle_id, 'declared-reader')
+                    self.assertIs(env._belief_engine, before_engine)
+                    self.assertIs(env._parser, before_parser)
+                    self.assertEqual(env._tier2_trackers, before_t2)
+                    self.assertEqual(env._investment_trackers, before_inv)
+                    self.assertEqual(env._lines, before_lines)
+        # cached tracker reuse also refuses a substituted dex or whitelist before returning the cached tracker
+        env._tier2_trackers['p1']._dex = self.dec.dex
+        with self.assertRaisesRegex(SetSourceError, "cached Tier-2 tracker.*dex is not this env's verified mechanics dex"):
+            env.observe('p1')
+        env._tier2_trackers['p1']._dex = env._declared_dex
+        env._tier2_trackers['p1']._whitelist = dict(env._tier2_trackers['p1']._whitelist)
+        with self.assertRaisesRegex(SetSourceError, "cached Tier-2 tracker.*whitelist is not this env's declared whitelist"):
+            env.observe('p1')
+        env._tier2_trackers['p1']._whitelist = env._cb_whitelist(env._declared_dex)
+        env._investment_trackers['p1']._dex = self.dec.dex
+        with self.assertRaisesRegex(SetSourceError, "cached investment tracker.*dex is not this env's verified mechanics dex"):
+            env.observe('p1')
+
+    def test_valid_snapshot_restore_then_continued_ingest_and_observation_succeeds(self):
+        backend = _backend(self.april, self.config(self.pin))
+        lines1 = _lines()
+        backend.ingest(lines1)
+        obs1, _ = backend.encode(SimpleNamespace(own_request_line=lines1[-1]))
+        env = backend.env
+        self.assertIn('p1', env._tier2_trackers)
+        self.assertIn('p1', env._investment_trackers)
+        snap = _snapshot_of(env)
+        # advance to turn 2
+        lines2 = _turn_two()
+        backend.ingest(lines2)
+        obs2, _ = backend.encode(SimpleNamespace(own_request_line=lines2[-1]))
+        self.assertIn('Thunderbolt', _opponent_belief(obs2)['revealed_moves'])
+        # restore turn 1 snapshot into the declared reader
+        env._restore_local_snapshot_state(snap)
+        self.assertIsNot(env._tier2_trackers['p1'], snap.annotation_cache.tier2_trackers['p1'])
+        self.assertIs(env._tier2_trackers['p1']._dex, env._declared_dex)
+        self.assertIs(env._tier2_trackers['p1']._whitelist, env._cb_whitelist(env._declared_dex))
+        self.assertIs(env._investment_trackers['p1']._dex, env._declared_dex)
+        obs1_restored, _ = backend.encode(SimpleNamespace(own_request_line=lines1[-1]))
+        _same_observation(self, obs1_restored, obs1)
+        # continue ingest and observation after restore across multiple turns
+        backend.ingest(lines2)
+        obs2_after, _ = backend.encode(SimpleNamespace(own_request_line=lines2[-1]))
+        _same_observation(self, obs2_after, obs2)
+        lines3 = _turn_three()
+        backend.ingest(lines3)
+        obs3, _ = backend.encode(SimpleNamespace(own_request_line=lines3[-1]))
+        self.assertIn('Thunderbolt', _opponent_belief(obs3)['revealed_moves'])
+
+    def test_repeated_ingest_and_observation_cycles_recheck_source_and_dex(self):
+        backend = _backend(self.april, self.config(self.pin))
+        # three valid ingest/observe cycles
+        for turn_lines in (_lines(), _turn_two(), _turn_three()):
+            backend.ingest(turn_lines)
+            obs, _ = backend.encode(SimpleNamespace(own_request_line=turn_lines[-1]))
+            self.assertEqual(_opponent_belief(obs)['species'], 'Gengar')
+        # mutate owned source between cycles -> refused at next ingest and observation
+        variant = backend.env._belief_set_source.universes['gengar'].variants[0]
+        held_item = variant.item
+        object.__setattr__(variant, 'item', 'Choice Band')
+        try:
+            with self.assertRaisesRegex(SetSourceError, "the carried source's content"):
+                backend.ingest(['|turn|4'])
+            with self.assertRaisesRegex(SetSourceError, "the carried source's content"):
+                backend.env.observe('p1')
+        finally:
+            object.__setattr__(variant, 'item', held_item)
+        # once restored, cycle 4 succeeds
+        req4 = _turn_three()[-1]
+        backend.ingest(['|turn|4', req4])
+        backend.encode(SimpleNamespace(own_request_line=req4))
+        # mutate owned dex between cycles -> refused at next ingest and observation
+        move = next(iter(backend.env._declared_dex.moves.values()))
+        held_bp = move.base_power
+        object.__setattr__(move, 'base_power', held_bp + 1)
+        try:
+            with self.assertRaisesRegex(SetSourceError, "the env's mechanics dex is not the verified checkout's"):
+                backend.ingest(['|turn|5'])
+            with self.assertRaisesRegex(SetSourceError, "the env's mechanics dex is not the verified checkout's"):
+                backend.encode(SimpleNamespace(own_request_line=req4))
+            with self.assertRaisesRegex(SetSourceError, "the env's mechanics dex is not the verified checkout's"):
+                backend.env.observe('p1')
+        finally:
+            object.__setattr__(move, 'base_power', held_bp)
+
+    def test_simulator_owning_node_operations_are_refused_by_name_on_a_declared_carrier(self):
+        import shutil, subprocess
+        env = LocalShowdownEnv(self.config(self.pin))
+        before_engine, before_parser, before_lines = env._belief_engine, env._parser, list(env._lines)
+        ops = (
+            ('_start_bridge', env._start_bridge),
+            ('_validate_runtime', env._validate_runtime),
+            ('reset', lambda: env.reset(seed=1)),
+            ('reset_with_start_override', lambda: env.reset_with_start_override(
+                seed=1, start_override=SimpleNamespace(format_id='gen3randombattle', observation_format_id=None))),
+            ('generate_scenario_team', lambda: env.generate_scenario_team(seed=1)),
+            ('generate_reference_set', lambda: env.generate_reference_set(seed=1, species='Gengar')),
+        )
+        with mock.patch.object(subprocess, 'Popen', side_effect=AssertionError('Node was launched')), \
+                mock.patch.object(shutil, 'which', side_effect=AssertionError('Node was resolved from PATH')):
+            for label, call in ops:
+                with self.subTest(operation=label):
+                    with self.assertRaisesRegex(SetSourceError, 'never launches a Node simulator bridge'):
+                        call()
+                    self.assertIsNone(env._process)
+                    self.assertIs(env._belief_engine, before_engine)
+                    self.assertIs(env._parser, before_parser)
+                    self.assertEqual(env._lines, before_lines)
+
+    def test_cross_environment_public_materialization_between_declared_envs_is_refused_by_name(self):
+        import subprocess
+        config = self.config(self.pin)
+        backend_a = _backend(self.april, config)
+        backend_a.ingest(_lines())
+        state = backend_a.env.public_materialization_state('p1')
+        env_b = LocalShowdownEnv(config)
+        self.assertIsNot(backend_a.env._declared_source, env_b._declared_source)
+        self.assertEqual(set_source.source_payload_sha256(backend_a.env._declared_source),
+                         set_source.source_payload_sha256(env_b._declared_source))
+        before_engine, before_parser = env_b._belief_engine, env_b._parser
+        before_lines, before_requests = list(env_b._lines), dict(env_b._latest_requests)
+        with mock.patch.object(subprocess, 'Popen', side_effect=AssertionError('Node was launched')), \
+                self.assertRaisesRegex(SetSourceError,
+                                       r'cross-environment public-world materialization \(unsupported on a declared reader\)'):
+            env_b.materialize_public_world(state=state, start_override=None, seed=1)
+        self.assertIs(env_b._belief_engine, before_engine)
+        self.assertIs(env_b._parser, before_parser)
+        self.assertEqual(env_b._lines, before_lines)
+        self.assertEqual(env_b._latest_requests, before_requests)
+        self.assertIsNone(env_b._process)
+        # public_materialization_state itself re-checks the declared reader before exporting state
+        variant = backend_a.env._belief_set_source.universes['gengar'].variants[0]
+        held = variant.item
+        object.__setattr__(variant, 'item', 'Choice Band')
+        try:
+            with self.assertRaisesRegex(SetSourceError, "the carried source's content"):
+                backend_a.env.public_materialization_state('p1')
+        finally:
+            object.__setattr__(variant, 'item', held)
+
+    def test_self_move_states_calls_showdown_dex_move_info_through_the_class_on_declared_reader(self):
+        backend = _backend(self.april, self.config(self.pin))
+        backend.ingest(_lines())
+        expected = backend.env.self_move_states('p1')
+        object.__setattr__(backend.env._declared_dex, 'move_info', lambda key: None)
+        try:
+            self.assertEqual(backend.env.self_move_states('p1'), expected)
+        finally:
+            del backend.env._declared_dex.__dict__['move_info']
 
 
 if __name__ == '__main__':

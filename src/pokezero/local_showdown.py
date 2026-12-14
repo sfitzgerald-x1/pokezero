@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief
 from .bridge_error_sites import safe_bridge_error_origin, safe_bridge_error_reason, safe_bridge_error_sites
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
-from .dex import load_showdown_dex_cached, normalize_id
+from .dex import ShowdownDex, load_showdown_dex_cached, normalize_id
 from .tier2 import canonical_move_id
 from .env import BattleFormat, BattleStartOverride, PlayerId, StepResult, TerminalState
 from .observation import (
@@ -366,7 +366,18 @@ class DeclaredSourceConfig(LocalShowdownConfig):
     Configs of any other type load the cached default source of their checkout, exactly as before.
 
     ``set_source_tables`` is left out of equality and hashing: equal configs name the same lineage, and each consumer
-    verifies the content it is about to read."""
+    verifies the content it is about to read.
+
+    Scope and limits: this carrier is for the process-free Python reader (``live_protocol_actor.PythonBackend``) and
+    refuses simulator-owning operations (validating or launching a Node BattleStream bridge, ``reset``, and related
+    bridge calls) by name. Restoring a snapshot requires every restored annotation tracker to be of its exact class
+    and to hold this env's own verified dex and (for Tier-2) its declared Choice Band whitelist, or refuses by name
+    before installing anything. Cross-environment public materialization between two declared environments is
+    unsupported (each owns its own source object) and is refused by name before anything is installed. The reader
+    defends untrusted data crossing its supported APIs (construction, snapshot, restore, materialization); deliberate
+    replacement of executable behaviour inside the trusted process — instance-level method replacement (e.g.
+    ``object.__setattr__`` of a method on a live vocabulary or dex) and substituting the internal belief-engine class —
+    is outside what the reader defends."""
     set_source: Any = None
     set_source_tables: Any = field(default=None, repr=False, compare=False)
     # The mechanics checkout, exactly as ``declared_binding.verify_mechanics_checkout`` returned it. The env's root
@@ -880,6 +891,61 @@ class LocalShowdownEnv:
             raise SetSourceError(f'declared set source: {context} would install a belief engine that does not read this '
                                  f"env's own declared source")
 
+    def _check_tier2_tracker(self, tracker: Any, dex: Any, whitelist: Any, *, context: str) -> None:
+        from .set_source import SetSourceError
+        if type(tracker) is not Tier2LiveTracker:
+            raise SetSourceError(f'declared set source: {context} carries a Tier-2 tracker of type '
+                                 f'{type(tracker).__name__}, not exactly a Tier2LiveTracker')
+        if tracker._dex is not dex:
+            raise SetSourceError(f'declared set source: {context} carries a Tier-2 tracker whose dex is not '
+                                 f"this env's verified mechanics dex")
+        if tracker._whitelist is not whitelist:
+            raise SetSourceError(f'declared set source: {context} carries a Tier-2 tracker whose Choice Band '
+                                 f"whitelist is not this env's declared whitelist")
+
+    def _check_investment_tracker(self, tracker: Any, dex: Any, *, context: str) -> None:
+        from .set_source import SetSourceError
+        if type(tracker) is not InvestmentLiveTracker:
+            raise SetSourceError(f'declared set source: {context} carries an investment tracker of type '
+                                 f'{type(tracker).__name__}, not exactly an InvestmentLiveTracker')
+        if tracker._dex is not dex:
+            raise SetSourceError(f'declared set source: {context} carries an investment tracker whose dex is not '
+                                 f"this env's verified mechanics dex")
+
+    def _check_installed_trackers(self, annotation_cache: Any, *, context: str) -> None:
+        """Before a restore installs annotation trackers: for a declared env, every restored tracker must be exactly
+        its class and carry this env's own verified dex and (for Tier-2) this env's declared Choice Band whitelist;
+        refused by name before anything is installed. Undeclared envs pass unchanged."""
+        if not self._reads_declared_source() or annotation_cache is None:
+            return
+        from .set_source import SetSourceError
+        if type(annotation_cache) is not SnapshotAnnotationCache:
+            raise SetSourceError(f'declared set source: {context} carries an annotation cache of type '
+                                 f'{type(annotation_cache).__name__}, not exactly a SnapshotAnnotationCache')
+        tier2 = annotation_cache.tier2_trackers
+        investment = annotation_cache.investment_trackers
+        if not isinstance(tier2, Mapping) or not isinstance(investment, Mapping):
+            raise SetSourceError(f'declared set source: {context} carries malformed annotation tracker mappings')
+        dex = self._checked_declared_dex()
+        whitelist = self._cb_whitelist(dex) if tier2 else None
+        for player, tracker in tier2.items():
+            if type(player) is not str or player not in PLAYER_IDS:
+                raise SetSourceError(f'declared set source: {context} carries a Tier-2 tracker for unknown seat {player!r}')
+            self._check_tier2_tracker(tracker, dex, whitelist, context=context)
+        for player, tracker in investment.items():
+            if type(player) is not str or player not in PLAYER_IDS:
+                raise SetSourceError(f'declared set source: {context} carries an investment tracker for unknown seat {player!r}')
+            self._check_investment_tracker(tracker, dex, context=context)
+
+    def _refuse_declared_bridge(self, *, context: str) -> None:
+        """Refuse simulator-owning operations on a declared reader: DeclaredSourceConfig is for the process-free
+        Python reader and never validates or launches a Node BattleStream bridge."""
+        from .set_source import SetSourceError
+        raise SetSourceError(
+            f'declared set source: {context} is refused on a declared reader '
+            f'(DeclaredSourceConfig is process-free and never launches a Node simulator bridge)'
+        )
+
     @property
     def protocol_lines(self) -> tuple[str, ...]:
         return tuple(self._lines)
@@ -949,6 +1015,8 @@ class LocalShowdownEnv:
         format_id: BattleFormat = "gen3randombattle",
         start_override: BattleStartOverride | None,
     ) -> None:
+        if self._reads_declared_source():   # simulator-owning reset refused before mutating state or launching Node
+            self._refuse_declared_bridge(context='resetting a live simulator battle')
         previous_token = self._battle_token
         self._battle_id = f"local-{format_id}-{seed}"
         self._format_id = format_id
@@ -1088,8 +1156,14 @@ class LocalShowdownEnv:
         This is intentionally not ``snapshot()``: no Node simulator serialization and no opponent
         request crosses from the live rollout into search. The receiving environment starts a fresh
         belief-sampled world and uses this state only to construct its public branch point.
+
+        On a declared reader (``DeclaredSourceConfig``), cross-environment public materialization
+        between two declared environments is unsupported (each owns its own checked source object)
+        and is refused by name at ``materialize_public_world`` before anything is installed.
         """
 
+        if self._reads_declared_source():
+            self._check_declared_reader()
         if player not in PLAYER_IDS:
             raise ValueError(f"player must be one of {', '.join(PLAYER_IDS)}; got {player!r}.")
         if self._terminal is not None:
@@ -1127,10 +1201,17 @@ class LocalShowdownEnv:
         reference_joint_sleep: list[dict[str, Any]] | None = None,
         reference_trace: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Construct a belief-sampled branch point without replaying prior choices."""
+        """Construct a belief-sampled branch point without replaying prior choices.
+
+        Cross-environment public materialization between two declared environments is unsupported
+        and is refused by name (``set_source.SetSourceError``) before anything is installed.
+        """
 
         if self._reads_declared_source():   # refused before the bridge is reset or anything is installed
-            self._check_installed_engine(state.belief_engine, context='a public-world materialization')
+            self._check_installed_engine(
+                state.belief_engine,
+                context='cross-environment public-world materialization (unsupported on a declared reader)',
+            )
         if not isinstance(reference_rest_sleep, bool):
             raise LocalShowdownError("Reference Rest opt-in must be boolean.")
         if reference_trace is not None and (type(reference_trace) is not list or reference_joint_sleep is None):
@@ -1403,6 +1484,7 @@ class LocalShowdownEnv:
 
         if self._reads_declared_source():   # refused before the bridge restores anything
             self._check_installed_engine(snapshot.belief_engine, context='a snapshot restore')
+            self._check_installed_trackers(getattr(snapshot, 'annotation_cache', None), context='a snapshot restore')
         if self._battle_token is None:
             raise LocalShowdownError("Cannot restore before reset.")
         if (
@@ -1425,6 +1507,7 @@ class LocalShowdownEnv:
 
         if self._reads_declared_source():   # refused before the bridge clones anything
             self._check_installed_engine(snapshot.belief_engine, context='a search-snapshot restore')
+            self._check_installed_trackers(getattr(snapshot, 'annotation_cache', None), context='a search-snapshot restore')
         if self._battle_token is None:
             raise LocalShowdownError("Cannot restore before reset.")
         if not self._search_snapshot_permitted:
@@ -1494,6 +1577,7 @@ class LocalShowdownEnv:
     ) -> StepResult:
         if self._reads_declared_source():   # refused before the bridge steps anything
             self._check_installed_engine(snapshot.belief_engine, context='a step from a search snapshot')
+            self._check_installed_trackers(getattr(snapshot, 'annotation_cache', None), context='a step from a search snapshot')
         if self._battle_token is None:
             raise LocalShowdownError("Cannot restore before reset.")
         if not self._search_snapshot_permitted:
@@ -1563,6 +1647,7 @@ class LocalShowdownEnv:
     def _restore_local_snapshot_state(self, snapshot: LocalShowdownSnapshot) -> None:
         if self._reads_declared_source():   # every local restore, before any field is installed
             self._check_installed_engine(snapshot.belief_engine, context='a local snapshot restore')
+            self._check_installed_trackers(snapshot.annotation_cache, context='a local snapshot restore')
         self._battle_id = snapshot.battle_id
         self._format_id = snapshot.format_id
         self._observation_format_id = snapshot.observation_format_id
@@ -1811,6 +1896,8 @@ class LocalShowdownEnv:
             pass
 
     def _validate_runtime(self) -> None:
+        if self._reads_declared_source():   # declared carrier is process-free: never resolves Node from PATH
+            self._refuse_declared_bridge(context='validating the Node simulator runtime')
         showdown_root = self.config.resolved_showdown_root()
         bridge_path = self.config.resolved_bridge_path()
         if not bridge_path.exists():
@@ -1824,6 +1911,8 @@ class LocalShowdownEnv:
             raise FileNotFoundError(f"Node binary not found: {self.config.node_binary}")
 
     def _start_bridge(self) -> None:
+        if self._reads_declared_source():   # declared carrier is process-free: never launches Node
+            self._refuse_declared_bridge(context='starting the Node simulator bridge')
         showdown_root = self.config.resolved_showdown_root()
         env = {
             "PATH": os.environ.get("PATH", ""),
@@ -2233,9 +2322,10 @@ class LocalShowdownEnv:
         if request is None:
             raise LocalShowdownError(f"self_moves: no request for {player}.")
         dex = self._mechanics_dex(self.config.resolved_showdown_root())
+        declared = self._reads_declared_source()
 
         def maximum(key: str) -> int:
-            info = dex.move_info(key)
+            info = ShowdownDex.move_info(dex, key) if declared else dex.move_info(key)
             return info.max_pp if info is not None else 0
 
         return own_move_states(tuple(self._lines), request, maximum_pp=maximum)
@@ -2255,6 +2345,9 @@ class LocalShowdownEnv:
             return None
         tracker = self._tier2_trackers.get(player)
         if tracker is not None:
+            if self._reads_declared_source():
+                dex = self._checked_declared_dex()
+                self._check_tier2_tracker(tracker, dex, self._cb_whitelist(dex), context='a cached Tier-2 tracker')
             return tracker
         request = self._first_requests.get(player) or self._latest_requests.get(player)
         if request is None:
@@ -2331,6 +2424,8 @@ class LocalShowdownEnv:
             return None
         tracker = self._investment_trackers.get(player)
         if tracker is not None:
+            if self._reads_declared_source():
+                self._check_investment_tracker(tracker, self._checked_declared_dex(), context='a cached investment tracker')
             return tracker
         request = self._first_requests.get(player) or self._latest_requests.get(player)
         if request is None:
