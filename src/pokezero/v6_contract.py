@@ -495,6 +495,15 @@ def _block(name, kind, tokens, *, shape, columns, divisors, rank=0, rules=(), en
 
 _SIDES = ('own', 'opponent')
 _SIMULATOR = 'V6: read from the pinned simulator'
+# The three duration fills, read at the accepted simulator pin (Showdown 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7).
+_PIN = 'divisors read at Showdown 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7 (Gen 3), from executed scenarios and the handlers'
+_ELAPSED = ('each turn column is a 1-based count of turns active as seen at the request: the turn on which the '
+            'condition starts reads 1, including at a mid-turn request before any residual; 0 means absent, and only '
+            'absent')
+_FROM_PUBLIC = ('counted from public information only: two states with the same public history and different hidden '
+                'remaining lengths give byte-identical columns (a test on both producers)')
+_MID_TURN = ('a condition created this turn and seen at a mid-turn request (Baton Pass, Explosion, a KO) reads 1 '
+             '(a named test on both producers)')
 # The V0 catalogue: the blocks the v6 design lists (its items 1-12 and 14; item 13, the calculator under v6, is a
 # calculator version, not a block). A catalogue is not a declaration: a run declares the blocks it wants, in its order.
 # An open field names who records the decision; recording it builds nothing (the layer, table or writer is its own PR).
@@ -549,22 +558,39 @@ V0_CATALOGUE = (
                          'both public-state trackers', 'the calculator reads screens (V8)')),
     _block('state.delayed', 'STATE', (FIELD_TOKEN,), shape=(V6_TOKENS, 2),
            columns=('own_side_turns_until_delayed_attack', 'opponent_side_turns_until_delayed_attack'),
-           divisors=None,
+           divisors=(3.0, 3.0),
+           rules=('a countdown, not an elapsed count (its length is fixed and public): the turns until the attack lands '
+                  'on that side, counting the current turn; 3 on the turn Future Sight or Doom Desire is used, '
+                  'including at a mid-turn request, then 2, then 1 on the turn it lands; 0 when none is pending',
+                  'it starts on the successful use (a public -start line naming the user), not on every attempt; the '
+                  'pending attack belongs to the target side slot, not to a Pokemon; a second use into an occupied '
+                  'slot fails without refreshing it; both players see the same public lines',
+                  _PIN),
            engine_facts=('a pending Future Sight or Doom Desire counter, stored damage and source per side',
-                         'a search-world constructor that builds the state'),
-           open_fields=(('v6_divisors', _SIMULATOR),)),
+                         'a search-world constructor that builds the state')),
     _block('state.restrict', 'STATE', tuple(range(1, 17)), shape=(V6_TOKENS, 3),
-           columns=('taunt_turns', 'disable_turns', 'own_move_disabled'), divisors=None,
+           columns=('taunt_turns', 'disable_turns', 'own_move_disabled'), divisors=(2.0, 6.0, 1.0),
            rules=('Taunt and Disable turns on the active Pokemon tokens; own move disabled on move tokens 13-16',
                   'the opponent\'s disabled move is not in this block: whichever form is chosen later, it arrives '
-                  'as an appended companion block (a slot channel, or a rows or bag descriptor)'),
+                  'as an appended companion block (a slot channel, or a rows or bag descriptor)',
+                  _ELAPSED, _FROM_PUBLIC, _MID_TURN,
+                  'Taunt: at most 2 turns active; Disable: at most 6 (a 2-5 roll, plus one when the target has no '
+                  'move still queued that turn, ordinarily because it has already moved); own move disabled: a 0 or '
+                  '1 flag',
+                  _PIN),
            engine_facts=('Taunt and Disable counters and the disabled move', 'a random role for Disable',
-                         'both public-state trackers'),
-           open_fields=(('v6_divisors', _SIMULATOR),)),
+                         'both public-state trackers')),
     _block('state.locked', 'STATE', OWN_POKEMON_TOKENS + OPPONENT_POKEMON_TOKENS, shape=(V6_TOKENS, 2),
-           columns=('locked_move_turns', 'chain_count'), divisors=None,
-           engine_facts=('lock and chain counters',),
-           open_fields=(('v6_divisors', _SIMULATOR),)),
+           columns=('locked_move_turns', 'chain_count'), divisors=(5.0, 5.0),
+           rules=(_ELAPSED, _FROM_PUBLIC, _MID_TURN,
+                  'locked_move_turns folds the ordinary lock (Outrage, Thrash, Petal Dance: at most 3), Bide (at most '
+                  '3) and Uproar (at most 5); Bide and Uproar have their own volatile name rows, the ordinary lock has '
+                  'none and is told apart by the last-move name column (a test on the producers)',
+                  'chain_count: Rollout and Ice Ball, the uses so far in the current chain as the simulator counts '
+                  'them (1 to 5); Fury Cutter, the consecutive successful hits so far (a hit on a substitute does not '
+                  'advance it), capped at 5 (its power stops rising after the fourth)',
+                  _PIN),
+           engine_facts=('lock and chain counters',)),
     _block('state.stockpile', 'STATE', OWN_POKEMON_TOKENS + OPPONENT_POKEMON_TOKENS, shape=(V6_TOKENS, 1),
            columns=('stockpile_count',), divisors=(3.0,), engine_facts=('a stockpile count',)),
     _block('rows.charge', 'ROWS', OWN_POKEMON_TOKENS + OPPONENT_POKEMON_TOKENS, shape=(), columns=None, divisors=(),

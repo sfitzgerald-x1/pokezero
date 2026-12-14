@@ -67,4 +67,4 @@ Rules for every source:
 
 The equality test against #2094's own block (`observation_ext_screens.ScreenBlock`) is added when #2094 merges.
 
-**Later groups.** Hidden lengths (Disable, locked moves, Uproar) are counted as turns *elapsed* from public information. Each of those sources must show that two engine states with the same public history and different hidden remaining lengths give byte-identical facts, on the device and on the legacy producer.
+**Later groups.** Hidden lengths (Disable, locked moves, Uproar) are counted from public information as a 1-based count of turns active at the request: the turn the condition starts reads 1, a mid-turn request included, and 0 means absent (see `docs/v6_contract.md`, the duration fills). Each of those sources must show that two engine states with the same public history and different hidden remaining lengths give byte-identical facts, on the device and on the legacy producer, and that a condition created this turn reads 1 at a mid-turn request. The delayed attack is a countdown of turns until it lands, because its length is fixed and public.
