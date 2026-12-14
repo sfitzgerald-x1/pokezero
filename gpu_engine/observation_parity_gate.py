@@ -1577,6 +1577,9 @@ def main(argv=None):
     p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--run-name', default=None)
     p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
+    p.add_argument('--tree', default='integrated', choices=('integrated', 'pre-fix'),
+                   help="'pre-fix': the historical N-seat control, run from the runner on the pre-fix engine tree "
+                        "(scott/a2-runner at its base); recorded, never qualifying")
     p.add_argument('--family', default=None, choices=('pp', 'item', 'sleep', 'seat'))
     a = p.parse_args(argv)
     import jax
@@ -1765,7 +1768,7 @@ def main(argv=None):
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
-            mechanics_root=str(a.showdown_root),
+            mechanics_root=str(a.showdown_root), tree=a.tree,
             mechanics_revision=recipe['mechanics_revision'], source_hashes=source_hashes,
             source_binding=run_binding, qualifying=QUALIFYING, constructors=run_constructors,
             pw_skipped_cells=[]),   # P/W skips apply only to custom-set witnesses once P is integrated
