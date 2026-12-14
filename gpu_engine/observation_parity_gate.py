@@ -174,8 +174,12 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
     real = SS.load_source(recipe['set_source'], showdown_root)
     if real.metadata.source_hash != lineage.source_hash:
         raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
-    if live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256 or vocabulary.size != lineage.category_vocab_size:
+    declared_vocabulary = SS.category_vocabulary(showdown_root, showdown_root)
+    if (live._vocab_sha(declared_vocabulary) != lineage.category_vocabulary_sha256
+            or live._vocab_sha(vocabulary) != live._vocab_sha(declared_vocabulary)
+            or vocabulary.size != declared_vocabulary.size):
         raise ValueError('category vocabulary differs from the set-source lineage')
+    vocabulary = declared_vocabulary                    # the lineage's own rows and aliases
     from . import device_set_posterior
     device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
     contract = replace(contract, belief_set_source_hash=real.metadata.source_hash,
@@ -1534,10 +1538,12 @@ def main(argv=None):
     run_started = time.monotonic()
     witness_w_refusals = 0
     run_removed = Counter()
+    source_hashes = {}
     try:
         if a.pairs:
             bound = load_bridge_rows(a.bridge_rows)
             readers = prepare_readers(a.showdown_root, a.node, metadata, recipe)
+            source_hashes['real'] = readers.source.metadata.source_hash
             if readers.law_prior is not None or readers.law_prior_sha256 is not None:
                 raise SystemExit('refused: a bridge or slice run uses the real public source and its hash-pinned K1 '
                                  'law prior; the uniform literal prior is for witnesses only')
@@ -1578,6 +1584,7 @@ def main(argv=None):
             try:
                 source = witness_catalog_source(scenarios, showdown, a.showdown_root)
                 readers = prepare_readers(a.showdown_root, a.node, metadata, recipe, source=source)
+                source_hashes['witness_literal'] = readers.source.metadata.source_hash
                 if a.probe_lines:
                     (out / 'probe_lines.json').write_text(json.dumps(probe_wire_lines(
                         readers, json.loads(Path(a.probe_lines).read_text())), indent=1) + '\n')
@@ -1615,7 +1622,7 @@ def main(argv=None):
         rows_out.close();pairs_out.close();cases_out.close();anchors_out.close();facts_out.close();boundaries_out.close()
         (out / 'run.json').write_text(json.dumps(dict(schema='pokezero.a2.run.v1', name=a.run_name or out.name,
             kind=a.run_kind, fault=a.fault, family=a.family, witnesses=witnesses_run, source_tree=source_tree,
-            corrupt=a.anchor_corrupt),
+            corrupt=a.anchor_corrupt, set_source=recipe['set_source'], source_hashes=source_hashes),
             indent=1, sort_keys=True) + '\n')
     header.update(removed_line_kinds=dict(run_removed), finished=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), class_counts=dict(summary),
                   parity=parity.report(),
