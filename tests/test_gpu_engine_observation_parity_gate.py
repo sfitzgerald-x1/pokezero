@@ -156,9 +156,9 @@ class OrderedProjectionTests(unittest.TestCase):
         self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>',
                                '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1',
                                '|debugx|kept'])
-        self.assertEqual(dict(removed), {'debug': 2, 'bigerror:ev-limit': 1, '-nothing': 1})
+        self.assertEqual(dict(removed), {'debug': 2, 'bigerror_ev_limit': 1, '-nothing': 1})
         # On a bridge pair only the debug kind may be removed: the other two keys refuse the pair.
-        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror:ev-limit'])
+        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror_ev_limit'])
         _, debug_only = self.check_projection(['|debug|x', '|turn|1', '|debug|y'])
         self.assertEqual(set(debug_only) - G.BRIDGE_REMOVAL_KINDS, set())
 
@@ -241,9 +241,9 @@ class OrderedProjectionTests(unittest.TestCase):
         self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>',
                                '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1',
                                '|debugx|kept'])
-        self.assertEqual(dict(removed), {'debug': 2, 'bigerror:ev-limit': 1, '-nothing': 1})
+        self.assertEqual(dict(removed), {'debug': 2, 'bigerror_ev_limit': 1, '-nothing': 1})
         # On a bridge pair only the debug kind may be removed: the other two keys refuse the pair.
-        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror:ev-limit'])
+        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror_ev_limit'])
         _, debug_only = self.check_projection(['|debug|x', '|turn|1', '|debug|y'])
         self.assertEqual(set(debug_only) - G.BRIDGE_REMOVAL_KINDS, set())
 

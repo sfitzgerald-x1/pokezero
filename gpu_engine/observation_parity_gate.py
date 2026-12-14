@@ -493,7 +493,7 @@ def removal_key(line):
     if line.startswith('|debug|') or line == '|debug':
         return 'debug'
     if line in FROZEN_REMOVAL_LINES:
-        return '-nothing' if line == '|-nothing' else 'bigerror:ev-limit'
+        return '-nothing' if line == '|-nothing' else 'bigerror_ev_limit'
     return None
 
 
