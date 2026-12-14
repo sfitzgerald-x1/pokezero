@@ -404,5 +404,9 @@
    "obligation": "control: a native Truant holder enters before the upkeep (mid-turn knock-out replacement), acts on its first turn and loafs on its second",
    "firing_step": 2
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T204422Z (tree e55c2df43bf8), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T204422Z (tree e55c2df43bf8), EXACT 1/1 at 24c80eef"
+ }
 }
