@@ -63,6 +63,9 @@ FAMILIES = (
     'encore', 'weather', 'forecast', 'spikes', 'order', 'pursuit', 'truant', 'attract', 'transform', 'herb',
     'field', 'tendency',
 )
+# Authored fields outside the FIELDS registry: the effective belief set and the law-3 posterior-tail token of an
+# opponent slot (both mon-scoped, read from the reader records' belief facts).
+EXTRA_FIELDS = {'belief_effective': 'mon', 'law_posterior': 'mon'}
 COLUMN_NAME = re.compile(r'^(NUMERIC|CATEGORY)_[A-Z0-9_]+$')
 CITATION_REF = re.compile(r'^(?P<path>(sim|data)/[A-Za-z0-9_./-]+\.ts):(?P<start>[1-9][0-9]*)(-(?P<end>[1-9][0-9]*))?$')
 BOOST_KEYS = ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion')
@@ -88,7 +91,16 @@ VALUE_CONVENTIONS = {
     'truant_loaf': ('bool', "the side's active Truant holder loafs at its next action (authored only once a public "
                             "loaf or action anchors the phase)"),
     'traced_truant': ('bool', "the side's active Truant came from Trace"),
-    'truant_skip_flip': ('bool', None),
+    'truant_skip_flip': ('bool', 'a native Truant arrived after |upkeep| and before the next |turn| (cleared at |turn|)'),
+    'belief_hard': ('lanes', 'exact surviving catalog lanes (source variant order) under every reveal and registered '
+                             'exclusion; the whole pool when reveals are inconsistent'),
+    'visible_hard': ('lanes', 'the visible copy of belief_hard; equal to it at a request boundary (refresh cutpoint)'),
+    'belief_effective': ('lanes', 'belief_hard intersected with the active pin, else belief_hard'),
+    'belief_pin': ('pin', '{"active": bool, "lanes": lanes or null}: the standing damage-evidence set'),
+    'visible_pin': ('pin', 'the visible copy of belief_pin; equal to it at a request boundary'),
+    'belief_conflicts': ('int', 'disjoint incoming pins plus materialisation conflicts'),
+    'law_posterior': ('law', '{"token", "support", "weights": {lane: w}, "prior": {64+lane: p}, "prior_valid_count", '
+                             '"support_count", "reason", "conflict"}; unlisted lanes are 0'),
     'post_upkeep': ('bool', "the boundary lies between the turn's |upkeep| line and the next |turn| line"),
     'level': ('int', 'the level in the details line'),
     'hp_percent': ('int', 'ceil(100 * public HP fraction), 99 when below full (HP Percentage Mod)'),
@@ -159,15 +171,8 @@ ANCHOR_SOURCES = {
 # Why a registry field still has no independent expectation (reported, never a pass: the check fails while any
 # field is listed here and uncovered).
 GAP_REASONS = {
-    'belief_hard': 'catalog-derived candidate mask: its expectation needs the registered set catalog, not simulator '
-                   'behaviour; needs a ruling (a catalog anchor over the revealed facts, or parity only)',
-    'visible_hard': 'catalog-derived candidate mask (as belief_hard)',
-    'belief_pin': 'catalog-derived pin (as belief_hard)',
-    'visible_pin': 'catalog-derived pin (as belief_hard)',
-    'belief_conflicts': 'catalog-derived conflict ledger (as belief_hard)',
     'sleep_clause_holder': 'sleep family (pre-start set): expected from its authored sleep-clause facts',
     'sleep_clause_victims': 'sleep family (pre-start set): expected from its authored sleep-clause facts',
-    'truant_skip_flip': 'reader staging flag with no public event of its own; needs a ruling',
 }
 
 # Controls: one representative case per family. `anchor` is a deliberately corrupted extraction, as a field and an
@@ -272,6 +277,14 @@ def check_value(field, value):
         'matchup': lambda v: isinstance(v, dict) and all(re.match(r'^[0-5]:[0-5]$', k) and isinstance(x, list)
                                                           and len(x) == 2 and all(isinstance(y, int) for y in x)
                                                           for k, x in v.items()),
+        'lanes': lambda v: isinstance(v, list) and v == sorted(set(v)) and all(isinstance(x, int) and 0 <= x < 64
+                                                                              for x in v),
+        'pin': lambda v: isinstance(v, dict) and set(v) == {'active', 'lanes'} and isinstance(v['active'], bool)
+        and (v['lanes'] is None if not v['active'] else (isinstance(v['lanes'], list) and len(v['lanes']) > 0)),
+        'law': lambda v: isinstance(v, dict) and {'token', 'support', 'weights', 'prior', 'prior_valid_count',
+                                                  'support_count', 'reason', 'conflict'} <= set(v)
+        and 23 <= v['token'] <= 28 and abs(sum(v['weights'].values()) - 1) < 1e-9
+        and sorted(int(k) for k in v['weights']) == v['support'] and v['support_count'] == len(v['support']),
         'intpair': lambda v: isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and 0 <= x <= 3 for x in v),
         'slot': lambda v: v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 6),
         'moves': lambda v: isinstance(v, list) and all(isinstance(m, list) and len(m) == 2 and isinstance(m[0], str)
@@ -348,6 +361,8 @@ def validate_file(path, scopes, source=None, cache=None):
                 raise CheckError(f'{where}: family {fam!r} not in {FAMILIES}')
             if field in scopes:
                 scope = scopes[field]
+            elif field in EXTRA_FIELDS:
+                scope = EXTRA_FIELDS[field]
             elif COLUMN_NAME.match(field or ''):
                 scope = 'mon'
             else:

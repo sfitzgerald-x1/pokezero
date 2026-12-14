@@ -488,6 +488,23 @@ def sim_value(fact, case, k):
         return (mon['item'] == '' and bool(case['sets'][side][phys].get('item'))), 'snapshot'
     if field == 'item_original':
         return toid(case['sets'][side][phys].get('item')), 'authored set'
+    if field == 'truant_skip_flip':
+        # set by a native Truant arriving after |upkeep| and before the next |turn|; every |turn| clears it
+        arrived_after_upkeep = False
+        seen_upkeep = False
+        for line in b['channels'][obs]:
+            parts = line.split('|')
+            if len(parts) < 2:
+                continue
+            if parts[1] == 'upkeep':
+                seen_upkeep = True
+            elif parts[1] == 'turn':
+                seen_upkeep, arrived_after_upkeep = False, False
+            elif parts[1] in ('switch', 'drag') and seen_upkeep:
+                who = pub.ident(parts[2])
+                if who and who[0] == side and toid(case['sets'][side][who[1]].get('ability')) == 'truant':
+                    arrived_after_upkeep = True
+        return arrived_after_upkeep, 'protocol'
     if field == 'truant_loaf':
         return bool(amon['truant_turn']), 'snapshot (active Truant clock)'
     if field == 'level':

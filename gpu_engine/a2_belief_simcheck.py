@@ -1,6 +1,6 @@
 """Check the authored December belief expectations (A2 extension 4) against the December simulator (stdlib only).
 
-The belief facts hold for one declared catalog universe (gpu_engine/a2_witnesses/a2_belief_universe.json): the
+The belief facts hold for one declared catalog universe (gpu_engine/a2_registration/a2_belief_universe.json): the
 literal source of the authored sets of exactly the listed witness scenarios, each species' variants being its distinct
 (moves, ability, item, level) tuples in sorted order (the lane order). For every authored belief fact this computes,
 from the simulator alone:
@@ -35,7 +35,7 @@ import sys
 from gpu_engine import a2_expect_simrun as base
 
 ROOT = Path(__file__).resolve().parents[1]
-UNIVERSE = ROOT / 'gpu_engine/a2_witnesses/a2_belief_universe.json'
+UNIVERSE = ROOT / 'gpu_engine/a2_registration/a2_belief_universe.json'
 BELIEF_FIELDS = ('belief_hard', 'visible_hard', 'belief_pin', 'visible_pin', 'belief_conflicts', 'belief_effective',
                  'law_posterior')
 # Registered law constants (src/pokezero/set_posterior_law.py), restated.
