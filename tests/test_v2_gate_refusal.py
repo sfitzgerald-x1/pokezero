@@ -571,6 +571,8 @@ class ResumeCheckTests(unittest.TestCase):
             'not an object': '[1, 1]',
             'not JSON': '{"codes":',
             'a NaN code': good.replace('"1": 1', '"1": NaN'),
+            'a NaN wall time': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2,
+                                               wall_seconds=float('nan'))),
             'an unknown member': json.dumps(dict(codes={'0': 1, '1': 1}, attempt=ATTEMPT, world_size=2, verdict='retry')),
             'no attempt': json.dumps(dict(codes={'0': 1, '1': 1}, world_size=2)),
             'an invalid attempt': json.dumps(dict(codes={'0': 1, '1': 1}, attempt='a/b', world_size=2)),
@@ -674,6 +676,7 @@ class AdversaryTableTests(unittest.TestCase):
         'state_sha256': 'hashes the bytes of state.json as they are; a missing file is None',
         'uncleared_entries': 'lists names; every caller treats any name, or any error, as a stop (admission tests)',
         'admission_findings': 'exercised through refuse_uncleared and the resume check below and in AdmissionTests',
+        'mark_incomplete_inspection': 'writes a marker whose presence alone stops admission; never raises (CoordinatorMainTests)',
     }
 
     def takers(self):
@@ -792,8 +795,11 @@ class CoordinatorMainTests(unittest.TestCase):
         from _subproc_env import subproc_env
         real = subprocess.Popen
 
+        self.spawned = []
+
         def child(command, **kwargs):
             rank = int(command[command.index('--rank') + 1])
+            self.spawned.append(rank)
             plan = dict(plans[rank], rank=rank, out=str(out), attempt=attempt)
             return real([sys.executable, '-c', CHILD, json.dumps(plan)], **dict(kwargs, env=subproc_env(kwargs['env'])))
         argv = ['--ranks', '2', '--timeout-seconds', str(timeout), '--config', 'unused.json', '--reference-run',
@@ -805,7 +811,12 @@ class CoordinatorMainTests(unittest.TestCase):
                 patch.object(torch.cuda, 'get_device_properties', side_effect=lambda index: properties[index]), \
                 patch.dict(v2_distributed.os.environ, V2_RUN_NAME=attempt):
             code = v2_distributed.main(argv)
-        return code, json.loads((out / 'rank-exit.json').read_text()), time.monotonic() - start
+        raw = (out / 'rank-exit.json').read_bytes() if (out / 'rank-exit.json').is_file() else None
+        try:
+            record = json.loads(raw)
+        except (TypeError, ValueError):
+            record = None
+        return code, record, time.monotonic() - start
 
     def test_controlled_child_outcomes(self):
         cases = {
@@ -828,6 +839,47 @@ class CoordinatorMainTests(unittest.TestCase):
                 self.assertEqual(result['decision'], 'HARD_STOP' if expected == 79 else 'RESUBMIT_ALLOWED')
                 if expected == 79:
                     refuses(self, lambda: gr.refuse_uncleared(out), 'uncleared gate refusals')
+
+    def test_admission_refuses_before_any_child_and_leaves_the_evidence_as_it_was(self):
+        reserved = json.dumps(dict(codes={'0': 79, '1': 1}, attempt='coord-r1', world_size=2, wall_seconds=3.0,
+                                   gate_refusal=dict(refused=True, complete=False))).encode()
+        earlier = reserved.replace(b'coord-r1', b'coord-r0')
+        cases = {
+            'a reserved exit without a receipt, same Job re-admitted': ('rank-exit.json', reserved),
+            'a reserved exit without a receipt, a later Job': ('rank-exit.json', earlier),
+            'a malformed exit record': ('rank-exit.json', b'{"codes":'),
+            'a stale receipt': ('refusals/coord-r0-c3-rank0.json', None),
+        }
+        for name, (relative, data) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)
+                if data is None:
+                    path, _ = write(out, attempt='coord-r0', rounds=3)
+                    data = path.read_bytes()
+                else:
+                    (out / relative).write_bytes(data)
+                before = sorted(str(p.relative_to(out)) for p in out.rglob('*'))
+                code, _, _ = self.coordinate(out, [dict(sleep=.1, code=1), dict(sleep=.1, code=1)])
+                self.assertEqual(code, v2_distributed.GATE_REFUSAL_EXIT)
+                self.assertEqual(self.spawned, [])                         # no child was created
+                self.assertEqual((out / relative).read_bytes(), data)      # the evidence is byte-for-byte as it was
+                self.assertEqual(sorted(str(p.relative_to(out)) for p in out.rglob('*')), before)
+
+    def test_a_failed_inspection_leaves_a_marker_that_stops_the_next_admission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            with patch.object(v2_distributed, 'gate_outcome', side_effect=OSError('volume unavailable')):
+                code, record_, _ = self.coordinate(out, [dict(sleep=.1, code=1), dict(sleep=.2, code=1)])
+            self.assertEqual(code, v2_distributed.GATE_REFUSAL_EXIT)
+            self.assertEqual(record_['codes'], {'0': 1, '1': 1})          # the raw codes were ordinary
+            markers = sorted(p.name for p in (out / 'refusals').iterdir())
+            self.assertEqual(len(markers), 1)
+            self.assertRegex(markers[0], r'^coord-r1-inspection-failed-[0-9a-f]{12}\.json$')
+            result = check.decide(out, 'coord-r1')
+            self.assertEqual(result['decision'], 'HARD_STOP')
+            self.assertIn('UNCLEARED_REFUSALS', result['reasons'])
+            code, _, _ = self.coordinate(out, [dict(sleep=.1, code=0), dict(sleep=.1, code=0)])
+            self.assertEqual((code, self.spawned), (v2_distributed.GATE_REFUSAL_EXIT, []))
 
     def test_deadline_precedence(self):
         with tempfile.TemporaryDirectory() as directory:

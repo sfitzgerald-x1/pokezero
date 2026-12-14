@@ -445,6 +445,15 @@ def main(argv=None):
     digests = bool(fused.rank_state_digests)    # only such a run has refusal receipts, a reserved exit and a grace
     out = Path(fused.out)
     validate_output(out, Path(fused.cooldown_child) if fused.cooldown_child else None)
+    if digests:
+        # Admission before any child exists and before this attempt's exit record can replace the last one: recorded
+        # refusal evidence stops the attempt here and is left exactly as it is (pokezero.v2_gate_refusal).
+        from pokezero.v2_gate_refusal import admission_findings, clearing_instruction
+        findings = admission_findings(out)
+        if findings:
+            print(f'uncleared gate refusals: {"; ".join(findings)}. {clearing_instruction(out)}', file=sys.stderr,
+                  flush=True)
+            return GATE_REFUSAL_EXIT
     if fused.require_resume and not (out / 'state.json').is_file():
         raise ValueError('--require-resume needs a committed state.json in --out')
     out.mkdir(parents=True, exist_ok=True)
@@ -508,6 +517,10 @@ def main(argv=None):
                 except Exception as error:   # noqa: BLE001 - unreadable refusal evidence is a hard stop, not a pass
                     gate = dict(refused=True, receipts=[], unreadable=[f'{type(error).__name__}: {error}'], partial=[],
                                 exit_seen=any(code == GATE_REFUSAL_EXIT for code in codes.values()), complete=False)
+                    # The raw codes may be ordinary, and no reader trusts this summary: leave a marker in the refusals
+                    # folder, whose presence alone stops admission and resubmission until a person clears it.
+                    from pokezero.v2_gate_refusal import mark_incomplete_inspection
+                    mark_incomplete_inspection(out, os.environ.get('V2_RUN_NAME'), f'{type(error).__name__}: {error}')
                 record.update(attempt=os.environ.get('V2_RUN_NAME'), gate_refusal=gate)
             (out / 'rank-exit.json').write_text(json.dumps(record, indent=2) + '\n')
     if gate is not None and gate['refused']:

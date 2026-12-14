@@ -329,6 +329,30 @@ def admission_findings(out):
     return findings
 
 
+def mark_incomplete_inspection(out, attempt, reason):
+    """The coordinator could not inspect the refusal evidence: leave a marker in ``<out>/refusals`` so the finding
+    survives even when the raw rank codes were ordinary. Its presence alone stops admission and resubmission (any
+    entry does); its contents are for the person reading. Never raises; returns the marker's path, or None when it could
+    not be written either."""
+    import uuid
+    try:
+        name = checked_attempt(attempt)
+    except ValueError:
+        name = 'unnamed'
+    try:
+        folder = Path(out) / 'refusals'
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f'{name}-inspection-failed-{uuid.uuid4().hex[:12]}.json'
+        with open(path, 'x') as stream:
+            stream.write(json.dumps(dict(kind='coordinator-inspection-failed', attempt=attempt, reason=str(reason)),
+                                    sort_keys=True) + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        return path
+    except Exception:   # noqa: BLE001 - the coordinator still returns the reserved exit
+        return None
+
+
 def refuse_uncleared(out):
     """Admission: refuse while any refusal evidence is recorded in ``out``, whatever its attempt, round or validity."""
     findings = admission_findings(out)
