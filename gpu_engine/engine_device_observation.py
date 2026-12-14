@@ -378,12 +378,12 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
     # Original getMoves(lockedMove) returns one id/name row, with missing PP.
     move = j.where(charged[:, None], j.where(j.arange(4) == 0, charge_move[:, None], 0), move)
     usable = j.where(charged[:, None], j.arange(4) == 0, usable)
-    # gpu_engine.request_law: a waiting or suspended seat is not requested, so it shows no move rows and WAIT.
-    seat_hp = j.take_along_axis(state.hp, j.clip(state.active, 0, 5)[..., None], axis=2)[..., 0]
-    requests = request_law.seat_requests(state, hp=seat_hp, done=state.done, xp=j)
-    forced = requests.forced[rows, owner]
-    requested = requests.requested[rows, owner]
-    acting = requested & ~forced & j.any(legal_action_mask, axis=-1)
+    # gpu_engine.request_law: a seat whose replacement is suspended behind another entrant's is neither forced nor
+    # acting; it shows no move rows and WAIT. Every other seat keeps the unconditional expression below.
+    queued = request_law.suspended_replacement(state, xp=j)
+    suspended = j.zeros_like(state.done) if queued is None else queued[rows, owner]
+    forced = (state.forced_switch[rows, owner] | ~alive[rows, actor]) & ~suspended
+    acting = ~forced & ~suspended & ~state.done & j.any(legal_action_mask, axis=-1)
     move = j.where(struggle[:, None], j.where(j.arange(4) == 0, tables.struggle_move, 0), move)
     # Fidelity M1: the recharge collapse, like the charge one: one present, usable row in lane 0 (engine
     # slot 0), named move:recharge, with no mechanics (no dex move) and the writer's PP fraction 1 (no PP
@@ -448,7 +448,7 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
     num = num.at[:, 0, _index('PRESENT')].set(1).at[:, 0, _index('TURN_COUNT')].set(en.normalized(turn, 1000))
     num = num.at[:, 0, _index('SELF_HAZARDS')].set(spikes[rows, owner] / 3)
     num = num.at[:, 0, _index('OPP_HAZARDS')].set(spikes[rows, 1 - owner] / 3)
-    request_kind = j.where(state.done, 0, j.where(~requested | ~j.any(legal_action_mask, axis=-1), 1, j.where(forced, 2, 3)))
+    request_kind = j.where(state.done, 0, j.where(suspended | ~j.any(legal_action_mask, axis=-1), 1, j.where(forced, 2, 3)))
     cat = cat.at[:, 0, 0].set(tables.request_categories[request_kind]).at[:, 0, 1].set(_lookup(tables.weather_categories, weather)).at[:, 0, 2].set(tables.field_role)
     prior = j.where(public.present[..., None], _lookup(tables.prior, public.species), 0)
     if tables.belief is not None and getattr(public,'set_posterior_prior',None) is not None:

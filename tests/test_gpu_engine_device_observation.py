@@ -110,26 +110,13 @@ class DeviceObservationTests(unittest.TestCase):
         changed = state
         rows = j.arange(2); foe = 1 - owners
         for name in ('species', 'level', 'gender', 'hp', 'max_hp', 'stats', 'status', 'types',
-                'ability', 'base_ability', 'item', 'active', 'boosts', 'moves', 'pp', 'disabled'):
+                'ability', 'base_ability', 'item', 'active', 'boosts', 'moves', 'pp', 'disabled', 'forced_switch'):
             a = getattr(changed, name)
             changed = changed._replace(**{name: a.at[rows, foe].set(~a[rows, foe] if a.dtype == j.bool_ else a[rows, foe] + 999)})
         # Even sampled-world public globals cannot override saved tracker fields.
         changed = changed._replace(turn=state.turn + 99, weather=state.weather + 2, spikes=state.spikes + 2)
         other = fn(changed, public, owners, legal)
         for left, right in zip(out, other):np.testing.assert_array_equal(left, right)
-        # The foe's pending forced switch is not a private fact of the foe here: the request law makes it this seat's
-        # own request, a wait (the simulator sends the seat a wait request). It may change only that request: the
-        # request kind token (WAIT) and the move rows a wait request does not carry. Everything else is unchanged.
-        waiting = fn(state._replace(forced_switch=state.forced_switch.at[rows, foe].set(True)), public, owners, legal)
-        np.testing.assert_array_equal(waiting.categorical_ids[:, 0, 0], np.full(2, self.tables.request_categories[1]))
-        self.assertFalse(np.array_equal(out.categorical_ids[:, 0, 0], waiting.categorical_ids[:, 0, 0]))
-        keep = np.ones(29, bool);keep[13:17] = False      # the four move-action tokens
-        for name in ('numeric_features', 'categorical_ids'):
-            left, right = np.asarray(getattr(out, name)), np.asarray(getattr(waiting, name))
-            if name == 'categorical_ids':left, right = left.copy(), right.copy();left[:, 0, 0] = right[:, 0, 0] = 0
-            np.testing.assert_array_equal(left[:, keep], right[:, keep], name)
-        for name in ('token_type_ids', 'attention_mask', 'legal_action_mask', 'switch_targets', 'error'):
-            np.testing.assert_array_equal(getattr(out, name), getattr(waiting, name), name)
         bad = public._replace(species=public.species.at[0, 0].set(999), error=j.asarray([4, 0], j.int32))
         got = fn(state, bad, owners, legal)
         self.assertNotEqual(int(got.error[0]), 0); self.assertEqual(int(got.error[1]), 0)

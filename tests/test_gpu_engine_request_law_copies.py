@@ -113,21 +113,32 @@ class RequestCopyTests(_Engine):
                 self.assertEqual(mode, want, (name, own))
 
     def test_engine_device_observation_request_kind(self):
+        # The encoder's own statements (the owner's view, its alive and actor, the suspension, forced, request kind) on
+        # the stepped state and the collectors' unfiltered action mask. Expected from the step's behaviour: a seat the
+        # step does not read whose active has fainted is the suspended replacement and shows WAIT; every other seat
+        # keeps the unconditional expression (forced replacement 2, a seat with a legal action 3, none 1).
         import jax.numpy as j
         from gpu_engine import engine_device_observation as observation, request_law
-        code = _statements(observation.encode, ['seat_hp', 'requests', 'forced', 'requested', 'request_kind'])
+        code = _statements(observation.encode, ['own', 'alive', 'actor', 'queued', 'suspended', 'forced', 'request_kind'])
+        seen = set()
         for name, (s, owned, replacement) in self.boundaries.items():
             mask = self.tr.action_mask(s, self.table)                # the collectors' production input, unfiltered
+            active_hp = np.take_along_axis(np.asarray(s.hp), np.asarray(s.active)[..., None], axis=2)[0, :, 0]
             for owner in (0, 1):
                 ns = _run(code, dict(j=j, state=s, rows=j.arange(1), owner=j.full(1, owner),
                                      legal_action_mask=mask[:, owner], request_law=request_law))
                 kind = int(np.asarray(ns['request_kind'])[0])
                 if owned is None:
-                    self.assertEqual(kind, 0, name)
-                elif not owned[owner]:
-                    self.assertEqual(kind, 1, (name, owner))         # WAIT: a waiting or suspended seat
+                    want = 0
+                elif not owned[owner] and active_hp[owner] <= 0:
+                    want = 1; seen.add('suspended')                  # WAIT: the suspended replacement
+                elif owned[owner]:
+                    want = 2 if replacement else 3
                 else:
-                    self.assertEqual(kind, 2 if replacement else 3, (name, owner))
+                    want = 3 if bool(np.asarray(mask)[0, owner].any()) else 1
+                    seen.add('waiting')                              # the ordinary waiting seat: unconditional view
+                self.assertEqual(kind, want, (name, owner))
+        self.assertEqual(seen, {'suspended', 'waiting'})
 
     def test_engine_lifecycle_callbacks_replacing(self):
         import jax.numpy as jnp
