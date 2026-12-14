@@ -44,7 +44,7 @@ class Simulator:
         self.process.stdin.close(); self.process.wait(timeout=30)
 
 
-def readers(encoder_root, set_posterior_law, self_moves):
+def readers(encoder_root, set_posterior_law, self_moves, literal_sets=None):
     from dataclasses import replace
     import jax
     jax.config.update('jax_enable_x64', False)
@@ -68,6 +68,18 @@ def readers(encoder_root, set_posterior_law, self_moves):
     binding = dict(vocab_sha256=_vocab_sha(vocabulary), source_hash=source.metadata.source_hash)
     if binding['vocab_sha256'] != contract.category_vocab_sha256 or binding['source_hash'] != contract.belief_set_source_hash:
         raise ValueError('encoder root does not give the contract\'s vocabulary and source: %r' % binding)
+    law_prior = None
+    if literal_sets is not None:
+        # W over the witnesses' literal source, as the registered witness run compiles it; P stays bound to the
+        # production source and is not run in this mode.
+        from gpu_engine import device_set_posterior, effect_probe_device
+        from gpu_engine.observation_parity_gate import a2_witness_law_prior
+        source = effect_probe_device.literal_source(literal_sets, load_showdown_dex_cached(encoder_root))
+        device_set_posterior.register_source(source)
+        contract = replace(contract, belief_set_source_hash=source.metadata.source_hash)
+        if set_posterior_law is not None:
+            law_prior, binding['law_prior_sha256'] = a2_witness_law_prior(source)
+        binding['literal_source_hash'] = source.metadata.source_hash
     catalog = v4_encoder.compile_encoder(public_belief.compile_source(source), load_showdown_dex_cached(encoder_root),
                                          vocabulary, checkpoint_sha256=contract.checkpoint_sha256,
                                          feature_masks=contract.encoder_masks())
@@ -77,8 +89,8 @@ def readers(encoder_root, set_posterior_law, self_moves):
                                  feature_masks=ObservationFeatureMasks(**masks),
                                  category_vocab=catalog.vocabulary, set_belief_source=True)
     from types import SimpleNamespace
-    return SimpleNamespace(contract=contract, catalog=catalog, python_config=config,
-                           functions=CompiledEncoderFunctions(catalog), binding=binding)
+    return SimpleNamespace(contract=contract, catalog=catalog, python_config=config, law_prior=law_prior,
+                           literal=literal_sets is not None, functions=CompiledEncoderFunctions(catalog), binding=binding)
 
 
 def _valid_terms(state, own, catalog, sides, law_inputs):
@@ -117,6 +129,42 @@ def _valid_terms(state, own, catalog, sides, law_inputs):
     return t
 
 
+def _admission_trace(state, own, catalog, sides, law_inputs):
+    """Diagnostic only: evaluate the encode op by op and record each assembly overlay's admission, so a refused
+    observation names the component (the overlay call's line in its caller) that cleared `admitted`."""
+    import inspect
+    import jax
+    import numpy as np
+    from gpu_engine import v4_assembly, v4_encoder
+    trace = []
+    def wrap(module, name):
+        original = getattr(module, name)
+        def traced(result, patch, *args, **kwargs):
+            before = bool(np.asarray(result.admitted).all())
+            out = original(result, patch, *args, **kwargs)
+            frame = inspect.stack()[1]
+            admitted = getattr(patch, 'admitted', None)
+            trace.append(dict(fn=name, caller='%s:%d' % (frame.filename.rsplit('/', 1)[-1], frame.lineno),
+                              section=kwargs.get('section'), before=before, after=bool(np.asarray(out.admitted).all()),
+                              patch_admitted=None if admitted is None else bool(np.asarray(admitted).all())))
+            return out
+        setattr(module, name, traced)
+        return module, name, original
+    saved = [wrap(v4_assembly, 'overlay'), wrap(v4_assembly, 'overlay_public_team'),
+             wrap(v4_assembly, 'overlay_public_active'), wrap(v4_encoder, '_overlay_active')]
+    try:
+        with jax.disable_jit():
+            kwargs = {} if law_inputs is None else dict(set_posterior=law_inputs)
+            out = v4_encoder.encode(state, own, catalog, observer_sides=sides, **kwargs)
+    finally:
+        for module, name, original in saved:
+            setattr(module, name, original)
+    return dict(base_admitted=trace[0]['before'] if trace else None, overlays=len(trace),
+                cleared=[t for t in trace if t['before'] and not t['after']],
+                refused_patches=[t for t in trace if t['patch_admitted'] is False][:10],
+                final_admitted=bool(np.asarray(out.observation.admitted).all()))
+
+
 class WireOwner:
     """The production wire owner backend over one seat's channel; sticky refusal."""
     def __init__(self, r, owner_side, case):
@@ -127,6 +175,8 @@ class WireOwner:
         try:
             self.backend = JaxBackend(r.contract, catalog=r.catalog, battle_id=self.battle_id, owner=self.owner,
                                       stream_id=1, compiled_functions=r.functions)
+            if getattr(r, 'law_prior', None) is not None:
+                self.backend.adapter.law_prior = r.law_prior     # the witness runs' disclosed uniform literal prior
         except Exception as error:
             self.refusal = 'construct: %s: %s' % (type(error).__name__, error)
 
@@ -156,7 +206,12 @@ class WireOwner:
                                  adapter.last_law_inputs if getattr(adapter.catalog.masks, 'set_posterior_law', None) is not None else None)
         except Exception as failure:
             terms = dict(error='%s: %s' % (type(failure).__name__, str(failure)[:300]))
-        d = dict(admitted=bool(np.asarray(o.admitted).all()), valid_terms=terms,
+        try:
+            trace = _admission_trace(adapter.state, own, adapter.catalog, sides,
+                                     adapter.last_law_inputs if getattr(adapter.catalog.masks, 'set_posterior_law', None) is not None else None)
+        except Exception as failure:
+            trace = dict(error='%s: %s' % (type(failure).__name__, str(failure)[:300]))
+        d = dict(admitted=bool(np.asarray(o.admitted).all()), valid_terms=terms, admission=trace,
                  pending_numeric_columns=np.asarray(out.pending_numeric_columns).tolist(),
                  full_encoder_admitted=np.asarray(out.full_encoder_admitted).tolist())
         for name, cover in (('numeric_features', 'numeric_written'), ('categorical_ids', 'categorical_written')):
@@ -221,7 +276,7 @@ def run_scenario(path, sim, r, ledger):
     owners = []
     for i, case in enumerate(cases):
         name = '%s/%s' % (scenario['move'], case['case_id'])
-        owners.append(dict(name=name, P=[pv.PythonOwner(r, s, name) for s in (0, 1)],
+        owners.append(dict(name=name, P=[None if r.literal else pv.PythonOwner(r, s, name) for s in (0, 1)],
                            W=[WireOwner(r, s, name) for s in (0, 1)], live=True, last=None, pending=False,
                            rec=dict(case=name, views=0, compared=0, diff_views=0, diff_cells=0, p_refused=None,
                                     w_refused=None, stop=None, first=None)))
@@ -241,10 +296,11 @@ def run_scenario(path, sim, r, ledger):
             request = json.loads(latest[side]) if latest[side] else None
             line = '|request|' + json.dumps(request) if request is not None else None
             o['W'][side].feed(lines + ([line] if line else []))
-            try:
-                o['P'][side].feed(lines, step=step)
-            except pv.PRefused:
-                pass
+            if o['P'][side] is not None:
+                try:
+                    o['P'][side].feed(lines, step=step)
+                except pv.PRefused:
+                    pass
             if ended or request is None or not sim_seat(request)[0]:
                 continue
             rec['views'] += 1
@@ -252,12 +308,13 @@ def run_scenario(path, sim, r, ledger):
             if w is None and rec['w_refused'] is None:
                 rec['w_refused'] = dict(step=step, seat=side, reason=o['W'][side].refusal,
                                         diagnosis=o['W'][side].diagnosis, lines=lines[-40:])
-            try:
-                p = o['P'][side].view(request, step=step)
-            except pv.PRefused as error:
-                p = None
-                if rec['p_refused'] is None:
-                    rec['p_refused'] = dict(step=step, seat=side, **error.reason)
+            p = None
+            if o['P'][side] is not None:
+                try:
+                    p = o['P'][side].view(request, step=step)
+                except pv.PRefused as error:
+                    if rec['p_refused'] is None:
+                        rec['p_refused'] = dict(step=step, seat=side, **error.reason)
             if p is None or w is None:
                 continue
             diffs = pv.compare_PW(p, w)
@@ -301,7 +358,8 @@ def run_scenario(path, sim, r, ledger):
                 o['live'] = False
     for o in owners:
         for p in o['P']:
-            p.close()
+            if p is not None:
+                p.close()
         out.append(o['rec'])
     return out
 
@@ -315,6 +373,8 @@ def main(argv=None):
     parser.add_argument('--law', type=int, default=3)
     parser.add_argument('--self-moves', type=int, default=1)
     parser.add_argument('--wire-lines', action='store_true')
+    parser.add_argument('--literal-source', action='store_true',
+                        help='W over the literal source of every effect-probe scenario (P is not run)')
     args = parser.parse_args(argv)
     global WIRE_LINES
     WIRE_LINES = args.wire_lines
@@ -331,8 +391,15 @@ def main(argv=None):
             seen.add(p); paths.append(p)
     paths = paths[index::count]
     from gpu_engine.a2_python_view import ColumnLedger
-    r = readers(os.environ['POKEZERO_SHOWDOWN_ROOT'], args.law or None, bool(args.self_moves))
     sim = Simulator(os.environ.get('A_NODE', 'node'), os.environ['POKEZERO_ENGINE_SHOWDOWN_ROOT'])
+    literal_sets = None
+    if args.literal_source:
+        from gpu_engine import effect_probe as ep
+        every = [ep.load_scenario(p) for p in sorted((ROOT / 'gpu_engine/effect_probes').glob('*.json'))
+                 if not p.name.endswith('.a2_expect.json')]
+        teams = {json.dumps(x['teams'], sort_keys=True): x['teams'] for x in every}
+        literal_sets = [sim.ask(cmd='prepare', teams=t)['sets'] for _, t in sorted(teams.items())]
+    r = readers(os.environ['POKEZERO_SHOWDOWN_ROOT'], args.law or None, bool(args.self_moves), literal_sets)
     ledger = ColumnLedger(); records = []; errors = []; done = 0
     setup = time.monotonic() - start
     with open(out / ('cases-%d.jsonl' % index), 'w') as stream:
