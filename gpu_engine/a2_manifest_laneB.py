@@ -94,6 +94,20 @@ REFS = {
     'a2_pp_pressure_clamp/base/1': (WIT, 1, 'side 0 Kangaskhan declares Encore: first revealed move; lexical rank 0 of its single literal variant {encore, protect, seismictoss, splash}'),
     'a2_pp_pressure_clamp/base/3': (WIT, 1, 'side 0 Kangaskhan declares Splash: lexical rank 3 of its single literal variant'),
     'a2_rb_pp_pressure_sleeptalk/base/1': (WIT + ' @ d3d06a53', 0, 'side 1 Suicune Calm Mind: |-boost| spa +1 and spd +1 each turn, steps 1-4 (+4 by step 5)'),
+    'a2_rb_pp_pressure_sleeptalk/base/0': (WIT + ' @ a0433f69 (randbat-legal)', None,
+        'real bound source, first view: obs 1 sees Snorlax (6 variants: abilities immunity/thickfat, items '
+        'choiceband/leftovers, 7 moves); obs 0 sees Suicune (4 variants, 7 moves)'),
+    'a2_rb_pp_pressure_sleeptalk/base/1': (WIT + ' @ a0433f69 (randbat-legal)', None,
+        'obs 1: Snorlax reveals Curse (5 variants left, one item, Curse at bucket 1); obs 0: Suicune reveals Surf '
+        '(bucket 6 of its 7-move union under the hard support)'),
+    'a2_rb_pp_pressure_sleeptalk/base/2': (WIT + ' @ a0433f69 (randbat-legal)', 1,
+        'Snorlax reveals Rest: 3 variants, 5-move union'),
+    'a2_rb_pp_pressure_sleeptalk/base/3': (WIT + ' @ a0433f69 (randbat-legal)', 1,
+        'Snorlax reveals Sleep Talk: 1 variant {bodyslam, curse, rest, sleeptalk}; Rest at bucket 2, Sleep Talk at 3'),
+    'a2_rb_item_knockoff_trick/base/1': (WIT + ' @ a0433f69 (randbat-legal)', 1,
+        'Sableye reveals Knock Off: 1 variant left, Knock Off at bucket 0'),
+    'a2_rb_item_knockoff_trick/base/2': (WIT + ' @ a0433f69 (randbat-legal)', None,
+        'obs 1: Sableye reveals Recover (bucket 1, 1 variant); obs 0: Kecleon reveals Trick (bucket 4 of its 5-move union, 3 variants)'),
     'a2_trapper_alive/base/2': (WIT + ' @ d3d06a53', 0, 'side 1 Wobbuffet (Shadow Tag, its only Gen 3 ability: publicly certain) benched and alive; active at steps 0-1 and 3-4'),
     'pin_n1_speed_tie_ordinary_switch/run_switch_tie=0/1': (SECOND, None,
         'switched_before_attack side 0 = 1, stayed_and_attacked side 1 = 1, turns_active_total, matchup cells'),
@@ -133,8 +147,8 @@ def delegated(family):
 
 
 P_REAL_SOURCE = ('P reads the bound set source in this cell; on custom-set witnesses P skips it, so its activation needs '
-                 'a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; none on '
-                 'scott/a2-witnesses at 817fb6ec) or registered_run: the 40-pair calibration slice / the 20-game '
+                 'a real-source run: a randbat-legal directed witness (expect file carrying randbat_variants; the three at '
+                 'scott/a2-witnesses a0433f69 do not reach this cell) or registered_run: the 40-pair calibration slice / the 20-game '
                  'real-wire leg (run, case, step to be cited)')
 P_SCOPE = 'boundary kind: reader scope - P has no tokens 23-28 (A2.3; extension 1 item 3 gates P on tokens 0-22)'
 LAW_OFF = 'boundary kind: recipe switch set_posterior_law off (absent from the resolved masks)'
@@ -276,6 +290,15 @@ SET_CORE = {
     'POSSIBLE_ITEM_COUNT': {'off': 'a2_belief_strike/base/2', 'sm': 'a2_belief_strike/base/2', 'sm_law3': 'a2_belief_strike/base/1'},
     'POSSIBLE_MOVE_COUNT': {r: 'a2_belief_strike/base/2' for r in RECIPES},
 }
+# P (real bound source): observer 1's opponent Snorlax, 6 variants (2 abilities, 2 items, 7 moves) at step 0; Curse
+# leaves 5 variants and one item at step 1; Curse + Rest leave 3 variants and 5 moves at step 2.
+SET_CORE_P = {
+    'CANDIDATE_SET_COUNT': ('a2_rb_pp_pressure_sleeptalk/base/0', 'a2_rb_pp_pressure_sleeptalk/base/1'),
+    'UNCERTAINTY': ('a2_rb_pp_pressure_sleeptalk/base/0', 'a2_rb_pp_pressure_sleeptalk/base/1'),
+    'POSSIBLE_ABILITY_COUNT': ('a2_rb_pp_pressure_sleeptalk/base/0',),
+    'POSSIBLE_ITEM_COUNT': ('a2_rb_pp_pressure_sleeptalk/base/0', 'a2_rb_pp_pressure_sleeptalk/base/1'),
+    'POSSIBLE_MOVE_COUNT': ('a2_rb_pp_pressure_sleeptalk/base/0', 'a2_rb_pp_pressure_sleeptalk/base/2'),
+}
 
 PP_WRITERS = {'D': [c(D_ENC, '458-459'), c(D_BEL, '364-382'), c(D_BEL, '386-389'), c(D_HK, '616-747')],
               'W': [c(W_ENC, '579-581'), c(W_BF, '196-207'), c(W_BF, '213-214'), c(W_BF, '218')],
@@ -285,6 +308,27 @@ PP_SOURCE = {'D': SRC_D_BELIEF + [c(D_BEL, '358-359'), c(D_BEL, '374-376')],
 # Bucket index -> witness that reveals a move at that lexical bucket position (D/W, literal witness source).
 PP_INDEX = {0: 'a2_pp_pressure_clamp/base/1', 1: 'a2_belief_strike/base/2', 2: 'a2_belief_hard_only/base/1',
             3: 'a2_pp_pressure_clamp/base/3', 5: 'a2_belief_strike/base/1'}
+# Real-source (randbat-legal) witnesses: bucket positions derived from the bound source (run a2b/20261214T161054Z).
+# Robust in every recipe: the reveal leaves one consistent variant, so any support (hard or the law's, a nonempty
+# subset of hard) gives the same buckets.
+PP_INDEX_REAL = {0: 'a2_rb_item_knockoff_trick/base/1', 1: 'a2_rb_item_knockoff_trick/base/2',
+                 2: 'a2_rb_pp_pressure_sleeptalk/base/3', 3: 'a2_rb_pp_pressure_sleeptalk/base/3'}
+# Positions derived under the hard support (several consistent variants): off and sm only; the law's support may
+# drop candidates and move the reveal to a lower position.
+PP_INDEX_REAL_HARD = {4: 'a2_rb_item_knockoff_trick/base/2', 6: 'a2_rb_pp_pressure_sleeptalk/base/1'}
+SOURCE_REACH = ('bound source sets-24c80eef (source_hash c77b19b6990ed2e5, source_rows_sha256 b0149a82118d14cefd5f0d66'
+                '35b7bf994302efd82773a7f7f10347793c68781c): per-species unions are at most 2 abilities, 5 items '
+                '(charizard) and 13 moves (girafarig); read by gpu_engine/a2_source_buckets.py, held run '
+                'a2b/20261214T161054Z')
+
+
+def BUCKET_ZERO(kind, bound, i):
+    return (f'boundary kind: bucket index >= max union of possible {kind}s per species = {bound}, sets-24c80eef - index '
+            f'{i} is never filled under the recipe\'s bound source (' + SOURCE_REACH + '; independently N68\'s '
+            'verified-root bounds, runs/held/n68/20261214T161552Z/out/bounds.json; ruled structural by the A2 planner)')
+
+
+BUCKET_ZERO_CITES = [c(D_BEL, '356-376'), c(W_BF, '177-202'), c(P_SD, '6795-6804'), c(P_SD, '8077-8143')]
 
 EXPECTED_WRITERS = {'D': [c(D_ENC, '461-464'), c(D_BEL, '417-452')],
                     'W': [c(W_ENC, '582-584'), c(W_EXP, '158-249')],
@@ -336,7 +380,7 @@ def opponent_numeric(column, recipe, reader):
             if recipe == 'sm_law3':
                 writers = writers + {'D': D_LAW, 'W': W_LAW, 'P': P_LAW_W}[reader]
                 src = src + {'D': SRC_D_LAW, 'W': SRC_W_LAW, 'P': SRC_P_LAW}[reader]
-            ev = outstanding(P_REAL_SOURCE) if reader == 'P' else witness(refs[recipe])
+            ev = witness(*SET_CORE_P[name]) if reader == 'P' else witness(refs[recipe])
             return dict(family='opp_belief_set_source', writers=writers, evidence=ev, set_source=src)
     for label in ('OPP_MOVE_PP_VALID', 'OPP_MOVE_PP'):
         hit = [n for n in names if n.startswith(label + '+')]
@@ -347,20 +391,23 @@ def opponent_numeric(column, recipe, reader):
             if recipe == 'sm_law3':
                 writers = writers + {'D': D_LAW, 'W': W_LAW, 'P': P_LAW_W}[reader]
                 src = src + {'D': SRC_D_LAW, 'W': SRC_W_LAW, 'P': SRC_P_LAW}[reader]
-            if reader == 'P':
-                ev = outstanding(P_REAL_SOURCE)
-            elif i in PP_INDEX:
-                ev = witness(PP_INDEX[i])
+            table = dict(PP_INDEX_REAL) if reader == 'P' else {**PP_INDEX_REAL, **PP_INDEX}
+            if recipe != 'sm_law3':
+                table.update({k: v for k, v in PP_INDEX_REAL_HARD.items() if k not in table})
+            if i in table:
+                ev = witness(table[i])
+            elif i >= 13:
+                return dict(family='opp_pp', writers=[], evidence=zero(BUCKET_ZERO('move', 13, i), BUCKET_ZERO_CITES), set_source=[])
             else:
-                ev = outstanding(f'D/W: no directed witness reveals an opponent move at bucket position {i} (the '
-                                 'position is the move\'s lexical rank in the bucketed union of the literal source\'s '
-                                 'surviving variants; witnessed positions are 0, 1, 2, 3 and 5)')
+                ev = outstanding(f'{"P" if reader == "P" else "D/W"}: no directed witness reveals an opponent move at '
+                                 f'bucket position {i} under this recipe (the position is the move\'s lexical rank in the '
+                                 'bucketed union of the surviving variants)' + ('; ' + P_REAL_SOURCE if reader == 'P' else ''))
             return dict(family='opp_pp', writers=writers, evidence=ev, set_source=src,
                         note='exact_state gate: W (public_belief_features.py:213-214) and P (exact ledger) write only '
                              'under exact_state, D is ungated; exact_state is true in all three recipes')
     expected = [n for n in names if n.startswith('EXPECTED_')]
     if expected:
-        ev = outstanding(P_REAL_SOURCE) if reader == 'P' else witness('a2_belief_strike/base/0', 'a2_belief_hard_only/base/2')
+        ev = witness('a2_rb_pp_pressure_sleeptalk/base/0') if reader == 'P' else witness('a2_belief_strike/base/0', 'a2_belief_hard_only/base/2')
         return dict(family='opp_expected_stats', writers=EXPECTED_WRITERS[reader] + {'D': D_OPP, 'W': W_OPP, 'P': P_OPP}[reader],
                     evidence=ev, set_source=EXPECTED_SOURCE[reader])
     if 'TRAPPER_ALIVE' in names:
@@ -403,7 +450,9 @@ def opponent_numeric(column, recipe, reader):
         if 'WAKE_KNOWN' in f5:
             out['writers'] = out['writers'] + WAKE_ADDENDUM[reader]
             out['set_source'] = WAKE_SOURCE[reader]
-            out['note'] = 'opponent addendum: the candidate-ability rule (Early Bird among the surviving candidates) reads the set source'
+            out['note'] = ('opponent addendum: the candidate-ability rule (Early Bird among the surviving candidates) reads the set '
+                           'source; under sets-24c80eef the Intimidate ruled-out ledger cannot change opponent WAKE_KNOWN, so a '
+                           'remaining D/W rule difference there is an extension-3 classification')
         return out
     return dict(family='structural_na', writers=[], evidence=zero(STRUCT_NA, STRUCT_NA_CITES), set_source=[])
 
@@ -444,6 +493,13 @@ CAT_BELIEF_WITNESS = {
     ('BELIEF_ITEM', 1): 'a2_belief_strike/base/0',
     **{('BELIEF_MOVE', i): 'a2_belief_strike/base/0' for i in range(6)},
 }
+# Real bound source, observer 1's opponent Snorlax at step 0: abilities {immunity, thickfat}, items {choiceband,
+# leftovers}, 7 moves (a2_source_buckets, run a2b/20261214T161054Z).
+CAT_BELIEF_REAL = {
+    **{('BELIEF_ABILITY', i): 'a2_rb_pp_pressure_sleeptalk/base/0' for i in range(2)},
+    **{('BELIEF_ITEM', i): 'a2_rb_pp_pressure_sleeptalk/base/0' for i in range(2)},
+    **{('BELIEF_MOVE', i): 'a2_rb_pp_pressure_sleeptalk/base/0' for i in range(7)},
+}
 
 
 def opponent_categorical(column, recipe, reader):
@@ -472,14 +528,21 @@ def opponent_categorical(column, recipe, reader):
         if recipe == 'sm_law3':
             writers = writers + {'D': D_LAW, 'W': W_LAW, 'P': P_LAW_W}[reader]
             src = src + {'D': SRC_D_LAW, 'W': SRC_W_LAW, 'P': SRC_P_LAW}[reader]
+        fact = kind.split('_')[1].lower()
+        bound = {'ABILITY': 2, 'ITEM': 5, 'MOVE': 13}[kind.split('_')[1]]
+        real = (kind, i) in CAT_BELIEF_REAL
+        if i >= bound:
+            return dict(family='opp_belief_categories', writers=[], evidence=zero(BUCKET_ZERO(fact, bound, i), BUCKET_ZERO_CITES),
+                        set_source=[])
         if reader == 'P':
-            ev = outstanding(P_REAL_SOURCE)
-        elif (kind, i) in CAT_BELIEF_WITNESS:
-            ev = witness(CAT_BELIEF_WITNESS[(kind, i)])
+            ev = witness(CAT_BELIEF_REAL[(kind, i)]) if real else outstanding(
+                f'P: no real-source witness shows a visible opponent with more than {i} possible {fact}s; ' + P_REAL_SOURCE)
+        elif (kind, i) in CAT_BELIEF_WITNESS or real:
+            ev = witness(*([CAT_BELIEF_WITNESS[(kind, i)]] if (kind, i) in CAT_BELIEF_WITNESS else [])
+                         + ([CAT_BELIEF_REAL[(kind, i)]] if real else []))
         else:
-            ev = outstanding(f'D/W: no directed witness\'s literal source gives a visible opponent more than {i} '
-                             f'{kind.split("_")[1].lower()} candidates at a compared boundary (the largest literal '
-                             'universe, a2_belief_universe, has 1-2 abilities, 2 items and a 6-move union)')
+            ev = outstanding(f'D/W: no directed witness gives a visible opponent more than {i} possible {fact}s at a '
+                             'compared boundary (largest so far: 2 abilities, 2 items, 7 moves)')
         return dict(family='opp_belief_categories', writers=writers, evidence=ev, set_source=src)
     if kind == 'VOLATILE' or name in ('LAST_USED_MOVE', 'TRACED_ABILITY'):
         return dict(family='N68-F6', writers=[{'family': 'N68-F6'}], evidence=delegated('N68-F6'), set_source=[])
@@ -492,6 +555,8 @@ TAIL_SOURCE = {'D': SRC_D_BELIEF + [c(D_BEL, '343-345')], 'W': [c(W_V5, '219'), 
 
 
 SOURCE_WIDTH = {}   # filled from --source-width: value, identity, evidence
+REAL_LANES = ('real bound source: observer 1\'s opponent Snorlax has 6 variants, all in the support at its first view '
+              '(lanes 0-5 posterior, 64-69 prior); under law 3 the support is the variants with K1 P1 > 0')
 
 
 def beyond_width(lane, writers):
@@ -520,9 +585,11 @@ def tail_numeric(column, recipe, reader):
         if column < 3:
             ref = 'a2_belief_strike/base/1' if law else 'a2_belief_strike/base/2'
             ev = witness('a2_belief_strike/base/0', ref)
+        elif column < 6:
+            ev = witness('a2_rb_pp_pressure_sleeptalk/base/0', note=REAL_LANES)
         else:
-            ev = outstanding(f'D/W: no directed witness\'s literal source gives a visible opponent species more than '
-                             f'{column} variants (largest literal universe: 3). ' + LANE_WIDTH)
+            ev = outstanding(f'D/W: no directed witness gives a visible opponent species more than {column} variants '
+                             '(largest so far: 6, Snorlax and Blissey in the randbat-legal witnesses)')
         return dict(family='tail_posterior', writers=writers + TAIL_PLACE[reader], evidence=ev, set_source=src)
     if column < 128:
         lane = column - 64
@@ -537,13 +604,15 @@ def tail_numeric(column, recipe, reader):
             ev = witness('a2_belief_strike/base/0', 'a2_belief_hard_only/base/2')
         elif lane < 3:
             ev = witness('a2_belief_strike/base/0')
+        elif lane < 6:
+            ev = witness('a2_rb_pp_pressure_sleeptalk/base/0', note=REAL_LANES)
         else:
-            ev = outstanding(f'D/W: no directed witness\'s literal source gives a visible opponent species more than '
-                             f'{lane} variants (largest literal universe: 3). ' + LANE_WIDTH)
+            ev = outstanding(f'D/W: no directed witness gives a visible opponent species more than {lane} variants '
+                             '(largest so far: 6, Snorlax and Blissey in the randbat-legal witnesses)')
         return dict(family='tail_prior', writers=writers + TAIL_PLACE[reader], evidence=ev, set_source=src,
                     note='W writes the prior only where the species is known (present & ~unknown, v5_observation.py:251,260); '
                          'D writes the species row wherever present (engine_device_observation.py:448), and under the law where '
-                         'known (engine_device_belief.py:399) - equal only while unknown species have empty rows')
+                         'known (engine_device_belief.py:399) - equal only while unknown species have empty rows; control: a2_witnesses/a2_belief_unknown_species/base steps 0-1, observer 0 (Lapras with no variants: prior lanes 0, prior count 0, reason 1)')
     if column == 128:
         writers = {'D': [c(D_ENC, '494'), c(D_ENC, '501')] + ([c(D_ENC, '499'), c(D_BEL, '400')] if law else []),
                    'W': [c(W_V5, '267-268')]}[reader]
