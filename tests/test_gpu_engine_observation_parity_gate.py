@@ -359,9 +359,9 @@ class A1SourceRowTests(unittest.TestCase):
 
 
 class ManifestCopyTests(unittest.TestCase):
-    """gpu_engine/a2_manifest.py is a byte copy of the readout-manifest helper on its owning branch at 3a77ec6d3;
+    """gpu_engine/a2_manifest.py is a byte copy of the readout-manifest helper on its owning branch at da57900b8;
     the two must not drift before integration."""
-    PINNED_SHA256 = '697df4e246eeedebfaab2ebb4be6975ce3c9c1f9e668a30d0ab286522ec9af38'
+    PINNED_SHA256 = '4b66ed0c3fe1796eee870861f7b566dc09fcab533d2d66b12885801365ae4bae'
 
     def test_copy_is_the_pinned_file(self):
         import hashlib
