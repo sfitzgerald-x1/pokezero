@@ -74,6 +74,10 @@ class SetSourceLineage(NamedTuple):
     label_vocabulary_sha256: str
 
     def identity(self) -> dict[str, Any]:
+        """Every field and the vocabulary recipe. The record is checked first (``_intact``): an over-long, shortened or
+        mistyped instance refuses here instead of hashing to a good record's digest or crashing."""
+        if not _intact(self):
+            raise _refuse('set source: the lineage record is not an intact record')
         return dict(self._asdict(), vocabulary_recipe=dict(VOCABULARY_RECIPE))
 
     @property
@@ -388,11 +392,13 @@ class SetSourceTables:
 
     @property
     def name(self) -> str:
-        return self.lineage.pin
+        """The pin, after ``checked_tables`` has re-validated the whole carrier."""
+        return checked_tables(self).lineage.pin
 
     @property
     def source(self):
-        return self.world.source
+        """The randbat source, after ``checked_tables`` has re-validated the whole carrier."""
+        return checked_tables(self).world.source
 
 
 def measure(pin_name: Any, *, set_source_root: Any, mechanics_root: Any, k1_tables: bool = True) -> tuple[dict, dict]:
@@ -479,7 +485,7 @@ def checked_tables(tables: Any) -> SetSourceTables:
         raise _refuse(f"set source '{registered.pin}': the tables' category vocabulary is not the lineage's")
     if getattr(tables.label_vocabulary, 'sha256', None) != registered.label_vocabulary_sha256:
         raise _refuse(f"set source '{registered.pin}': the tables' label vocabulary is not the lineage's")
-    if getattr(getattr(tables.source, 'metadata', None), 'source_hash', None) != registered.source_hash:
+    if getattr(getattr(getattr(tables.world, 'source', None), 'metadata', None), 'source_hash', None) != registered.source_hash:
         raise _refuse(f"set source '{registered.pin}': the tables' source is not the lineage's")
     if tables.k1_tables is not None and (not isinstance(tables.k1_tables, Mapping)
                                          or tables.k1_tables.get('sha256') != registered.k1_tables_sha256):
@@ -493,7 +499,7 @@ def vocabulary_document(tables: SetSourceTables) -> dict[str, Any]:
     Unlike the champion's document it names no checkpoint: its provenance is the lineage. Every identity it writes is
     the registered record's, after ``checked_tables`` has re-validated the carrier at serialisation."""
     tables = checked_tables(tables)
-    registered = lineage(tables.name)
+    registered = lineage(tables.lineage.pin)
     vocabulary = tables.category_vocabulary
     document = dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets, aliases=dict(vocabulary.aliases),
                     category_vocab_sha256=registered.category_vocabulary_sha256, source_hash=registered.source_hash)

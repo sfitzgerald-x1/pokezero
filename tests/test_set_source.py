@@ -333,6 +333,157 @@ class TablesCarrierTests(unittest.TestCase):
                          'tables must be exactly a SetSourceTables built by load')
 
 
+class AdversaryTests(unittest.TestCase):
+    """WORKER-RULES validator rule 7, by construction: every public callable of the module is enumerated; every one that
+    takes a lineage record or a tables carrier (including a record's or carrier's own methods and properties, with self
+    as the argument) is fed every malformed generator, and must raise SetSourceError: never another exception type, never
+    a returned value. Exemptions are listed in ALLOWED with their reason."""
+
+    # (callable, generator kind) pairs that need not refuse, and why.
+    ALLOWED = {
+        ('SetSourceLineage.identity', 'substituted'): 'it describes the intact record it is given; another well-formed '
+                                                      'record is a different record, not a malformed one, and no registry '
+                                                      'claim is made (registered digests come from lineage(name))',
+        ('SetSourceLineage.sha256', 'substituted'): 'as identity()',
+    }
+    # Every public callable that receives a record or a carrier, by parameter. A new one fails this list until handled.
+    RECORD_TAKERS = {('registered_pin', 'record'), ('checked_tables', 'tables'), ('vocabulary_document', 'tables')}
+
+    def setUp(self):
+        from types import SimpleNamespace as NS
+        self.NS = NS
+        with mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
+                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+            self.vocabulary = set_source.category_vocabulary('/sets', '/mechanics')
+        tokens_sha, binding, size = set_source.vocabulary_identities(self.vocabulary)
+        self.synthetic = set_source.SetSourceLineage(**dict(DECEMBER_RECORD, category_vocabulary_sha256=tokens_sha,
+                                                            category_vocabulary_binding=binding, category_vocab_size=size))
+
+    def record_generators(self, good):
+        from collections import UserString
+        class Sub(set_source.SetSourceLineage):
+            pass
+        def over_long_mutated():
+            record = tuple.__new__(set_source.SetSourceLineage, (*good, ['extra']))
+            record[-1].append('mutated')
+            return record
+        out = {'malformed: over-long': lambda: tuple.__new__(set_source.SetSourceLineage, (*good, ['extra'])),
+               'malformed: over-long, extra mutated': over_long_mutated,
+               'malformed: shortened': lambda: tuple.__new__(set_source.SetSourceLineage, tuple(good)[:-1]),
+               'malformed: subclass': lambda: tuple.__new__(Sub, tuple(good)),
+               'malformed: plain tuple': lambda: tuple(good),
+               'malformed: _replace with a str in the int field': lambda: good._replace(category_vocab_size='917')}
+        for field in good._fields:
+            value = getattr(good, field)
+            if type(value) is str:
+                out[f'malformed: str-like {field}'] = lambda f=field, v=value: good._replace(**{f: UserString(v)})
+            else:
+                out[f'malformed: bool {field}'] = lambda f=field: good._replace(**{f: True})
+        out['substituted: source hash'] = lambda: good._replace(source_hash='f5a5265143d423af')
+        out['substituted: pin digest'] = lambda: good._replace(pin_sha256='0' * 64)
+        return out
+
+    def carrier(self, **changes):
+        NS = self.NS
+        parts = dict(lineage=self.synthetic, world=NS(source=NS(metadata=NS(source_hash=DECEMBER_RECORD['source_hash']))),
+                     generator_weights=None, category_vocabulary=self.vocabulary,
+                     label_vocabulary=NS(sha256=DECEMBER_RECORD['label_vocabulary_sha256']),
+                     k1_tables={'sha256': DECEMBER_RECORD['k1_tables_sha256']})
+        parts.update(changes)
+        return set_source.SetSourceTables(**parts)
+
+    def carrier_generators(self):
+        from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
+        NS = self.NS
+        def drifted():
+            vocabulary = copy_category_vocabulary(self.vocabulary)
+            vocabulary._index['belief:possible_move:surf'] = vocabulary._index['belief:possible_move:psybeam']
+            return vocabulary
+        out = {f'lineage {k}': (lambda g=g: self.carrier(lineage=g())) for k, g in self.record_generators(self.synthetic).items()}
+        out.update({
+            'malformed: no world source': lambda: self.carrier(world=NS()),
+            'malformed: no world': lambda: self.carrier(world=None),
+            'substituted: world source': lambda: self.carrier(world=NS(source=NS(metadata=NS(source_hash='f5a5265143d423af')))),
+            'malformed: drifted vocabulary lookup': lambda: self.carrier(category_vocabulary=drifted()),
+            'malformed: empty vocabulary rows': lambda: self.carrier(category_vocabulary=CategoryVocabulary(('x',), 16)),
+            'malformed: no vocabulary': lambda: self.carrier(category_vocabulary=None),
+            'malformed: no label vocabulary': lambda: self.carrier(label_vocabulary=None),
+            'substituted: label vocabulary': lambda: self.carrier(label_vocabulary=NS(sha256='0' * 64)),
+            'malformed: empty K1 mapping': lambda: self.carrier(k1_tables={}),
+            'malformed: K1 mapping with a wrong key type': lambda: self.carrier(k1_tables={1: DECEMBER_RECORD['k1_tables_sha256']}),
+            'malformed: K1 mapping with its entry removed': lambda: self.carrier(k1_tables={'source_hash': 'c77b19b6990ed2e5'}),
+            'malformed: K1 not a mapping': lambda: self.carrier(k1_tables=('sha256', DECEMBER_RECORD['k1_tables_sha256'])),
+            'substituted: K1 digest': lambda: self.carrier(k1_tables={'sha256': '0' * 64}),
+        })
+        return out
+
+    def assert_refused(self, label, call):
+        with self.subTest(case=label):
+            try:
+                value = call()
+            except SetSourceError:
+                return
+            except Exception as error:   # noqa: BLE001 - the point of the test
+                self.fail(f'{label}: raised {type(error).__name__}, not SetSourceError: {error}')
+            self.fail(f'{label}: returned {value!r} instead of refusing')
+
+    def test_the_record_and_carrier_takers_are_exactly_the_listed_ones(self):
+        takers = set()
+        for name, value in vars(set_source).items():
+            if name.startswith('_') or not callable(value) or getattr(value, '__module__', None) != set_source.__name__:
+                continue
+            if inspect.isclass(value):
+                continue
+            for parameter in inspect.signature(value).parameters.values():
+                annotation = str(parameter.annotation)
+                if parameter.name in ('record', 'tables', 'carrier') or 'SetSourceLineage' in annotation or 'SetSourceTables' in annotation:
+                    takers.add((name, parameter.name))
+        self.assertEqual(takers, self.RECORD_TAKERS)
+        # The record's and the carrier's own public methods and properties (namedtuple and dataclass machinery is
+        # underscore-named; count/index are tuple's own and read no identity).
+        record_public = {n for n in dir(set_source.SetSourceLineage) if not n.startswith('_') and n not in set_source.SetSourceLineage._fields}
+        self.assertEqual(record_public, {'identity', 'sha256', 'count', 'index'})
+        carrier_public = {n for n in dir(set_source.SetSourceTables) if not n.startswith('_')}
+        self.assertEqual(carrier_public, {'name', 'source'})
+
+    def test_every_record_taker_refuses_every_malformed_record(self):
+        good = set_source.LINEAGES[DEC]
+        for kind_label, make in self.record_generators(good).items():
+            kind = kind_label.split(':')[0]
+            for name, call in (('SetSourceLineage.identity', lambda r: r.identity()),
+                               ('SetSourceLineage.sha256', lambda r: r.sha256),
+                               ('registered_pin', set_source.registered_pin)):
+                if (name, kind) in self.ALLOWED:
+                    continue
+                if name.startswith('SetSourceLineage.') and kind_label.endswith('plain tuple'):
+                    continue   # a plain tuple has no such method: nothing to call
+                self.assert_refused(f'{name} <- {kind_label}', lambda: call(make()))
+        # Before and after mutating the extra element, the digest refuses (it never equals the good record's).
+        record = tuple.__new__(set_source.SetSourceLineage, (*good, ['extra']))
+        self.assert_refused('sha256 before mutation', lambda: record.sha256)
+        record[-1].append('mutated')
+        self.assert_refused('sha256 after mutation', lambda: record.sha256)
+
+    def test_every_carrier_taker_refuses_every_malformed_or_substituted_carrier(self):
+        NS = self.NS
+        with mock.patch.object(set_source, 'LINEAGES', MappingProxyType({DEC: self.synthetic})):
+            for label, make in self.carrier_generators().items():
+                for name, call in (('checked_tables', set_source.checked_tables),
+                                   ('vocabulary_document', set_source.vocabulary_document),
+                                   ('SetSourceTables.name', lambda t: t.name),
+                                   ('SetSourceTables.source', lambda t: t.source)):
+                    self.assert_refused(f'{name} <- {label}', lambda: call(make()))
+            stand_in = NS(**{f: getattr(self.carrier(), f) for f in ('lineage', 'world', 'generator_weights',
+                                                                       'category_vocabulary', 'label_vocabulary', 'k1_tables')})
+            for name, call in (('checked_tables', set_source.checked_tables), ('vocabulary_document', set_source.vocabulary_document)):
+                self.assert_refused(f'{name} <- a stand-in object', lambda: call(stand_in))
+            # The intact carrier passes every taker (the generators, not the takers, make the refusals).
+            good = self.carrier()
+            self.assertIs(set_source.checked_tables(good), good)
+            self.assertEqual(good.name, DEC)
+            self.assertEqual(good.source.metadata.source_hash, DECEMBER_RECORD['source_hash'])
+
+
 class FreshLoadTests(unittest.TestCase):
     """The shared on-disk source cache trusts any file whose embedded hash matches, so a declared source is never read
     through it: each load gets its own empty cache folder, removed afterwards."""
