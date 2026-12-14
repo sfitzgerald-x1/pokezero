@@ -152,6 +152,28 @@ class Readers(NamedTuple):
     constructors: object = None     # {reader part: 'file:line'} of each constructor used
 
 
+def _backend():
+    import jax
+    return jax.default_backend()
+
+
+def control_record(a, source_tree, recipe):
+    """run.json 'control' for historical controls and their counterparts: tree, lowering id, input and configuration
+    digests; for the control itself also the exact patch, the clean counterpart and where the fault fires."""
+    if a.run_kind not in ('overlay', 'nseat', 'before_fix', 'after_fix', 'counterpart'):
+        return None
+    inputs = hashlib.sha256()
+    for path in [a.pool] + list(a.witness) + ([a.bridge_rows] if a.bridge_rows else []):
+        inputs.update(Path(path).name.encode() + b'\0' + hashlib.sha256(Path(path).read_bytes()).digest())
+    config = hashlib.sha256(json.dumps(dict(recipe={k: v for k, v in recipe.items() if k != 'recipe_sha256'},
+        execution=a.execution, pairs=a.pairs, witness_dir=a.witness_dir), sort_keys=True, default=str).encode()).hexdigest()
+    out = dict(tree=source_tree, lowering_id=_LOWERING['id'], inputs_sha256=inputs.hexdigest(), config_sha256=config)
+    if a.run_kind in ('overlay', 'nseat', 'before_fix'):
+        out.update(patch_sha256=_file_sha(a.control_patch), clean_counterpart=a.clean_counterpart,
+                   fires_at=json.loads(a.fires_at) if a.fires_at else [])
+    return out
+
+
 def note_unit(units, key, unit_row, rows):
     """Count one replayed unit and check its row accounting: 2 rows per decided request step + 2 terminal rows."""
     units['done'] += 1
@@ -470,7 +492,30 @@ class LaneStep(NamedTuple):
     invalid_actions: object # [1] bool: the tick refused the step (input refusal or engine-invalid action)
 
 
-COMPILE_THREADS = 4   # the trainer's compile threads (v2_fused --compile-threads); one level here, so one kernel
+COMPILE_THREADS = 4
+_LOWERING = {'id': None}
+
+
+def lowering_id(collector, lanes, book, rows, device, params):
+    """An independently derived lowering identity: the sha256 of the lowered text of RefillCollector.kernel(level) (a
+    chunk scan, per level) traced under the trainer's trace memo with this run's carry, rows, roster and parameter
+    shapes, joined over levels, plus the jax/jaxlib versions and the backend."""
+    import jax
+    from . import trace_memo
+    parts = []
+    with forced_actor(), engine_scope():
+        memo = trace_memo.Session()
+        for level in range(len(collector.levels)):
+            with memo:
+                text = collector._jit[('kernel', level)].lower(lanes, book, rows, device, params).as_text() \
+                    if ('kernel', level) in collector._jit else collector.kernel(level).lower(lanes, book, rows, device,
+                                                                                             params).as_text()
+            parts.append(f'level{level}:' + hashlib.sha256(text.encode()).hexdigest())
+            del text
+        memo.close()
+    import jaxlib
+    parts.append(f'jax={jax.__version__};jaxlib={jaxlib.__version__};backend={jax.default_backend()}')
+    return hashlib.sha256('|'.join(parts).encode()).hexdigest()   # the trainer's compile threads (v2_fused --compile-threads); one level here, so one kernel
 
 
 class CollectorLane:
@@ -490,6 +535,7 @@ class CollectorLane:
         self.collector = None
         self.compiled = False
         self.compile_seconds = None
+        self.lowering_id = None
 
     def start(self, initialized, truth, *, stream_id, sampling_seed=1):
         import jax
@@ -551,7 +597,11 @@ class CollectorLane:
             with forced_actor(), engine_scope():
                 self.compile_seconds = self.collector.compile(self.params(policy_actions, chance), threads=COMPILE_THREADS)
             self.compiled = True
+            self.lowering_id = lowering_id(self.collector, self.lanes, self.book, self.rows, self.roster.device,
+                                           self.params(policy_actions, chance))
+            _LOWERING['id'] = self.lowering_id
             _timing(dict(case='compile', wall_s=round(time.monotonic() - started, 1), compile_seconds=self.compile_seconds,
+                         lowering_id=self.lowering_id,
                          trace_memo=getattr(self.collector, 'trace_memo_stats', None)))
         with forced_actor(), engine_scope():
             self.lanes, self.book, self.rows, out, frames = self.collector.kernel(0)(
@@ -1035,7 +1085,8 @@ class PairObserver:
             consistent.append(same)
             for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):
                 views[seat][name] = np.asarray(out.frames[name][seat])
-        self.pending = dict(state=_host_state(carry.state), observations=views, view_consistent=consistent,
+        self.pending = dict(state=_host_state(carry.state), engine_state_sha256=_tree_digest(carry.state),
+            observations=views, view_consistent=consistent,
             trackers=jax.device_get(carry.public),
             errors=[int(np.asarray(o.error)[0]) for o in observations], requested=np.asarray(requested)[0].tolist(),
             routes=routes, routing=routing, policy=policy, gate_actions=gate.tolist(), lane=out,
@@ -1445,6 +1496,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
         cls = classify(identity_ok=identity_ok, eligible=eligible, stage1_diffs=diffs, sim_requested=sim['requested'],
                        dev=dev, w=w, p_refused=item.get('p') is not None and item['p'][0] is None)
         row = dict(schema=R.SCHEMA_ROW, source=observer.source, case=observer.case, step=index, seat=seat,
+                   engine_state_sha256=None if item['pending'] is None else item['pending'].get('engine_state_sha256'),
                    turn=None if item['pending'] is None else item['pending']['turn'], fault=fault, source_tree=source_tree,
                    **{'class': cls},
                    stage1=dict(status='diff' if diffs else 'ok', diffs=diffs,
@@ -2060,7 +2112,11 @@ def main(argv=None):
                    'compiled from exactly it; the run\'s witnesses must equal its bound scenarios')
     p.add_argument('--run-name', default=None, help="the roster entry's name")
     p.add_argument('--applicability', default=None, help='the frozen applicability file (its sha256 is recorded)')
-    p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion'))
+    p.add_argument('--run-kind', default='clean', choices=('clean', 'fault', 'overlay', 'nseat', 'companion',
+                                                            'before_fix', 'after_fix', 'counterpart'))
+    p.add_argument('--control-patch', default=None, help='historical control: the exact patch or shim file (sha256 bound)')
+    p.add_argument('--clean-counterpart', default=None, help="historical control: the counterpart run's name")
+    p.add_argument('--fires-at', default=None, help='historical control: JSON list of {case, step} where the fault fires')
     p.add_argument('--tree', default='integrated', choices=('integrated', 'pre-fix'),
                    help="'pre-fix': the historical N-seat control, run from the runner on the pre-fix engine tree "
                         "(scott/a2-runner at its base); recorded, never qualifying")
@@ -2310,6 +2366,8 @@ def main(argv=None):
             corrupt=a.anchor_corrupt, set_source=recipe['set_source'], set_source_root=recipe['set_source_root'],
             mechanics_root=str(a.showdown_root), tree=a.tree,
             real_wire=False, max_steps=a.max_steps, manifest_sha256=manifest_sha256, trial=bool(a.trial),
+            d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
+            lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
             universe=a.universe, universe_sha256=_UNIVERSE['sha256'],
             collector_shape=dict(lanes=1, chunk_steps=1, entry='v2_collector start()/kernel(0) under forced_actor'),   # this runner drives the Custom Game witnesses and bridge pairs; real-wire runs are N85's
