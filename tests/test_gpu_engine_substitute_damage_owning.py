@@ -20,7 +20,7 @@ from gpu_engine import engine_public_events as public,engine_own_facts as own,en
 from gpu_engine import engine_execution_completeness as ex,engine_kernel_frame_risk as risk
 from gpu_engine import engine_full_v4_event_device as full,engine_lifecycle_callbacks as life,engine_leftovers_callbacks as leftovers
 from gpu_engine import public_belief,v4_encoder,public_wire,source_provenance,transition
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixture
 import gpu_engine_eager_witness as eager
 
@@ -29,7 +29,7 @@ class SubstituteDamageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         fixture.NoDamageOwningTests.setUpClass();cls.base=fixture.NoDamageOwningTests
-        cls.metadata=deepcopy(cls.base.metadata);native=load_showdown_dex_cached(showdown_root())
+        cls.metadata=deepcopy(cls.base.metadata);native=load_showdown_dex_cached(engine_showdown_root())
         cls.metadata['vocabulary'].setdefault('natures',['_none'])
         if 'hardy' not in cls.metadata['vocabulary']['natures']:cls.metadata['vocabulary']['natures'].append('hardy')
         moves=dict(cls.base.dex.moves);species=dict(cls.base.dex.species)
@@ -51,7 +51,7 @@ class SubstituteDamageTests(unittest.TestCase):
         node=shutil.which('node')
         if node is None:raise RuntimeError('Pinned Showdown fixture requires Node')
         script="const fs=require('fs');const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');const n=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(n.map(x=>{const m=d.moves.get(x);return {flags:m.flags,accuracy:m.accuracy,valid:m.exists&&m.gen<=3}})));"
-        flags=json.loads(subprocess.check_output([node,'-e',script,str(showdown_root())],input=json.dumps(cls.metadata['vocabulary']['moves']),text=True))
+        flags=json.loads(subprocess.check_output([node,'-e',script,str(engine_showdown_root())],input=json.dumps(cls.metadata['vocabulary']['moves']),text=True))
         for row,source_flags in zip(cls.metadata['moves'][1:],flags[1:],strict=True):
             row['flags']=dict(source_flags['flags'])
             if source_flags['valid']:row['accuracy']=source_flags['accuracy']
@@ -72,7 +72,7 @@ class SubstituteDamageTests(unittest.TestCase):
         cls.table=transition.tables_from_metadata(cls.metadata)
         cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,
             exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-        cls.rules=request.load_source_rules(showdown_root(),cls.metadata)
+        cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
         cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,
             checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
         cls.facts=own.compile_own_facts(cls.req,cls.catalog)

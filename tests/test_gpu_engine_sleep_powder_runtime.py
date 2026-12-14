@@ -168,8 +168,9 @@ class SleepPowderRuntimeTests(unittest.TestCase):
         for counter in range(7):
             raw=primary.words_device(z,z,z,j.full(1,self.move_id,j.int32),attempt._replace(new_counter=j.full(1,counter,j.int32)))
             self.assertEqual(bool(powder.supported_raw(raw)[0]),2<=counter<=5)
-        import os,shutil
-        root=Path(os.environ['POKEZERO_SHOWDOWN_ROOT'])
+        import shutil
+        from _showdown_root import engine_showdown_root
+        root=engine_showdown_root()
         self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),public.SHOWDOWN)
         script=r"""
 const root=process.argv[1];const {Dex}=require(root+'/dist/sim/dex.js');const dex=Dex.mod('gen3');const move=dex.moves.get('sleeppowder'),effect=dex.conditions.get('slp');const lines=[],ranges=[],effectState={};

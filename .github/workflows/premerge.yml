@@ -62,6 +62,7 @@ jobs:
               tests.test_gpu_engine_search_hedge
           - lane: oracle
             showdown: true
+            engine_showdown: true
             selectors: |
               tests.test_gpu_engine_accuracy_events
               tests.test_gpu_engine_ability_ident_lexical
@@ -110,11 +111,18 @@ jobs:
         if: matrix.showdown
         with:
           repository: smogon/pokemon-showdown
-          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
+          ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
           path: .ci/pokemon-showdown
           persist-credentials: false
+      - uses: actions/checkout@v5
+        if: matrix.engine_showdown
+        with:
+          repository: smogon/pokemon-showdown
+          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
+          path: .ci/pokemon-showdown-engine
+          persist-credentials: false
       - uses: actions/setup-node@v5
-        if: matrix.showdown
+        if: matrix.showdown || matrix.engine_showdown
         with:
           node-version: '22.22.2'
           cache: npm
@@ -126,12 +134,19 @@ jobs:
           npm run build --prefix .ci/pokemon-showdown
           test -f .ci/pokemon-showdown/dist/sim/dex.js
           echo "POKEZERO_SHOWDOWN_ROOT=$PWD/.ci/pokemon-showdown" >> "$GITHUB_ENV"
+      - name: Build engine mechanics Showdown
+        if: matrix.engine_showdown
+        run: |
+          npm ci --prefix .ci/pokemon-showdown-engine
+          npm run build --prefix .ci/pokemon-showdown-engine
+          test -f .ci/pokemon-showdown-engine/dist/sim/dex.js
+          echo "POKEZERO_ENGINE_SHOWDOWN_ROOT=$PWD/.ci/pokemon-showdown-engine" >> "$GITHUB_ENV"
       - name: Generate real-team fixture
         if: matrix.lane == 'turn'
         run: |
           pool="$RUNNER_TEMP/premerge-teams.npz"
           python -m gpu_engine.team_pool --showdown-root "$POKEZERO_SHOWDOWN_ROOT" \
-            --source-commit-label 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7 \
+            --source-commit-label f76228a1354b5d0f307ca2d16101294ad3a2308b \
             --teams 1024 --seed-start 650200000 --out "$pool"
           echo "POKEZERO_GPU_TEAM_POOL=$pool" >> "$GITHUB_ENV"
       - name: Run core tests without skips

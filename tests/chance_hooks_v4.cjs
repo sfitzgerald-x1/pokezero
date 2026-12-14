@@ -68,7 +68,7 @@ for(const weather of ['sandstorm','hail'])for(const scenario of ['chip','immune'
     if(scenario==='double-ko')b.p2.active[0].hp=1;
     controlled(T(),()=>{if(tied)b.eachEvent('Weather');else for(const s of order)b.runEvent('Weather',b.sides[s].active[0]);});
     if(tied)assert(events.some(e=>e.kind==='INERT_EACH_EVENT_TIE'&&e.event==='Weather'));
-    b.faintMessages();return {state:view(b),ended:b.ended,winner:b.winner};
+    (b.resolveFaints||b.faintMessages).call(b);return {state:view(b),ended:b.ended,winner:b.winner};
   }
   assert.deepEqual(weatherRun([0,1]),weatherRun([1,0]));assert.deepEqual(weatherRun([0,1],true),weatherRun([1,0]));checks++;
 }
@@ -183,7 +183,7 @@ for(const bit of [0,1]){
   assert.equal(sw.field.weather,bit?'sunnyday':'raindance');assert.equal(coupled('switch_tie').length,1);checks++;
   const replacement=battle([mon(),mon('Groudon','Drought')],[mon(),mon('Kyogre','Drizzle')]);
   for(const s of replacement.sides){s.active[0].faint();s.active[0].switchFlag=true;}
-  replacement.faintMessages();replacement.makeRequest('switch');
+  (replacement.resolveFaints||replacement.faintMessages).call(replacement);replacement.makeRequest('switch');
   const rt=T();rt.resuming=true;rt.entry_ties=[1-bit,bit];
   controlled(rt,()=>replacement.makeChoices('switch 2','switch 2'));
   assert.equal(replacement.field.weather,bit?'sunnyday':'raindance');

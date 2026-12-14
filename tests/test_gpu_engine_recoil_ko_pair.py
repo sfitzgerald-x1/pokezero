@@ -1,5 +1,5 @@
 """Literal prospective helper transactions only; no engine/world/game execution."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str
 import ast
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,14 +16,14 @@ from gpu_engine import v4_encoder as v4,public_wire,engine_request_source as req
 import test_gpu_engine_recoil_owning_event as fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 
-ROOT=showdown_root_str()
 class RecoilKOPairTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
+  root=engine_showdown_root_str()
   fixture.RecoilOwningEventTests.setUpClass();cls.f=fixture.RecoilOwningEventTests()
   f=cls.f
   f.metadata['source_commit_label']='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
-  f.metadata['compiled_tree']=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1]).compiledTree(process.argv[2])))',str(Path(request.__file__).with_name('gender_policy.cjs')),ROOT+'/dist'],text=True))
+  f.metadata['compiled_tree']=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1]).compiledTree(process.argv[2])))',str(Path(request.__file__).with_name('gender_policy.cjs')),root+'/dist'],text=True))
   f.producer=events.compile_catalog(f.metadata,f.table,public_moves=f.catalog.moves,dex=f.catalog.dex,exposure=fixture.fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(f.producer,expected_binding=f.producer.binding,expected_engine_binding=np.asarray(f.producer.engine_binding,np.uint32))
   f.adapter=full.compile_adapter(f.metadata,projector,catalog=f.catalog);f.account=ex.compile_accounting(f.adapter)
@@ -31,7 +31,7 @@ class RecoilKOPairTests(unittest.TestCase):
   f.helper=recoil.compile_recoil(engine_catalog=f.producer,metadata=f.metadata)
   f.context=recoil.Context(f.helper.device,direct.RegisteredContext(f.direct.device,f.account.device))
   f.kw=dict(catalog=f.producer,expected_binding=f.producer.binding,expected_engine_binding=np.asarray(f.producer.engine_binding,np.uint32))
-  cls.rules=request.load_source_rules(ROOT,f.metadata)
+  cls.rules=request.load_source_rules(root,f.metadata)
   cls.helper=recoil.compile_recoil(engine_catalog=cls.f.producer,metadata=cls.f.metadata,source_rules=cls.rules)
   cls.context=recoil.Context(cls.helper.device,cls.f.context.direct)
   cls.risk=risks.compile_risks(cls.f.producer,cls.f.account,direct_hit_compiled=cls.f.direct,recoil_compiled=cls.helper)
@@ -156,10 +156,10 @@ const battle={gen:3,gameType:'singles',dex,faintQueue:[],ended:false,clampIntRan
 function mon(name,hp,max){return {hp,isActive:true,fainted:false,side:{pokemonLeft:6,totalFainted:0},toString:()=>name,get getHealth(){return this.hp?this.hp+'/'+max:'0 fnt'},damage(x,source,effect){const n=Math.min(x,this.hp);this.hp-=n;if(!this.hp)battle.faintQueue.push({target:this,source,effect});return n},getAbility:()=>({}),getItem:()=>({}),clearVolatile:()=>{}}}
 const actor=mon('p1a: Snorlax',200,300),target=mon('p2a: Donphan',60,100),move=dex.moves.get('doubleedge');
 Battle.prototype.spreadDamage.call(battle,[60],[target],actor,move);
-const amount=dex.data.Scripts.actions.calcRecoilDamage.call({battle},60,move);
+const amount=dex.data.Scripts.actions.applyRecoilDamage.call({battle:{...battle,damage:(n)=>n},dex},60,move,actor);
 Battle.prototype.spreadDamage.call(battle,[amount],[actor],target,'recoil');
-Battle.prototype.faintMessages.call(battle);
+Battle.prototype.resolveFaints.call(battle);
 process.stdout.write(JSON.stringify({lines,actorHP:actor.hp,targetHP:target.hp}));
 """
-  got=json.loads(subprocess.check_output(['node','-e',script,ROOT],text=True))
+  got=json.loads(subprocess.check_output(['node','-e',script,engine_showdown_root_str()],text=True))
   self.assertEqual(got,{'lines':['-damage|p2a: Donphan|0 fnt','-damage|p1a: Snorlax|180/300|[from] Recoil|[of] p2a: Donphan','faint|p2a: Donphan'],'actorHP':180,'targetHP':0})

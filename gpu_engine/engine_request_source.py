@@ -28,10 +28,11 @@ from . import engine_request_order as order_api
 from . import private_actions
 from . import source_provenance as provenance
 from . import transition
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
 from .state import BattleState, ROOTED
 
 SCHEMA = 'pokezero.engine_request_source.v1'
-SHOWDOWN = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+SHOWDOWN = ENGINE_MECHANICS_REVISION
 UNBOUND, PHASE, ARRIVAL, GENDER, CHANGED, LOCK, DISABLE, NAMESPACE = (1 << n for n in range(8))
 TRAP_ORIGIN = 256
 ADAPTER = 512

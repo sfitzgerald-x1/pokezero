@@ -15,7 +15,7 @@ from gpu_engine import engine_execution_completeness as ex,engine_lifecycle_call
 from gpu_engine import engine_retained_encoder_driver as driver,engine_request_source as request,engine_own_facts as own
 from gpu_engine import engine_leftovers_callbacks as leftovers,engine_full_v4_event_device as full
 from gpu_engine import public_belief,v4_encoder as v4,public_wire,transition as tr,source_provenance,mechanics as m,absorption
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_sleep_powder_runtime as fixtures
 import gpu_engine_eager_witness as eager
 
@@ -23,7 +23,7 @@ class NoDamageOwningTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.SleepPowderRuntimeTests.setUpClass();cls.f=fixtures.SleepPowderRuntimeTests;cls.metadata=deepcopy(cls.f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());cls.names=('earthquake','hydropump','flamethrower','thunderbolt');moves=dict(cls.f.catalog.dex.moves)
+  dex=load_showdown_dex_cached(engine_showdown_root());cls.names=('earthquake','hydropump','flamethrower','thunderbolt');moves=dict(cls.f.catalog.dex.moves)
   for name in cls.names:
    info=dex.move_info(name)
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
@@ -34,7 +34,7 @@ class NoDamageOwningTests(unittest.TestCase):
   # inherited aliases. Populate those fixture rows from the pinned Gen3 Dex.
   installed=cls.metadata['vocabulary']['moves']
   script="const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>{const m=d.moves.get(n);return {valid:m.exists&&m.gen<=3,flags:m.flags,accuracy:m.accuracy}})))"
-  source_rows=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root()/'dist/sim/dex.js'),json.dumps(installed)],text=True))
+  source_rows=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(installed)],text=True))
   for i,(name,row) in enumerate(zip(installed,source_rows,strict=True)):
    if i==0:continue
    if not row['valid']:
@@ -62,7 +62,7 @@ class NoDamageOwningTests(unittest.TestCase):
   for name in ('pidgeot','vaporeon','houndoom','jolteon'):labels.add('species:'+name)
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  rules=request.load_source_rules(showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer)
+  rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer)
   facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=hit.compile_direct_hit_controls(engine_catalog=cls.producer)
   cls.prepared=driver.prepare(cls.req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',
       leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
@@ -85,7 +85,7 @@ for(const id of ['waterabsorb','voltabsorb','flashfire'])for(const hp of [50,100
  const move=d.moves.get(id==='waterabsorb'?'hydropump':id==='voltabsorb'?'thunderbolt':'flamethrower');
  const result=effect.onTryHit.call(battle,target,source,move);out.push({id,hp,lines,result});}
 process.stdout.write(JSON.stringify(out));'''
-  values=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+  values=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
   for value in values:
    abi={'waterabsorb':'Water Absorb','voltabsorb':'Volt Absorb','flashfire':'Flash Fire'}[value['id']]
    if value['hp']==100:line='-immune|p2a: Target|[from] ability: '+abi

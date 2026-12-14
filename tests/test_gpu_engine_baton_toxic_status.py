@@ -18,7 +18,7 @@ from gpu_engine import engine_full_v4_event_device as full, engine_leftovers_cal
 from gpu_engine import transition as tr, public_belief, v4_encoder as v4, public_wire, state, source_provenance, baton, entry
 from gpu_engine import engine_self_boost_callbacks as boosts, private_requests
 from gpu_engine_default_observer_ast import dump_default_program, assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
 BASE = 'e7b736c6b2a13900dd17f68413e0f408b3b0f87e'
@@ -31,7 +31,7 @@ class BatonToxicStatusTests(unittest.TestCase):
         f = fixtures.SelfBoostInputTests
         cls.f = f
         cls.metadata = deepcopy(f.metadata)
-        dex = load_showdown_dex_cached(showdown_root())
+        dex = load_showdown_dex_cached(engine_showdown_root())
         moves = dict(f.dex.moves)
         name = 'batonpass'
         info = dex.move_info(name)
@@ -52,7 +52,7 @@ class BatonToxicStatusTests(unittest.TestCase):
         cls.catalog = v4.compile_encoder(public_belief.compile_source(src), cls.dex, CategoryVocabulary(tuple(sorted(labels))), checkpoint_sha256='a' * 64, feature_masks=f.catalog.masks.__dict__)
         cls.table = tr.tables_from_metadata(cls.metadata)
         cls.producer = public.compile_catalog(cls.metadata, cls.table, public_moves=cls.catalog.moves, dex=cls.dex, exposure=public.HealthExposure(public.SHOWDOWN, 'gen3randombattle', True, False))
-        cls.rules = request.load_source_rules(showdown_root(), cls.metadata)
+        cls.rules = request.load_source_rules(engine_showdown_root(), cls.metadata)
         cls.req = request.compile_request_source(cls.metadata, vocabulary=cls.catalog.vocabulary, dex=cls.dex, checkpoint_sha256='a' * 64, rules=cls.rules, lifecycle_catalog=cls.producer)
         facts = own.compile_own_facts(cls.req, cls.catalog)
         cls.helper = direct.compile_direct_hit_controls(engine_catalog=cls.producer, metadata=cls.metadata, source_rules=cls.rules)
@@ -295,7 +295,7 @@ class BatonToxicGuardTests(unittest.TestCase):
    args,kw=seen[-1];self.assertIs(args[1],current);self.assertIs(args[5],context if registered else None);self.assertEqual(kw,dict(acts=True,eligible=True))
  def test_original_toxic_counter_not_copied_and_default_physics_exact(self):
   script=r"""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,out=[];for(const stage of[0,2]){const s={status:'tox',statusState:{stage},side:{},volatiles:{},boosts:{atk:0,def:0,spa:0,spd:0,spe:0,accuracy:0,evasion:0},clearVolatile(){this.boosts={atk:0,def:0,spa:0,spd:0,spe:0,accuracy:0,evasion:0}}},t={status:'',statusState:{},volatiles:{},clearVolatile(){this.volatiles={}},battle:{}};d.moves.get('batonpass').onHit.call({canSwitch:()=>true},s);d.moves.get('batonpass').self.onHit.call({},s);P.prototype.copyVolatileFrom.call(t,s,'copyvolatile');d.conditions.get('tox').onSwitchIn.call({effectState:s.statusState});out.push({outgoingStatus:s.status,incomingStatus:t.status,sourceStage:s.statusState.stage,targetState:t.statusState});}console.log(JSON.stringify(out));"""
-  v=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(v,[dict(outgoingStatus='tox',incomingStatus='',sourceStage=0,targetState={})]*2)
+  v=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(v,[dict(outgoingStatus='tox',incomingStatus='',sourceStage=0,targetState={})]*2)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components; entry, state, baton and mechanics: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
   # BASE below still tests the pre-fix toxic regression.
   old=ast.parse(subprocess.check_output(['git','show',BASE+':gpu_engine/engine_baton_pass_callbacks.py'],text=True));ns={};exec(compile(ast.Module([n for n in old.body if isinstance(n,ast.FunctionDef)and n.name=='_quiet'],[]),'baseline-quiet','exec'),dict(j=j),ns)

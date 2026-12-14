@@ -16,8 +16,9 @@ import subprocess
 import tempfile
 import unittest
 
-from _showdown_root import requires_showdown, showdown_root
+from _showdown_root import engine_showdown_root
 from gpu_engine import effect_probe as probe
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = os.environ.get('NODE') or shutil.which('node')
@@ -147,12 +148,11 @@ process.stdout.write(JSON.stringify({initAudit, turn1Error, turn1Audit, turn4Err
 '''
 
 
-@requires_showdown()
 @unittest.skipUnless(NODE, 'requires node')
 class BenchQuickClawUnresolvedTests(unittest.TestCase):
     def _run_js(self, bench_item):
         out = subprocess.check_output(
-            [NODE, '-e', TURN_CHECK_SCRIPT, str(showdown_root()),
+            [NODE, '-e', TURN_CHECK_SCRIPT, str(engine_showdown_root()),
              str(ROOT / 'gpu_engine/chance_hooks.cjs'), bench_item],
             text=True,
         )
@@ -175,7 +175,7 @@ class BenchQuickClawUnresolvedTests(unittest.TestCase):
 
     def test_effect_probe_shedinja_leechseed_stops_unresolved_not_exact(self):
         sc = shedinja_leechseed_scenario('Quick Claw')
-        sd = probe.Showdown(NODE, str(showdown_root()))
+        sd = probe.Showdown(NODE, str(engine_showdown_root()))
         try:
             prep = sd.ask(cmd='prepare', teams=sc['teams'])
             started = sd.ask(cmd='start', format=sc['format'], seed=sc['seed'],
@@ -213,10 +213,10 @@ class BenchQuickClawUnresolvedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='qc-bench-pool-') as tmp:
             pool_path = Path(tmp) / 'pool.npz'
             team_pool.generate(pool_path, teams=2, seed_start=650000000, node=NODE,
-                               showdown_root=showdown_root(), source_commit_label='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
+                               showdown_root=engine_showdown_root(), source_commit_label=ENGINE_MECHANICS_REVISION)
             metadata, _ = probe.load_pool(pool_path, None)
             engine = probe.Engine(metadata, lanes=2)
-            sd = probe.Showdown(NODE, str(showdown_root()))
+            sd = probe.Showdown(NODE, str(engine_showdown_root()))
             try:
                 result = probe.run_scenario(sc, engine, sd, metadata)
             finally:

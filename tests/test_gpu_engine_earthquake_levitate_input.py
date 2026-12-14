@@ -13,7 +13,7 @@ from gpu_engine import engine_execution_completeness as ex,engine_lifecycle_call
 from gpu_engine import engine_retained_encoder_driver as driver,engine_request_source as request,engine_own_facts as own
 from gpu_engine import engine_leftovers_callbacks as leftovers,engine_full_v4_event_device as full,engine_source_frame_witness as witness
 from gpu_engine import public_belief,v4_encoder as v4,public_wire,public_inputs as inputs,transition,absorption
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixture
 BASE='5e038e81a779ada0d442b4f723e40c2afbeeb8a5'
 
@@ -21,10 +21,10 @@ class EarthquakeLevitateTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixture.HiddenPowerSubstituteInputTests.setUpClass();f=fixture.HiddenPowerSubstituteInputTests;cls.f=f
-  cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);cls.names=('earthquake','substitute','surf','sleeptalk')
+  cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);cls.names=('earthquake','substitute','surf','sleeptalk')
   for name in cls.names:
    info=dex.move_info(name);moves[name]=info
-   flags=json.loads(subprocess.check_output(['node','-e',"const m=require(process.argv[1]).Dex.mod('gen3').moves.get(process.argv[2]);console.log(JSON.stringify({flags:m.flags,accuracy:m.accuracy}))",str(showdown_root()/'dist/sim/dex.js'),name],text=True))
+   flags=json.loads(subprocess.check_output(['node','-e',"const m=require(process.argv[1]).Dex.mod('gen3').moves.get(process.argv[2]);console.log(JSON.stringify({flags:m.flags,accuracy:m.accuracy}))",str(engine_showdown_root()/'dist/sim/dex.js'),name],text=True))
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
    idx=cls.metadata['vocabulary']['moves'].index(name);cls.metadata['moves'][idx]=dict(id=name,base_power=info.base_power,type=cls.metadata['vocabulary']['types'].index(info.type.lower()),source_type=info.type,category=info.category,pp=info.pp,accuracy=flags['accuracy'],priority=info.priority,flags=flags['flags'])
   if 'levitate'not in cls.metadata['vocabulary']['abilities']:cls.metadata['vocabulary']['abilities'].append('levitate')
@@ -33,7 +33,7 @@ class EarthquakeLevitateTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-earthquake-levitate'),variants);labels=set(f.catalog.vocabulary.tokens)|{'ability:levitate','belief:possible_ability:levitate'}
   for name in cls.names:labels|={'move:'+name,'belief:possible_move:'+name}
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
-  cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(showdown_root(),cls.metadata)
+  cls.table=transition.tables_from_metadata(cls.metadata);cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=events.HealthExposure(events.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
   req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=hit.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.legacy=nd.compile_data(cls.producer)
   cls.prepared=driver.prepare(req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
@@ -55,7 +55,7 @@ class EarthquakeLevitateTests(unittest.TestCase):
 
  def test_source_grammar_default_ast_and_actual_observer_operands(self):
   script=r'''const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,out=[];for(const [types,item,vol]of[[['Normal'],'leftovers',{}],[['Flying'],'leftovers',{}],[['Normal'],'ironball',{}],[['Normal'],'leftovers',{ingrain:{}}]]){const logs=[],battle={gen:3,field:{pseudoWeather:{}},runEvent:()=>true,suppressingAbility:()=>false,dex:d,add:(...a)=>logs.push(a.map(x=>typeof x==='object'?'p2a: Target':x).join('|'))},target={battle,volatiles:vol,item,ignoringItem:()=>false,hasType:t=>types.includes(t),hasAbility:a=>a==='levitate',isGrounded:P.prototype.isGrounded};out.push({result:P.prototype.runImmunity.call(target,d.moves.get('earthquake'),true),logs});}console.log(JSON.stringify(out));'''
-  got=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(got,[dict(result=False,logs=['-immune|p2a: Target|[from] ability: Levitate']),dict(result=False,logs=['-immune|p2a: Target']),dict(result=True,logs=[]),dict(result=False,logs=['-immune|p2a: Target|[from] ability: Levitate'])])
+  got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(got,[dict(result=False,logs=['-immune|p2a: Target|[from] ability: Levitate']),dict(result=False,logs=['-immune|p2a: Target']),dict(result=True,logs=[]),dict(result=False,logs=['-immune|p2a: Target|[from] ability: Levitate'])])
   self.assertTrue(bool(self.helper.device.no_damage.levitate_source));self.assertFalse(bool(self.legacy.levitate_source))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   new=ast.parse(Path('gpu_engine/transition.py').read_text())

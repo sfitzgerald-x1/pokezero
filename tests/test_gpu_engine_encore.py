@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -202,10 +202,10 @@ class EncoreTests(unittest.TestCase):
             self.assertTrue(bool(j.array_equal(x[:2],y)))
         for x,y in zip(s,a.state):self.assertTrue(bool(j.array_equal(x[2:],y[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_pinned_gen3_override_clock_pp_and_nocopy(self):
         r=subprocess.run([NODE,str(Path(__file__).with_name("gpu_encore_oracle.cjs")),
-            str(Path(SHOWDOWN).resolve())],capture_output=True,text=True)
+            engine_showdown_root_str()],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
         cases=json.loads(r.stdout)
         self.assertEqual(cases["durations"],[2,3,4,5])

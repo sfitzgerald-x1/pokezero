@@ -1,0 +1,204 @@
+"""Pin separation between ENGINE_MECHANICS_REVISION (24c80eef) and ActorContract.champion() (f76228a1).
+
+Guards:
+1. Two distinct named string constants:
+   - gpu_engine.mechanics_pin.ENGINE_MECHANICS_REVISION (24c80eef, dependency-free)
+   - pokezero.live_protocol_actor.CHAMPION_SHOWDOWN_REVISION / ActorContract.champion().showdown_revision (f76228a1)
+   and engine-side literal sites (engine_public_events.SHOWDOWN, engine_request_source.SHOWDOWN,
+   request_source_rules.cjs PIN) all agree with ENGINE_MECHANICS_REVISION.
+2. Both directions refuse at startup against real Showdown checkouts (no skips; missing checkout fails):
+   - ActorContract.champion() (April) refuses a December (24c80eef, POKEZERO_ENGINE_SHOWDOWN_ROOT) checkout
+     in _require_source and PythonBackend;
+   - a contract declaring December mechanics (ENGINE_MECHANICS_REVISION) refuses an April (f76228a1,
+     POKEZERO_SHOWDOWN_ROOT) checkout in _require_source and PythonBackend.
+3. Missing or unbuilt POKEZERO_ENGINE_SHOWDOWN_ROOT fails closed instead of skipping.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from _showdown_root import (
+    ENGINE_SHOWDOWN_ROOT_ENV,
+    engine_showdown_root,
+    showdown_root,
+)
+from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+from pokezero import v5_contract
+from pokezero.category_vocab import build_category_vocabulary
+from pokezero.live_protocol_actor import (
+    CHAMPION_SHOWDOWN_REVISION,
+    ActorContract,
+    PythonBackend,
+    _vocab_sha,
+)
+from pokezero.live_protocol_runtime import _require_source
+from pokezero.local_showdown import LocalShowdownConfig
+from pokezero.observation import ObservationFeatureMasks
+from pokezero.randbat import load_gen3_randbat_source_cached
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_ENGINE_REVISION = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+EXPECTED_CHAMPION_REVISION = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+HEX40 = re.compile(r'^[0-9a-f]{40}$')
+
+
+def _require_april_root() -> Path:
+    root = showdown_root()
+    if not (root / 'data').is_dir() or not (root / 'dist' / 'sim' / 'dex.js').is_file():
+        raise RuntimeError(
+            f'POKEZERO_SHOWDOWN_ROOT={root} is not a built April (f76228a1) Showdown checkout'
+        )
+    return root
+
+
+class MechanicsPinIdentityTests(unittest.TestCase):
+    def test_engine_and_champion_revisions_are_distinct_hex_str_constants(self):
+        champion = ActorContract.champion()
+        self.assertIs(type(ENGINE_MECHANICS_REVISION), str)
+        self.assertIs(type(CHAMPION_SHOWDOWN_REVISION), str)
+        self.assertIs(type(champion.showdown_revision), str)
+        self.assertRegex(ENGINE_MECHANICS_REVISION, HEX40)
+        self.assertRegex(CHAMPION_SHOWDOWN_REVISION, HEX40)
+        self.assertEqual(ENGINE_MECHANICS_REVISION, EXPECTED_ENGINE_REVISION)
+        self.assertEqual(CHAMPION_SHOWDOWN_REVISION, EXPECTED_CHAMPION_REVISION)
+        self.assertEqual(champion.showdown_revision, CHAMPION_SHOWDOWN_REVISION)
+        self.assertNotEqual(ENGINE_MECHANICS_REVISION, champion.showdown_revision)
+
+    def test_mechanics_pin_module_imports_without_heavy_dependencies(self):
+        code = (
+            "import sys; "
+            "from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION; "
+            "assert ENGINE_MECHANICS_REVISION == '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'; "
+            "heavy = [m for m in ('jax', 'numpy', 'torch') if m in sys.modules]; "
+            "assert not heavy, f'unexpected heavy imports: {heavy}'"
+        )
+        subprocess.run(
+            [sys.executable, '-B', '-c', code],
+            cwd=str(REPO_ROOT),
+            env={**os.environ, 'PYTHONPATH': f"{REPO_ROOT / 'src'}:{REPO_ROOT}"},
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_engine_sites_refer_to_engine_mechanics_revision(self):
+        from gpu_engine import engine_public_events, engine_request_source
+
+        self.assertEqual(engine_public_events.SHOWDOWN, ENGINE_MECHANICS_REVISION)
+        self.assertEqual(engine_request_source.SHOWDOWN, ENGINE_MECHANICS_REVISION)
+        cjs = (REPO_ROOT / 'gpu_engine' / 'request_source_rules.cjs').read_text(encoding='utf-8')
+        match = re.search(r"const PIN = '([0-9a-f]{40})';", cjs)
+        self.assertIsNotNone(match, 'request_source_rules.cjs missing PIN constant')
+        self.assertEqual(match.group(1), ENGINE_MECHANICS_REVISION)
+
+    def test_missing_engine_checkout_fails_closed_never_skips(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(ENGINE_SHOWDOWN_ROOT_ENV, None)
+            with self.assertRaisesRegex(RuntimeError, ENGINE_SHOWDOWN_ROOT_ENV):
+                engine_showdown_root()
+        with patch.dict(os.environ, {ENGINE_SHOWDOWN_ROOT_ENV: '   '}, clear=False):
+            with self.assertRaisesRegex(RuntimeError, ENGINE_SHOWDOWN_ROOT_ENV):
+                engine_showdown_root()
+        with tempfile.TemporaryDirectory() as empty_dir:
+            with patch.dict(os.environ, {ENGINE_SHOWDOWN_ROOT_ENV: empty_dir}, clear=False):
+                with self.assertRaisesRegex(RuntimeError, 'not a built Showdown checkout'):
+                    engine_showdown_root()
+
+
+class BothDirectionRefusalTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.april_root = _require_april_root()
+        cls.dec_root = engine_showdown_root()
+        with patch('pokezero.category_vocab.logger.warning'):
+            cls.vocab = build_category_vocabulary(['request_kind:move'])
+        base = ActorContract.champion()
+        masks = dict(base.feature_masks)
+        masks['opponent_tendency_stats_block'] = masks.pop('stats_block')
+        cls.masks = ObservationFeatureMasks(**masks)
+        cls.april_contract = replace(
+            base,
+            category_vocab_sha256=_vocab_sha(cls.vocab),
+            categorical_vocab_size=cls.vocab.size,
+        )
+        cls.dec_source = load_gen3_randbat_source_cached(cls.dec_root)
+        cls.april_source = load_gen3_randbat_source_cached(cls.april_root)
+        cls.dec_contract = replace(
+            cls.april_contract,
+            showdown_revision=ENGINE_MECHANICS_REVISION,
+            belief_set_source_hash=cls.dec_source.metadata.source_hash,
+        )
+
+    def _env_config(self, root: Path) -> LocalShowdownConfig:
+        return LocalShowdownConfig(
+            showdown_root=str(root),
+            set_belief_source=True,
+            category_vocab=self.vocab,
+            observation_spec=v5_contract.V4_SPEC,
+            feature_masks=self.masks,
+        )
+
+    def test_champion_april_actor_refuses_december_root_at_startup(self):
+        champion = ActorContract.champion()
+        self.assertEqual(champion.showdown_revision, EXPECTED_CHAMPION_REVISION)
+        self.assertNotEqual(self.dec_source.metadata.source_hash, champion.belief_set_source_hash)
+        # Positive control: April root accepted by _require_source and PythonBackend.
+        _require_source(SimpleNamespace(showdown_root=self.april_root, node_binary='node'), champion)
+        ok_backend = PythonBackend(
+            self.april_contract,
+            config=self._env_config(self.april_root),
+            battle_id='april-ok',
+            owner='p1',
+            stream_id=1,
+        )
+        ok_backend.close()
+        # Refusal: December root rejected by _require_source and PythonBackend.
+        with self.assertRaisesRegex(ValueError, 'exact clean pinned Showdown source required'):
+            _require_source(SimpleNamespace(showdown_root=self.dec_root, node_binary='node'), champion)
+        with self.assertRaisesRegex(ValueError, 'fresh process-free bound Python source required'):
+            PythonBackend(
+                self.april_contract,
+                config=self._env_config(self.dec_root),
+                battle_id='dec-refused',
+                owner='p1',
+                stream_id=2,
+            )
+
+    def test_december_mechanics_contract_refuses_april_root_at_startup(self):
+        self.assertEqual(self.dec_contract.showdown_revision, ENGINE_MECHANICS_REVISION)
+        self.assertNotEqual(self.april_source.metadata.source_hash, self.dec_contract.belief_set_source_hash)
+        # Positive control: December root accepted by _require_source and PythonBackend.
+        _require_source(SimpleNamespace(showdown_root=self.dec_root, node_binary='node'), self.dec_contract)
+        ok_backend = PythonBackend(
+            self.dec_contract,
+            config=self._env_config(self.dec_root),
+            battle_id='dec-ok',
+            owner='p1',
+            stream_id=3,
+        )
+        ok_backend.close()
+        # Refusal: April root rejected by _require_source and PythonBackend.
+        with self.assertRaisesRegex(ValueError, 'exact clean pinned Showdown source required'):
+            _require_source(SimpleNamespace(showdown_root=self.april_root, node_binary='node'), self.dec_contract)
+        with self.assertRaisesRegex(ValueError, 'fresh process-free bound Python source required'):
+            PythonBackend(
+                self.dec_contract,
+                config=self._env_config(self.april_root),
+                battle_id='april-refused',
+                owner='p1',
+                stream_id=4,
+            )
+
+
+if __name__ == '__main__':
+    unittest.main()

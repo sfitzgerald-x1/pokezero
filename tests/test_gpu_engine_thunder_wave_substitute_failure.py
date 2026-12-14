@@ -16,7 +16,7 @@ from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_call
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,mechanics as m
 from gpu_engine import engine_source_frame_witness as witness,engine_toxic_callbacks as primary
 from gpu_engine import engine_substitute_callbacks as sub
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixtures
 BASE='6103ebdf195da8f61b4bcb0329386417b78a6207'
 
@@ -24,9 +24,9 @@ class ThunderWaveSubstituteTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.HiddenPowerSubstituteInputTests.setUpClass();f=fixtures.HiddenPowerSubstituteInputTests;cls.f=f
-  cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves)
+  cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves)
   info=dex.move_info('thunderwave');moves['thunderwave']=info;cls.names=('thunderwave','substitute','surf','sleeptalk')
-  flags=json.loads(subprocess.check_output(['node','-e',"console.log(JSON.stringify(require(process.argv[1]).Dex.mod('gen3').moves.get('thunderwave').flags))",str(showdown_root()/'dist/sim/dex.js')],text=True))
+  flags=json.loads(subprocess.check_output(['node','-e',"console.log(JSON.stringify(require(process.argv[1]).Dex.mod('gen3').moves.get('thunderwave').flags))",str(engine_showdown_root()/'dist/sim/dex.js')],text=True))
   if 'thunderwave' not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append('thunderwave');cls.metadata['moves'].append(None)
   cls.move_id=cls.metadata['vocabulary']['moves'].index('thunderwave')
   cls.metadata['moves'][cls.move_id]=dict(id='thunderwave',base_power=0,type=cls.metadata['vocabulary']['types'].index('electric'),source_type='Electric',category='Status',pp=info.pp,accuracy=100,priority=info.priority,flags=flags)
@@ -36,7 +36,7 @@ class ThunderWaveSubstituteTests(unittest.TestCase):
   labels=set(f.catalog.vocabulary.tokens)|{'move:thunderwave','belief:possible_move:thunderwave'}
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   hit=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.thunder=cb.compile_thunder_wave(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.legacy=cb.compile_thunder_wave(engine_catalog=cls.producer,metadata=cls.metadata)
@@ -56,7 +56,7 @@ class ThunderWaveSubstituteTests(unittest.TestCase):
 
  def test_original_source_capability_default_and_factory(self):
   script=r'''const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),get=require(root+'/dist/sim/battle-actions.js').BattleActions.prototype.getDamage,lines=[],source={hp:100,status:'',toString:()=> 'p1a: Actor'},target={hp:75,status:'',volatiles:{substitute:{hp:25}},runImmunity:()=>true,toString:()=> 'p2a: Target'},move=d.moves.get('thunderwave'),battle={gen:3,getCategory:m=>m.category};const b={actions:{getDamage:(s,t,m)=>get.call({battle,dex:d},s,t,m)},add:(...xs)=>lines.push(xs.map(String).join('|')),attrLastMove:(...xs)=>lines.push(xs.join('|'))};const result=d.moves.get('substitute').condition.onTryPrimaryHit.call(b,target,source,move);console.log(JSON.stringify({result,lines,hp:target.hp,subhp:target.volatiles.substitute.hp,status:target.status,sourceHP:source.hp}));'''
-  got=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(got,dict(result=None,lines=['-fail|p1a: Actor','[still]'],hp=75,subhp=25,status='',sourceHP=100))
+  got=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(got,dict(result=None,lines=['-fail|p1a: Actor','[still]'],hp=75,subhp=25,status='',sourceHP=100))
   self.assertTrue(bool(self.thunder.device.substitute_failure));self.assertFalse(bool(self.legacy.device.substitute_failure))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   s=Path('src/pokezero/v5_worker.py').read_text();self.assertIn("if name in ('recoil','thunder_wave') else {}",s)

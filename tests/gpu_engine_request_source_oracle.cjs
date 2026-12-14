@@ -30,7 +30,7 @@ function encode(input){
     moveSlots:p.moves.map(m=>({id:toID(dex.moves.get(m.id).id),move:dex.moves.get(m.id).name,
       target:dex.moves.get(m.id).target,pp:m.pp,maxpp:m.maxpp,disabled:false})),
     getLockedMove:()=>null,getSemiLockedMove:()=>null,getDynamaxRequest:()=>undefined};
-   mon.tryTrap=Pokemon.prototype.tryTrap;mon.getMoves=Pokemon.prototype.getMoves;
+   mon.tryTrap=Pokemon.prototype.tryTrap;mon.runTrappingImmunity=Pokemon.prototype.runTrappingImmunity;mon.getMoves=Pokemon.prototype.getMoves;
    mon.getMoveRequestData=Pokemon.prototype.getMoveRequestData;
    mon.getSwitchRequestData=Pokemon.prototype.getSwitchRequestData;
    mon.isLastActive=Pokemon.prototype.isLastActive;mon.disableMove=Pokemon.prototype.disableMove;

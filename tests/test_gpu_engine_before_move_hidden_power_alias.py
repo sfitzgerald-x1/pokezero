@@ -12,7 +12,7 @@ from gpu_engine import public_belief,v4_encoder,transition,engine_public_events 
 from gpu_engine import engine_request_source as request,engine_own_facts as own,engine_direct_hit_controls as direct
 from gpu_engine import engine_leftovers_callbacks as leftovers,engine_retained_encoder_driver as driver
 from gpu_engine import engine_lifecycle_callbacks as life,engine_execution_completeness as ex,engine_kernel_frame_risk as risk,state,mechanics
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 BASE='fd3256d2305a0770764e737640fc80157156cb29'
 RECORDED_TREE='13de5b98dd15c5ee6332b8096044f79fe6dc1058'
 
@@ -29,12 +29,12 @@ const fs=require('fs'),vm=require('vm'),s=fs.readFileSync(process.argv[1],'utf8'
 const code=s.slice(0,start)+'\nfunction metadata(root){'+body+"return {format:'gen3randombattle',source_commit_label:require('node:child_process').execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),compiled_tree:compiledTree(path.join(root,'dist')),vocabulary,moves,type_chart:chart,stats_order:STATS};}\nJSON.stringify(metadata(ROOT))";
 process.stdout.write(vm.runInNewContext(code,{require,ROOT:process.argv[2]}));
 """
-  cls.metadata=json.loads(subprocess.check_output(['node','-e',script,'gpu_engine/generate_teams.cjs',str(showdown_root())],text=True));vocab=gen3_category_vocabulary(showdown_root(),include_feature_pack_v4=True);cls.dex=load_showdown_dex_cached(showdown_root())
+  cls.metadata=json.loads(subprocess.check_output(['node','-e',script,'gpu_engine/generate_teams.cjs',str(engine_showdown_root())],text=True));vocab=gen3_category_vocabulary(engine_showdown_root(),include_feature_pack_v4=True);cls.dex=load_showdown_dex_cached(engine_showdown_root())
   # Original pinned static source inputs, matching production compilation.
   # No generator, constructor, engine, policy or model is invoked.
-  source=load_gen3_randbat_source_cached(showdown_root())
+  source=load_gen3_randbat_source_cached(engine_showdown_root())
   cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),cls.dex,vocab,checkpoint_sha256='a'*64,feature_masks=CHAMPION_CONTRACT['feature_masks']);cls.table=transition.tables_from_metadata(cls.metadata)
-  cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=events.HealthExposure(request.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(showdown_root(),cls.metadata)
+  cls.producer=events.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=events.HealthExposure(request.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
   cls.old_slp=original_compile(slp)(cls.producer,cls.metadata,cls.rules);cls.old_blocked=original_compile(blocked)(cls.producer,cls.metadata,cls.rules)
   compiled=request.compile_request_source(cls.metadata,vocabulary=vocab,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(compiled,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   # Component tape controls only: no frame is constructed or consumed here.
@@ -60,7 +60,7 @@ process.stdout.write(vm.runInNewContext(code,{require,ROOT:process.argv[2]}));
   source=Path('gpu_engine/generate_teams.cjs').read_text();literal=source.split('const TYPES = ',1)[1].split(';',1)[0];types=ast.literal_eval(literal);self.assertEqual(slp.HIDDEN_POWER_TYPES,tuple(x for x in types if x!='Normal'))
   names=self.metadata['vocabulary']['moves']
   script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>{const m=d.moves.get(n);return{requested:n,id:m.id,realMove:m.realMove||null,type:m.type,exists:m.exists,gen:m.gen,sleepUsable:!!m.sleepUsable}})));"
-  rows=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root()),json.dumps(names)],text=True))
+  rows=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root()),json.dumps(names)],text=True))
   for name in slp.HIDDEN_POWER_ALIASES:
    i=names.index(name);self.assertEqual(rows[i]['id'],'hiddenpower');self.assertEqual(rows[i]['gen'],2);self.assertFalse(rows[i]['sleepUsable']);self.assertTrue(bool(self.sleep.moves[i]));self.assertEqual(self.blocked.moves[:,i].tolist(),[True,True]);self.assertEqual(self.producer.ids[i],self.producer.ids[names.index('hiddenpower')])
   i=134

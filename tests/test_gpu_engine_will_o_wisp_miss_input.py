@@ -6,7 +6,7 @@ from pokezero.dex import ShowdownDex,load_showdown_dex_cached
 from pokezero.category_vocab import CategoryVocabulary
 from pokezero.randbat import Gen3RandbatSource,Gen3RandbatSpeciesUniverse,Gen3RandbatVariant,RandbatSourceMetadata
 from gpu_engine import engine_direct_hit_controls as direct,engine_retained_encoder_driver as driver,engine_request_source as request,engine_own_facts as own,engine_leftovers_callbacks as leftovers,transition as tr,public_belief
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as modern
 from pathlib import Path
 import jax
@@ -23,14 +23,14 @@ BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 class WispMissTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
-  modern.HiddenPowerSubstituteInputTests.setUpClass();cls.f=modern.HiddenPowerSubstituteInputTests;cls.metadata=deepcopy(cls.f.metadata);dex=load_showdown_dex_cached(showdown_root());moves=dict(cls.f.dex.moves);cls.names=('willowisp','stunspore','surf','thunderwave');labels=set(cls.f.catalog.vocabulary.tokens)
+  modern.HiddenPowerSubstituteInputTests.setUpClass();cls.f=modern.HiddenPowerSubstituteInputTests;cls.metadata=deepcopy(cls.f.metadata);dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(cls.f.dex.moves);cls.names=('willowisp','stunspore','surf','thunderwave');labels=set(cls.f.catalog.vocabulary.tokens)
   for name in cls.names[:2]:
    info=dex.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
    at=cls.metadata['vocabulary']['moves'].index(name);cls.metadata['moves'][at]=dict(id=name,base_power=0,type=cls.metadata['vocabulary']['types'].index(info.type.lower()),source_type=info.type,category='Status',pp=info.pp,accuracy=75,priority=0,flags={'protect':1,'reflectable':1});labels|={'move:'+name,'belief:possible_move:'+name,'move_effect:'+info.status}
   cls.dex=ShowdownDex(moves,cls.f.dex.species,cls.f.dex.type_chart);variants={n:Gen3RandbatSpeciesUniverse(n,80,(Gen3RandbatVariant('plain-'+n,'authored',n,'authored',80,cls.names,'Pressure','Leftovers'),))for n in cls.metadata['vocabulary']['species'][1:]};source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-primary-plain-source'),variants)
   cls.catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
-  cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
+  cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,cls.facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.kw=dict(catalog=cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.asarray(cls.producer.engine_binding,np.uint32));cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
@@ -88,7 +88,7 @@ class WispMissTests(unittest.TestCase):
   # Original Gen3 tryMoveHit with inert status/accuracy event hooks. The
   # original randomChance is observed at the call boundary, never sampled.
   script=r'''const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,tryHit=require(root+'/dist/data/mods/gen3/scripts.js').Scripts.actions.tryMoveHit,lines=[],events=[],a={boosts:{accuracy:0,evasion:0},toString:()=> 'p1a: Actor'},t={boosts:{accuracy:0,evasion:0},toString:()=> 'p2a: Target',runImmunity:P.prototype.runImmunity};const battle={setActiveMove(){},singleEvent:()=>true,runEvent:(id,t,s,m,value)=>{events.push(id);return value===undefined?true:value},clampIntRange:(x,lo,hi)=>Math.max(lo,Math.min(x,hi)),randomChance:(a,b)=>{events.push(['actual_accuracy',a,b]);return false},attrLastMove:x=>lines.push(['attr',x]),add:(...xs)=>lines.push(xs.map(String))};const result=tryHit.call({battle},t,a,d.moves.get('willowisp'));process.stdout.write(JSON.stringify({result,lines,events}));'''
-  original=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertFalse(original['result']);self.assertEqual(original['lines'],[['attr','[miss]'],['-miss','p1a: Actor','p2a: Target']]);self.assertIn(['actual_accuracy',75,100],original['events']);self.assertNotIn('TryHit',original['events'])
+  original=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertFalse(original['result']);self.assertEqual(original['lines'],[['attr','[miss]'],['-miss','p1a: Actor','p2a: Target']]);self.assertIn(['actual_accuracy',75,100],original['events']);self.assertNotIn('TryHit',original['events'])
   f=self.f;tape,c,state=self.component();b=8;yes=j.ones(b,bool);z=j.zeros(b,j.int32);cursor=tape.cursor
   self.assertEqual(cb.captured_matches(tape,c).tolist(),[True]*b)
   # Primary-risk closure consumes the SAME captured accuracy-stage transaction.

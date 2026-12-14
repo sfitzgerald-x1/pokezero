@@ -19,7 +19,7 @@ from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_call
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,source_provenance
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixture
 
 class BellyDrumOwningTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class BellyDrumOwningTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixture.NoDamageOwningTests.setUpClass();cls.f=fixture.NoDamageOwningTests;cls.metadata=deepcopy(cls.f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(cls.f.catalog.dex.moves);cls.names=('bellydrum','raindance','sunnyday','hail');info=dex.move_info('bellydrum');moves['bellydrum']=info
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(cls.f.catalog.dex.moves);cls.names=('bellydrum','raindance','sunnyday','hail');info=dex.move_info('bellydrum');moves['bellydrum']=info
   if 'bellydrum' not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append('bellydrum');cls.metadata['moves'].append(None)
   cls.move=cls.metadata['vocabulary']['moves'].index('bellydrum');cls.metadata['moves'][cls.move]=dict(id='bellydrum',base_power=0,type=cls.metadata['vocabulary']['types'].index('normal'),source_type='Normal',category='Status',pp=10,accuracy=True,priority=0,flags={'snatch':1})
   cls.dex=ShowdownDex(moves,cls.f.catalog.dex.species,cls.f.catalog.dex.type_chart)
@@ -55,7 +55,7 @@ class BellyDrumOwningTests(unittest.TestCase):
   labels=set(cls.f.catalog.vocabulary.tokens)|{'move:bellydrum','belief:possible_move:bellydrum'}
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,cls.facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.kw=dict(catalog=cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.asarray(cls.producer.engine_binding,np.uint32))
@@ -75,7 +75,7 @@ toString:()=> 'p2a: Actor',getHealth(){return this.hp+'/'+this.maxhp},damage(n){
 const b={gen:3,event:{target:p,source:p},effect:m,clampIntRange:(v,a,z=Infinity)=>Math.max(a,Math.min(z,Math.floor(v))),dex:d,
 runEvent:(id,t,s,e,v)=>v,add:(...v)=>lines.push(v.map(x=>typeof x==='function'?x.call(p):String(x)).join('|')),boost:B.prototype.boost,directDamage:B.prototype.directDamage};
 const result=m.onHit.call(b,p);out.push({lines,hp:p.hp,atk:p.boosts.atk,failed:result===false});}process.stdout.write(JSON.stringify(out));'''
-  values=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+  values=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
   self.assertEqual(values[0]['lines'],['-damage|p2a: Actor|101/201','-setboost|p2a: Actor|atk|6|[from] move: Belly Drum'])
   self.assertEqual(values[1]['hp'],1);self.assertEqual(values[1]['atk'],6)
   self.assertTrue(all(v['failed']and not v['lines']for v in values[2:]))

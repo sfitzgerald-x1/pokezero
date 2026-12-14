@@ -17,20 +17,20 @@ from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_call
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,source_provenance,mechanics as m
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_bulk_up_owning as fixtures
 
 class PrimaryPlainStatusTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
-  fixtures.BulkUpOwningTests.setUpClass();cls.f=fixtures.BulkUpOwningTests;cls.metadata=deepcopy(cls.f.metadata);dex=load_showdown_dex_cached(showdown_root());moves=dict(cls.f.dex.moves);cls.names=('willowisp','stunspore','surf','thunderwave');labels=set(cls.f.catalog.vocabulary.tokens)
+  fixtures.BulkUpOwningTests.setUpClass();cls.f=fixtures.BulkUpOwningTests;cls.metadata=deepcopy(cls.f.metadata);dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(cls.f.dex.moves);cls.names=('willowisp','stunspore','surf','thunderwave');labels=set(cls.f.catalog.vocabulary.tokens)
   for name in cls.names[:2]:
    info=dex.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
    at=cls.metadata['vocabulary']['moves'].index(name);cls.metadata['moves'][at]=dict(id=name,base_power=0,type=cls.metadata['vocabulary']['types'].index(info.type.lower()),source_type=info.type,category='Status',pp=info.pp,accuracy=75,priority=0,flags={'protect':1,'reflectable':1});labels|={'move:'+name,'belief:possible_move:'+name,'move_effect:'+info.status}
   cls.dex=ShowdownDex(moves,cls.f.dex.species,cls.f.dex.type_chart);variants={n:Gen3RandbatSpeciesUniverse(n,80,(Gen3RandbatVariant('plain-'+n,'authored',n,'authored',80,cls.names,'Pressure','Leftovers'),))for n in cls.metadata['vocabulary']['species'][1:]};source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-primary-plain-source'),variants)
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
-  cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
+  cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,cls.facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',status_residual_compiled=residual.compile_status_residual(cls.metadata,engine_catalog=cls.producer),status_residual_mode='kernel-event',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.kw=dict(catalog=cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.asarray(cls.producer.engine_binding,np.uint32));cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
@@ -45,7 +45,7 @@ class PrimaryPlainStatusTests(unittest.TestCase):
   old=ast.parse(subprocess.check_output(['git','show','ec5878a1:gpu_engine/transition.py'],text=True));after=ast.parse(subprocess.check_output(['git','show','bad7cd59:gpu_engine/transition.py'],text=True));baseline=dump_default_program(old);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   script="const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),out=[];for(const id of ['willowisp','stunspore']){let m=d.moves.get(id),p={toString:()=> 'p2a: Target'},lines=[];d.conditions.get(m.status).onStart.call({add:(...v)=>lines.push(v.map(String).join('|'))},p,{toString:()=> 'p1a: Actor'},m);out.push(lines);}process.stdout.write(JSON.stringify(out));"
-  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True)),[['-status|p2a: Target|brn'],['-status|p2a: Target|par']])
+  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True)),[['-status|p2a: Target|brn'],['-status|p2a: Target|par']])
  def component(self,*,consume=True):
   b=8;rows=j.arange(b);yes=j.ones(b,bool);no=~yes;z=j.zeros(b,j.int32);side=rows%2;s=jax.tree.map(j.asarray,literal_state(b));active=j.stack((z+3,z+4),axis=1);s=s._replace(active=active,species=j.broadcast_to(j.array([1,2])[None,:,None],(b,2,6)),ability=j.zeros_like(s.ability),base_ability=j.zeros_like(s.base_ability),gender=j.ones_like(s.gender));cursor=life.register(rows+45001,**self.kw);initial=life._tape(cursor,self.producer,64)
   for st in (0,1):initial=life._reveal(initial,s,z+st,z-1,active[:,st],eligible=yes,replacement=no,baton=no,initial=True)

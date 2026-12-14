@@ -15,7 +15,7 @@ from gpu_engine import engine_retained_encoder_driver as driver,engine_request_s
 from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_callbacks as leftovers
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state
 from gpu_engine import engine_source_frame_witness as witness
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
 from gpu_engine import engine_direct_ko_callbacks as ko
 from types import SimpleNamespace
@@ -25,7 +25,7 @@ class SubstituteFailureInputTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.NoDamageOwningTests.setUpClass();f=fixtures.NoDamageOwningTests;cls.f=f;cls.metadata=deepcopy(f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);cls.names=('return','substitute','surf','sleeptalk')
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);cls.names=('return','substitute','surf','sleeptalk')
   for name in cls.names:
    info=dex.move_info(name);moves[name]=info
    if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
@@ -42,13 +42,13 @@ class SubstituteFailureInputTests(unittest.TestCase):
   for n in cls.names:labels|={'move:'+n,'belief:possible_move:'+n}
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
   # Keep the authored installed flags equal to the pinned original source.
-  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
+  original_flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(JSON.parse(process.argv[2]).map(n=>!!d.moves.get(n).flags.failencore)))",str(engine_showdown_root()/'dist/sim/dex.js'),json.dumps(cls.metadata['vocabulary']['moves'])],text=True))
   for row,flag in zip(cls.metadata['moves'],original_flags):
    if row is not None:row.setdefault('flags',{})['failencore']=flag
   for n in cls.names:
-   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(showdown_root()/'dist/sim/dex.js'),n],text=True));cls.metadata['moves'][cls.metadata['vocabulary']['moves'].index(n)]['flags']=flags
+   flags=json.loads(subprocess.check_output(['node','-e',"const d=require(process.argv[1]).Dex.mod('gen3');console.log(JSON.stringify(d.moves.get(process.argv[2]).flags))",str(engine_showdown_root()/'dist/sim/dex.js'),n],text=True));cls.metadata['moves'][cls.metadata['vocabulary']['moves'].index(n)]['flags']=flags
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  rules=request.load_source_rules(showdown_root(),cls.metadata);cls.rules=rules;req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.rules=rules;req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=rules)
   from gpu_engine import engine_substitute_callbacks as sub
   cls.rules=rules;cls.sub=sub.compile_substitute(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=rules)
@@ -70,7 +70,7 @@ class SubstituteFailureInputTests(unittest.TestCase):
 
  def test_original_failure_callback_source_and_defaults(self):
   script=r"""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),out=[];for(const [hp,maxhp,sub]of [[75,100,25],[25,100,25],[25,100,0],[1,1,0],[26,100,0]]){const lines=[],p={hp,maxhp,volatiles:sub?{substitute:{hp:sub}}:{},toString:()=> 'p1a: Actor'},b={NOT_FAIL:'nf',add:(...x)=>lines.push(x.map(String).join('|'))};out.push({result:d.moves.get('substitute').onTryHit.call(b,p)||null,lines,hp:p.hp,sub:p.volatiles.substitute?.hp||0});}console.log(JSON.stringify(out));"""
-  r=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+  r=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
   self.assertEqual([v['lines']for v in r],[['-fail|p1a: Actor|move: Substitute'],['-fail|p1a: Actor|move: Substitute'],['-fail|p1a: Actor|move: Substitute|[weak]'],['-fail|p1a: Actor|move: Substitute|[weak]'],[]]);self.assertEqual([v['result']for v in r],['nf']*4+[None]);self.assertEqual([v['hp']for v in r],[75,25,25,1,26]);self.assertEqual([v['sub']for v in r],[25,25,0,0,0])
   self.assertFalse(bool(sub.compile_substitute(engine_catalog=self.producer,metadata=self.metadata).device.failure));self.assertTrue(bool(self.sub.device.failure))
   with self.assertRaises(ValueError):sub.compile_substitute(engine_catalog=self.producer,metadata=self.metadata,source_rules=deepcopy(self.rules))

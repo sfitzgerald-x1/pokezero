@@ -19,14 +19,14 @@ from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wi
 from gpu_engine.effects import stall_success
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_no_damage_owning as fixtures
 
 class ProtectOwningTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.NoDamageOwningTests.setUpClass();cls.f=fixtures.NoDamageOwningTests;cls.metadata=deepcopy(cls.f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(cls.f.dex.moves);cls.names=('protect','detect','surf','thunderwave')
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(cls.f.dex.moves);cls.names=('protect','detect','surf','thunderwave')
   labels=set(cls.f.catalog.vocabulary.tokens)
   for name in cls.names+('endure',):
    info=dex.move_info(name);moves[name]=info
@@ -39,7 +39,7 @@ class ProtectOwningTests(unittest.TestCase):
   source=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-protect-source'),variants)
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.thunder=thunder.compile_thunder_wave(engine_catalog=cls.producer,metadata=cls.metadata)
   cls.prepared=driver.prepare(cls.req,cls.facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',thunder_wave_compiled=cls.thunder,thunder_wave_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
@@ -59,7 +59,7 @@ class ProtectOwningTests(unittest.TestCase):
 for(const id of ['protect','detect']){const m=d.moves.get(id),c=d.conditions.get(m.volatileStatus),lines=[],p={toString:()=> 'p2a: Actor'};
 const b={add:(...v)=>lines.push(v.map(String).join('|')),checkMoveBypassesProtect:()=>false};c.onStart.call(b,p);c.onTryHit.call(b,p,{getVolatile:()=>null},d.moves.get('surf'));
 out.push({id,lines,queue:m.onPrepareHit.call({queue:{willAct:()=>false},runEvent:()=>{throw Error('queue shortcircuit')}},p)});}process.stdout.write(JSON.stringify(out));"""
-  for value in json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True)):
+  for value in json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True)):
    self.assertEqual(value['lines'],['-singleturn|p2a: Actor|Protect','-activate|p2a: Actor|Protect']);self.assertFalse(value['queue'])
   for name in self.names[:2]:
    pid=self.catalog.moves.names.index(name);self.assertTrue(bool(self.runtime['public'].device.protect_still_moves[pid]))
@@ -81,7 +81,7 @@ for(const name of ['Protect','Detect'])for(const side of ['p1','p2']){
 const b={lastMoveLine:0,log:['|move|'+side+'a: Actor|'+name+'|'+side+'a: Actor']};
 Battle.prototype.attrLastMove.call(b,'[still]');out.push(b.log[0]);}
 process.stdout.write(JSON.stringify(out));"""
-  original=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True))
+  original=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True))
   self.assertEqual(original,[f'|move|{side}a: Actor|{name}||[still]'for name in ('Protect','Detect')for side in ('p1','p2')])
 
  def component(self):

@@ -20,7 +20,7 @@ from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_call
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,source_provenance
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 from test_gpu_engine_gameplay_stream_comparison import state as literal_state
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_protect_owning as fixtures
 
 class BulkUpOwningTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class BulkUpOwningTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixtures.ProtectOwningTests.setUpClass();cls.f=fixtures.ProtectOwningTests;cls.metadata=deepcopy(cls.f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(cls.f.dex.moves);cls.names=('bulkup','surf','protect','thunderwave');name='bulkup';info=dex.move_info(name);moves[name]=info
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(cls.f.dex.moves);cls.names=('bulkup','surf','protect','thunderwave');name='bulkup';info=dex.move_info(name);moves[name]=info
   if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
   cls.move=cls.metadata['vocabulary']['moves'].index(name);cls.metadata['moves'][cls.move]=dict(id=name,base_power=0,type=cls.metadata['vocabulary']['types'].index(info.type.lower()),source_type=info.type,category='Status',pp=20,accuracy=True,priority=0,flags={'snatch':1})
   cls.dex=ShowdownDex(moves,cls.f.dex.species,cls.f.dex.type_chart)
@@ -56,7 +56,7 @@ class BulkUpOwningTests(unittest.TestCase):
   labels=set(cls.f.catalog.vocabulary.tokens)|{'move:bulkup','belief:possible_move:bulkup'}
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=cls.f.catalog.masks.__dict__)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer)
   cls.facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,cls.facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.kw=dict(catalog=cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.asarray(cls.producer.engine_binding,np.uint32));cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
@@ -71,7 +71,7 @@ class BulkUpOwningTests(unittest.TestCase):
   script="""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),B=require(process.argv[1]+'/dist/sim/battle.js').Battle,P=require(process.argv[1]+'/dist/sim/pokemon.js').Pokemon,out=[];const m=d.moves.get('bulkup');
 for(const stages of [[0,0],[6,0],[6,6]]){const lines=[],p={hp:100,isActive:true,boosts:{atk:stages[0],def:stages[1]},battle:{clampIntRange:(v,a,z)=>Math.max(a,Math.min(z,v))},getCappedBoost:P.prototype.getCappedBoost,boostBy:P.prototype.boostBy,toString:()=> 'p2a: Actor'};
 B.prototype.boost.call({gen:3,runEvent:(id,t,s,e,b)=>b,add:(...v)=>lines.push(v.map(String).join('|'))},m.boosts,p,p,m);out.push(lines);}process.stdout.write(JSON.stringify(out));"""
-  value=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertEqual(value,[['-boost|p2a: Actor|atk|1','-boost|p2a: Actor|def|1'],['-boost|p2a: Actor|atk|0','-boost|p2a: Actor|def|1'],['-boost|p2a: Actor|atk|0','-boost|p2a: Actor|def|0']])
+  value=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertEqual(value,[['-boost|p2a: Actor|atk|1','-boost|p2a: Actor|def|1'],['-boost|p2a: Actor|atk|0','-boost|p2a: Actor|def|1'],['-boost|p2a: Actor|atk|0','-boost|p2a: Actor|def|0']])
  def component(self):
   b=8;rows=j.arange(b);yes=j.ones(b,bool);zero=j.zeros(b,j.int32);actor=rows%2
   s=jax.tree.map(j.asarray,literal_state(b));active=j.stack((zero+3,zero+4),axis=1);s=s._replace(active=active,species=j.broadcast_to(j.array([1,2])[None,:,None],(b,2,6)),ability=j.zeros_like(s.ability),base_ability=j.zeros_like(s.base_ability),gender=j.ones_like(s.gender))

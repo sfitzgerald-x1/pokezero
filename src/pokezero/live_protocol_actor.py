@@ -26,6 +26,9 @@ MASK_NAMES = ('exact_state', 'feature_pack_last_move', 'investment_belief_narrow
               'tier2_residuals', 'transition_token_budget')
 UNQUALIFIED = MappingProxyType(dict(public_wire_qualified=False,
     captured_player_wire=False, full_encoder_admitted=False, B3_qualified=False))
+# The April-trained champion actor contract's Showdown revision (distinct from
+# gpu_engine.mechanics_pin.ENGINE_MECHANICS_REVISION).
+CHAMPION_SHOWDOWN_REVISION: str = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 
 
 # Lease only mutable policy HISTORY, never shared model weights/dex tables.
@@ -190,7 +193,7 @@ class ActorContract:
         from .recorded_mirror_roots import CHAMPION_CONTRACT as c
         return cls(c['checkpoint_sha256'], c['category_vocab_sha256'], c['belief_set_source_hash'],
             c['model_config_sha256'], tuple((k, c['feature_masks'][k]) for k in MASK_NAMES),
-            '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
+            CHAMPION_SHOWDOWN_REVISION)
 
     def identity(self):
         """The contract's identity document: every field, self_moves only when on (off: the pre-self_moves identity, byte

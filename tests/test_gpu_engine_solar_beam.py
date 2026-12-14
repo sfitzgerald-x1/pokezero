@@ -130,9 +130,10 @@ class SolarBeamTests(unittest.TestCase):
         done=s._replace(done=j.ones_like(s.done));out=self.play(done).state
         for old,new in zip(done,out):self.assertTrue(bool(j.array_equal(old,new)))
 
-    @unittest.skipUnless((os.environ.get('NODE') or shutil.which('node')) and os.environ.get('POKEZERO_SHOWDOWN_ROOT'),'requires pinned Showdown checkout')
+    @unittest.skipUnless(os.environ.get('NODE') or shutil.which('node'),'requires node')
     def test_pinned_native_charge_pp_weather_boundaries(self):
-        root=os.environ['POKEZERO_SHOWDOWN_ROOT'];node=os.environ.get('NODE') or shutil.which('node')
+        from _showdown_root import engine_showdown_root_str
+        root=engine_showdown_root_str();node=os.environ.get('NODE') or shutil.which('node')
         actual=subprocess.check_output(['git','-C',root,'rev-parse','HEAD'],text=True).strip()
         self.assertEqual(actual,'24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
         result=json.loads(subprocess.check_output([node,str(Path(__file__).with_name('gpu_solar_beam_oracle.cjs')),root],text=True))

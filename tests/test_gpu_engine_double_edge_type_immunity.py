@@ -15,7 +15,7 @@ from gpu_engine import engine_retained_encoder_driver as driver,engine_request_s
 from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_callbacks as leftovers
 from gpu_engine import engine_secondary_status_callbacks as secondary,engine_source_frame_witness as witness
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_hidden_power_substitute_input as fixture
 BASE='0d51ac06e34af37ad868850456c5209b2b045e29'
 
@@ -23,12 +23,12 @@ class DoubleEdgeTypeImmunityTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixture.HiddenPowerSubstituteInputTests.setUpClass();f=fixture.HiddenPowerSubstituteInputTests;cls.metadata=deepcopy(f.metadata)
-  dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);species=dict(f.dex.species);v=cls.metadata['vocabulary']
+  dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);species=dict(f.dex.species);v=cls.metadata['vocabulary']
   cls.names=('doubleedge','surf','rest','wish')
   for name in cls.names:
    info=dex.move_info(name);moves[name]=info
    if name not in v['moves']:v['moves'].append(name);cls.metadata['moves'].append(None)
-   flags=json.loads(subprocess.check_output(['node','-e',"console.log(JSON.stringify(require(process.argv[1]).Dex.mod('gen3').moves.get(process.argv[2]).flags))",str(showdown_root()/'dist/sim/dex.js'),name],text=True))
+   flags=json.loads(subprocess.check_output(['node','-e',"console.log(JSON.stringify(require(process.argv[1]).Dex.mod('gen3').moves.get(process.argv[2]).flags))",str(engine_showdown_root()/'dist/sim/dex.js'),name],text=True))
    row=dict(id=name,base_power=info.base_power,type=v['types'].index(info.type.lower()),source_type=info.type,category=info.category,pp=info.pp,accuracy=100 if name=='doubleedge'else True,priority=info.priority,flags=flags)
    if name=='doubleedge':row['recoil']=[1,3]
    cls.metadata['moves'][v['moves'].index(name)]=row
@@ -46,7 +46,7 @@ class DoubleEdgeTypeImmunityTests(unittest.TestCase):
   for name in ('keeneye','levitate','rockhead','wonderguard'):labels|={'ability:'+name,'belief:possible_ability:'+name}
   cls.catalog=v4.compile_encoder(public_belief.compile_source(source),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
   cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False))
-  cls.rules=request.load_source_rules(showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
+  cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata);req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(req,cls.catalog)
   cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules);cls.recoil=recoil.compile_recoil(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',recoil_compiled=cls.recoil,recoil_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)))
   cls.runtime=driver._checked(cls.prepared);cls.kw=dict(catalog=cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.asarray(cls.producer.engine_binding,np.uint32))
@@ -86,11 +86,11 @@ class DoubleEdgeTypeImmunityTests(unittest.TestCase):
 
  def test_original_order_source_default_and_capability(self):
   script=r"""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),lines=[];const actor={hp:100,boosts:{accuracy:0,evasion:0},volatiles:{}},target={hp:100,boosts:{accuracy:0,evasion:0},volatiles:{},runImmunity:()=>false,toString:()=> 'p2a: Gengar'};const battle={gen:3,activeMove:null,add:(...x)=>lines.push(x.map(String).join('|')),setActiveMove(){},singleEvent:()=>true,runEvent:(id,t,s,m,v)=>['ModifyBoost','ModifyAccuracy','Accuracy'].includes(id)?v:true,clampIntRange:(x,a,b)=>Math.min(b===undefined?Infinity:b,Math.max(a,x)),randomChance:()=>true,debug(){},damage(){throw Error('recoil reached')}};let move=d.moves.get('doubleedge');move={...move};const result=d.data.Scripts.actions.tryMoveHit.call({battle,dex:d,moveHit(){throw Error('damage reached')}},target,actor,move);console.log(JSON.stringify({result,lines}));"""
-  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True)),dict(result=False,lines=['-immune|p2a: Gengar']))
+  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True)),dict(result=False,lines=['-immune|p2a: Gengar']))
   # Run the original immunity selector too: Normal/Ghost bypasses Ground's
   # ability-dependent isGrounded branch, even when that member has Levitate.
   script2=r"""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,out=[];for(const ability of ['keeneye','levitate']){const events=[],mon={battle:{dex:d,runEvent:id=>{events.push(id);return true}},getTypes:()=>['Ghost','Poison'],isGrounded(){throw Error('Ground-only branch reached')}};out.push({ability,result:P.prototype.runImmunity.call(mon,d.moves.get('doubleedge')),events})}console.log(JSON.stringify(out));"""
-  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script2,str(showdown_root())],text=True)),[dict(ability=n,result=False,events=['NegateImmunity'])for n in ('keeneye','levitate')])
+  self.assertEqual(json.loads(subprocess.check_output(['node','-e',script2,str(engine_showdown_root())],text=True)),[dict(ability=n,result=False,events=['NegateImmunity'])for n in ('keeneye','levitate')])
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   legacy=recoil.compile_recoil(engine_catalog=self.producer,metadata=self.metadata);self.assertFalse(bool(legacy.device.immune_source));self.assertTrue(bool(self.runtime['kernel_risk_compiled'].device.recoil_immune_source))
   legacy_direct=direct.compile_direct_hit_controls(engine_catalog=self.producer);r=risk.compile_risks(self.producer,self.runtime['execution_compiled'],direct_hit_compiled=legacy_direct,recoil_compiled=self.recoil);self.assertFalse(bool(r.device.recoil_immune_source))

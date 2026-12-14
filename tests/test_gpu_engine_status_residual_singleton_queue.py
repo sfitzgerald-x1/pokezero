@@ -1,5 +1,5 @@
 """SAME queue operands + original writers only; no engine step/game/model."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str
 import ast,json,subprocess,unittest
 from pathlib import Path
 import jax
@@ -13,12 +13,11 @@ from gpu_engine.state import empty_state
 import test_gpu_engine_engine_weather_public as fixture
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
 
-ROOT=showdown_root_str()
 class SingletonStatusQueueTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   fixture.WeatherPublicTests.setUpClass();cls.f=fixture.WeatherPublicTests
-  cls.rules=source.load_source_rules(ROOT,cls.f.metadata)
+  cls.rules=source.load_source_rules(engine_showdown_root_str(),cls.f.metadata)
   cls.helper=status.compile_status_residual(cls.f.metadata,engine_catalog=cls.f.producer,source_rules=cls.rules)
   cls.legacy=status.compile_status_residual(cls.f.metadata,engine_catalog=cls.f.producer)
   cls.profile=profile.compile_profile(cls.f.metadata,catalog=cls.f.catalog,engine_catalog=cls.f.producer,rules=cls.rules)
@@ -81,7 +80,7 @@ class SingletonStatusQueueTests(unittest.TestCase):
   _,good=ex.join_consumed_owners(*closed,tables=self.account.device);self.assertTrue(bool(good.all()))
  def test_original_sort_singleton_no_shuffle_true_tie_and_default_program(self):
   script=r"""const path=require('path'),r=process.argv[1],{Battle}=require(path.join(r,'dist/sim/battle.js')),d=require(path.join(r,'dist/sim/dex.js')).Dex.mod('gen3');const results=[];for(const statuses of [['tox'],['tox','brn']]){let calls=0;let a=statuses.map((n,i)=>{const x=d.conditions.get(n);return {side:i,order:x.onResidualOrder,priority:x.onResidualPriority||0,speed:151,subOrder:x.onResidualSubOrder}});Battle.prototype.speedSort.call({comparePriority:Battle.prototype.comparePriority,prng:{shuffle(){calls++}}},a);results.push(calls)}let damages=[],state={stage:0};d.conditions.get('tox').onResidual.call({effectState:state,clampIntRange:(x,min)=>Math.max(Math.trunc(x),min),damage:n=>damages.push(n)},{baseMaxhp:341});console.log(JSON.stringify({results,damages,stage:state.stage}));"""
-  got=json.loads(subprocess.check_output(['node','-e',script,ROOT],text=True));self.assertEqual(got,dict(results=[0,1],damages=[21],stage=1))
+  got=json.loads(subprocess.check_output(['node','-e',script,engine_showdown_root_str()],text=True));self.assertEqual(got,dict(results=[0,1],damages=[21],stage=1))
   old=ast.parse(subprocess.check_output(['git','show','1376098:gpu_engine/transition.py'],text=True));new=ast.parse(subprocess.check_output(['git','show','2e35ba40:gpu_engine/transition.py'],text=True));baseline=dump_default_program(old);self.assertEqual(baseline,dump_default_program(new));assert_hp_rng_mutations_detected(self,new,baseline)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   new=ast.parse(Path('gpu_engine/transition.py').read_text())

@@ -18,14 +18,14 @@ from gpu_engine import engine_full_v4_event_device as full,engine_leftovers_call
 from gpu_engine import transition as tr,public_belief,v4_encoder as v4,public_wire,state,source_provenance,baton,entry
 from gpu_engine import engine_self_boost_callbacks as boosts,private_requests
 from gpu_engine_default_observer_ast import dump_default_program,assert_hp_rng_mutations_detected
-from _showdown_root import showdown_root
+from _showdown_root import engine_showdown_root
 import test_gpu_engine_self_boost_input as fixtures
 import test_gpu_engine_transition_observer_wiring as static
 BASE='b34783d025a54d626404659a716d85fd174898e1'
 class BatonTransactionTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
-  fixtures.SelfBoostInputTests.setUpClass();f=fixtures.SelfBoostInputTests;cls.f=f;cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(showdown_root());moves=dict(f.dex.moves);name='batonpass';info=dex.move_info(name);moves[name]=info
+  fixtures.SelfBoostInputTests.setUpClass();f=fixtures.SelfBoostInputTests;cls.f=f;cls.metadata=deepcopy(f.metadata);dex=load_showdown_dex_cached(engine_showdown_root());moves=dict(f.dex.moves);name='batonpass';info=dex.move_info(name);moves[name]=info
   if name not in cls.metadata['vocabulary']['moves']:cls.metadata['vocabulary']['moves'].append(name);cls.metadata['moves'].append(None)
   cls.move=cls.metadata['vocabulary']['moves'].index(name);cls.metadata['moves'][cls.move]=dict(id=name,base_power=0,type=1,source_type='Normal',category='Status',pp=40,accuracy=True,priority=0,flags={'metronome':1})
   if 'runaway'not in cls.metadata['vocabulary']['abilities']:cls.metadata['vocabulary']['abilities'].append('runaway')
@@ -34,7 +34,7 @@ class BatonTransactionTests(unittest.TestCase):
   src=Gen3RandbatSource(RandbatSourceMetadata('gen3randombattle',3,None,None,None,'literal-baton-transaction-unit'),variants)
   labels=set(f.catalog.vocabulary.tokens)|{'move:batonpass','belief:possible_move:batonpass','ability:runaway','belief:possible_ability:runaway'}
   cls.catalog=v4.compile_encoder(public_belief.compile_source(src),cls.dex,CategoryVocabulary(tuple(sorted(labels))),checkpoint_sha256='a'*64,feature_masks=f.catalog.masks.__dict__)
-  cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(showdown_root(),cls.metadata)
+  cls.table=tr.tables_from_metadata(cls.metadata);cls.producer=public.compile_catalog(cls.metadata,cls.table,public_moves=cls.catalog.moves,dex=cls.dex,exposure=public.HealthExposure(public.SHOWDOWN,'gen3randombattle',True,False));cls.rules=request.load_source_rules(engine_showdown_root(),cls.metadata)
   cls.req=request.compile_request_source(cls.metadata,vocabulary=cls.catalog.vocabulary,dex=cls.dex,checkpoint_sha256='a'*64,rules=cls.rules,lifecycle_catalog=cls.producer);facts=own.compile_own_facts(cls.req,cls.catalog);cls.helper=direct.compile_direct_hit_controls(engine_catalog=cls.producer,metadata=cls.metadata,source_rules=cls.rules)
   cls.prepared=driver.prepare(cls.req,facts,public_mode='retained-full',account_source_sites=True,track_kernel_risks=True,frame_input_mode='source-witness',leftovers_compiled=leftovers.compile_leftovers(cls.metadata,engine_catalog=cls.producer),leftovers_mode='retained',direct_hit_compiled=cls.helper,direct_hit_mode='kernel-event',fake_forward=lambda _:driver.FakeScores(j.zeros(9),j.array(0,j.int32)));cls.runtime=driver._checked(cls.prepared)
   cls.kw=dict(catalog=cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.asarray(cls.producer.engine_binding,np.uint32));cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
@@ -122,7 +122,7 @@ class BatonTransactionTests(unittest.TestCase):
   for file in('baton.py','entry.py','state.py'):
    self.assertEqual(subprocess.check_output(['git','show','567eb6c0:gpu_engine/'+file]),subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
   script="""const root=process.argv[1],d=require(root+'/dist/sim/dex.js').Dex.mod('gen3'),P=require(root+'/dist/sim/pokemon.js').Pokemon,m=d.moves.get('batonpass'),s={side:{},volatiles:{},boosts:{atk:1,def:0,spa:2,spd:0,spe:3,accuracy:0,evasion:0},clearVolatile(){this.boosts={atk:0,def:0,spa:0,spd:0,spe:0,accuracy:0,evasion:0}}},t={volatiles:{},clearVolatile(){this.volatiles={}},battle:{}};m.onHit.call({canSwitch:()=>true},s);m.self.onHit.call({},s);P.prototype.copyVolatileFrom.call(t,s,'copyvolatile');console.log(JSON.stringify({skip:s.skipBeforeSwitchOutEventFlag,old:s.boosts,new:t.boosts}));"""
-  v=json.loads(subprocess.check_output(['node','-e',script,str(showdown_root())],text=True));self.assertTrue(v['skip']);self.assertEqual(v['new']['spa'],2);self.assertTrue(all(n==0 for n in v['old'].values()))
+  v=json.loads(subprocess.check_output(['node','-e',script,str(engine_showdown_root())],text=True));self.assertTrue(v['skip']);self.assertEqual(v['new']['spa'],2);self.assertTrue(all(n==0 for n in v['old'].values()))
   import os,sys
   for names in [('gpu_engine.benchmark_retained_games','gpu_engine.engine_baton_pass_callbacks','gpu_engine.engine_full_v4_event_device'),('gpu_engine.engine_full_v4_event_device','gpu_engine.engine_baton_pass_callbacks','gpu_engine.benchmark_retained_games')]:
    out=subprocess.run([sys.executable,'-B','-c','import importlib;'+''.join('importlib.import_module('+repr(n)+');'for n in names)],capture_output=True,text=True,env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'),timeout=30);self.assertEqual(out.returncode,0,out.stderr)

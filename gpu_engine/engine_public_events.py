@@ -24,11 +24,12 @@ import numpy as np
 
 from pokezero.dex import normalize_id, resolve_move_effect
 from .engine_private_team import engine_metadata_binding
+from .mechanics_pin import ENGINE_MECHANICS_REVISION
 from .public_context_protocol import PublicAddress
 from .public_inputs import PublicEvent, Kind, Phase
 
 SCHEMA = 'pokezero.engine_public_callback_subset.v1'
-SHOWDOWN = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
+SHOWDOWN = ENGINE_MECHANICS_REVISION
 MOVE, MAIN_HP, DIRECT_FAINT = range(1, 4)
 UNINSTRUMENTED, OVERFLOW, INVALID_ACTION = 1, 2, 4
 CALLBACK_WORDS = 10

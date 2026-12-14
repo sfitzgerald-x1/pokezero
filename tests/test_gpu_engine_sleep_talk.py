@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import unittest
 
+from _showdown_root import engine_showdown_root_str
 NODE=os.environ.get("NODE") or shutil.which("node")
-SHOWDOWN=os.environ.get("POKEZERO_SHOWDOWN_ROOT")
 
 
 @unittest.skipUnless(importlib.util.find_spec("jax"),"requires isolated spike JAX")
@@ -225,9 +225,9 @@ class SleepTalkTests(unittest.TestCase):
         for x,y in zip(self.jax.tree.leaves(a),self.jax.tree.leaves(small)):self.assertTrue(bool(j.array_equal(x[:2],y)))
         for x,y in zip(s,a.state):self.assertTrue(bool(j.array_equal(x[2:],y[2:])))
 
-    @unittest.skipUnless(NODE and SHOWDOWN,"requires pinned Showdown and Node")
+    @unittest.skipUnless(NODE,"requires Node")
     def test_pinned_gen3_selection_pp_and_sleep_clock(self):
-        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_sleep_talk_oracle.cjs")),str(Path(SHOWDOWN).resolve())],
+        p=subprocess.run([NODE,str(Path(__file__).with_name("gpu_sleep_talk_oracle.cjs")),engine_showdown_root_str()],
             capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stderr);data=json.loads(p.stdout)
         for name,expected_pp in (("normal",[15,7]),("pressure",[14,7]),("choice",[15,7])):

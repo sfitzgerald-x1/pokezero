@@ -1,5 +1,5 @@
 """Exact original public warning, no simulator/game/model/checkpoint execution."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root
 import hashlib
 import importlib.util
 from pathlib import Path
@@ -14,9 +14,7 @@ class Turn500LexicalTests(unittest.TestCase):
         # Same source string digest as the failed cell, not a replay/retry of it.
         self.assertEqual(hashlib.sha256(TURN_500_WARNING.encode()).hexdigest(),
             '93b11525588ee0d97d4a64e077e55e4a252a88f66c0f3a56d84867dea0aa612f')
-        import os
-        root=Path(os.environ.get('POKEZERO_SHOWDOWN_ROOT',
-            showdown_root_str()))
+        root=engine_showdown_root()
         self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),
             '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
         source=(root/'sim/battle.ts').read_text()

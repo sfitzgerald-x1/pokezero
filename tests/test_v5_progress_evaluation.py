@@ -160,15 +160,14 @@ class ProgressEvaluationTests(unittest.TestCase):
             self.assertEqual(_controlled_players(cfg, None), {seat: 'Current', other: 'FP'})
 
     def test_native_randbats_honors_both_packed_teams_in_pinned_showdown(self):
-        from pokezero.local_showdown import default_showdown_root
+        from _showdown_root import engine_showdown_root
         node = shutil.which('node')
-        source = default_showdown_root()
+        source = engine_showdown_root()
         sim = source/'dist'/'sim'
         if not node or not (sim/'index.js').is_file():
             self.skipTest('pinned compiled Showdown is not installed')
         revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
-        if revision != '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7':
-            self.skipTest('requires bound Showdown revision')
+        self.assertEqual(revision, '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
         script = """
 const {Battle, Teams} = require(process.argv[1]);
 const battle = new Battle({formatid:'gen3randombattle', seed:[1,2,3,4]});

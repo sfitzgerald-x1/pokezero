@@ -95,9 +95,9 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       XLA_FLAGS: '--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3'
       POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
-      # The second search-table pin (src/pokezero/search_tables.py 'sets-24c80eef'); test_search_tables_worlds'
-      # real-checkout classes need both pins built, and the runner refuses skips.
+      # The second search-table pin (src/pokezero/search_tables.py 'sets-24c80eef') and engine mechanics pin (24c80eef).
       POKEZERO_SEARCH_TABLES_ROOT_24C80EEF: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
+      POKEZERO_ENGINE_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown-24c80eef
     steps:
       - uses: actions/checkout@v5
         with:
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: smogon/pokemon-showdown
-          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
+          ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
           path: .ci/pokemon-showdown
           persist-credentials: false
       - uses: actions/checkout@v5
@@ -170,6 +170,7 @@ jobs:
           tests.test_v5_model_types
           tests.test_v5_training
           tests.test_v5_training_diagnostics
+          tests.test_v5_worker
           tests.test_search_tables
           tests.test_search_tables_worlds
           tests.test_category_vocab_extension
@@ -186,6 +187,7 @@ jobs:
           tests.test_v6_state_projector
           tests.test_v6_data
           tests.test_v6_observation
+          tests.test_mechanics_pin_split
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]

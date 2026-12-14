@@ -1,5 +1,5 @@
 """Prospective literal kernel component roots, never games/Native/models/replay."""
-from _showdown_root import showdown_root_str
+from _showdown_root import engine_showdown_root_str
 import ast
 from copy import deepcopy
 from dataclasses import replace
@@ -175,14 +175,16 @@ class RecoilOwningEventTests(unittest.TestCase):
   node=shutil.which('node')
   if node is None:self.skipTest('node unavailable')
   script=r"""
-const path=require('node:path');const root=process.argv[1];
-const {Dex}=require(path.join(root,'dist/sim/dex.js'));const {Scripts}=require(path.join(root,'dist/data/mods/gen3/scripts.js'));const {Battle}=require(path.join(root,'dist/sim/battle.js'));
+const path=require('node:path'),crypto=require('node:crypto');const root=process.argv[1];
+const {Dex}=require(path.join(root,'dist/sim/dex.js'));const {Battle}=require(path.join(root,'dist/sim/battle.js'));
 const dex=Dex.mod('gen3'),move=dex.moves.get('doubleedge');const damage=[1,2,3,4,104];
-const values=damage.map(x=>Scripts.actions.calcRecoilDamage.call({battle:{clampIntRange:(x,min)=>Math.max(x,min)}},x,move));
+const fn=dex.data.Scripts.actions.applyRecoilDamage;
+const apply_sha=crypto.createHash('sha256').update(fn.toString()).digest('hex');
+const values=damage.map(x=>fn.call({battle:{clampIntRange:(x,min)=>Math.max(x,min),damage:(n)=>n},dex},x,move,{hp:267}));
 const lines=[];const actor={hp:267,isActive:true,toString:()=> 'p1a: Snorlax',getHealth:'233/267',damage(x){this.hp-=x;return x;}};
 const foe={toString:()=> 'p2a: Donphan'},battle={gen:3,dex,clampIntRange:(x,min)=>Math.max(x,min),runEvent:(id,t,s,e,n)=>n,add:(...xs)=>lines.push(xs.map(String).join('|'))};
 Battle.prototype.spreadDamage.call(battle,[34],[actor],foe,'recoil');
-process.stdout.write(JSON.stringify({recoil:move.recoil,values,lines,rockhead:dex.abilities.get('rockhead').onDamage.call({activeMove:move},34,actor,foe,{id:'recoil'})}));
+process.stdout.write(JSON.stringify({recoil:move.recoil,apply_sha,values,lines,rockhead:dex.abilities.get('rockhead').onDamage.call({activeMove:move},34,actor,foe,{id:'recoil'})}));
 """
-  actual=json.loads(subprocess.check_output([node,'-e',script,showdown_root_str()],text=True))
-  self.assertEqual(actual,dict(recoil=[1,3],values=[1,1,1,1,34],lines=['-damage|p1a: Snorlax|233/267|[from] Recoil|[of] p2a: Donphan'],rockhead=None))
+  actual=json.loads(subprocess.check_output([node,'-e',script,engine_showdown_root_str()],text=True))
+  self.assertEqual(actual,dict(recoil=[1,3],apply_sha=recoil.KO_SOURCE['applyRecoilDamage'],values=[1,1,1,1,34],lines=['-damage|p1a: Snorlax|233/267|[from] Recoil|[of] p2a: Donphan'],rockhead=None))
