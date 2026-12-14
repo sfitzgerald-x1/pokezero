@@ -62,7 +62,7 @@ from pokezero.live_protocol_actor import ActorContract, CHAMPION_SHOWDOWN_REVISI
 
 HAS_JAX = importlib.util.find_spec('jax') is not None
 REPO = Path(__file__).resolve().parents[1]
-HAS_SCRIPTS = (REPO / 'scripts').is_dir()
+HAS_SCRIPTS = (REPO / 'scripts' / 'phase_d_search_server.py').is_file()
 DEC_SOURCE = 'sets-24c80eef'
 DEC_REV = ENGINE_MECHANICS_REVISION
 APRIL_REV = CHAMPION_SHOWDOWN_REVISION
@@ -1305,15 +1305,11 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
                         begin_game=lambda **kw: None, close=lambda: None)
         f_april = NS(contract=april, actor=lambda rt: fake_actor)
         f_dec = NS(contract=dec, actor=lambda rt: fake_actor)
-        duel_fn = next(
-            fn for name, fn in inspect.getmembers(ca, inspect.isfunction)
-            if 'candidate_seat' in inspect.signature(fn).parameters
-        )
         with mock.patch.object(v5pc, '_terminal_winner', return_value=0):
             with self.assertRaises(SimulatorRevisionError):
-                duel_fn(fake_env, {0: f_april, 1: f_dec}, {0: None, 1: None},
-                        stream=0, seed=1, candidate_seat=0, max_requests=10,
-                        on_decision=lambda **kw: None)
+                ca.showdown_game(fake_env, factories={0: f_april, 1: f_dec}, runtimes={0: None, 1: None},
+                                 stream=0, seed=1, candidate_seat=0, max_requests=10,
+                                 on_decision=lambda **kw: None)
 
         # 5. v5_foulplay.load_and_run (async coroutine)
         import asyncio
