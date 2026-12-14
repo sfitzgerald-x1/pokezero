@@ -920,7 +920,8 @@ class PairObserver:
         if self.pre_tick is not None:
             # A fault's pre-tick carry hook (--fault pin_disjoint): applied on the host between ticks, after the
             # previous tick completed; the modified carry feeds the next tick. Hashes recorded before and after.
-            changed = self.pre_tick('D', self.case, self.boundaries, carry)
+            changed = self.pre_tick('D', self.case, self.boundaries, carry, get_belief=self._get_belief,
+                                    put_belief=self._put_belief)
             if changed is not None and changed is not carry:
                 self.pre_tick_log.append(dict(role='D', step=self.boundaries, before=_tree_digest(carry),
                                               after=_tree_digest(changed)))
@@ -953,6 +954,56 @@ class PairObserver:
                      execution='eager' if _ENGINE.get('eager') else 'compiled'))
         return _Advance(out.state, out.invalid_actions)
 
+    # ---- belief access for a fault's pre-tick hook ---------------------------------------------------------------
+    def _w_slot(self, state, side, physical):
+        """The W fold's encounter slot of the holder at stable physical index `physical` of `side` (by species)."""
+        import jax
+        from . import effect_probe_device as dev
+        mons = dev.b2_side(jax.device_get(state), 0, 0, side, self.readers.catalog)['mons']
+        species = self.physical_species[side][physical]
+        slots = [k for k, m in enumerate(mons) if m is not None and m['species'] == species]
+        if len(slots) != 1:
+            raise ValueError(f'pre-tick hook: holder {side}:{physical} ({species}) has no unique W encounter slot')
+        return slots[0]
+
+    def _get_belief(self, value, role, side, physical):
+        """(BeliefState of one holder, [2] uint32 source pool bits of its species) from a carry: D's visible-belief
+        slice at physical_to_public(side, physical), or W's fold beliefs at the holder's encounter slot."""
+        import jax
+        import jax.numpy as j
+        if role == 'D':
+            from . import engine_device_visible_belief as vb
+            trackers = value.public
+            r, at, species, pool, valid = vb._member(trackers, self.readers.tables.belief, side,
+                                                      j.asarray([physical], j.int32), True)
+            if not bool(np.asarray(valid)[0]):
+                raise ValueError(f'pre-tick hook: holder {side}:{physical} is not an admitted D belief subject')
+            state = vb._state(trackers, r, side, at, species)
+            return jax.tree_util.tree_map(lambda x: x[0], state), pool[0]
+        slot = self._w_slot(value, side, physical)
+        beliefs = value.beliefs
+        one = jax.tree_util.tree_map(lambda x: x[0, side, slot], beliefs)
+        pool = self.readers.catalog.source.device.pool[one.species]
+        return one, pool
+
+    def _put_belief(self, value, role, side, physical, state):
+        """Write back only pin, pin_active and conflicts of one holder."""
+        import jax.numpy as j
+        if role == 'D':
+            trackers = value.public
+            at = int(np.asarray(trackers.physical_to_public)[0, side, physical])
+            carry = trackers.visible_belief
+            carry = carry._replace(pin=carry.pin.at[0, side, at].set(state.pin),
+                                   pin_active=carry.pin_active.at[0, side, at].set(state.pin_active),
+                                   conflicts=carry.conflicts.at[0, side, at].set(state.conflicts))
+            return value._replace(public=trackers._replace(visible_belief=carry))
+        slot = self._w_slot(value, side, physical)
+        b = value.beliefs
+        b = b._replace(pin=b.pin.at[0, side, slot].set(state.pin),
+                       pin_active=b.pin_active.at[0, side, slot].set(state.pin_active),
+                       conflicts=b.conflicts.at[0, side, slot].set(state.conflicts))
+        return value._replace(beliefs=b)
+
     # ---- one decided boundary -----------------------------------------------------------------------------------------
     def _decide(self, index, pre_snapshot):
         self.decide(index, pre_snapshot.bridge_snapshot.get('boundaryRequests') or {},
@@ -978,7 +1029,8 @@ class PairObserver:
             if sim[seat]['requested'] and refusal is None:
                 if self.pre_tick is not None and self.streams[seat].refusal is None:
                     adapter = self.streams[seat].adapter
-                    changed = self.pre_tick(f'W{seat}', self.case, self.boundaries, adapter.state)
+                    changed = self.pre_tick(f'W{seat}', self.case, self.boundaries, adapter.state,
+                                            get_belief=self._get_belief, put_belief=self._put_belief)
                     if changed is not None and changed is not adapter.state:
                         self.pre_tick_log.append(dict(role=f'W{seat}', step=self.boundaries,
                                                       before=_tree_digest(adapter.state), after=_tree_digest(changed)))
@@ -1094,6 +1146,18 @@ class PairObserver:
         return boundary
 
 
+# The registered refusal reasons, matched from the reader's exception text (the frozen expected-refusal sets join on
+# these exact strings); any other refusal keeps its full text.
+REFUSAL_REASONS = (('own species must identify one request row without ambiguity', 'ambiguous own species'),)
+
+
+def refusal_reason(text):
+    for needle, reason in REFUSAL_REASONS:
+        if text and needle in text:
+            return reason
+    return text
+
+
 def _tree_digest(tree):
     """sha256 over a pytree's leaves (host copies), in flattening order."""
     import jax
@@ -1193,7 +1257,7 @@ def decision_rows(observer, *, identity_ok, first_ineligible, fault, source_tree
                    dev_kind=None if dev is None else dev['kind'], dev_legal=None if dev is None else dev['legal'],
                    parity={}, pw_skip_applied=False)
         if w is not None and w[1] is not None:
-            row['w_refusal'] = dict(kind=w[1].get('kind'), reason=w[1].get('reason'),
+            row['w_refusal'] = dict(kind=w[1].get('kind'), reason=refusal_reason(w[1].get('reason')),
                                     first_step=observer.w_first_step[seat], detail=w[1])
         if cls == 'COMPARED' and dev is not None and w is not None and w[0] is not None:
             d_view_ = item['pending']['observations'][seat]
