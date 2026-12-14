@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_pp_failbefore_volatile",
- "note": "Random-battle-legal failed-before-payment turns. Venomoth's Signal Beam confuses our slower Machamp, which hits itself the same turn. Our Snorlax (male) Body Slams Cute Charm Clefable (female; every gender is set, so none is sampled) and is infatuated, then cannot move for love. Our Claydol Explodes into the incoming Metagross and faints; Slaking replaces it after the turn's upkeep (the Truant skip flip), then acts and loafs. Chance outcomes are set on the shared tape. Every member is one concrete variant of the December gen-3 random battle source.",
+ "note": "Random-battle-legal failed-before-payment turns. Venomoth's Signal Beam confuses our slower Machamp, which hits itself the same turn. Our Snorlax (male) Body Slams Cute Charm Clefable (female; every gender is set, so none is sampled) and is infatuated, then cannot move for love. Our Shedinja (Choice Band) comes in, is badly poisoned by Clefable's Toxic and faints at the residual; Slaking replaces it after the turn's upkeep (the Truant skip flip) and then acts and loafs. Chance outcomes are set on the shared tape. Every member is one concrete variant of the December gen-3 random battle source.",
  "teams": [
   [
    {
@@ -63,15 +63,15 @@
     "gender": "M"
    },
    {
-    "species": "Claydol",
-    "level": 81,
-    "ability": "Levitate",
-    "item": "Leftovers",
+    "species": "Shedinja",
+    "level": 100,
+    "ability": "Wonder Guard",
+    "item": "Choice Band",
     "moves": [
-     "earthquake",
-     "explosion",
-     "psychic",
-     "toxic"
+     "hiddenpowerfighting",
+     "return",
+     "shadowball",
+     "silverwind"
     ],
     "evs": {
      "hp": 85,
@@ -84,10 +84,10 @@
     "ivs": {
      "hp": 31,
      "atk": 31,
-     "def": 31,
-     "spa": 31,
-     "spd": 31,
-     "spe": 31
+     "def": 30,
+     "spa": 30,
+     "spd": 30,
+     "spe": 30
     },
     "gender": "N"
    },
@@ -218,7 +218,7 @@
      "fireblast",
      "return",
      "softboiled",
-     "thunderwave"
+     "toxic"
     ],
     "evs": {
      "hp": 85,
@@ -378,24 +378,28 @@
    "move 3"
   ],
   [
-   "move 2",
-   "switch 3"
+   "move 3",
+   "move 4"
   ],
   [
    "switch 4",
    ""
   ],
   [
-   "move 3",
-   "move 1"
+   "move 4",
+   "move 3"
   ],
   [
-   "move 3",
-   "move 1"
+   "move 4",
+   "move 3"
   ],
   [
-   "move 3",
-   "move 1"
+   "move 4",
+   "move 3"
+  ],
+  [
+   "move 4",
+   "move 3"
   ]
  ],
  "axes": [],
@@ -416,14 +420,14 @@
   [
    "machamp-1-variant-2",
    "snorlax-2-variant-4",
-   "claydol-1-variant-5",
+   "shedinja-3-variant-6",
    "slaking-1-variant-2",
    "swampert-1-variant-2",
    "skarmory-1-variant-1"
   ],
   [
    "venomoth-1-variant-18",
-   "clefable-1-variant-4",
+   "clefable-1-variant-5",
    "metagross-2-variant-4",
    "swampert-1-variant-2",
    "skarmory-1-variant-1",
@@ -453,7 +457,7 @@
    "firing_step": null,
    "side": 0,
    "physical": 3,
-   "move": "return"
+   "move": "shadowball"
   }
  ],
  "a2_semantic_keys": [
