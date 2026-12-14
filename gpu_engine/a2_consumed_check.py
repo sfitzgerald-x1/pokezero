@@ -491,10 +491,18 @@ def _check(seal, consumed, registration, registration_sha256):
     c, L, reg = consumed, REGISTERED_LINEAGE, registration
 
     # registration / lineage
-    seal._require('registration.bound', REGISTERED_REGISTRATION_SHA256 is not None
-                  and registration_sha256 == REGISTERED_REGISTRATION_SHA256 and reg.get('lineage') == L['lineage'],
-                  f'registration {registration_sha256} is not the registered {REGISTERED_REGISTRATION_SHA256}',
-                  sha256=registration_sha256)
+    if reg.get('lineage') != L['lineage']:
+        seal._fail('registration.bound', f'the registration is for lineage {reg.get("lineage")!r}')
+    if REGISTERED_REGISTRATION_SHA256 is not None and registration_sha256 != REGISTERED_REGISTRATION_SHA256:
+        seal._fail('registration.bound', f'registration {registration_sha256} is not the registered '
+                                         f'{REGISTERED_REGISTRATION_SHA256}')
+    if REGISTERED_REGISTRATION_SHA256 is None:
+        # Before registration (trials): every other item still runs against this candidate file, but the item stays
+        # unchecked, so no run is complete.
+        seal.items['registration.bound'] = dict(ok=False, detail='no registration is registered yet (candidate only)',
+                                                sha256=registration_sha256)
+    else:
+        seal._pass('registration.bound', sha256=registration_sha256)
     from pokezero import set_source as SS
     record = SS.LINEAGES.get(L['pin'])
     seal._require('lineage.record', record is not None and tuple.__len__(record) == len(L) - 0

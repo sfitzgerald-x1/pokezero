@@ -242,10 +242,11 @@ def test_incomplete_when_an_item_or_a_p_owner_is_unchecked(real, env, monkeypatc
     assert record['checked_count'] == len(stated) == record['expected_count'] - 1
 
 
-def test_refuses_unregistered_registration(real, env, monkeypatch):
+def test_unregistered_registration_runs_every_item_but_is_never_complete(real, env, monkeypatch):
     monkeypatch.setattr(CC, 'REGISTERED_REGISTRATION_SHA256', None)
-    refuses('REFUSE_CONSUMED_REGISTRATION', 'registration.bound',
-            lambda: CC.check_consumed(consumed(real), env.reg))
+    record = CC.check_consumed(consumed(real), env.reg).final(p_owners_expected=0)
+    assert not record['complete'] and record['missing'] == ['registration.bound']
+    assert record['checked_count'] == record['expected_count'] - 1
 
 
 # ----------------------------------------------------------------------------------------------------- prior
