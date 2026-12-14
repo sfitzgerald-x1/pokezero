@@ -6,6 +6,7 @@ from pokezero.belief import (
     PlayerBeliefView,
     PublicBattleBeliefEngine,
     RevealedPokemonBelief,
+    SimulatorRevisionError,
     sample_opponent_determinizations,
 )
 from pokezero.showdown import parse_showdown_replay
@@ -783,10 +784,11 @@ class ExactStateLedgerTest(unittest.TestCase):
         self.assertEqual(dodrio.revealed_ability, "Early Bird")
 
     def test_sleep_talk_skipped_turns_refunded_on_pivot(self) -> None:
-        # gen3 refunds Sleep-Talk/Snore turns on switch-in (`slp.onSwitchIn`: `time += skippedTime`)
-        # — those turns did not advance the wake timer once the mon pivots. pokezero ticks
-        # `sleep_turns` on every `|cant|slp` (Sleep-Talk turns included) and must subtract the
-        # skipped turns when the sleeper returns, so the count matches the sim.
+        # April revision (f76228a1): gen3 refunds Sleep-Talk/Snore turns on switch-in
+        # (`slp.onSwitchIn`: `time += skippedTime`) — those turns did not advance the wake timer
+        # once the mon pivots. pokezero ticks `sleep_turns` on every `|cant|slp` (Sleep-Talk turns
+        # included) and must subtract the skipped turns when the sleeper returns, so the count
+        # matches the sim. The 24c80eef twin is SleepRefundAtDepartureTest.
         base = [
             "|switch|p1a: Vaporeon|Vaporeon, L80|400/400",
             "|switch|p2a: Snorlax|Snorlax, L80|500/500",
@@ -810,13 +812,14 @@ class ExactStateLedgerTest(unittest.TestCase):
             "|turn|5",
         ]
         # Two Sleep-Talk turns accrued: sleep_turns == 2, and both are skippedTime.
-        before = self.opponent(self.engine_from(base), "Snorlax")
+        before = self.opponent(self.engine_from(base, simulator_revision=APRIL_REVISION), "Snorlax")
         self.assertEqual(before.sleep_turns, 2)
         self.assertEqual(before.sleep_skipped_turns, 2)
         # On re-entry (still asleep) gen3 refunds the two skipped turns → true progress is 0.
         after = self.opponent(
             self.engine_from(
-                base + ["|switch|p2a: Snorlax|Snorlax, L80|450/500 slp", "|upkeep", "|turn|6"]
+                base + ["|switch|p2a: Snorlax|Snorlax, L80|450/500 slp", "|upkeep", "|turn|6"],
+                simulator_revision=APRIL_REVISION,
             ),
             "Snorlax",
         )
@@ -1726,6 +1729,116 @@ class AbsorbAbilityAttributionTest(unittest.TestCase):
         self.assertFalse(summary.inconsistent)
 
 
+def _sleep_lines(*middle: str) -> list[str]:
+    return [
+        "|switch|p1a: Vaporeon|Vaporeon, L80|400/400",
+        "|switch|p2a: Snorlax|Snorlax, L80|500/500",
+        "|turn|1",
+        *middle,
+    ]
+
+
+_REST = ["|move|p2a: Snorlax|Rest|p2a: Snorlax", "|-status|p2a: Snorlax|slp|[from] move: Rest", "|upkeep", "|turn|2"]
+_TALK = [
+    "|cant|p2a: Snorlax|slp",
+    "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+    "|move|p2a: Snorlax|Body Slam|p1a: Vaporeon|[from]Sleep Talk",
+]
+_PLAIN = ["|cant|p2a: Snorlax|slp"]
+_OUT = ["|switch|p2a: Gengar|Gengar, L80|300/300"]
+_DRAG = ["|move|p1a: Vaporeon|Roar|p2a: Snorlax", "|drag|p2a: Gengar|Gengar, L80|300/300"]
+_BACK = ["|switch|p2a: Snorlax|Snorlax, L80|450/500 slp"]
+
+
+class SleepRefundAtDepartureTest(unittest.TestCase):
+    """The skippedTime refund is revision-timed (data/mods/gen3/conditions.ts:20-23): f76228a1
+    refunds at the sleeper's next switch-in, 24c80eef as a living sleeper departs. Expected values
+    are the simulator's timer by hand: Rest sets time 3, induced sleep draws time 2-5, each attempt
+    takes 1 (2 under Early Bird) and a Sleep Talk/Snore attempt adds 1 to skippedTime, which the
+    refund adds back to time. sleep_turns counts ATTEMPTS net of refunded attempts."""
+
+    def engine(self, lines: list[str], revision: str | None) -> PublicBattleBeliefEngine:
+        return ExactStateLedgerTest.engine_from(lines, simulator_revision=revision)
+
+    def snorlax(self, lines: list[str], revision: str | None) -> tuple[int, int]:
+        belief = ExactStateLedgerTest.opponent(self.engine(lines, revision), "Snorlax")
+        return belief.sleep_turns, belief.sleep_skipped_turns
+
+    def test_rest_bench_before_return_and_after_return(self) -> None:
+        # Rest: time 3; two Sleep Talk attempts: time 1, skippedTime 2. 24c80eef refunds on the
+        # switch-out (time 3 on the bench, skippedTime 0): 0 net attempts. f76228a1 keeps both
+        # stored until the switch-in. After the return both are time 3, 0 net attempts.
+        bench = _sleep_lines(*_REST, *_TALK, "|upkeep", "|turn|3", *_TALK, "|upkeep", "|turn|4", *_OUT)
+        self.assertEqual(self.snorlax(bench, DECEMBER_REVISION), (0, 0))
+        self.assertEqual(self.snorlax(bench, APRIL_REVISION), (2, 2))
+        back = bench + ["|upkeep", "|turn|5", *_BACK]
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            with self.subTest(revision=revision):
+                self.assertEqual(self.snorlax(back, revision), (0, 0))
+                # The next attempt on return counts from there: time 2.
+                self.assertEqual(self.snorlax(back + ["|cant|p2a: Snorlax|slp", "|upkeep"], revision), (1, 0))
+
+    def test_induced_sleep_drag_out_refunds_at_departure(self) -> None:
+        # Induced sleep, a plain attempt (skippedTime 0), then a Sleep Talk attempt (skippedTime 1),
+        # then Roar drags it out: 24c80eef refunds 1 on the drag (SwitchOut runs for a drag).
+        lines = _sleep_lines(
+            "|move|p1a: Vaporeon|Hypnosis|p2a: Snorlax",
+            "|-status|p2a: Snorlax|slp",
+            "|upkeep",
+            "|turn|2",
+            *_PLAIN,
+            "|upkeep",
+            "|turn|3",
+            *_TALK,
+            "|upkeep",
+            "|turn|4",
+            *_DRAG,
+        )
+        self.assertEqual(self.snorlax(lines, DECEMBER_REVISION), (1, 0))
+        self.assertEqual(self.snorlax(lines, APRIL_REVISION), (2, 1))
+
+    def test_plain_attempt_then_drag_in_the_same_turn_refunds_nothing(self) -> None:
+        # Sleep Talk (skippedTime 1), then next turn a plain attempt (the simulator clears
+        # skippedTime at once) and a drag in that same turn: nothing to refund at 24c80eef. The
+        # ledger's stale count is retired by upkeep at both revisions.
+        lines = _sleep_lines(*_REST, *_TALK, "|upkeep", "|turn|3", *_PLAIN, *_DRAG)
+        for revision in (APRIL_REVISION, DECEMBER_REVISION):
+            with self.subTest(revision=revision):
+                self.assertEqual(self.snorlax(lines, revision), (2, 1))
+                self.assertEqual(self.snorlax(lines + ["|upkeep", "|turn|4"], revision), (2, 0))
+
+    def test_early_bird_refunds_one_unit_per_attempt(self) -> None:
+        # Early Bird Rest: time 3, one Sleep Talk attempt takes 2 (time 1, skippedTime 1). The
+        # refund adds ONE unit (time 2): the ledger removes the one refunded attempt, never two.
+        lines = _sleep_lines("|-ability|p2a: Snorlax|Early Bird", *_REST, *_TALK, "|upkeep", "|turn|3", *_OUT)
+        self.assertEqual(self.snorlax(lines, DECEMBER_REVISION), (0, 0))
+        self.assertEqual(self.snorlax(lines, APRIL_REVISION), (1, 1))
+
+    def test_fainted_departure_is_not_refunded(self) -> None:
+        lines = _sleep_lines(
+            *_REST, *_TALK, "|-damage|p2a: Snorlax|0 fnt", "|faint|p2a: Snorlax", "|upkeep",
+            "|switch|p2a: Gengar|Gengar, L80|300/300",
+        )
+        # A fainted mon runs no SwitchOut: no refund is decided, so even a revision-less ledger
+        # replaces it without refusing.
+        self.engine(lines, None)
+
+    def test_a_ledger_without_a_revision_refuses_at_the_refund(self) -> None:
+        lines = _sleep_lines(*_REST, *_TALK, "|upkeep", "|turn|3")
+        self.assertEqual(self.snorlax(lines, None), (1, 1))
+        with self.assertRaisesRegex(SimulatorRevisionError, "sleep skippedTime refund"):
+            self.engine(lines + _OUT, None)
+
+    def test_rule_lookup_reads_the_registered_rules(self) -> None:
+        from pokezero.belief import sleep_refund_at_departure
+
+        self.assertIs(sleep_refund_at_departure(APRIL_REVISION), False)
+        self.assertIs(sleep_refund_at_departure(DECEMBER_REVISION), True)
+        for bad in (None, "24c80eef", b"x"):
+            with self.subTest(bad=bad), self.assertRaises(SimulatorRevisionError):
+                sleep_refund_at_departure(bad)
+
+
 class SimulatorRevisionLedgerTest(unittest.TestCase):
     """The PP ledger replays the rules of the simulator revision whose wire it reads: Pressure's
     extra PP on a Sleep-Talk-called move is charged at 24c80eef and not at f76228a1."""
@@ -1754,17 +1867,24 @@ class SimulatorRevisionLedgerTest(unittest.TestCase):
         self.assertEqual(
             rules,
             (
-                (APRIL_REVISION, False, False),
-                (DECEMBER_REVISION, True, True),
+                (APRIL_REVISION, False, False, False),
+                (DECEMBER_REVISION, True, True, True),
             ),
         )
         for row in rules:
             self.assertEqual(
-                row._fields, ("revision", "sleep_talk_pressure_charges_caller", "knocked_off_item_lost_on_switch_in")
+                row._fields,
+                (
+                    "revision",
+                    "sleep_talk_pressure_charges_caller",
+                    "knocked_off_item_lost_on_switch_in",
+                    "sleep_skipped_refund_at_departure",
+                ),
             )
             self.assertIs(type(row.revision), str)
             self.assertIs(type(row.sleep_talk_pressure_charges_caller), bool)
             self.assertIs(type(row.knocked_off_item_lost_on_switch_in), bool)
+            self.assertIs(type(row.sleep_skipped_refund_at_departure), bool)
 
     def test_same_sequence_charges_by_revision(self) -> None:
         for revision, uses in SLEEP_TALK_USES:

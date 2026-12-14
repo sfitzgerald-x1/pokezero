@@ -356,7 +356,7 @@ def compile_encoder(source,dex,vocabulary,*,simulator_revision,checkpoint_sha256
     substitute=public_substitute.compile_substitute(active,species,vocabulary)
     damage=public_damage.compile_damage(vocabulary)
     types=public_types.compile_types(species,dex,vocabulary)
-    sleep=public_sleep.compile_sleep(species,vocabulary)
+    sleep=public_sleep.compile_sleep(species,vocabulary,simulator_revision=simulator_revision)
     toxic=public_toxic.compile_toxic(species,vocabulary)
     tendency=public_tendency.compile_tendency(species,moves,vocabulary)
     refresh=public_belief_refresh.compile_refresh(source,moves)
