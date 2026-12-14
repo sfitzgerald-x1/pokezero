@@ -108,6 +108,14 @@ REFS = {
         'Sableye reveals Knock Off: 1 variant left, Knock Off at bucket 0'),
     'a2_rb_item_knockoff_trick/base/2': (WIT + ' @ a0433f69 (randbat-legal)', None,
         'obs 1: Sableye reveals Recover (bucket 1, 1 variant); obs 0: Kecleon reveals Trick (bucket 4 of its 5-move union, 3 variants)'),
+    'a2_rb_coverage_opponent/base/2': (WIT + ' @ 61e81f2e (randbat-legal)', 0,
+        'Swalot (44 variants, the source width) in and seen; Wobbuffet (Shadow Tag, certain) benched and alive steps 2-7'),
+    'a2_rb_coverage_opponent/base/3': (WIT + ' @ 61e81f2e (randbat-legal)', 0,
+        'Girafarig (19 variants) seen: its 13-move union fills move buckets 0-12'),
+    'a2_rb_coverage_opponent/base/4': (WIT + ' @ 61e81f2e (randbat-legal)', 0,
+        'Girafarig reveals Wish: 8 consistent variants, 8-move union, Wish at bucket 7 (hard support)'),
+    'a2_rb_coverage_opponent/base/7': (WIT + ' @ 61e81f2e (randbat-legal)', 0,
+        'Charizard seen: 5 possible items (choiceband, leftovers, lumberry, petayaberry, salacberry) fill item buckets 0-4'),
     'a2_trapper_alive/base/2': (WIT + ' @ d3d06a53', 0, 'side 1 Wobbuffet (Shadow Tag, its only Gen 3 ability: publicly certain) benched and alive; active at steps 0-1 and 3-4'),
     'pin_n1_speed_tie_ordinary_switch/run_switch_tie=0/1': (SECOND, None,
         'switched_before_attack side 0 = 1, stayed_and_attacked side 1 = 1, turns_active_total, matchup cells'),
@@ -315,7 +323,9 @@ PP_INDEX_REAL = {0: 'a2_rb_item_knockoff_trick/base/1', 1: 'a2_rb_item_knockoff_
                  2: 'a2_rb_pp_pressure_sleeptalk/base/3', 3: 'a2_rb_pp_pressure_sleeptalk/base/3'}
 # Positions derived under the hard support (several consistent variants): off and sm only; the law's support may
 # drop candidates and move the reveal to a lower position.
-PP_INDEX_REAL_HARD = {4: 'a2_rb_item_knockoff_trick/base/2', 6: 'a2_rb_pp_pressure_sleeptalk/base/1'}
+PP_INDEX_REAL_HARD = {4: 'a2_rb_item_knockoff_trick/base/2', 6: 'a2_rb_pp_pressure_sleeptalk/base/1',
+                      7: 'a2_rb_coverage_opponent/base/4'}
+PP_REACH = 8   # largest bucket position any reveal can take in sets-24c80eef (a2_source_buckets, run a2b/20261214T165656Z)
 SOURCE_REACH = ('bound source sets-24c80eef (source_hash c77b19b6990ed2e5, source_rows_sha256 b0149a82118d14cefd5f0d66'
                 '35b7bf994302efd82773a7f7f10347793c68781c): per-species unions are at most 2 abilities, 5 items '
                 '(charizard) and 13 moves (girafarig); read by gpu_engine/a2_source_buckets.py, held run '
@@ -398,6 +408,16 @@ def opponent_numeric(column, recipe, reader):
                 ev = witness(table[i])
             elif i >= 13:
                 return dict(family='opp_pp', writers=[], evidence=zero(BUCKET_ZERO('move', 13, i), BUCKET_ZERO_CITES), set_source=[])
+            elif i > PP_REACH:
+                return dict(family='opp_pp', writers=[], evidence=zero(
+                    f'boundary kind: PP bucket index > max reveal position {PP_REACH} in sets-24c80eef - a PP or PP-valid '
+                    f'cell is written only at a revealed move\'s bucket, and a revealed move m sits at its lexical rank in '
+                    'the move union of the variants consistent with the reveals; that union is at most the union of the '
+                    'species\' variants containing m (later reveals and the law\'s support only shrink it), and the '
+                    f'largest such rank over the bound source is {PP_REACH} (gpu_engine/a2_source_buckets.py at 6cece103, '
+                    'held run a2b/20261214T165656Z; e.g. arcanine toxic, poliwrath substitute). As for index >= 13, a '
+                    'reveal outside the species\' variants (Transform copies, called moves) is excluded by the same ruling',
+                    BUCKET_ZERO_CITES), set_source=[])
             else:
                 ev = outstanding(f'{"P" if reader == "P" else "D/W"}: no directed witness reveals an opponent move at '
                                  f'bucket position {i} under this recipe (the position is the move\'s lexical rank in the '
@@ -415,7 +435,7 @@ def opponent_numeric(column, recipe, reader):
                    'W': [c(W_ENC, '617-624'), c(W_EX, '139-158'), c(W_EX, '163-167')],
                    'P': [c(P_SD, '6820-6829'), c(P_SD, '6947-6958'), c(P_SD, '6961-6977')]}[reader]
         src = {'D': SRC_D_BELIEF + [c(D_BEL, '356'), c(D_BEL, '361')], 'W': [c(W_EX, '142-147')], 'P': SRC_P_BELIEF}[reader]
-        ev = outstanding(P_REAL_SOURCE) if reader == 'P' else witness('a2_trapper_alive/base/2')
+        ev = witness('a2_rb_coverage_opponent/base/2') if reader == 'P' else witness('a2_trapper_alive/base/2', 'a2_rb_coverage_opponent/base/2')
         return dict(family='opp_trapper', writers=writers + {'D': D_OPP, 'W': W_OPP, 'P': P_OPP}[reader], evidence=ev,
                     set_source=src, note='certain-ability rule differs by reader: W and P subtract the ruled-out '
                     'ledger (public_exact.py:139-149, showdown.py:6961-6977); D takes the effective set\'s possible '
@@ -499,6 +519,8 @@ CAT_BELIEF_REAL = {
     **{('BELIEF_ABILITY', i): 'a2_rb_pp_pressure_sleeptalk/base/0' for i in range(2)},
     **{('BELIEF_ITEM', i): 'a2_rb_pp_pressure_sleeptalk/base/0' for i in range(2)},
     **{('BELIEF_MOVE', i): 'a2_rb_pp_pressure_sleeptalk/base/0' for i in range(7)},
+    **{('BELIEF_MOVE', i): 'a2_rb_coverage_opponent/base/3' for i in range(7, 13)},
+    **{('BELIEF_ITEM', i): 'a2_rb_coverage_opponent/base/7' for i in range(2, 5)},
 }
 
 
@@ -555,6 +577,9 @@ TAIL_SOURCE = {'D': SRC_D_BELIEF + [c(D_BEL, '343-345')], 'W': [c(W_V5, '219'), 
 
 
 SOURCE_WIDTH = {}   # filled from --source-width: value, identity, evidence
+SWALOT_LANES = ('real bound source: the opponent Swalot (44 variants, the width of sets-24c80eef) seen at step 2 has '
+                'every variant in its first-view support (lanes 0-43 posterior, 64-107 prior); under law 3 the support '
+                'is the variants with K1 P1 > 0')
 REAL_LANES = ('real bound source: observer 1\'s opponent Snorlax has 6 variants, all in the support at its first view '
               '(lanes 0-5 posterior, 64-69 prior); under law 3 the support is the variants with K1 P1 > 0')
 
@@ -586,7 +611,9 @@ def tail_numeric(column, recipe, reader):
             ref = 'a2_belief_strike/base/1' if law else 'a2_belief_strike/base/2'
             ev = witness('a2_belief_strike/base/0', ref)
         elif column < 6:
-            ev = witness('a2_rb_pp_pressure_sleeptalk/base/0', note=REAL_LANES)
+            ev = witness('a2_rb_pp_pressure_sleeptalk/base/0', 'a2_rb_coverage_opponent/base/2', note=REAL_LANES)
+        elif column < 44:
+            ev = witness('a2_rb_coverage_opponent/base/2', note=SWALOT_LANES)
         else:
             ev = outstanding(f'D/W: no directed witness gives a visible opponent species more than {column} variants '
                              '(largest so far: 6, Snorlax and Blissey in the randbat-legal witnesses)')
@@ -605,7 +632,9 @@ def tail_numeric(column, recipe, reader):
         elif lane < 3:
             ev = witness('a2_belief_strike/base/0')
         elif lane < 6:
-            ev = witness('a2_rb_pp_pressure_sleeptalk/base/0', note=REAL_LANES)
+            ev = witness('a2_rb_pp_pressure_sleeptalk/base/0', 'a2_rb_coverage_opponent/base/2', note=REAL_LANES)
+        elif lane < 44:
+            ev = witness('a2_rb_coverage_opponent/base/2', note=SWALOT_LANES)
         else:
             ev = outstanding(f'D/W: no directed witness gives a visible opponent species more than {lane} variants '
                              '(largest so far: 6, Snorlax and Blissey in the randbat-legal witnesses)')
