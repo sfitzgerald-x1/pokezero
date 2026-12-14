@@ -49,7 +49,8 @@ def gpu_sampler(path, stop):
 
 def runner(args, *, stage, timeout):
     started = time.monotonic()
-    p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args], capture_output=True,
+    p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args, *base.consumed_args()],
+                       capture_output=True,
                        text=True, timeout=timeout, cwd=SRC)
     r = dict(code=p.returncode, seconds=round(time.monotonic() - started, 1), err=p.stderr[-2000:], out=p.stdout[-1500:])
     if p.returncode != 0:
@@ -86,6 +87,18 @@ def main():
     print((out / 'earlier_records.txt').read_text()[-30000:], flush=True)
     pre, passed = base.preflight(root, node)
     record('preflight.json', pre)
+    print(json.dumps(pre, indent=1, default=str)[-6000:], flush=True)
+    # The Potomac half of the consumed-check registration (read-only), merged into the jokla candidate.
+    base_reg = SRC / 'registration.candidate.json'
+    if base_reg.exists() and (SRC / 'gpu_engine' / 'a2_consumed_check.py').exists():
+        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.a2_consumed_check', '--root', str(root), '--node', node,
+                            '--cluster', 'potomac', '--base', str(base_reg), '--out', str(out / 'registration.merged.json')],
+                           capture_output=True, text=True, timeout=900, cwd=SRC)
+        record('consumed_registration.json', dict(code=p.returncode, out=p.stdout[-3000:], err=p.stderr[-3000:]))
+        print('CONSUMED_REGISTRATION', p.returncode, p.stdout[-1500:], p.stderr[-1500:], flush=True)
+        if (out / 'registration.merged.json').exists():
+            print('MERGED_REGISTRATION_BEGIN', (out / 'registration.merged.json').read_text(), 'MERGED_REGISTRATION_END',
+                  flush=True)
     if not passed:
         FAILURES.append(dict(stage='preflight'))
         return finish(stop)
@@ -112,7 +125,7 @@ def main():
     # compiled run's (a step-limited eager run is incomplete by design; its own exit status is recorded, not counted).
     if left() > 2400:
         e1 = out / 'bridge_eager_prefix'
-        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', '--pool',
+        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *base.consumed_args(), '--pool',
                             str(sample / 'pool.npz'), '--showdown-root', root, '--node', node, '--recipe', str(b_recipe),
                             '--execution', 'eager', '--bridge-rows', str(rows), '--pairs', '3:3', '--max-steps', '3',
                             '--out', str(e1), '--trial', '--run-kind', 'eager_crosscheck', '--clean-counterpart',
@@ -135,7 +148,8 @@ def main():
         if not share:
             continue
         folder = out / f'bridge_warm_{k}'
-        args = [sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', '--pool', str(sample / 'pool.npz'),
+        args = [sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *base.consumed_args(), '--pool',
+                str(sample / 'pool.npz'),
                 '--showdown-root', root, '--node', node, '--recipe', str(b_recipe), '--execution', 'compiled',
                 '--bridge-rows', str(rows), '--pairs', ','.join(str(p) for p in share), '--out', str(folder), '--trial',
                 '--budget-seconds', str(int(max(60, left() - 300)))]

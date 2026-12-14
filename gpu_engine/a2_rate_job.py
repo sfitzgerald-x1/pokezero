@@ -91,8 +91,18 @@ def preflight(root, node):
             from pokezero import set_source as SS
             vocabulary = SS.category_vocabulary(root, root)
             doc = dict(tokens=list(vocabulary.tokens), oov_buckets=vocabulary.oov_buckets, aliases=dict(vocabulary.aliases))
-            tables = declared({'set_source': {'name': 'sets-24c80eef', 'root': str(root)},
-                               'showdown': {'root': str(root)}}, doc)
+            import inspect
+            runtime = {'set_source': {'name': 'sets-24c80eef', 'root': str(root)}, 'showdown': {'root': str(root)}}
+            extra = {}
+            if 'checkout' in inspect.signature(declared).parameters:
+                # The production route: the verified mechanics checkout, built as the runner and evaluators build it.
+                from pokezero import declared_binding
+                from pokezero.live_protocol_actor import ActorContract
+                from gpu_engine.observation_parity_gate import mechanics_runtime
+                contract = ActorContract.for_set_source('sets-24c80eef', PIN_COMMIT)
+                runtime['showdown'] = mechanics_runtime(str(root), node, PIN_COMMIT)
+                extra['checkout'] = declared_binding.verify_mechanics_checkout(runtime, contract)
+            tables = declared(runtime, doc, **extra)
             checks['5_declared_path'] = dict(source_hash=tables.world.source.metadata.source_hash,
                                              passed=tables.world.source.metadata.source_hash == PIN_SOURCE_HASH)
         except Exception as error:
@@ -100,6 +110,20 @@ def preflight(root, node):
     required = ('1_git_head', '2_tracked_clean', '3_dist_resolution', '4_set_source')
     passed = all(checks[k]['passed'] for k in required) and checks['5_declared_path']['passed'] is not False
     return dict(root=str(root), checks=checks, all_passed=passed, read_only=True), passed
+
+
+def consumed_args():
+    """The consumed-object check's arguments for a runner invocation: the registered file and its sha256 when
+    A2_CONSUMED_REGISTRATION names one, else --no-consumed-check (development: recorded NOT_RUN); nothing on a runner
+    without the check."""
+    if '--consumed-registration' not in (SRC / 'gpu_engine' / 'observation_parity_gate.py').read_text():
+        return []
+    path = os.environ.get('A2_CONSUMED_REGISTRATION')
+    if path:
+        import hashlib
+        return ['--consumed-registration', path, '--consumed-registration-sha256',
+                hashlib.sha256(Path(path).read_bytes()).hexdigest()]
+    return ['--no-consumed-check']
 
 
 def build_inputs(root, node):
@@ -130,7 +154,8 @@ def runner(args, *, timeout, stage=None):
     """One runner invocation; a non-zero exit (the runner exits non-zero unless its expected rows are complete) is a
     failed stage, and the job then exits non-zero."""
     started = time.monotonic()
-    r = run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args], timeout=timeout, cwd=SRC)
+    r = run([sys.executable, '-B', '-m', 'gpu_engine.observation_parity_gate', *args, *consumed_args()], timeout=timeout,
+            cwd=SRC)
     r['seconds'] = round(time.monotonic() - started, 1)
     if r['code'] != 0:
         FAILURES.append(dict(stage=stage or args[-1], code=r['code'], err=r['err'][-800:]))
