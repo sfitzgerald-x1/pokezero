@@ -181,6 +181,13 @@ def _load_legality():
 LEGALITY = _load_legality()
 
 
+class A2LegalityCheckerCopyTest(unittest.TestCase):
+    def test_the_held_copy_is_byte_identical(self):
+        # held-runner archives carry gpu_engine/ but not scripts/: the checker ships in both, byte for byte
+        self.assertEqual((ROOT / 'scripts' / 'check_a2_legality.py').read_bytes(),
+                         (ROOT / 'gpu_engine' / 'check_a2_legality.py').read_bytes())
+
+
 class A2ExactVariantMatchTest(unittest.TestCase):
     """The exact-variant rule, pure: the member's move list equals the variant's, whatever its length."""
 

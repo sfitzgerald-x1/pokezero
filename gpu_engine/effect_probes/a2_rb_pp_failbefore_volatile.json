@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_pp_failbefore_volatile",
- "note": "Random-battle-legal failed-before-payment turns. Venomoth's Signal Beam confuses our slower Machamp, which hits itself the same turn. Our Snorlax (male) Body Slams Cute Charm Clefable (female; every gender is set, so none is sampled) and is infatuated, then cannot move for love. Our Shedinja (Choice Band) comes in, is badly poisoned by Clefable's Toxic and faints at the residual; Slaking replaces it after the turn's upkeep (the Truant skip flip) and then acts and loafs. Chance outcomes are set on the shared tape. Every member is one concrete variant of the December gen-3 random battle source.",
+ "note": "Random-battle-legal failed-before-payment turns. Venomoth's Signal Beam confuses our slower Machamp, which hits itself the same turn. Our Snorlax (male) Body Slams Cute Charm Clefable (female; every gender is set, so none is sampled) and is infatuated, then cannot move for love. Our Shedinja (Choice Band) comes in, is badly poisoned by Clefable's Toxic and faints at the residual; Slaking replaces it after the turn's upkeep (the Truant skip flip) and loafs on its first turn; its Shadow Ball then does not affect the Normal-type Clefable (paid, failed). Chance outcomes are set on the shared tape. Every member is one concrete variant of the December gen-3 random battle source.",
  "teams": [
   [
    {
@@ -454,13 +454,29 @@
   {
    "branch": "FAILED_BEFORE_PAYMENT/TRUANT",
    "context": "truant",
-   "firing_step": null,
+   "firing_step": 8,
+   "side": 0,
+   "physical": 3,
+   "move": "shadowball"
+  },
+  {
+   "branch": "PAID_BUT_FAILED",
+   "context": "plain",
+   "firing_step": 9,
    "side": 0,
    "physical": 3,
    "move": "shadowball"
   }
  ],
  "a2_semantic_keys": [
-  "TRUANT_SKIP_FLIP"
- ]
+  {
+   "id": "TRUANT_SKIP_FLIP",
+   "obligation": "a native Truant holder enters after the upkeep (residual knock-out replacement) and loafs on its first turn",
+   "firing_step": 7
+  }
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T203801Z (tree 602d4cf28475), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T203801Z (tree 602d4cf28475), EXACT 1/1 at 24c80eef"
+ }
 }

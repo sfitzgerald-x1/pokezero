@@ -1,0 +1,468 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_pp_sleeptalk_plain",
+ "note": "Legal Sleep Talk caller witness without Pressure. Swampert's Hydro Pump into Vaporeon (Water Absorb, no Pressure) pays 1 PP a use (8 with PP Ups -> 0, turns 1-8) while Vaporeon alternates Ice Beam and Wish; Swampert Rests on turn 9 (after Ice Beam). Sleep Talk on turn 10 picks Hydro Pump at 0 PP (cant nopp: CALLER_SLEEPTALK_ZERO_PP), on turn 11 picks Earthquake into Vaporeon (a foe-targeted call: CALLER_SLEEPTALK_FOE_CALL; Sleep Talk pays 1, the call nothing). Awake on turn 12, Swampert Rests again (below full after Ice Beam) and on turn 13 Sleep Talk picks Rest (CALLER_SLEEPTALK_NONFOE_CALL). Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in randbat_variants), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
+ "teams": [
+  [
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "hydropump",
+     "rest",
+     "sleeptalk"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "protect",
+     "spikes",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Snorlax",
+    "level": 71,
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "curse",
+     "rest",
+     "sleeptalk"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Vaporeon",
+    "level": 79,
+    "ability": "Water Absorb",
+    "item": "Leftovers",
+    "moves": [
+     "icebeam",
+     "protect",
+     "surf",
+     "wish"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Blissey",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "seismictoss",
+     "softboiled",
+     "thunderwave",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Heracross",
+    "level": 76,
+    "ability": "Guts",
+    "item": "Choice Band",
+    "moves": [
+     "brickbreak",
+     "earthquake",
+     "megahorn",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 4"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 4"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 4"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 4"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 4"
+  ],
+  [
+   "move 4",
+   "move 1"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "move 4",
+   "move 4"
+  ]
+ ],
+ "axes": [],
+ "tape": {
+  "sleep_talk.0": 0
+ },
+ "tape_steps": {
+  "9": {
+   "sleep_talk.0": 1
+  },
+  "10": {
+   "sleep_talk.0": 0
+  },
+  "12": {
+   "sleep_talk.0": 2
+  }
+ },
+ "expect": {
+  "exact": true
+ },
+ "a2_guard_keys": [
+  {
+   "branch": "CALLER_SLEEPTALK_ZERO_PP",
+   "context": "plain",
+   "firing_step": 10,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "CALLER_SLEEPTALK_FOE_CALL",
+   "context": "plain",
+   "firing_step": 11,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "CALLER_SLEEPTALK_NONFOE_CALL",
+   "context": "plain",
+   "firing_step": 13,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  }
+ ],
+ "a2_semantic_keys": [],
+ "randbat_variants": [
+  [
+   "swampert-2-variant-3",
+   "metagross-2-variant-4",
+   "machamp-1-variant-2",
+   "claydol-1-variant-5",
+   "skarmory-1-variant-1",
+   "snorlax-2-variant-4"
+  ],
+  [
+   "vaporeon-1-variant-1",
+   "blissey-1-variant-5",
+   "metagross-2-variant-4",
+   "machamp-1-variant-2",
+   "claydol-1-variant-5",
+   "heracross-1-variant-1"
+  ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T202952Z (tree 6d97ca72136e), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T202952Z (tree 6d97ca72136e), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
+ }
+}

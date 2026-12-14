@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_slp_clause_induced",
- "note": "Random-battle-legal Sleep Clause and induced sleep. Our faster Breloom Spores the slower Snorlax, which attempts in the same turn; a second Spore into the incoming Lapras is blocked by Sleep Clause while Snorlax sleeps on the bench. Lapras's Heal Bell cures Snorlax; Lapras takes a Sky Uppercut and Rests (self-inflicted sleep: not a clause victim). Venomoth comes in and its Sleep Powder puts our Breloom to sleep (Breloom attempts the same turn); our Miltank comes in and its Heal Bell cures the benched Breloom. Every member is one concrete variant of the December gen-3 random battle source.",
+ "note": "Random-battle-legal Sleep Clause and induced sleep. Our faster Breloom Spores the slower Snorlax, which attempts in the same turn; a second Spore into the incoming Lapras is blocked by Sleep Clause while Snorlax sleeps on the bench. Lapras's Heal Bell cures Snorlax; Lapras takes two Mach Punches and Rests (self-inflicted sleep: not a clause victim). Venomoth comes in and its Sleep Powder puts our Breloom to sleep before Breloom's Sky Uppercut (Breloom attempts the same turn); our Miltank comes in and its Heal Bell cures the benched Breloom. Every member is one concrete variant of the December gen-3 random battle source.",
  "teams": [
   [
    {
@@ -354,15 +354,15 @@
    "switch 2"
   ],
   [
-   "move 2",
+   "move 1",
    "move 1"
   ],
   [
-   "move 2",
+   "move 1",
    "move 3"
   ],
   [
-   "move 2",
+   "move 1",
    "switch 3"
   ],
   [
@@ -402,8 +402,55 @@
  ],
  "a2_guard_keys": [],
  "a2_semantic_keys": [
-  "SLEEP_CLAUSE_HOLDER_VICTIMS",
-  "SLEEP_INDUCED_TIMER_SAME_TURN",
-  "WAKE_KNOWN_INDUCED"
+  {
+   "id": "SLEEP_INDUCED_TIMER_SAME_TURN",
+   "obligation": "foe side: Spore, then the target attempts in the same turn",
+   "firing_step": 1
+  },
+  {
+   "id": "SLEEP_INDUCED_TIMER_SAME_TURN",
+   "obligation": "our side: Sleep Powder, then our Breloom attempts in the same turn",
+   "firing_step": 6
+  },
+  {
+   "id": "WAKE_KNOWN_INDUCED",
+   "obligation": "induced sleep on the foe side",
+   "firing_step": 1
+  },
+  {
+   "id": "WAKE_KNOWN_INDUCED",
+   "obligation": "induced sleep on our side",
+   "firing_step": 6
+  },
+  {
+   "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
+   "obligation": "the induced sleeper becomes the holder and only victim",
+   "firing_step": 1
+  },
+  {
+   "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
+   "obligation": "a second induced sleep is blocked; the benched holder stays",
+   "firing_step": 2
+  },
+  {
+   "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
+   "obligation": "Heal Bell from the field cures the benched holder: holder -1",
+   "firing_step": 3
+  },
+  {
+   "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
+   "obligation": "a Rest sleeper is not a clause victim",
+   "firing_step": 4
+  },
+  {
+   "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
+   "obligation": "our side gains a holder from the foe's Sleep Powder",
+   "firing_step": 6
+  },
+  {
+   "id": "SLEEP_CLAUSE_HOLDER_VICTIMS",
+   "obligation": "our Heal Bell cures our benched holder: holder -1",
+   "firing_step": 8
+  }
  ]
 }
