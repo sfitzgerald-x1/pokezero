@@ -1509,7 +1509,7 @@ def _remeasure_world_state(state: _WorldState) -> None:
         raise _refuse('RegressionFixtureWorld: re-measured initial state differs from registered April profile')
 
 
-class RegressionFixtureWorld:
+class RegressionFixtureWorld(metaclass=_ImmutableRecordMeta):
     """Opaque handle to a verified registered April regression fixture world.
 
     Not a tuple, not iterable, holds no instance dict, carries no operational authority, and is
@@ -1610,7 +1610,7 @@ class RegressionFixtureWorld:
         return hash((state.profile.fixture, state.profile.name, RegressionProfile.sha256.fget(state.profile)))
 
 
-class RegressionPrepared:
+class RegressionPrepared(metaclass=_ImmutableRecordMeta):
     """Opaque gate-only prepared table handle for the registered April regression fixture.
 
     NOT ``v5_device_backend.Prepared``, NOT a subclass of ``Prepared``, NOT a tuple, and issues
