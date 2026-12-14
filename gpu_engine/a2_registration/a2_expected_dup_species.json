@@ -1,46 +1,6 @@
 {
  "authored_from": [
   [
-   "a2_witnesses/a2_belief_h3b.json",
-   "c873701ef63d368b67efc8275efbb0cabf00b20a7d348aeee57d88ddeeee6ef8"
-  ],
-  [
-   "a2_witnesses/a2_belief_h5.json",
-   "8eeadcedbd56f526746d6d0be7f910a7dc4de6abfdd739f9a5e9072ba90c70ee"
-  ],
-  [
-   "a2_witnesses/a2_belief_hard_only.json",
-   "41f0e27b59ac36816725828e27ff2a7f4683c1440240ed5fe5da631811a8b04d"
-  ],
-  [
-   "a2_witnesses/a2_belief_inconsistent.json",
-   "3d9db5ffcb89ff0a087d2200bad2a41d21d6cf7e9a44ef59e737bce1c6ab6ad5"
-  ],
-  [
-   "a2_witnesses/a2_belief_salac.json",
-   "940a649f192ff70220b15ff0a40e28276800a126732575d9d11bbf60554ce76c"
-  ],
-  [
-   "a2_witnesses/a2_belief_strike.json",
-   "e4d2a4aa53c506094beec4b0b268a00fb177212085da4be70c974892a9458b0a"
-  ],
-  [
-   "a2_witnesses/a2_belief_unknown_species.json",
-   "137d81b5e4216c1aebf9d2638674cdec560f6b7e7ba08bdb7367491900460464"
-  ],
-  [
-   "a2_witnesses/a2_belief_variants.json",
-   "6a577108fddeb80e3bf4ea01a69e1b467c297cb41eac40e33920c196b34907c9"
-  ],
-  [
-   "a2_witnesses/a2_truant_after_upkeep.json",
-   "589067ee722a9601f63926b8f5d645c5f028855a24a5905aa1f95d60de657287"
-  ],
-  [
-   "a2_witnesses/a2_truant_before_upkeep.json",
-   "5eef7b272b797a1502d3f65faa466dc50dbc07c6c68ca55157f868113a579754"
-  ],
-  [
    "effect_probes/a2_item_consumed_berry.json",
    "0bcb051f7a0ac4565cce31af4f4228663324733e0e86ccdfa37a95bffe3f44b6"
   ],
@@ -53,12 +13,44 @@
    "2e335abdc83d2f9040bfbb3dd36ed5c66bbfba553ede4dff77a4921521a06d98"
   ],
   [
+   "effect_probes/a2_rb_coverage_girafarig_mirror.json",
+   "6e716fa29eecf9149ad580b3f78bc70296cf2dbe7b013145f1897f5efdb798a4"
+  ],
+  [
+   "effect_probes/a2_rb_coverage_girafarig_rest.json",
+   "68f1584b9e3a877ba89e00235a16ed375955769a4609f6227eae87230a5a2d3b"
+  ],
+  [
+   "effect_probes/a2_rb_coverage_opponent.json",
+   "6add2cb2c6ebba070c31609723e801be7a85641ce556379b694768bbe4441088"
+  ],
+  [
+   "effect_probes/a2_rb_coverage_opponent_2.json",
+   "02c98e5b27e11e216749865da1a5eef53769bcc59368827991feafbe97906b94"
+  ],
+  [
    "effect_probes/a2_rb_item_knockoff_trick.json",
    "a44a3cd765af9efeb4541bd49057b789b97e2f99f33373993ff84827c9405691"
   ],
   [
    "effect_probes/a2_rb_pp_pressure_sleeptalk.json",
    "8e06cc85265275d5b8e3d0346d3426382da5c842e3f9f10439d9e67ec85503e8"
+  ],
+  [
+   "effect_probes/a2_rb_pp_pressure_transform_foe_ko.json",
+   "ec2b812e30d2e01add73b1581d43431d9b359fca278b68bad0aa7fb36610dfe4"
+  ],
+  [
+   "effect_probes/a2_rb_pp_pressure_transform_recoil_faint.json",
+   "e4bdbd2b49557b020aa6d6ac881f1ce1653b01f864d6368a3e9d0b38f64adef0"
+  ],
+  [
+   "effect_probes/a2_rb_pp_pressure_transform_residual_ko.json",
+   "a75ba74d6ce8279a507ce398df8b043b1740e48d4b07b86ab4243f80a69f2361"
+  ],
+  [
+   "effect_probes/a2_rb_pp_pursuit_switch_faint.json",
+   "603c460e3ea6b4a7240643176b677b748b2abc8ca1ba2ddac13fd102b6b19fec"
   ],
   [
    "effect_probes/a2_rb_slp_refund.json",
@@ -2341,37 +2333,15 @@
    "aa115ca179aca9b3b311bcc73caa25f9db5d0dc5b63317f65cc6268d6560036a"
   ]
  ],
- "authored_from_sha256": "412fce4b9e0d480bd24e8056c9a059a230d166dbeb867f0627337bf70e1574af",
- "event_count": 70,
+ "authored_from_sha256": "df59768ade4c9e73e8b0a95e84d5c675f29b718ea880af7b33a4bc21f7c6d999",
+ "event_count": 88,
  "events": [
-  {
-   "admitted_positive": "effect_probes/twin_counter/foe_crit=15,foe_roll=0",
-   "case": "effect_probes/counter/foe_crit=15,foe_roll=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/counter.json",
-   "species": [
-    "blissey"
-   ]
-  },
-  {
-   "admitted_positive": "effect_probes/twin_counter/foe_crit=15,foe_roll=15",
-   "case": "effect_probes/counter/foe_crit=15,foe_roll=15",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/counter.json",
-   "species": [
-    "blissey"
-   ]
-  },
   {
    "admitted_positive": "effect_probes/twin_counter/foe_crit=0,foe_roll=0",
    "case": "effect_probes/counter/foe_crit=0,foe_roll=0",
    "first_step": 0,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/counter.json",
    "species": [
     "blissey"
@@ -2382,7 +2352,29 @@
    "case": "effect_probes/counter/foe_crit=0,foe_roll=15",
    "first_step": 0,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/counter.json",
+   "species": [
+    "blissey"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/twin_counter/foe_crit=15,foe_roll=0",
+   "case": "effect_probes/counter/foe_crit=15,foe_roll=0",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/counter.json",
+   "species": [
+    "blissey"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/twin_counter/foe_crit=15,foe_roll=15",
+   "case": "effect_probes/counter/foe_crit=15,foe_roll=15",
+   "first_step": 0,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/counter.json",
    "species": [
     "blissey"
@@ -2391,9 +2383,9 @@
   {
    "admitted_positive": "effect_probes/twin_cutecharm_trace/base",
    "case": "effect_probes/cutecharm_trace/base",
-   "first_step": 0,
+   "first_step": 3,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/cutecharm_trace.json",
    "species": [
     "jynx"
@@ -2404,7 +2396,7 @@
    "case": "effect_probes/destinybond/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond.json",
    "species": [
     "gengar"
@@ -2415,7 +2407,18 @@
    "case": "effect_probes/destinybond_expire/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_expire.json",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_expire_distinct/base",
+   "case": "effect_probes/destinybond_expire/base",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/destinybond_expire.json",
    "species": [
     "gengar"
@@ -2426,7 +2429,7 @@
    "case": "effect_probes/destinybond_ko/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_ko.json",
    "species": [
     "gengar"
@@ -2437,29 +2440,18 @@
    "case": "effect_probes/destinybond_ko/base",
    "first_step": 0,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_ko.json",
    "species": [
     "snorlax"
    ]
   },
   {
-   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=0",
-   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=0",
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=0,roll=0",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=0,roll=0",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
-   "species": [
-    "banette"
-   ]
-  },
-  {
-   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=15",
-   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=15",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
    "species": [
     "banette"
@@ -2468,9 +2460,9 @@
   {
    "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=0,roll=0",
    "case": "effect_probes/destinybond_m1_banette_machamp/crit=0,roll=0",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
    "species": [
     "banette"
@@ -2481,7 +2473,62 @@
    "case": "effect_probes/destinybond_m1_banette_machamp/crit=0,roll=15",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=0,roll=15",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=0,roll=15",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=0",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=0",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=0",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=15",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=15",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
+   "species": [
+    "banette"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m1_banette_machamp_distinct/crit=15,roll=15",
+   "case": "effect_probes/destinybond_m1_banette_machamp/crit=15,roll=15",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/destinybond_m1_banette_machamp.json",
    "species": [
     "banette"
@@ -2492,18 +2539,7 @@
    "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=0",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
-   "species": [
-    "dusclops"
-   ]
-  },
-  {
-   "admitted_positive": "effect_probes/destinybond_m3_qwilfish_dusclops_distinct/roll=15",
-   "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=15",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
    "species": [
     "dusclops"
@@ -2514,7 +2550,7 @@
    "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=0",
    "first_step": 0,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
    "species": [
     "qwilfish"
@@ -2524,8 +2560,19 @@
    "admitted_positive": "effect_probes/destinybond_m3_qwilfish_dusclops_distinct/roll=15",
    "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=15",
    "first_step": 0,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
+   "species": [
+    "dusclops"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m3_qwilfish_dusclops_distinct/roll=15",
+   "case": "effect_probes/destinybond_m3_qwilfish_dusclops/roll=15",
+   "first_step": 0,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_m3_qwilfish_dusclops.json",
    "species": [
     "qwilfish"
@@ -2536,7 +2583,18 @@
    "case": "effect_probes/destinybond_m4_gengar_vigoroth/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_m4_gengar_vigoroth.json",
+   "species": [
+    "gengar"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m4_gengar_vigoroth_distinct/base",
+   "case": "effect_probes/destinybond_m4_gengar_vigoroth/base",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/destinybond_m4_gengar_vigoroth.json",
    "species": [
     "gengar"
@@ -2547,7 +2605,18 @@
    "case": "effect_probes/destinybond_m6_gengar_electrode/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_m6_gengar_electrode.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m6_gengar_electrode_distinct/base",
+   "case": "effect_probes/destinybond_m6_gengar_electrode/base",
+   "first_step": 4,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/destinybond_m6_gengar_electrode.json",
    "species": [
     "electrode"
@@ -2556,9 +2625,9 @@
   {
    "admitted_positive": "effect_probes/destinybond_m7_gengar_volbeat_distinct/base",
    "case": "effect_probes/destinybond_m7_gengar_volbeat/base",
-   "first_step": 0,
+   "first_step": 3,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_m7_gengar_volbeat.json",
    "species": [
     "starmie"
@@ -2569,7 +2638,7 @@
    "case": "effect_probes/destinybond_m7_gengar_volbeat/base",
    "first_step": 0,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/destinybond_m7_gengar_volbeat.json",
    "species": [
     "gengar"
@@ -2580,7 +2649,18 @@
    "case": "effect_probes/destinybond_m9_wobbuffet_dusclops/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/destinybond_m9_wobbuffet_dusclops.json",
+   "species": [
+    "wobbuffet"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/destinybond_m9_wobbuffet_dusclops_distinct/base",
+   "case": "effect_probes/destinybond_m9_wobbuffet_dusclops/base",
+   "first_step": 4,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/destinybond_m9_wobbuffet_dusclops.json",
    "species": [
     "wobbuffet"
@@ -2591,7 +2671,18 @@
    "case": "effect_probes/facade_status/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/facade_status.json",
+   "species": [
+    "ursaring"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/facade_status_distinct/base",
+   "case": "effect_probes/facade_status/base",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/facade_status.json",
    "species": [
     "ursaring"
@@ -2600,9 +2691,20 @@
   {
    "admitted_positive": "effect_probes/hyperbeam_roar_distinct/base",
    "case": "effect_probes/hyperbeam_roar/base",
-   "first_step": 0,
+   "first_step": 1,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/hyperbeam_roar.json",
+   "species": [
+    "magikarp"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/hyperbeam_roar_distinct/base",
+   "case": "effect_probes/hyperbeam_roar/base",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/hyperbeam_roar.json",
    "species": [
     "magikarp"
@@ -2613,7 +2715,18 @@
    "case": "effect_probes/perishsong_last_faster/base",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/perishsong_last_faster.json",
+   "species": [
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/perishsong_last_faster_distinct/base",
+   "case": "effect_probes/perishsong_last_faster/base",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/perishsong_last_faster.json",
    "species": [
     "electrode"
@@ -2624,18 +2737,7 @@
    "case": "effect_probes/perishsong_tie/tie=0",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/perishsong_tie.json",
-   "species": [
-    "electrode"
-   ]
-  },
-  {
-   "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=1",
-   "case": "effect_probes/perishsong_tie/tie=1",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/perishsong_tie.json",
    "species": [
     "electrode"
@@ -2644,31 +2746,42 @@
   {
    "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=0",
    "case": "effect_probes/perishsong_tie/tie=0",
-   "first_step": 0,
+   "first_step": 2,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/perishsong_tie.json",
    "species": [
-    "voltorb"
+    "electrode"
    ]
   },
   {
    "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=1",
    "case": "effect_probes/perishsong_tie/tie=1",
    "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/perishsong_tie.json",
    "species": [
-    "voltorb"
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/perishsong_tie_distinct/tie=1",
+   "case": "effect_probes/perishsong_tie/tie=1",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "effect_probes/perishsong_tie.json",
+   "species": [
+    "electrode"
    ]
   },
   {
    "admitted_positive": "effect_probes/twin_pin_attract_perish_source_end_turn_replacement/cant=0",
    "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=0",
-   "first_step": 0,
+   "first_step": 6,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
    "species": [
     "metagross"
@@ -2677,31 +2790,9 @@
   {
    "admitted_positive": "effect_probes/twin_pin_attract_perish_source_end_turn_replacement/cant=1",
    "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=1",
-   "first_step": 0,
+   "first_step": 6,
    "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
-   "species": [
-    "metagross"
-   ]
-  },
-  {
-   "admitted_positive": "effect_probes/twin_pin_attract_perish_source_end_turn_replacement/cant=0",
-   "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
-   "species": [
-    "metagross"
-   ]
-  },
-  {
-   "admitted_positive": "effect_probes/twin_pin_attract_perish_source_end_turn_replacement/cant=1",
-   "case": "effect_probes/pin_attract_perish_source_end_turn_replacement/cant=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/pin_attract_perish_source_end_turn_replacement.json",
    "species": [
     "metagross"
@@ -2710,9 +2801,20 @@
   {
    "admitted_positive": "effect_probes/twin_pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
    "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
-   "first_step": 0,
+   "first_step": 11,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/twin_pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
+   "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=0",
+   "first_step": 12,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns.json",
    "species": [
     "shedinja"
@@ -2721,298 +2823,23 @@
   {
    "admitted_positive": "effect_probes/twin_pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
    "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
-   "first_step": 0,
+   "first_step": 11,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns.json",
    "species": [
     "shedinja"
    ]
   },
   {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
-   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "admitted_positive": "effect_probes/twin_pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
+   "case": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns/cant=1",
+   "first_step": 12,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "effect_probes/pin_attract_switch_spikes_ko_chain_source_returns.json",
    "species": [
     "shedinja"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
-   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
-   "species": [
-    "shedinja"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
-   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
-   "species": [
-    "shedinja"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
-   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
-   "species": [
-    "shedinja"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_eff_0/move_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0/move_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0.json",
-   "species": [
-    "sunflora"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_eff_0/move_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0/move_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0.json",
-   "species": [
-    "sunflora"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_raw_0/drag_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0/drag_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0.json",
-   "species": [
-    "sunflora"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_raw_0/drag_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0/drag_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0.json",
-   "species": [
-    "sunflora"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_drought_vs_swiftswim_res/drag_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res/drag_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res.json",
-   "species": [
-    "groudon"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_drought_vs_swiftswim_res/drag_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res/drag_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res.json",
-   "species": [
-    "groudon"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_0/drag_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_fresh_0/drag_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_0.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_0/drag_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_fresh_0/drag_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_0.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_m1/base",
-   "case": "pin_gate_scenarios/pin_n16_drag_fresh_m1/base",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_m1.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_p1/base",
-   "case": "pin_gate_scenarios/pin_n16_drag_fresh_p1/base",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_p1.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_sitrus_update_tie/drag_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie/drag_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_sitrus_update_tie/drag_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie/drag_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_spikes_survive_0/drag_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0/drag_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_spikes_survive_0/drag_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0/drag_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_eff_0/move_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0/move_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0.json",
-   "species": [
-    "lotad"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_eff_0/move_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0/move_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0.json",
-   "species": [
-    "lotad"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_raw_0/drag_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0/drag_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0.json",
-   "species": [
-    "lotad"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_raw_0/drag_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0/drag_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0.json",
-   "species": [
-    "lotad"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_weather_setter_0/drag_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_drag_weather_setter_0/drag_tie=0",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_weather_setter_0.json",
-   "species": [
-    "kyogre"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_weather_setter_0/drag_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_drag_weather_setter_0/drag_tie=1",
-   "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_drag_weather_setter_0.json",
-   "species": [
-    "kyogre"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
-   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
-   "species": [
-    "snorlax"
-   ]
-  },
-  {
-   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
-   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
-   "species": [
-    "snorlax"
    ]
   },
   {
@@ -3020,7 +2847,7 @@
    "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=0",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
    "species": [
     "skarmory"
@@ -3031,7 +2858,7 @@
    "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=1",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
    "species": [
     "skarmory"
@@ -3042,7 +2869,7 @@
    "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=2",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
    "species": [
     "skarmory"
@@ -3053,7 +2880,7 @@
    "case": "effect_probes/pin_n2_encore_slower_locked_recharge/encore_roll=3",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/pin_n2_encore_slower_locked_recharge.json",
    "species": [
     "skarmory"
@@ -3064,18 +2891,7 @@
    "case": "effect_probes/wrap_tie/tie=0",
    "first_step": 0,
    "owner": 0,
-   "reason": "ambiguous own species",
-   "scenario": "effect_probes/wrap_tie.json",
-   "species": [
-    "electrode"
-   ]
-  },
-  {
-   "admitted_positive": "effect_probes/wrap_tie_distinct/tie=1",
-   "case": "effect_probes/wrap_tie/tie=1",
-   "first_step": 0,
-   "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/wrap_tie.json",
    "species": [
     "electrode"
@@ -3084,40 +2900,429 @@
   {
    "admitted_positive": "effect_probes/wrap_tie_distinct/tie=0",
    "case": "effect_probes/wrap_tie/tie=0",
-   "first_step": 0,
+   "first_step": 2,
    "owner": 1,
-   "reason": "ambiguous own species",
+   "reason": "JAX public fold refused boundary",
    "scenario": "effect_probes/wrap_tie.json",
    "species": [
-    "voltorb"
+    "electrode"
    ]
   },
   {
    "admitted_positive": "effect_probes/wrap_tie_distinct/tie=1",
    "case": "effect_probes/wrap_tie/tie=1",
    "first_step": 0,
-   "owner": 1,
-   "reason": "ambiguous own species",
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/wrap_tie.json",
    "species": [
-    "voltorb"
+    "electrode"
+   ]
+  },
+  {
+   "admitted_positive": "effect_probes/wrap_tie_distinct/tie=1",
+   "case": "effect_probes/wrap_tie/tie=1",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "effect_probes/wrap_tie.json",
+   "species": [
+    "electrode"
    ]
   },
   {
    "admitted_positive": "effect_probes/wrap_trapper_dragged_back_distinct/base",
    "case": "effect_probes/wrap_trapper_dragged_back/base",
-   "first_step": 0,
+   "first_step": 1,
    "owner": 0,
-   "reason": "ambiguous own species",
+   "reason": "own species must identify one request row without ambiguity",
    "scenario": "effect_probes/wrap_trapper_dragged_back.json",
    "species": [
     "magikarp"
    ]
+  },
+  {
+   "admitted_positive": "effect_probes/wrap_trapper_dragged_back_distinct/base",
+   "case": "effect_probes/wrap_trapper_dragged_back/base",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "effect_probes/wrap_trapper_dragged_back.json",
+   "species": [
+    "magikarp"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
+   "first_step": 11,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=0",
+   "first_step": 12,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
+   "first_step": 11,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=0,roll=15",
+   "first_step": 12,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
+   "first_step": 11,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=0",
+   "first_step": 12,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
+   "first_step": 11,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
+   "case": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns/cant=1,roll=15",
+   "first_step": 12,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "pin_gate_scenarios/pin_gate_attract_switch_spikes_ko_chain_source_returns.json",
+   "species": [
+    "shedinja"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_eff_0/move_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0/move_tie=0",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_eff_0/move_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0/move_tie=1",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_eff_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_raw_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0/drag_tie=0",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_chlorophyll_raw_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0/drag_tie=1",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_chlorophyll_raw_0.json",
+   "species": [
+    "sunflora"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_drought_vs_swiftswim_res/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res/drag_tie=0",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res.json",
+   "species": [
+    "groudon"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_drought_vs_swiftswim_res/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res/drag_tie=1",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_drought_vs_swiftswim_res.json",
+   "species": [
+    "groudon"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_0/drag_tie=0",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_0/drag_tie=1",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_m1/base",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_m1/base",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_m1.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_fresh_p1/base",
+   "case": "pin_gate_scenarios/pin_n16_drag_fresh_p1/base",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_fresh_p1.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_sitrus_update_tie/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie/drag_tie=0",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_sitrus_update_tie/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie/drag_tie=1",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_sitrus_update_tie.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_spikes_survive_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0/drag_tie=0",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_spikes_survive_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0/drag_tie=1",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_spikes_survive_0.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_eff_0/move_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0/move_tie=0",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_eff_0/move_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0/move_tie=1",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_eff_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_raw_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0/drag_tie=0",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_swiftswim_raw_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0/drag_tie=1",
+   "first_step": 3,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_swiftswim_raw_0.json",
+   "species": [
+    "lotad"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_weather_setter_0/drag_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_drag_weather_setter_0/drag_tie=0",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_weather_setter_0.json",
+   "species": [
+    "kyogre"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_drag_weather_setter_0/drag_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_drag_weather_setter_0/drag_tie=1",
+   "first_step": 1,
+   "owner": 1,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_drag_weather_setter_0.json",
+   "species": [
+    "kyogre"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
+   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=0",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
+   "first_step": 0,
+   "owner": 0,
+   "reason": "own species must identify one request row without ambiguity",
+   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
+   "species": [
+    "snorlax"
+   ]
+  },
+  {
+   "admitted_positive": "pin_gate_scenarios/twin_pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
+   "case": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior/move_tie=1",
+   "first_step": 2,
+   "owner": 1,
+   "reason": "JAX public fold refused boundary",
+   "scenario": "pin_gate_scenarios/pin_n16_inert_yawn_sleepclause_prior.json",
+   "species": [
+    "snorlax"
+   ]
   }
  ],
  "missing_positive": [],
- "name_collisions": [],
- "reason": "ambiguous own species",
- "rule": "- a case's owner side `s` is an exception when its authored team repeats a species (identity: the species name\n    normalised to lowercase alphanumerics, as the simulator's request `details` spells it);\n  - the owning wire parses the whole own team from every own request (`side.pokemon`, all six members whether or not\n    they have arrived), and refuses when two request rows share a species\n    (gpu_engine/public_sleep.py parse_own_status: 'own species must identify one request row without ambiguity');\n  - in Gen 3 singles both seats receive a request at the battle's start (Custom Game has no team preview), so the\n    first refusal boundary is the initial boundary, step 0 (step convention: initial = 0); the refusal is sticky, so\n    every later step of that owner is refused for the same first reason;\n  - every case of a scenario (its axes' Cartesian product, case id 'base' without axes) and both owners are\n    enumerated separately, so an earlier refusal of another kind cannot hide an expected one;\n  - a case key is '<dir>/<scenario>/<case_id>', dir being the witness directory's basename.\nThe equivalent positive (`admitted_positive`, a case key) is the case of the scenario `<name>_distinct` or\n`twin_<name>` in the same directory (the same script with the repeated member replaced by a distinct species), with the\nsame case id (else its first case), when exactly one such scenario exists and it repeats no species; otherwise it is null and the scenario is listed in\n`missing_positive`. A positive's admission (compared at every step, no refusal) is checked by the run.",
- "schema": "pokezero.a2.expected_dup_species.v1"
+ "reasons": {
+  "opponent": "JAX public fold refused boundary",
+  "owner": "own species must identify one request row without ambiguity"
+ },
+ "repeating_scenarios_without_rows": [],
+ "rule": "(A2 extension 5 d-e, regenerated under the arrival rule, ruled 2026-12-14 18:43Z):\n  - a stream is (case, owner seat). One event per refusing stream: its FIRST refusal; a refused stream is sticky.\n  - The repeating owner (its team repeats a species) refuses at the first boundary at which ANY member of a repeated\n    species has publicly arrived (a switch, drag or replace line naming it): the owner's wire must then identify that\n    species among its own request rows, which two rows share. Reason: 'own species must identify one request row without\n    ambiguity'.\n  - The opponent of a repeating side refuses at the first boundary at which TWO DISTINCT members of one repeated species\n    of that side have both arrived (its public fold then sees the species twice). Reason: 'JAX public fold refused\n    boundary'.\n  - When both seats repeat species, each stream keeps only its earliest event.\nSource: the witness harness's own simulator transcript (per-boundary simulator snapshot and new protocol lines),\nindependent of every reader, refusal and comparator. Nothing here reads rows, facts or refusals.",
+ "schema": "pokezero.a2.expected_dup_species.v2",
+ "source_transcripts": [
+  {
+   "path": "/shared/v2p/held-runner/n72/20261214T185146Z/transcripts/full_transcript.jsonl",
+   "sha256": "f02d5221e120afd957afb1db8701dfee02edb2e63481cae13d978994df505e4e"
+  },
+  {
+   "path": "/shared/v2p/held-runner/n72/20261214T194340Z/transcripts/pin_gate_collisions_transcript.jsonl",
+   "sha256": "a065b515e313e5ee63377ec710939fb7a1ecaf097f890009c6d7d053f85ee387"
+  }
+ ],
+ "unknown_transcript_scenarios": [],
+ "unresolved_arrivals": []
 }
