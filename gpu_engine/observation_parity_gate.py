@@ -152,6 +152,25 @@ class Readers(NamedTuple):
     constructors: object = None     # {reader part: 'file:line'} of each constructor used
 
 
+ROOT_VARIABLES = ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT')
+
+
+def dex_root_record(root, node_identity):
+    """The dex root this run consumes: its path, git HEAD (None without git metadata), compiled-tree digest
+    (gender_policy.cjs compiledTree, as the evaluators compute it) and the Node that computed it."""
+    import subprocess
+    head = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() or None
+    code = "const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
+    try:
+        tree = json.loads(subprocess.check_output([node_identity['path'], '-e', code,
+                                                   str(ROOT / 'gpu_engine' / 'gender_policy.cjs'), str(Path(root) / 'dist')],
+                                                  text=True, timeout=600))['sha256']
+    except (subprocess.SubprocessError, ValueError, KeyError):
+        tree = None
+    return dict(path=root, head=head, compiled_tree_sha256=tree, node_path=node_identity['path'],
+                node_sha256=node_identity['sha256'])
+
+
 NODE_VERSION = 'v22.22.2'
 # The registered Node binary sha256 per architecture (filled at registration; None: version checked, sha recorded).
 REGISTERED_NODE_SHA256 = {'x86-64': None, 'arm64': None}
@@ -366,6 +385,13 @@ def prepare_readers(showdown_root, node, metadata, recipe, *, source=None):
             raise ValueError(f'set source hash {real.metadata.source_hash} differs from the pin lineage {lineage.source_hash}')
         if lineage is not None and live._vocab_sha(vocabulary) != lineage.category_vocabulary_sha256:
             raise ValueError('category vocabulary differs from the set-source lineage')
+        if lineage is not None and category_binding(vocabulary) != lineage.category_vocabulary_binding:
+            # The full binding: tokens, spare rows AND the alias table (v5_phasec.category_binding), not only rows.
+            raise ValueError('REFUSE_VOCABULARY_BINDING: the category vocabulary binding (rows and aliases) differs '
+                             'from the set-source lineage')
+        if lineage is not None:
+            constructors['vocabulary_binding'] = dict(binding=category_binding(vocabulary),
+                                                      registered=lineage.category_vocabulary_binding, verified=True)
         from . import device_set_posterior
         device_set_posterior.register_source(real)          # the law's K1 and host fold bind sources by hash
         source = real
@@ -2174,6 +2200,7 @@ def main(argv=None):
     p.add_argument('--actor-archive-sha256', default=None)
     p.add_argument('--no-p', action='store_true', help='run without the Python owner view (P)')
     p.add_argument('--no-persist-d', action='store_true', help='do not persist the D shards (development only)')
+    p.add_argument('--registered-root', default=None, help='the registered December checkout; REFUSE_DEX_ROOT otherwise')
     p.add_argument('--trial', action='store_true', help='a TRIAL run (non-qualifying): recorded in run.json')
     p.add_argument('--universe', default=None, help='a declared belief universe file: the witness literal source is '
                    'compiled from exactly it; the run\'s witnesses must equal its bound scenarios')
@@ -2207,6 +2234,14 @@ def main(argv=None):
         fault_record = a2_faults.install(a.fault)
         pre_tick_hook = getattr(a2_faults, 'pre_tick', None)   # a fault that edits the carry between ticks
     node_identity = check_node_identity(a.node)
+    # Every process this run spawns (workers, the bridge, the P owner) reads the simulator root from the environment:
+    # set every root variable to the run's checkout explicitly, and record the dex root actually consumed.
+    root = str(Path(a.showdown_root).resolve())
+    for name in ROOT_VARIABLES:
+        os.environ[name] = root
+    dex_root = dex_root_record(root, node_identity)
+    if a.registered_root and str(Path(a.registered_root).resolve()) != root:
+        raise SystemExit(f'REFUSE_DEX_ROOT: the run reads {root}, not the registered checkout {a.registered_root}')
     recipe = load_recipe(a.recipe)
     applicability_sha = _file_sha(a.applicability)
     if QUALIFYING and not (applicability_sha or '').startswith(REGISTERED_APPLICABILITY_PREFIX):
@@ -2449,7 +2484,7 @@ def main(argv=None):
             d_shards=dict(dir='d_shards', units=_PERSIST['units'], bytes=_PERSIST['bytes'], index='replay.jsonl')
                      if _PERSIST['dir'] is not None else None,
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
-            arch=node_identity['arch'],
+            arch=node_identity['arch'], dex_root_configured=dex_root,
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
             refusal=header.get('refusal'),
