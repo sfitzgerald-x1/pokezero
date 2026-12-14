@@ -409,5 +409,87 @@
    "obligation": "ability announced on entry, then Rest: the wake is known",
    "firing_step": 2
   }
+ ],
+ "a2_guard_keys": [
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "flamethrower"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 0,
+   "physical": 0,
+   "move": "flamethrower"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "seismictoss"
+  },
+  {
+   "branch": "MOVE_COST_TARGET",
+   "context": "plain",
+   "firing_step": 1,
+   "side": 1,
+   "physical": 0,
+   "move": "seismictoss"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 2,
+   "side": 0,
+   "physical": 0,
+   "move": "rest"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 0,
+   "physical": 0,
+   "move": "sleeptalk"
+  },
+  {
+   "branch": "PRESSURE_FOE_NONHOLDER",
+   "context": "-",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "softboiled"
+  },
+  {
+   "branch": "MOVE_COST_SELF",
+   "context": "plain",
+   "firing_step": 3,
+   "side": 1,
+   "physical": 0,
+   "move": "softboiled"
+  }
  ]
 }

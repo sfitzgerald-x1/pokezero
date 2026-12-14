@@ -271,12 +271,12 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpower": 5,
-    "protect": 5,
-    "thunderbolt": 5,
-    "toxic": 5
+    "psychic": 16,
+    "softboiled": 16,
+    "thunderwave": 30,
+    "transform": 16
    },
-   "citation": "step 1: Mew used Transform (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); it transformed: sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+   "citation": "step 1: Mew used Thunder Wave (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
   },
   {
    "step": 1,
@@ -286,12 +286,12 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpower": 24,
-    "protect": 16,
-    "thunderbolt": 24,
-    "toxic": 16
+    "psychic": 16,
+    "softboiled": 16,
+    "thunderwave": 32,
+    "transform": 16
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
   },
   {
    "step": 1,
@@ -300,12 +300,7 @@
    "physical": 0,
    "family": "pp",
    "field": "copied",
-   "value": [
-    "hiddenpower",
-    "protect",
-    "thunderbolt",
-    "toxic"
-   ],
+   "value": [],
    "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
   },
   {
@@ -516,12 +511,12 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "hiddenpower": 5,
-    "protect": 5,
-    "thunderbolt": 3,
-    "toxic": 5
+    "psychic": 16,
+    "softboiled": 16,
+    "thunderwave": 28,
+    "transform": 16
    },
-   "citation": "step 2: Mew used Thunderbolt (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+   "citation": "step 2: Mew used Thunder Wave (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
   },
   {
    "step": 2,
@@ -531,12 +526,12 @@
    "family": "pp",
    "field": "pp.max",
    "value": {
-    "hiddenpower": 24,
-    "protect": 16,
-    "thunderbolt": 24,
-    "toxic": 16
+    "psychic": 16,
+    "softboiled": 16,
+    "thunderwave": 32,
+    "transform": 16
    },
-   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5); sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
+   "citation": "sim/pokemon.ts:382-383, sim/battle.ts:2407-2411 (three PP Ups: maxpp = pp*8/5)"
   },
   {
    "step": 2,
@@ -545,12 +540,7 @@
    "physical": 0,
    "family": "pp",
    "field": "copied",
-   "value": [
-    "hiddenpower",
-    "protect",
-    "thunderbolt",
-    "toxic"
-   ],
+   "value": [],
    "citation": "sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set)"
   },
   {
@@ -763,10 +753,10 @@
    "value": {
     "psychic": 16,
     "softboiled": 16,
-    "thunderwave": 32,
-    "transform": 14
+    "thunderwave": 26,
+    "transform": 16
    },
-   "citation": "step 3: the transformed Pokemon left the field and reverted (sim/battle-actions.ts:131-138 (switching out clears volatiles), sim/pokemon.ts:1530-1545 (clearVolatile reverts a transformed Pokemon: moveSlots = baseMoveSlots, its own slots with their own PP))"
+   "citation": "step 3: Mew used Thunder Wave (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
   },
   {
    "step": 3,
@@ -1003,10 +993,10 @@
    "value": {
     "psychic": 16,
     "softboiled": 16,
-    "thunderwave": 32,
+    "thunderwave": 26,
     "transform": 14
    },
-   "citation": "no PP paid since the previous boundary (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP))"
+   "citation": "step 4: Mew used Transform (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); it transformed: sim/pokemon.ts:1291-1345 (Gen 3 transformInto: each copied slot gets pp = min(5, move pp) and maxpp = calculatePP(move, ppUps), the transformed flag set); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
   },
   {
    "step": 4,
@@ -1241,12 +1231,12 @@
    "family": "pp",
    "field": "pp.remaining",
    "value": {
-    "psychic": 14,
+    "psychic": 16,
     "softboiled": 16,
-    "thunderwave": 32,
+    "thunderwave": 26,
     "transform": 14
    },
-   "citation": "step 5: Mew used Psychic (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP)); the target holds Pressure: data/mods/gen4/abilities.ts:374-381 (Pressure onDeductPP: one more PP when the holder is targeted), data/mods/gen3/abilities.ts:183-188 (Gen 3 inherits it; the ability is not announced)"
+   "citation": "no PP paid since the previous boundary (sim/battle-actions.ts:339 (PP is paid at declaration), sim/pokemon.ts:909-922 (deductPP))"
   },
   {
    "step": 5,
