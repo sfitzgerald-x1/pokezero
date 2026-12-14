@@ -159,8 +159,10 @@ class AnchorTracker:
                         ep['attempts'] += 1
                         step['attempts'] += 1
                         pending = True
-                    elif ev[0] in ('cure_slp', 'faint'):
+                    elif ev[0] == 'cure_slp':
                         ep = None
+                    elif ev[0] == 'faint' and ep is not None:
+                        ep['fainted'] = True       # held at its pre-faint value from here on (fainted-member rule)
                 if pending and ep is not None:
                     ep['skipped'] = 0      # blocked with no sleep-usable move after it (conditions.ts:39)
                 if was_active and not m.active and m.status == 'slp' and ep is not None:
@@ -170,6 +172,9 @@ class AnchorTracker:
                         self._count('sleep_departure_refunds')
                     ep['refunded'] += ep['skipped']
                     ep['skipped'] = 0
+                if ep is not None and ep.get('fainted'):
+                    self._sleep[key] = ep          # frozen: statusState is stale after the faint, so no timer checks
+                    continue
                 if m.status != 'slp':
                     self._sleep.pop(key, None)
                     continue
@@ -210,13 +215,13 @@ class AnchorTracker:
 
     def _sleep_expected(self, m):
         ep = self._sleep.get((m.side, m.physical))
-        if ep is None or m.status != 'slp':
+        if ep is None or (m.status != 'slp' and not ep.get('fainted')):
             return None
         count = ep['attempts'] - ep['refunded']
         if self.corrupt == 'timer_off_by_one' and ep['attempts']:
             count += 1
-        return dict(count=count, skipped=ep['skipped'], rest=bool(ep['rest']),
-                    remaining=(m.get('statusState') or {}).get('time'))
+        remaining = ep['time'] if ep.get('fainted') else (m.get('statusState') or {}).get('time')
+        return dict(count=count, skipped=ep['skipped'], rest=bool(ep['rest']), remaining=remaining)
 
     # ------------------------------------------------------------------ S-PP state
     def _pressure_extra(self, user, move, target, parts, mons, active_now, slot_targets):

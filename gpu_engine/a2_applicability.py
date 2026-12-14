@@ -268,6 +268,15 @@ class History:
         self.active = [None, None]
         self.mons = None
         self.events = []
+        self.asleep = {}             # (side, physical) -> asleep from Rest, by the -status / -curestatus slp lines
+        self.frozen_sleep = {}       # (side, physical) -> asleep from Rest, for a member that fainted asleep
+
+    def frozen_rest(self, m):
+        """For a member that fainted asleep: whether that sleep was Rest's (its sleep values are held at their
+        pre-faint value, by the registered rule for fainted members); None for every other member."""
+        if not (m.raw.get('fainted') or m.status == 'fnt'):
+            return None
+        return self.frozen_sleep.get((m.side, m.physical))
 
     def update(self, b):
         """Advance to boundary b; returns (mons, events of the step that ended at b). Everything kept here is read
@@ -293,6 +302,12 @@ class History:
                 self.active[m.side] = key
             elif ev[0] == 'faint':
                 self.transformed_now.discard(key)
+                if key in self.asleep:
+                    self.frozen_sleep[key] = self.asleep.pop(key)
+            elif ev[0] == 'status_slp':
+                self.asleep[key] = bool(ev[2])
+            elif ev[0] == 'cure_slp':
+                self.asleep.pop(key, None)
             elif ev[0] == 'transform':
                 self.transformed_now.add(key)
             elif ev[0] == 'mimic':
@@ -339,8 +354,11 @@ def keeps_mark(capabilities, reader):
 
 def wake_known(history, m, role, observer):
     """(classification, expected) of WAKE_KNOWN for Pokemon m seen by `observer` (`role` relative to it). The ability
-    counts as revealed only when a line on THIS observer's channel revealed it."""
-    if m.status != 'slp' or not m.rest_sleep:
+    counts as revealed only when a line on THIS observer's channel revealed it. A member that fainted asleep holds
+    its pre-faint value: it is judged as asleep at the faint (History.frozen_rest)."""
+    frozen = history.frozen_rest(m)
+    rest = m.rest_sleep if m.status == 'slp' else bool(frozen)
+    if not rest:
         return ANCHORED, 0.0
     if role == 'own':
         return ANCHORED, 1.0
@@ -393,7 +411,7 @@ def cells(history, b, capabilities, own_pp_readers, readers=READERS):
                         add(observer, side, m.physical, 'S-PP.effective', 'move:' + mk,
                             'terminal' if terminal and cls == ANCHORED else cls, own_pp)
                 # S-SLEEP
-                if m.status == 'slp':
+                if m.status == 'slp' or history.frozen_rest(m) is not None:
                     add(observer, side, m.physical, 'S-SLEEP.raw', 'carry')
                 for column in SLEEP_COLUMNS:
                     cls = wake_known(history, m, role, observer)[0] if column == 'WAKE_KNOWN' else ANCHORED
