@@ -76,7 +76,11 @@ class A2WitnessExpectationTest(unittest.TestCase):
         for path in expectation_files():
             with self.subTest(path=path.name):
                 doc = json.loads(path.read_text())
-                self.assertEqual(set(doc), {'schema', 'dir', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by'})
+                self.assertTrue({'schema', 'dir', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by'} <= set(doc)
+                                <= {'schema', 'dir', 'scenario', 'case_id', 'simulator', 'facts', 'authored_by', 'randbat_variants'})
+                if 'randbat_variants' in doc:
+                    # one random-battle source variant id per team member, by side
+                    self.assertEqual([len(t) for t in doc['randbat_variants']], [6, 6])
                 # the case key is '<dir>/<scenario>/<case_id>': scenario names repeat across directories
                 self.assertEqual(doc['dir'], path.parent.name)
                 self.assertEqual(doc['schema'], SCHEMA)
