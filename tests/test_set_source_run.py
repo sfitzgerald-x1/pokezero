@@ -1966,6 +1966,7 @@ class StandaloneArtifactTests(unittest.TestCase):
         payload['metadata_sha256'] = v5_model._sha(payload['metadata'])
         path = self.fresh('.pt')
         torch.save(payload, path)
+        expected.setdefault('expected_set_posterior_law', None)   # the run's law (off), stated as a declared run must
         return v5_model.export(path, self.fresh('.npz'), expected_checkpoint_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                                enable_v5=True, self_moves=True, **expected)
 
@@ -1979,6 +1980,7 @@ class StandaloneArtifactTests(unittest.TestCase):
         with path.open('xb') as stream:
             np.savez_compressed(stream, metadata_json=np.frombuffer(json.dumps(metadata, sort_keys=True).encode(), np.uint8),
                                 **arrays)
+        expected.setdefault('expected_set_posterior_law', None)   # the run's law (off), stated as a declared run must
         return v5_model.load(path, expected_archive_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                              expected_checkpoint_sha256=self.receipt['checkpoint_sha256'],
                              expected_category_vocabulary_sha256=self.model.category_vocabulary_sha256,

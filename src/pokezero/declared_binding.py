@@ -30,6 +30,7 @@ import dataclasses
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import threading
@@ -96,6 +97,7 @@ class _Verified:
     node_sha256: str
     dex_sha256: str
     dex: Any   # the verifier's private deep copy of the dex it loaded
+    node_stat: tuple   # the executable's file identity when its bytes were last hashed (device, inode, size, times)
 
 
 _CHECKOUT_FIELDS = ('root', 'revision', 'compiled_tree_sha256', 'node_path', 'node_sha256', 'dex_sha256')
@@ -123,7 +125,11 @@ def _record_of(checkout: Any, *, context: str) -> _Verified:
     if dex_sha256(object.__getattribute__(checkout, 'dex')) != record.dex_sha256:
         raise _refuse(f'{context}: the verified checkout\'s dex was changed after its verification (its content no '
                       f'longer hashes to the verifier\'s digest)')
-    _check_node(record.node_path, record.node_sha256, context=context, when='since the checkout was verified')
+    # The executable's file identity (no read): a replaced or rewritten file refuses at every use. Its BYTES are
+    # re-hashed where it is about to run (checked_node) and around the verifier's own Node steps.
+    if _node_stat(record.node_path, context=context, when='since the checkout was verified') != record.node_stat:
+        raise _refuse(f'{context}: the declared Node executable changed since the checkout was verified ('
+                      f'{record.node_path} was replaced or rewritten: its file identity is not the verified one)')
     return record
 
 
@@ -168,8 +174,19 @@ def check_association(checkout: Any, runtime: Any, *, context: str) -> VerifiedC
 
 def checked_node(checkout: Any, *, context: str = 'declared binding') -> str:
     """The verified Node executable for a consumer's own Node steps: the VERIFIER's recorded realpath, after
-    ``check_checkout`` (which re-hashes the executable against the record)."""
-    return _record_of(checkout, context=context).node_path
+    ``check_checkout`` and a re-hash of the executable's bytes against the record (it is about to run)."""
+    record = _record_of(checkout, context=context)
+    _check_node(record.node_path, record.node_sha256, context=context, when='since the checkout was verified')
+    return record.node_path
+
+
+def _node_stat(path: str, *, context: str, when: str) -> tuple:
+    try:
+        stat = os.stat(path)
+    except OSError as error:
+        raise _refuse(f'{context}: the declared Node executable {path} cannot be read {when} '
+                      f'({type(error).__name__})') from None
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
 
 def _check_node(path: str, expected_sha256: str, *, context: str, when: str) -> None:
@@ -257,13 +274,16 @@ def verify_mechanics_checkout(runtime: Any, contract: Any, *, context: str = 'ru
     # dist stayed unchanged, and the digest checked before the load does not show the executable that ran it
     if _git_state(root, context=context) != (head, dirty) or compiled_tree()['sha256'] != compiled['sha256']:
         raise _refuse(f'{context}: the mechanics checkout changed while its dex was loaded')
+    node_stat = _node_stat(node, context=context, when='while the dex was loaded')
     _check_node(node, node_sha256, context=context, when='while the dex was loaded')
+    if _node_stat(node, context=context, when='while the dex was loaded') != node_stat:
+        raise _refuse(f'{context}: the declared Node executable changed while it was hashed')
     digest = dex_sha256(dex)
     private = copy.deepcopy(dex)
     checkout = VerifiedCheckout(root, revision, compiled['sha256'], node, node_sha256, dex, digest)
     with _VERIFIED_LOCK:
         _VERIFIED[id(checkout)] = _Verified(checkout, root, revision, compiled['sha256'], node, node_sha256, digest,
-                                            private)
+                                            private, node_stat)
     return checkout
 
 
