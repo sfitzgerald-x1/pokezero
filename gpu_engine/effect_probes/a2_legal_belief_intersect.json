@@ -401,5 +401,9 @@
    "obligation": "pin intersection: at a third of its HP Swarm boosts the Swarm lanes' Megahorn, so the incoming set is lane 2 alone and the pin narrows from [2, 3, 4] to [2]; the law's evidence drops lanes 3 and 4",
    "firing_step": 4
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T212343Z (tree 3a916c90d545), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T212343Z (tree 3a916c90d545), EXACT 1/1, node v22.22.2 81925c09, root 24c80eef verified"
+ }
 }
