@@ -1486,8 +1486,8 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
             expected_checkpoint_sha256=expected_checkpoint_sha256, world_size=world_size, damage_calc=damage_calc,
             calc_warm_start=calc_warm_start, allow_world_size_change=allow_world_size_change,
             set_posterior_law=set_posterior_law, law_warm_start=law_warm_start, v5_calc=v5_calc,
-            learner_token_backward=learner_token_backward, committed_report=committed_report,
-            set_source=set_source, mechanics_revision=mechanics_revision)
+            learner_token_backward=learner_token_backward, committed_report=committed_report, set_source=set_source,
+            mechanics_revision=mechanics_revision)
     except Exception as exc:
         if world_size == 1:
             raise
