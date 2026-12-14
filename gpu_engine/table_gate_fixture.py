@@ -618,6 +618,114 @@ def require_identical_committed_fixtures(base_tree: Any, head_tree: Any) -> str:
     return stored_sha
 
 
+# ------------------------------------------------------------------------------------------------ stored states across a mechanics revision
+
+# Across a mechanics revision the fixed-input check is trajectory-free: the committed fixture's STORED states (admitted,
+# snapshot digest STORED_STATE_SNAPSHOT_SHA256) are encoded with this tree's tables (bundle A, encoder only) and compared,
+# field by field, with this registered expectation. It never reads a fresh recording, its length or its steps, or a fresh
+# replay's rows: a fresh replay under other mechanics neither reaches every stored step nor holds the stored states.
+# Integer, boolean and categorical fields (and the decision coordinates): sha256 over name, shape, dtype and bytes.
+# Float fields: name, shape and dtype only; their bytes are compared in-process against an independently compiled
+# bundle, never through a digest carried across runs. Reference architecture: x86_64.
+STORED_STATE_SNAPSHOT_SHA256: str = '45f096f307a1efd6d7e3c044cca62ff9574fb4fb954ae92259a1bfe6ca50d5ff'
+STORED_STATE_STEPS: tuple[int, ...] = (0, 2, 5, 9, 14, 20, 28, 38, 50, 64, 80, 98, 118, 140, 165)
+STORED_STATE_COUNT: int = 657
+STORED_STATE_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ('game', 'bytes', '19582e9ffbfadb65028b2ba5bcce639e8fcbc37c24d705fb93b5823103e4252f'),
+    ('step', 'bytes', '22bad4719108fa6f9bfe6a84fed1361178a80eba3e45aabc2a167e47e0f75f17'),
+    ('seat', 'bytes', '158460ba7ee9566919519c9029b7727fce8bc986bbdb38308e3c4cd4eea2afdb'),
+    ('attention_mask', 'bytes', '59ff8fa0f4a1e2ff3153ac98bd84cf357f0bda4cffe1e74d75d0b31c63b075c3'),
+    ('categorical_ids', 'bytes', '9dce6f0ca0280e2e929ff22078c4ad09669c2e102a8e7c4a5d4197bff7ce1912'),
+    ('error', 'bytes', 'c89596504ce8d83dc29c8599ebd28bc1c4d96c19b62c267621dd5ff04b771008'),
+    ('legal_action_mask', 'bytes', '5c23825a807dc08903aff2670f25af1fa88d8482dcca3391bd2711c779a4e2b1'),
+    ('move_targets', 'bytes', '81207f8d7f8e313c680fe1c41f47b3677b3665398ea06c42f07d685815848a25'),
+    ('numeric_features', 'layout', '31037198861daebed4480b6cdc80c067e3b62bdd10b5eced81f1e16ead7cbdbf'),
+    ('switch_targets', 'bytes', '95b0ab2861c33dfc2ec44a00970f2a9b93925f3ccec03bba40b98e9f00a153e9'),
+    ('token_type_ids', 'bytes', 'fa8ef6e57a187fd2a2d8344eb2c221d1113caa73bfa1b77ac532d535b2a92eb6'),
+)
+# Fields whose head encoding may differ from the expectation, and the sha256 of their canonical JSON (a sorted list of
+# field names). Empty: every field equals the expectation. An entry whose field is equal is stale and refuses.
+STORED_STATE_ALLOWED_DIFFERENCES: tuple[str, ...] = ()
+STORED_STATE_ALLOWED_DIFFERENCES_SHA256: str = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
+
+
+def _stored_state_field_digest(name: str, kind: str, value: Any) -> str:
+    import numpy as np
+    a = np.ascontiguousarray(np.asarray(value))
+    h = hashlib.sha256(f'{name}{a.shape}{a.dtype.str}'.encode())
+    if kind == 'bytes':
+        h.update(a.tobytes())
+    return h.hexdigest()
+
+
+def stored_state_field_digests(encoded: Any) -> dict[str, str]:
+    """Per-field digests (as ``STORED_STATE_FIELDS`` defines them) of an encoder-only encoding of stored states."""
+    observation = getattr(encoded, 'observation', None)
+    if not isinstance(observation, dict):
+        raise _refuse('stored_state_field_digests: expected an encoding with an observation channel')
+    names = {name for name, _, _ in STORED_STATE_FIELDS} - {'game', 'step', 'seat'}
+    if set(observation) != names:
+        raise _refuse(f'stored_state_field_digests: observation fields {sorted(observation)} are not {sorted(names)}')
+    found = {}
+    for name, kind, _ in STORED_STATE_FIELDS:
+        value = getattr(encoded, name) if name in ('game', 'step', 'seat') else observation[name]
+        found[name] = _stored_state_field_digest(name, kind, value)
+    return found
+
+
+def _validate_stored_state_allow_list() -> tuple[str, ...]:
+    allowed = STORED_STATE_ALLOWED_DIFFERENCES
+    if type(allowed) is not tuple or not all(type(f) is str for f in allowed):
+        raise _refuse('STORED_STATE_ALLOWED_DIFFERENCES: expected a tuple of str')
+    if list(allowed) != sorted(set(allowed)):
+        raise _refuse('STORED_STATE_ALLOWED_DIFFERENCES: expected sorted, distinct field names')
+    unknown = sorted(set(allowed) - {name for name, _, _ in STORED_STATE_FIELDS})
+    if unknown:
+        raise _refuse(f'STORED_STATE_ALLOWED_DIFFERENCES: unknown field(s) {unknown}')
+    measured = _sha_json(list(allowed))
+    if measured != STORED_STATE_ALLOWED_DIFFERENCES_SHA256:
+        raise _refuse(f'STORED_STATE_ALLOWED_DIFFERENCES: sha256 {measured} does not match the registered '
+                      f'{STORED_STATE_ALLOWED_DIFFERENCES_SHA256}')
+    return allowed
+
+
+def compare_stored_state_encoding(encoded: Any) -> dict[str, Any]:
+    """The trajectory-free comparison across a mechanics revision: ``encoded`` must be an encoder-only encoding of the
+    committed fixture's stored states (header kind 'fixture', states_from ``STORED_STATE_SNAPSHOT_SHA256``; an encoding
+    of a fresh recording refuses), covering every stored step and decision state. Each field is compared with
+    ``STORED_STATE_FIELDS``; a differing field outside the hashed allow-list, a stale allow-list entry or an allow-list
+    whose hash does not match refuses. Returns the report."""
+    allowed = _validate_stored_state_allow_list()
+    header = getattr(encoded, 'header', None)
+    if not isinstance(header, dict) or header.get('kind') != 'fixture':
+        raise _refuse(f'compare_stored_state_encoding: not an encoding of stored states (header {header!r})')
+    if header.get('states_from') != STORED_STATE_SNAPSHOT_SHA256:
+        raise _refuse(f'compare_stored_state_encoding: states_from {header.get("states_from")!r} is not the committed '
+                      f'fixture\'s snapshot {STORED_STATE_SNAPSHOT_SHA256}')
+    import numpy as np
+    steps = tuple(int(t) for t in np.unique(np.asarray(encoded.step)))
+    states = int(np.asarray(encoded.step).shape[0])
+    if steps != STORED_STATE_STEPS or states != STORED_STATE_COUNT:
+        raise _refuse(f'compare_stored_state_encoding: {states} states at steps {list(steps)}; the stored fixture '
+                      f'holds {STORED_STATE_COUNT} at {list(STORED_STATE_STEPS)}')
+    found = stored_state_field_digests(encoded)
+    fields, differing = {}, []
+    for name, kind, expected in STORED_STATE_FIELDS:
+        equal = found[name] == expected
+        fields[name] = dict(kind=kind, expected=expected, found=found[name], equal=equal)
+        if not equal:
+            differing.append(name)
+    unexpected = [name for name in differing if name not in allowed]
+    stale = [name for name in allowed if name not in differing]
+    if unexpected:
+        raise _refuse(f'compare_stored_state_encoding: field(s) {unexpected} differ from the registered expectation '
+                      'and are not in the allow-list')
+    if stale:
+        raise _refuse(f'compare_stored_state_encoding: allow-list entr(ies) {stale} equal the expectation (stale)')
+    return dict(states=states, steps=list(steps), states_from=header['states_from'], fields=fields,
+                differing=differing, allowed=list(allowed), allow_list_sha256=STORED_STATE_ALLOWED_DIFFERENCES_SHA256)
+
+
 # ------------------------------------------------------------------------------------------------ RegressionReceiptEnvelope
 
 _ENVELOPE_FIELDS: tuple[str, ...] = (
