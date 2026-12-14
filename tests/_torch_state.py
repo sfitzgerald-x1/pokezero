@@ -6,6 +6,9 @@ settings back changes the numerics of every module after it. A module that chang
 
     setUpModule, tearDownModule = torch_state_fixtures()
 
+A class whose own tests change them (on arm64, a CPU bfloat16 autocast step switched mkldnn off) is decorated with
+@restore_after_each_test, so a later test in the same module does not inherit the change.
+
 scripts/run_ci_unittest.py refuses any selector that leaves these settings changed.
 """
 
@@ -45,3 +48,17 @@ def torch_state_fixtures():
             restore(_torch(), saved.pop())
 
     return setUpModule, tearDownModule
+
+
+def restore_after_each_test(cls):
+    """Class decorator: every test of `cls` restores the settings it found when it finishes."""
+    original = cls.setUp
+
+    def setUp(self):
+        torch = _torch()
+        if torch is not None:
+            self.addCleanup(restore, torch, snapshot(torch))
+        original(self)
+
+    cls.setUp = setUp
+    return cls

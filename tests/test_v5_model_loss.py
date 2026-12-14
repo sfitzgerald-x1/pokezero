@@ -66,12 +66,13 @@ def isolated_loss_config(arm='B', **options):
         auxiliary_weight=0, search_policy_weight=0, normalize_advantage=False, **options)
 
 
-from _torch_state import torch_state_fixtures
+from _torch_state import restore_after_each_test, torch_state_fixtures
 
 # Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
 setUpModule, tearDownModule = torch_state_fixtures()
 
 
+@restore_after_each_test
 @unittest.skipIf(torch is None, 'requires optional local Torch runtime')
 class V5ModelLossTests(unittest.TestCase):
     @classmethod

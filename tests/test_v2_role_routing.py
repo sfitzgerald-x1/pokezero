@@ -17,12 +17,13 @@ if torch is not None:
     from pokezero import checkpoint_self_moves as encoding, v2_trainer as v2, v5_training as v5
 
 
-from _torch_state import torch_state_fixtures
+from _torch_state import restore_after_each_test, torch_state_fixtures
 
 # Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
 setUpModule, tearDownModule = torch_state_fixtures()
 
 
+@restore_after_each_test
 @unittest.skipIf(torch is None, 'requires optional Torch/numpy runtime')
 class RoleRoutingTests(unittest.TestCase):
     @classmethod

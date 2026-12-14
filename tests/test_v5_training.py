@@ -49,12 +49,13 @@ def assert_tree_equal(test,left,right):
     else:test.assertEqual(left,right)
 
 
-from _torch_state import torch_state_fixtures
+from _torch_state import restore_after_each_test, torch_state_fixtures
 
 # Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
 setUpModule, tearDownModule = torch_state_fixtures()
 
 
+@restore_after_each_test
 @unittest.skipIf(torch is None,'requires optional local Torch')
 class V5TrainingTests(unittest.TestCase):
     @classmethod

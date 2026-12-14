@@ -36,13 +36,12 @@ class _SelectorSuite(unittest.TestSuite):
             if result.shouldStop:
                 break
             before = self.snapshot()
-            # A fresh top-level run: unittest tears down the last class and module of this selector at its end.
-            result._testRunEntered = False
+            # Each selector suite runs as a top-level suite (this run() does not mark the result as entered), so
+            # unittest tears down its last class and module before the comparison below.
             suite.run(result)
             after = self.snapshot()
             if before != after:
                 self.leaks.append((name, {key: (before[key], after[key]) for key in before if before[key] != after[key]}))
-        result._testRunEntered = False
         return result
 
 
