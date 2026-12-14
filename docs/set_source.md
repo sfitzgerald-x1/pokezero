@@ -1,0 +1,184 @@
+# Declared set sources
+
+A v5 run may declare its Gen 3 random-battle set source as a registered search-table pin (`docs/search_tables.md`),
+for example `sets-24c80eef`. Every model-input table is then built from that one source. Dex data and battle
+mechanics stay on the engine's own pinned build. A run that declares nothing reads the default source (`pinned`)
+exactly as before.
+
+Code: `src/pokezero/set_source.py`; the writer `scripts/set_source_tables.py`.
+
+## What a declared pin builds
+
+| Table | Built from |
+|---|---|
+| Randbat source (belief lanes, device belief and damage-evidence tables) | the pin's checkout, content-verified by `search_tables.load_source` (below), loaded fresh (never from the shared on-disk cache) |
+| K1 prior | the pin's own generator weights and team-context counts (`search_tables.world_tables`) |
+| K1 class tables (the v5 calculator's) | the pin's source, prior and weights, with the mechanics dex |
+| Category vocabulary | the pin's `sets.json` for the species, moves and abilities; the mechanics dex for every dex fact (`randbat_vocab.gen3_randbat_category_strings` and `gen3_category_string_aliases` with `sets_root`); the champion's recipe (base rows, the v4 feature pack, 16 spare rows). Built fresh on every call, never through the cached default builder (`gen3_category_vocabulary`, unchanged), and returned only after its complete lookup has been rebuilt from its rows and aliases and found equal |
+| Label vocabulary | the pin's source: every move of its variants (Hidden Power collapsed) plus Struggle, and its full variant axis |
+
+## What "verified" means
+
+Content verification, not commit verification. `search_tables.load_source` checks the pin's `sets.json`, `teams.ts`
+and built `teams.js` byte for byte, the executed generator build (every file the Gen 3 generator loads), and the
+resulting source hash. It compares the git commit only when the checkout has git metadata; a copied tree without it
+passes on content alone.
+
+`set_source.load` is the one verified entry point. `measure` builds without comparing (it is what authoring a lineage
+reads); nothing else in the repository passes a set-list root to the vocabulary helpers (a test scans for it).
+
+`load` returns a `SetSourceTables` carrier for its caller to use. No public function accepts one back. Whatever emits or
+binds a registered identity takes a pin name and the checkout roots, calls `load` itself, and serialises what it has
+just built: `vocabulary_document` and `lineage_files`. Each document's identities are recomputed from its content (the
+K1 payload's digest from its canonical JSON, the vocabulary's from its rows), so an embedded digest is a claim checked
+here, never the check.
+
+## The lineage record
+
+Each declarable pin has one frozen `SetSourceLineage` in `set_source.LINEAGES`, recorded before any checkpoint trains
+on it. It is an immutable named tuple of strings and one int (no attribute can be assigned, re-initialising it changes
+nothing), read through `set_source.lineage`, which refuses an entry that is not an intact record of its pin:
+- exactly the class and its length;
+- every field of its exact type;
+- every digest lowercase hex of its exact length;
+- the names non-empty;
+- the size positive.
+
+The record's own `identity()` and `sha256` run the same check first. It holds
+the identity of everything above: the pin's digest, source hash, variant-row digest, payload digest, K1 prior and
+class-table digests, the category vocabulary's tokens digest, binding and size, and the label vocabulary's digest.
+`set_source.load` rebuilds every table and refuses, naming the pin and the table, unless the build returns exactly the
+record's keys (less its name; the K1 class tables only when asked), each of the record's exact type and equal to it. A
+lineage is frozen: a later change of the pin's files or of a builder is refused, never absorbed. Changing a lineage
+means a new lineage name.
+
+## Every variant has its own rows
+
+Building a declared vocabulary also requires (`set_source.require_coverage`) that every species, move, ability and item
+of every variant of the pin's source resolves to an ENUMERATED row (never padding or a spare row: `encode` gives a
+nonzero spare-row id for an unknown string, which does not count) whose token is of the right family
+(`species:`, `move:`, `belief:possible_move:`, `belief:possible_ability:`, `belief:possible_item:`), and that distinct
+values of one family resolve to distinct rows. For `sets-24c80eef` all 1,586 variants pass. Under a declared pin an
+unknown id can then arise only from a team member that matches no variant of the source, which the constructor's
+membership check refuses.
+
+`pinned` has no lineage and is never declared: an absent `set_source` means it.
+
+| Pin | Lineage | Rows | Category vocabulary |
+|---|---|---|---|
+| `sets-24c80eef` | `randbat-24c80eef-1` | 1,586 rows over 220 species, at most 44 (Swalot) | 917 rows: the default's 916 with Psybeam and Hidden Power Water added as base rows and Tail Glow's rows gone |
+
+## The declaration
+
+`write_declaration` and `read_declaration` handle declaration METADATA only. They write and check the two keys, and
+they do not authenticate the content of the document that carries them. The registered writers of a lineage's content
+are `vocabulary_document` and `lineage_files`, which build that content themselves.
+
+Every document that records it writes `set_source` (the pin name) and `set_source_sha256` (the lineage record's
+digest) only when a pin is declared (`write_declaration`, `read_declaration`), so an undeclared run's documents,
+hashes and compiled programs are those of today. Writing the default removes an existing declaration; a document
+that already declares another pin, or carries a malformed declaration, is refused rather than overwritten. `require_equal` refuses a consumer built on another set source and
+names both.
+
+## Through the run (part 2)
+
+A declared pin follows the run from its declaration to every place its checkpoint is played:
+
+- **Plan.** `Plan.set_source`. The manifest writes `set_source` and `set_source_sha256` only when declared, and
+  `v5_worker._declared_plan` refuses a stale digest. Both vocabularies must be the lineage's
+  (`ChampionProfile.configurations`). The v5 trainer route refuses a declared plan: such a run trains on the V2 fused route.
+- **Runtime document.** It gains one key, `set_source: {name, root}`, where `root` is the pin's built checkout.
+  `showdown` stays the mechanics checkout. Its category vocabulary document is the lineage's (`vocabulary_document`).
+  `prepare_device_runtime` rebuilds every table through `set_source.load`, requires the runtime's vocabulary to equal
+  the rebuilt one, encodes with the pin's source and the mechanics dex, and refuses a constructor pool whose
+  `set_generator` is not the pin's. The Python routes refuse a declared plan.
+- **K1 prior and law.** `set_posterior_tables.k1_prior(source)`, called with every default, reads a declared source's own
+  weights, context counts and prior hash: the source names its tables. The law hash binds the lineage's prior and source
+  (`posterior_law_flag.run_declaration(version, set_source)`).
+- **Calculator.** `v5_calc_model.build` refuses K1 class tables built on another source than the run's. For a declared
+  run they must be the lineage's tables.
+- **Contract.** `ActorContract.for_set_source(name, mechanics_revision=None)` is the champion contract with the
+  lineage's source hash, vocabulary digest and size, plus `set_source` in its identity. Masks and model bindings are the
+  champion's, and so is `showdown_revision` unless a mechanics revision is declared (below). `for_set_source(None)` is
+  `champion()`.
+- **Checkpoint and archive.** The trainer checkpoint and the actor archive record the declaration only when declared.
+  Resume refuses any change.
+- **Loading.** `gpu_engine.v5_model.load(..., expected_set_source=None)` refuses an archive whose set source is not the
+  caller's and names both. Every loader not adapted to a declared set source therefore refuses a declared archive by
+  name. The adapted loaders read the archive's set source first (`v5_live_protocol.archive_set_source`) and build that
+  source's catalog and contract: `v5_evaluation._factory`, `v5_foulplay.load_and_run`, `v5_endpoint`, the fused run's
+  actor loads and `websocket_ladder.load_raw_factory` (the websocket ladder client's raw factory, CPU only).
+  `take_declaration` refuses a mismatch and never takes it.
+- **Teams.** For a declared source, a constructor team member that matches no variant of the source is refused
+  (`v5_device_rollout.constructor_truth`).
+
+## A declared mechanics revision
+
+The champion contract is the April model and keeps its own `showdown_revision`. A run whose engine follows another
+Showdown revision declares it (`pokezero.mechanics_revision`), separately from its set source:
+
+- **What is declarable.** Only a revision in `mechanics_revision.DECLARABLE`, exactly a 40-character lowercase hex
+  `str`. The champion's own revision is never declared: absent means it. The registry is empty until the engine's
+  mechanics-revision constant reaches main, so every declaration is refused until then.
+- **Where it is recorded.** `Plan.mechanics_revision` (the manifest's `mechanics_revision` key), the runtime document's
+  optional `mechanics_revision` key, the trainer checkpoint, the actor archive and the Foul Play recipe. Each records
+  it only when declared, so undeclared documents are byte-identical.
+- **Contract.** `for_set_source(name, revision)` sets `showdown_revision` and `mechanics_revision` to the revision. A
+  declared contract re-validates both wherever it is read (`identity`, `namespace`, `==`, `hash`, `load_factory`).
+- **Both directions refuse by name.** The worker requires the runtime's mechanics checkout to be at the contract's
+  revision (`v5_worker._runtime_metadata`), and requires the plan's declaration to equal the runtime's. The evaluator
+  and the websocket raw factory compare the archive's declaration with the runtime's and check the checkout. So does
+  `v5_model.load(..., expected_mechanics_revision=)`, the choke point every loader passes through. Resume refuses a
+  change. The v5 trainer route and the Python routes refuse a declared plan.
+
+### Supported pairings
+| Set source | Mechanics | Status |
+|---|---|---|
+| default (April) | champion's (April), neither declared | supported: the champion, byte-identical to before |
+| declared (`sets-24c80eef`) | declared (`24c80eef`) | supported: the December run |
+| default (April) | declared | refused by name (`mechanics_revision.require_supported`): the default set source is read from the mechanics checkout, so it cannot follow other mechanics |
+| declared (`sets-24c80eef`) | champion's (April) | constructible: the pairing this stack was first built on. It cannot run through main's engine once the engine-side guard merges, because the engine's rules are December's. The two dexes agree on every move and species field the tables read (a measurement of both checkouts' dex data) |
+
+The last pairing is for tests of the set-source mechanism in isolation. Nothing registered uses it, and it is not a run
+configuration: a December run declares both the set source and the mechanics revision.
+
+The refusal fires in the plan, the runtime (before any source is loaded), the contract and the trainer.
+`gpu_engine.v2_engine_eval_runner` is not adapted: it plays two contracts in one game. A declared archive reaching it is
+refused by name at `v5_model.load`. Head-to-head between contracts of different set sources or mechanics is unsupported.
+
+`load_source` runs the declared runtime's Node binary to verify the pin's executed generator build. The runtime binds
+that binary by path and digest, and the run manifest records it.
+
+## Team banks
+
+A bank drawn for a declared run carries `set_generator` and `set_generator_sha256`. The object is
+`set_source.set_generator(name)`, derived from the registry alone: pin and lineage names, commit, format, the pin's
+`sets.json`, `teams.ts` and built `teams.js` digests, its executed generator build (`search_tables.executed_digest`:
+every file the Gen 3 generator loads, dependencies included), the seed domain and the payload digest. The digest is
+the sha256 of the object's canonical JSON. `check_bank_generator` refuses a bank or pool header whose object or
+digest differs. Execution facts (Node, the generator script, the seed range) stay outside the object.
+
+## Relation to the set-list version registry
+
+A declared pin is the version registry's rule-port entry at the pin's commit (#2085), bound by the same payload digest
+(`source_payload_sha256`, copied from #2085 until it merges). That registry's exact-enumeration list at the same
+commit is a different lineage: no checkpoint crosses between them.
+
+## Writing a lineage's files
+
+```sh
+PYTHONPATH=src:. python scripts/set_source_tables.py write sets-24c80eef \
+  --set-source-root "$DEC_ROOT" --mechanics-root "$PIN_ROOT" --out-dir OUT
+```
+
+It writes `set_source.lineage_files`: `k1-tables.json` (the calculator's `--v5-calc-k1`) and
+`category-vocabulary.json` (the runtime document of the lineage's vocabulary). Each is written after `load` has compared
+every table with the record, and after its own identities have been recomputed from its content. `identities` prints the
+values a new lineage records, from a clean, built checkout of the pin's commit.
+
+## Tests and CI
+
+`tests/test_set_source.py` is in the nightly learner-and-adapters lane. Its December tests (`DecemberLineageTests`) and
+the default-pin tests need built checkouts (`POKEZERO_SHOWDOWN_ROOT`, `POKEZERO_SEARCH_TABLES_ROOT_24C80EEF`, the
+variable `tests/test_search_tables_worlds.py` reads); until the nightly provisions the December checkout they skip
+there and run in each pull request's evidence job.

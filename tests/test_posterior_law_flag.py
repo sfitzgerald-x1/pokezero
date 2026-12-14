@@ -77,7 +77,7 @@ class ContractTests(unittest.TestCase):
         from pokezero.live_protocol_actor import ActorContract, _canonical, _sha
         champion = ActorContract.champion()
         self.assertIsNone(champion.set_posterior_law)
-        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law')}
+        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source', 'mechanics_revision')}
         self.assertEqual(champion.identity(), legacy)
         self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
         self.assertNotIn('set_posterior_law', champion.encoder_masks())

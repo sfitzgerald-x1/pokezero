@@ -7,7 +7,7 @@ actor game leaves player-wire, full-encoder and B3 qualification false.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields as _dataclass_fields, replace
 import hashlib
 import json
 import threading
@@ -160,6 +160,14 @@ class ActorContract:
     # Workstream P's set-posterior law (pokezero.posterior_law_flag): 2 or 3 when the served checkpoint declares it, None
     # = off. Recorded in the identity and the encoder masks only when declared, so every existing hash is unchanged.
     set_posterior_law: int | None = None
+    # A declared set source (pokezero.set_source): the pin the served checkpoint's tables and vocabularies were built
+    # from, None = the default. In the identity only when declared, so every existing contract hash is unchanged; a
+    # declared contract's source, vocabulary and size are its lineage's (for_set_source).
+    set_source: str | None = None
+    # A declared mechanics revision (pokezero.mechanics_revision): the Showdown commit the served checkpoint's engine
+    # mechanics follow when it is not the champion's, None = the champion's. In the identity only when declared; a
+    # declared contract's showdown_revision is exactly this revision (for_set_source).
+    mechanics_revision: str | None = None
 
     def __post_init__(self):
         _require(all(_hex(v) for v in (self.checkpoint_sha256,
@@ -187,6 +195,68 @@ class ActorContract:
         _require(type(self.self_moves) is bool, 'self_moves must be a bool')
         from .posterior_law_flag import check as check_law
         check_law(self.set_posterior_law, context='actor contract')
+        ActorContract.require_set_source_fields(self)
+
+    def require_set_source_fields(self):
+        """A declared contract's source, vocabulary and size, compared with values built independently from its lineage
+        record (set_source.lineage, an immutable value). Run at construction and again where a contract is used (a frozen
+        dataclass can still be changed in place), so a contract changed after construction is refused at its use. The
+        receiver must be exactly an ActorContract: every method below calls this one by name (WORKER-RULES rule 9b), so
+        neither a subclass nor a foreign receiver called unbound can answer in its place."""
+        _require(type(self) is ActorContract, 'actor contract: exactly an ActorContract is required')
+        if self.set_source is not None:
+            from .set_source import lineage
+            record = lineage(self.set_source)   # refuses a name that is not exactly a registered str
+            fields = (self.belief_set_source_hash, self.category_vocab_sha256, self.categorical_vocab_size)
+            _require(tuple(type(v) for v in fields) == (str, str, int)
+                     and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
+                     f"actor contract: set source '{self.set_source}' needs its lineage's source, vocabulary and size")
+        if self.mechanics_revision is not None:
+            from .mechanics_revision import check as check_mechanics, require_supported
+            revision = check_mechanics(self.mechanics_revision, context='actor contract')   # exactly a registered str
+            require_supported(self.set_source, revision, context='actor contract')
+            _require(type(self.showdown_revision) is str and self.showdown_revision == revision,
+                     f'actor contract: mechanics revision {revision} needs it as its showdown_revision')
+
+    def _field_values(self):
+        return tuple(object.__getattribute__(self, f.name) for f in _dataclass_fields(ActorContract))
+
+    def __eq__(self, other):
+        """The generated dataclass equality, after both operands' declared set-source fields are re-validated (a contract
+        changed in place refuses rather than comparing equal). Undeclared contracts compare exactly as before."""
+        ActorContract.require_set_source_fields(self)
+        if type(other) is not ActorContract:
+            return NotImplemented
+        ActorContract.require_set_source_fields(other)
+        return ActorContract._field_values(self) == ActorContract._field_values(other)
+
+    def __ne__(self, other):
+        equal = ActorContract.__eq__(self, other)
+        return equal if equal is NotImplemented else not equal
+
+    def __hash__(self):
+        ActorContract.require_set_source_fields(self)
+        return hash(ActorContract._field_values(self))
+
+    @classmethod
+    def for_set_source(cls, name, mechanics_revision=None):
+        """The champion contract with a declared set source's source, vocabulary and size (and the set_source field),
+        and a declared mechanics revision as its showdown_revision (and the mechanics_revision field); None for both gives
+        the champion contract itself. Masks and the model binding are the champion's: callers replace checkpoint and model
+        bindings as before."""
+        from .mechanics_revision import check as check_mechanics, require_supported
+        revision = check_mechanics(mechanics_revision, context='actor contract')
+        require_supported(name, revision, context='actor contract')
+        contract = cls.champion()
+        if name is not None:
+            from .set_source import lineage
+            record = lineage(name)
+            contract = replace(contract, belief_set_source_hash=record.source_hash,
+                               category_vocab_sha256=record.category_vocabulary_sha256,
+                               categorical_vocab_size=record.category_vocab_size, set_source=record.pin)
+        if revision is not None:
+            contract = replace(contract, showdown_revision=revision, mechanics_revision=revision)
+        return contract
 
     @classmethod
     def champion(cls):
@@ -198,15 +268,20 @@ class ActorContract:
     def identity(self):
         """The contract's identity document: every field, self_moves only when on (off: the pre-self_moves identity, byte
         for byte). THE serialization of a contract: the namespace hashes it, and anything that records a contract (a study
-        prespec, a provenance document) records it, never asdict(contract) or contract.__dict__."""
-        identity = dict(self.__dict__)
+        prespec, a provenance document) records it, never asdict(contract) or contract.__dict__. A declared contract is
+        re-validated first (require_set_source_fields), so a contract changed in place never gets a namespace; an
+        undeclared contract's identity is exactly as before."""
+        ActorContract.require_set_source_fields(self)
+        identity = dict(object.__getattribute__(self, '__dict__'))
         if not identity['self_moves']:del identity['self_moves']
         if identity['set_posterior_law'] is None:del identity['set_posterior_law']
+        if identity['set_source'] is None:del identity['set_source']
+        if identity['mechanics_revision'] is None:del identity['mechanics_revision']
         return identity
 
     @property
     def namespace(self):
-        return _sha(_canonical(self.identity()))
+        return _sha(_canonical(ActorContract.identity(self)))
 
     def encoder_masks(self):
         """The mask dict every v4_encoder.compile_encoder call for this contract passes: the declared feature_masks plus each

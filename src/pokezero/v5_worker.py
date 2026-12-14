@@ -74,7 +74,7 @@ _MODEL_KEYS=('category_vocab_size','category_vocabulary_sha256','arm','replicate
     'expert_width','value_hidden','value_bins','value_sigma_ratio','norm_epsilon','dropout','label_vocabulary')
 
 
-def _plan(document,profile,arm,category_vocabulary):
+def _plan(document,profile,arm,category_vocabulary,set_source=None):
     from . import v5_run as run,v5_training as training,v5_phasec as phase
     from .v5_model import V5ModelConfig
     from .v5_loss import V5LossConfig
@@ -122,7 +122,8 @@ def _plan(document,profile,arm,category_vocabulary):
     if run._json(result.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     bind = phase.bind_campaign_plan if result.compact else phase.bind_plan
     expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
-        replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed)
+        replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed,
+        **({} if set_source is None else dict(set_source=set_source)))
     if result.compact:
         expected=replace(expected,model=replace(expected.model,layers=model.layers,expert_width=model.expert_width))
     if extras:expected=replace(expected,**extras)
@@ -132,8 +133,16 @@ def _plan(document,profile,arm,category_vocabulary):
 
 def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=True):
     """Shared original artifact validation, without a training Plan."""
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    # A declared set source adds one key, {name, root} (pokezero.set_source), and a declared mechanics revision one key
+    # (pokezero.mechanics_revision); an undeclared runtime is exactly as before.
     _keys(runtime_document,('schema','source_commit','control_inventory','category_vocabulary','constructor_pool',
-        'gender_policy','showdown','versions','memory_policy','precision_policy'))
+        'gender_policy','showdown','versions','memory_policy','precision_policy')
+        +((declared_source.KEY,) if declared_source.KEY in runtime_document else ())
+        +((declared_mechanics.KEY,) if declared_mechanics.KEY in runtime_document else ()))
+    set_source,_=declared_source.runtime_declaration(runtime_document)
+    mechanics=declared_mechanics.read_declaration(runtime_document,context='runtime')
+    declared_mechanics.require_supported(set_source,mechanics,context='runtime')   # before any source is loaded
     if runtime_document['schema']!=SCHEMA or re.fullmatch('[0-9a-f]{40}',runtime_document['source_commit']) is None:
         raise ValueError('explicit original worker source commit required')
     from . import v5_phasec as phase
@@ -150,14 +159,32 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=
     from .live_protocol_actor import ActorContract
     from .live_protocol_actor import _vocab_sha
     from .category_vocab import CategoryVocabulary
-    contract=ActorContract.champion()
-    if (show['commit']!=contract.showdown_revision or vocabulary['checkpoint_sha256']!=contract.checkpoint_sha256
-            or vocabulary['category_vocab_sha256']!=contract.category_vocab_sha256
-            or vocabulary['source_hash']!=contract.belief_set_source_hash):
-        raise ValueError('original champion category/source provenance differs')
+    contract=ActorContract.for_set_source(set_source,mechanics)
+    if type(show['commit']) is not str or show['commit']!=contract.showdown_revision:
+        # both directions, by name: a declared revision on another checkout, and a checkout at a revision not declared
+        raise ValueError(f"runtime: the mechanics checkout is at {show['commit']!r}, but the run is built on mechanics "
+                         f"revision {declared_mechanics.describe(mechanics)}")
+    if set_source is None:
+        if (show['commit']!=contract.showdown_revision or vocabulary['checkpoint_sha256']!=contract.checkpoint_sha256
+                or vocabulary['category_vocab_sha256']!=contract.category_vocab_sha256
+                or vocabulary['source_hash']!=contract.belief_set_source_hash):
+            raise ValueError('original champion category/source provenance differs')
+    else:
+        # The lineage's vocabulary document (set_source.vocabulary_document): no checkpoint provenance, its lineage's.
+        _keys(vocabulary,('tokens','oov_buckets','aliases','category_vocab_sha256','source_hash',declared_source.KEY,
+            declared_source.SHA_KEY))
+        declared_source.require_equal(declared_source.read_declaration(vocabulary,context='category vocabulary')[0],
+            set_source,context='category vocabulary')
+        if (show['commit']!=contract.showdown_revision or vocabulary['category_vocab_sha256']!=contract.category_vocab_sha256
+                or vocabulary['source_hash']!=contract.belief_set_source_hash):
+            raise ValueError(f"set source '{set_source}': category/source provenance differs from its lineage")
     resolved=CategoryVocabulary(tuple(vocabulary['tokens']),vocabulary['oov_buckets'],vocabulary['aliases'])
     if _vocab_sha(resolved)!=contract.category_vocab_sha256 or resolved.size!=contract.categorical_vocab_size:
         raise ValueError('literal original category vocabulary differs')
+    if set_source is not None:
+        from .v5_phasec import category_binding
+        if category_binding(resolved)!=declared_source.lineage(set_source).category_vocabulary_binding:
+            raise ValueError(f"set source '{set_source}': the category vocabulary's rows, spare rows or aliases differ from its lineage")
     _keys(runtime_document['versions'],('python','jax','numpy','torch','torch_cuda'))
     if any(type(v) is not str or not v for v in runtime_document['versions'].values()):raise ValueError('explicit runtime versions required')
     _memory(runtime_document['memory_policy'],apply=False)
@@ -174,11 +201,12 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     key only when on). The rest of the document is the reviewed Phase C recipe _plan checks; the declared plan's manifest
     must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
     from . import v5_run as run
-    optional=('self_moves','set_posterior_law')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
-    derived=('set_posterior_law_sha256',)        # the law hash: the manifest derives it, so a stale one is refused below
+    optional=('self_moves','set_posterior_law','set_source','mechanics_revision')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
+    derived=('set_posterior_law_sha256','set_source_sha256')    # derived by the manifest, so a stale one is refused below
     if not any(k in document for k in optional+derived):return _plan(document,profile,arm,category_vocabulary)
     rest={k:v for k,v in document.items() if k not in optional+derived}
-    plan=replace(_plan(rest,profile,arm,category_vocabulary),**{k:document[k] for k in optional if k in document})
+    plan=replace(_plan(rest,profile,arm,category_vocabulary,set_source=document.get('set_source')),
+        **{k:document[k] for k in optional if k in document})
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
 
@@ -205,6 +233,10 @@ def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runti
             raise ValueError('segment changes the original gender assignment policy')
         gender = segment_gender
     plan=_declared_plan(declaration_document,profile,arm,resolved)
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    declared_source.require_equal(declared_source.runtime_declaration(runtime_document)[0],plan.set_source,context='runtime')
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime_document,context='runtime'),
+        plan.mechanics_revision,context='runtime')
     uses_gender=any(b.gender_seed is not None for iteration in plan.iterations for b in iteration)
     if uses_gender!=(gender is not None):raise ValueError('explicit gender policy must match declared gender recipe')
     return Inputs(plan,profile,json.dumps(runtime_document,sort_keys=True,allow_nan=False),
@@ -273,6 +305,8 @@ def prepare_runtime(inputs):
     """Original training wrapper; compilation is shared with nontraining capture."""
     if getattr(inputs.plan,'self_moves',False):raise ValueError(SELF_MOVES_DEVICE_ONLY)
     if getattr(inputs.plan,'set_posterior_law',None) is not None:raise ValueError(LAW_DEVICE_ONLY)
+    if getattr(inputs.plan,'set_source',None) is not None:raise ValueError(SET_SOURCE_DEVICE_ONLY)
+    if getattr(inputs.plan,'mechanics_revision',None) is not None:raise ValueError(MECHANICS_DEVICE_ONLY)
     return _prepare_runtime(inputs.runtime,inputs.vocabulary,expected_pool_sha256=inputs.plan.pool_sha256)
 
 
@@ -281,6 +315,29 @@ def prepare_runtime(inputs):
 SELF_MOVES_DEVICE_ONLY='a self_moves plan collects on the device route only (prepare_device_runtime); the Python routes are not threaded'
 # Workstream P's set-posterior law: likewise device-route only until the Python routes thread it (P5: B2 and numeric_row).
 LAW_DEVICE_ONLY='a set_posterior_law plan collects on the device route only (prepare_device_runtime); the Python routes are not threaded'
+# A declared set source: likewise device-route only; the Python routes load the champion contract's source.
+SET_SOURCE_DEVICE_ONLY='a plan declaring a set source collects on the device route only (prepare_device_runtime)'
+# A declared mechanics revision: likewise; the Python routes build the champion contract.
+MECHANICS_DEVICE_ONLY='a plan declaring a mechanics revision collects on the device route only (prepare_device_runtime)'
+
+
+def declared_tables(runtime,vocabulary):
+    """The declared set source's tables for a runtime document (pokezero.set_source.load: every table rebuilt from the
+    pin's checkout and the mechanics checkout and compared with the lineage), after checking that the runtime's category
+    vocabulary is exactly the rebuilt one; None for an undeclared runtime. The source is registered for the device
+    belief tables, which find it by hash (device_set_posterior.bound_source); its K1 prior follows from its hash
+    (set_posterior_tables.k1_prior reads a declared source's own tables)."""
+    from . import set_source as declared_source
+    name,root=declared_source.runtime_declaration(runtime)
+    if name is None:return None
+    # load builds every table here and compares it with the lineage record; this function uses what it has just built.
+    tables=declared_source.load(name,set_source_root=root,mechanics_root=runtime['showdown']['root'])
+    built=tables.category_vocabulary
+    if (tuple(vocabulary['tokens']),vocabulary['oov_buckets'],dict(vocabulary['aliases']))!=(tuple(built.tokens),built.oov_buckets,dict(built.aliases)):
+        raise ValueError(f"set source '{name}': the runtime's category vocabulary is not the one its lineage builds")
+    from gpu_engine import device_set_posterior
+    device_set_posterior.register_source(tables.world.source)
+    return tables
 
 
 def prepare_device_runtime(inputs, *, material_pool=None):
@@ -293,11 +350,20 @@ def prepare_device_runtime(inputs, *, material_pool=None):
     # V2 self_moves: the plan declares it (absent = off: gate scripts pass a bare pool binding); the catalog, and so the
     # prepared device tables every collector encodes with, follow it.
     runtime=inputs.runtime;v=inputs.vocabulary;show=runtime['showdown']
-    contract=replace(ActorContract.champion(),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
+    from . import set_source as declared_source, mechanics_revision as declared_mechanics
+    set_source=getattr(inputs.plan,'set_source',None);mechanics=getattr(inputs.plan,'mechanics_revision',None)
+    declared_source.require_equal(declared_source.runtime_declaration(runtime)[0],set_source,context='runtime')
+    declared_mechanics.require_equal(declared_mechanics.read_declaration(runtime,context='runtime'),mechanics,context='runtime')
+    contract=replace(ActorContract.for_set_source(set_source,mechanics),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
         set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
-    source=load_gen3_randbat_source_cached(show['root']);dex=load_showdown_dex_cached(show['root'])
-    if source.metadata.source_hash!=contract.belief_set_source_hash:raise ValueError('original public belief source differs')
+    tables=declared_tables(runtime,v)
+    # Dex data and mechanics are always the runtime's own (mechanics) checkout; the set source is the declared pin's.
+    source=load_gen3_randbat_source_cached(show['root']) if tables is None else tables.world.source
+    dex=load_showdown_dex_cached(show['root'])
+    if source.metadata.source_hash!=contract.belief_set_source_hash:
+        raise ValueError('original public belief source differs' if set_source is None else
+                         f"set source '{set_source}': the loaded belief source is not its lineage's")
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
         checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     pool_ref = runtime['constructor_pool'] if material_pool is None else material_pool
@@ -306,6 +372,10 @@ def prepare_device_runtime(inputs, *, material_pool=None):
     if (source_provenance._pool(pool,rehash=True)['pool_sha256']!=expected
             or metadata['compiled_tree']['sha256']!=show['compiled_tree_sha256']):
         raise ValueError('original constructor source binding differs')
+    if set_source is not None:
+        # The pool's teams must be drawn by the declared pin's own generator (its header's set_generator); its engine
+        # metadata stays the mechanics checkout's (compiled_tree above).
+        declared_source.check_bank_generator(metadata,set_source,context='constructor pool')
     prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'])
     return prepared,pool,None,None
 
@@ -348,6 +418,10 @@ def _prepare_runtime(runtime,vocabulary,*,expected_pool_sha256):
         engine_spikes_callbacks as spikes,engine_thunder_wave_callbacks as thunder,engine_sleep_powder_callbacks as powder,engine_retained_encoder_driver as driver)
     import jax.numpy as j
     from gpu_engine.mechanics import SLP
+    from . import set_source as declared_source
+    if declared_source.runtime_declaration(runtime)[0] is not None:raise ValueError(SET_SOURCE_DEVICE_ONLY)
+    from . import mechanics_revision as declared_mechanics
+    if declared_mechanics.read_declaration(runtime,context='runtime') is not None:raise ValueError(MECHANICS_DEVICE_ONLY)
     show=runtime['showdown'];contract=ActorContract.champion();v=vocabulary
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     belief=load_gen3_randbat_source_cached(show['root']);dex=load_showdown_dex_cached(show['root'])
