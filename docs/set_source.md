@@ -97,9 +97,10 @@ A declared pin follows the run from its declaration to every place its checkpoin
   (`posterior_law_flag.run_declaration(version, set_source)`).
 - **Calculator.** `v5_calc_model.build` refuses K1 class tables built on another source than the run's. For a declared
   run they must be the lineage's tables.
-- **Contract.** `ActorContract.for_set_source(name)` is the champion contract with the lineage's source hash,
-  vocabulary digest and size, plus `set_source` in its identity. Mechanics (`showdown_revision`), masks and model
-  bindings are the champion's. `for_set_source(None)` is `champion()`.
+- **Contract.** `ActorContract.for_set_source(name, mechanics_revision=None)` is the champion contract with the
+  lineage's source hash, vocabulary digest and size, plus `set_source` in its identity. Masks and model bindings are the
+  champion's, and so is `showdown_revision` unless a mechanics revision is declared (below). `for_set_source(None)` is
+  `champion()`.
 - **Checkpoint and archive.** The trainer checkpoint and the actor archive record the declaration only when declared.
   Resume refuses any change.
 - **Loading.** `gpu_engine.v5_model.load(..., expected_set_source=None)` refuses an archive whose set source is not the
@@ -110,6 +111,25 @@ A declared pin follows the run from its declaration to every place its checkpoin
   `take_declaration` refuses a mismatch and never takes it.
 - **Teams.** For a declared source, a constructor team member that matches no variant of the source is refused
   (`v5_device_rollout.constructor_truth`).
+
+## A declared mechanics revision
+
+The champion contract is the April model and keeps its own `showdown_revision`. A run whose engine follows another
+Showdown revision declares it (`pokezero.mechanics_revision`), separately from its set source:
+
+- **What is declarable.** Only a revision in `mechanics_revision.DECLARABLE`, exactly a 40-character lowercase hex
+  `str`. The champion's own revision is never declared: absent means it. The registry is empty until the engine's
+  mechanics-revision constant reaches main, so every declaration is refused until then.
+- **Where it is recorded.** `Plan.mechanics_revision` (the manifest's `mechanics_revision` key), the runtime document's
+  optional `mechanics_revision` key, the trainer checkpoint, the actor archive and the Foul Play recipe. Each records
+  it only when declared, so undeclared documents are byte-identical.
+- **Contract.** `for_set_source(name, revision)` sets `showdown_revision` and `mechanics_revision` to the revision. A
+  declared contract re-validates both wherever it is read (`identity`, `namespace`, `==`, `hash`, `load_factory`).
+- **Both directions refuse by name.** The worker requires the runtime's mechanics checkout to be at the contract's
+  revision (`v5_worker._runtime_metadata`), and requires the plan's declaration to equal the runtime's. The evaluator
+  and the websocket raw factory compare the archive's declaration with the runtime's and check the checkout. So does
+  `v5_model.load(..., expected_mechanics_revision=)`, the choke point every loader passes through. Resume refuses a
+  change. The v5 trainer route and the Python routes refuse a declared plan.
 
 `load_source` runs the declared runtime's Node binary to verify the pin's executed generator build. The runtime binds
 that binary by path and digest, and the run manifest records it.

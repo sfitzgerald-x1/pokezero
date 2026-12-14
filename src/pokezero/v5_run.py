@@ -384,11 +384,16 @@ class Plan:
     # A declared set source (pokezero.set_source): the pin every table and both vocabularies of the run are built from,
     # None = the default. The manifest records it (with its lineage digest) only when declared.
     set_source:str|None=None
+    # A declared mechanics revision (pokezero.mechanics_revision): the Showdown commit the run's engine mechanics follow,
+    # None = the champion's. The manifest records it only when declared.
+    mechanics_revision:str|None=None
 
     def __post_init__(self):
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
         from .set_source import check as check_set_source
         check_set_source(self.set_source,context='plan')
+        from .mechanics_revision import check as check_mechanics
+        check_mechanics(self.mechanics_revision,context='plan')
         from .posterior_law_flag import check as check_law
         check_law(self.set_posterior_law,context='plan')
         if type(self.train_both_seats) is not bool:raise ValueError('explicit bool train_both_seats required')
@@ -477,6 +482,9 @@ class Plan:
         if self.set_source is not None:   # the pin and its lineage digest (derived; written only when declared)
             from .set_source import write_declaration as write_set_source
             write_set_source(value,self.set_source)
+        if self.mechanics_revision is not None:   # written only when declared
+            from .mechanics_revision import write_declaration as write_mechanics
+            write_mechanics(value,self.mechanics_revision)
         if self.train_both_seats:value['train_both_seats']=True
         if self.historical_anchor_slots:
             rule = ('UNIFORM_24_RECENT_8_EXACT_LOG_AGE_SLOTS_ELSE_CURRENT_AFTER_WARMUP'
@@ -847,6 +855,8 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
     no outcome-dependent allocation exists. An explicitly declared external
     milestone hook records its result; it never promotes or retunes an arm.
     """
+    if getattr(plan,'mechanics_revision',None) is not None:
+        raise MissingDependency(f"a plan declaring mechanics revision {plan.mechanics_revision} trains on the V2 fused route only")
     if getattr(plan,'set_source',None) is not None:
         # The v5 trainer's checkpoints and snapshots do not record a set source; a declared run trains on the V2 fused
         # route (gpu_engine.v2_fused), whose trainer, checkpoints and archives carry it.

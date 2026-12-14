@@ -238,7 +238,8 @@ def _checked_result(row,result,configs,protocol):
     set_source=declared_source.read_declaration(recipe,context='endpoint recipe')[0]
     trained_on=declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256)
     declared_source.require_equal(set_source,trained_on,context='endpoint recipe')
-    contract=replace(ActorContract.for_set_source(set_source),checkpoint_sha256=snapshot['checkpoint_sha256'],
+    from .mechanics_revision import read_declaration as read_mechanics   # recorded only when declared; bound by the namespace
+    contract=replace(ActorContract.for_set_source(set_source,read_mechanics(recipe,context='endpoint recipe')),checkpoint_sha256=snapshot['checkpoint_sha256'],
         model_config_sha256=snapshot['model_sha256'],self_moves=declared,set_posterior_law=read(recipe,context='endpoint recipe'))
     if (recipe.get('schema')!=fp.SCHEMA or recipe.get('actor_version')!='v5' or recipe.get('config')!=expected
             or recipe.get('game_offsets')!=[row['offset']] or recipe.get('archive_sha256')!=snapshot['archive_sha256']

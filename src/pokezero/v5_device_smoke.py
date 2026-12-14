@@ -17,7 +17,8 @@ BANK_FIELDS=('run_id','pool_sha256','games','batch_rows','model_seed','stream_st
     'constructor_seed_start','sampling_seed_start','gender_seed','gender_root_start','gender_domain','selection_seed','max_requests')
 
 
-def build_plan(bank,profile,labels,category,*,arm='B',iterations=1,self_moves=False,set_posterior_law=None,set_source=None):
+def build_plan(bank,profile,labels,category,*,arm='B',iterations=1,self_moves=False,set_posterior_law=None,set_source=None,
+               mechanics_revision=None):
     """Use genuine Plan types and the original B model/loss/optimizer recipe. `self_moves` (V2) and `set_posterior_law`
     (workstream P's law, 2 or 3; None = off): the plan's declarations; its collectors, exports and actor loads follow them."""
     from . import v5_run as runs,v5_training as training
@@ -46,7 +47,7 @@ def build_plan(bank,profile,labels,category,*,arm='B',iterations=1,self_moves=Fa
     return runs.Plan(bank['run_id'],config['model'],config['loss'],train,tuple(declared),bank['pool_sha256'],
         bank['selection_seed'],config['historical_fraction'],config['historical_window'],bank['max_requests'],
         runs.Watchdog(21600 if arm=='D' else 1800),checkpoint_updates=32,discount=config['discount'],self_moves=self_moves,
-        set_posterior_law=set_posterior_law,set_source=set_source)
+        set_posterior_law=set_posterior_law,set_source=set_source,mechanics_revision=mechanics_revision)
 
 
 

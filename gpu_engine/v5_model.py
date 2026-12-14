@@ -216,6 +216,8 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     # A declared set source: copied from the checkpoint only when present (undeclared archive bytes are unchanged).
     from pokezero import set_source as declared_source
     declared_source.write_declaration(result, declared_source.read_declaration(metadata, context='checkpoint')[0])
+    from pokezero import mechanics_revision as declared_mechanics   # likewise a declared mechanics revision
+    declared_mechanics.write_declaration(result, declared_mechanics.read_declaration(metadata, context='checkpoint'))
     encoded = np.frombuffer(json.dumps(result, sort_keys=True, allow_nan=False).encode(), np.uint8)
     archive = io.BytesIO()
     np.savez_compressed(archive, metadata_json=encoded, **params)
@@ -227,12 +229,13 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
 
 
 def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256, enable_v5=False, expected_set_source=None):
+        expected_label_vocabulary_sha256, enable_v5=False, expected_set_source=None, expected_mechanics_revision=None):
     """Load an opt-in actor archive with explicit caller-selected namespaces.
 
     ``expected_set_source``: the set source (pokezero.set_source) the caller's tables are built from, None = the
     default. An archive whose declared set source differs is refused, naming both: every loader not adapted to a
-    declared set source passes nothing and so refuses a declared archive by name."""
+    declared set source passes nothing and so refuses a declared archive by name. ``expected_mechanics_revision``
+    (pokezero.mechanics_revision) likewise, None = the champion's."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 actor enablement required')
     for value in (expected_archive_sha256, expected_checkpoint_sha256,
@@ -250,6 +253,9 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
         from pokezero import set_source as declared_source
         declared_source.require_equal(declared_source.read_declaration(metadata, context='actor archive')[0],
                                       expected_set_source, context='v5 actor archive')
+        from pokezero import mechanics_revision as declared_mechanics
+        declared_mechanics.require_equal(declared_mechanics.read_declaration(metadata, context='actor archive'),
+                                         expected_mechanics_revision, context='v5 actor archive')
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
     from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
     params, calc = calc_model.split_params(params)
