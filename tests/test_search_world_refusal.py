@@ -322,7 +322,7 @@ class RealCallerTests(unittest.TestCase):
                 patch.object(neural_policy, 'load_transformer_checkpoint_payload', lambda path: {}), \
                 patch.object(neural_policy, 'parse_transformer_model_config', lambda payload: config), \
                 patch.object(engine_search, '_fence_calibration_seam', lambda *a, **k: None):
-            return policy_from_spec(spec)()
+            return policy_from_spec(spec)
 
     def test_a_declared_set_source_refuses_at_construction(self):
         # A declared pin, loaded as a run that declares it loads it: every caller builds this class with it.
