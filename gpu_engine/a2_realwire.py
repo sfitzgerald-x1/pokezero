@@ -220,7 +220,21 @@ class Game:
         facts = {'W': tuple(facts_w), 'P': tuple(facts_p)}
         b = R.Boundary(reg.SOURCE, self.case, int(step), battle, tuple(requests), tuple(tuple(x) for x in delta),
                        physical, (False, False), (-1, -1), ((), ()), facts, None)
-        self.anchor_rows.extend(self.tracker.observe(b))
+        rows = self.tracker.observe(b)
+        fainted = set()
+        for side in (0, 1):
+            for p in battle['sides'][side]['pokemon']:
+                if p.get('fainted') or p.get('status') == 'fnt' or p.get('hp') == 0:
+                    sp = _toid(p['set']['species'])
+                    if sp in physical[side]:
+                        fainted.add((side, physical[side].index(sp)))
+        for r in rows:
+            # The fainted-member observation convention (ruled, pending registration): a fainted member's sleep columns
+            # and status hold their pre-faint value. Such cells are reported as pending, never as passes or failures.
+            if (getattr(r, 'get', None) and r.get('status') == 'fail' and str(r.get('anchor', '')).startswith('S-SLEEP')
+                    and (r.get('side'), r.get('physical')) in fainted):
+                r['convention'] = reg.CONVENTION_FAINTED_HELD
+        self.anchor_rows.extend(rows)
         self.boundaries.append(dict(R.to_jsonable(b._replace(battle=None, facts=None)), schema=R.SCHEMA_BOUNDARY,
                                     battle_sha256=_sha(battle)))
         self.facts.append(dict(schema='pokezero.a2.boundary_facts.v1', source=reg.SOURCE, case=self.case, step=step,

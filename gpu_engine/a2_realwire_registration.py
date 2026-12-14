@@ -70,6 +70,10 @@ REFUSAL_CLASSES = ('W_REFUSED', 'P_REFUSED')
 # to it; any other source (the April champion source, or the default-rules source read from the December root) fails B.
 SET_SOURCE_PIN = 'sets-24c80eef'
 SET_SOURCE_HASH = 'c77b19b6990ed2e5'
+# A ruled observation convention awaiting registration: a fainted member's sleep columns and status token hold their
+# pre-faint value in every reader. Anchor failures on a fainted member's sleep cells are reported under this name, as
+# pending: never counted as passes, never as plain failures (S stays not ok while any is pending).
+CONVENTION_FAINTED_HELD = 'fainted_member_holds_pre_faint_sleep (convention pending registration)'
 
 
 # ---------------------------------------------------------------------------------------------------------- the games
@@ -393,13 +397,15 @@ def verdict(run, games, rows, anchors, *, diagnostic=False):
     terms['TAIL'] = dict(ok=not tail and compared > 0, incomplete=tail[:200], incomplete_count=len(tail))
 
     status = {}
-    failed = []
+    failed, pending = [], []
     cases_with_cells = set()
     for a in anchors:
         s = a.get('status')
         status[s] = status.get(s, 0) + 1
         cases_with_cells.add(a.get('case'))
-        if s == 'fail':
+        if s == 'fail' and a.get('convention') == CONVENTION_FAINTED_HELD:
+            pending.append(a)
+        elif s == 'fail':
             failed.append(a)
     identity = {g['case']: g.get('anchor_identity_failures') for g in games}
     s_problems = []
@@ -417,7 +423,15 @@ def verdict(run, games, rows, anchors, *, diagnostic=False):
         k = (a.get('anchor'), a.get('role'), a.get('reason'), tuple(a.get('failed') or ()))
         breakdown[k] = breakdown.get(k, 0) + 1
         first.setdefault(k, a)
-    terms['S'] = dict(ok=not failed and not s_problems, status_counts=status, failures=failed[:200],
+    pend = {}
+    for a in pending:
+        k = (a.get('case'), a.get('observer'), a.get('side'), a.get('physical'), a.get('anchor'))
+        pend[k] = pend.get(k, 0) + 1
+    terms['S'] = dict(ok=not failed and not pending and not s_problems, status_counts=status, failures=failed[:200],
+                      convention_pending=dict(convention=CONVENTION_FAINTED_HELD, cells=len(pending),
+                                              by_member=[dict(case=k[0], observer=k[1], side=k[2], physical=k[3],
+                                                              anchor=k[4], cells=v) for k, v in sorted(pend.items(),
+                                                                                                       key=repr)]),
                       failure_breakdown=[dict(anchor=k[0], role=k[1], reason=k[2], failed=list(k[3]), cells=v,
                                               cases=len({a.get('case') for a in failed if
                                                          (a.get('anchor'), a.get('role'), a.get('reason'),

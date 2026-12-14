@@ -181,6 +181,15 @@ class Predicate(unittest.TestCase):
             self.assertFalse(result['pass'], term)
             self.assertFalse(result['terms'][term]['ok'], term)
 
+    def test_convention_pending_is_neither_pass_nor_plain_failure(self):
+        run, games, rows, anchors = _passing()
+        anchors = anchors + [dict(case=reg.case_id(1), anchor='S-SLEEP.normalized', status='fail', reason='MISMATCH',
+                                  observer=1, side=0, physical=4, convention=reg.CONVENTION_FAINTED_HELD)]
+        s = reg.verdict(run, games, rows, anchors)['terms']['S']
+        self.assertFalse(s['ok'])
+        self.assertEqual(s['failure_count'], 0)
+        self.assertEqual(s['convention_pending']['cells'], 1)
+
     def test_diagnostic_never_passes(self):
         run, games, rows, anchors = _passing()
         run = dict(run, kind=reg.DIAGNOSTIC, law='none')
