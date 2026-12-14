@@ -1,0 +1,449 @@
+"""Observation parity runner: pure rules (eligibility, Stage 1, classes, parity summaries, routed identities, the
+witness literal law prior) and, with a simulator, the disclosed percent-HP display setting.
+
+Nightly only (docs/ci.md): the simulator test starts two bridge processes.
+"""
+from fractions import Fraction
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from types import SimpleNamespace as NS
+
+import numpy as np
+
+from gpu_engine import observation_parity_gate as G
+
+ROOT = Path(__file__).resolve().parents[1]
+NODE = os.environ.get('NODE') or shutil.which('node')
+POOL = os.environ.get('POKEZERO_GPU_TEAM_POOL')
+ENGINE_ROOT = os.environ.get('POKEZERO_ENGINE_SHOWDOWN_ROOT')
+
+
+def sim(requested=True, wait=False, force=False, legal=('move:tackle',)):
+    kind = 'wait' if wait else 'force_switch' if force else 'active' if requested else 'none'
+    return dict(requested=requested, wait=wait, force_switch=force, kind=kind, legal=list(legal),
+                legal_engine=sorted(legal))
+
+
+def dev(requested=True, trainable=None, opponent=None, hidden=False, kind='ordinary', legal=('move:tackle',), rows=None):
+    return dict(requested=requested, valid=requested, trainable=requested if trainable is None else trainable,
+                opponent_mask=requested if opponent is None else opponent, hidden_mask_any=hidden,
+                rows_emitted=int(requested) if rows is None else rows, kind=kind, legal=sorted(legal), error=0)
+
+
+class EligibilityTests(unittest.TestCase):
+    def test_rules_from_the_bound_row(self):
+        self.assertEqual(G.eligible_steps(dict(status='MATCHED_TERMINAL', request_steps=40)), (40, None))
+        self.assertEqual(G.eligible_steps(dict(status='REQUEST_CAP', request_steps=1000)), (1000, None))
+        self.assertEqual(G.eligible_steps(dict(status='STATE_MISMATCH', request_steps=12, mismatch_step=11)),
+                         (12, 'STATE_MISMATCH'))
+        self.assertEqual(G.eligible_steps(dict(status='LEGAL_ACTION_MISMATCH', request_steps=12, mismatch_step=11)),
+                         (11, 'LEGAL_ACTION_MISMATCH'))
+        self.assertEqual(G.eligible_steps(dict(status='INITIAL_CONTRACT_MISMATCH', request_steps=0)),
+                         (0, 'INITIAL_CONTRACT_MISMATCH'))
+        self.assertEqual(G.eligible_steps(dict(status='UNRESOLVED_CHANCE_ROLE', request_steps=5))[0], 0)
+
+
+class Stage1Tests(unittest.TestCase):
+    def test_agreement_is_clean(self):
+        self.assertEqual(G.stage1(sim(), dev(), 0, True), [])
+        self.assertEqual(G.stage1(sim(requested=False), dev(requested=False, legal=()), 0, True), [])
+
+    def test_suspended_seat_training_row_is_caught(self):
+        """The known defect: the simulator requests only p1; the training path still builds a row for p2."""
+        diffs = G.stage1(sim(requested=False, legal=()), dev(requested=True), 1, True)
+        for name in ('requested', 'trainable_on_unrequested_seat', 'learner_row_on_unrequested_seat',
+                     'opponent_target_on_unrequested_seat', 'legal_set'):
+            self.assertIn(name, diffs)
+        # ... and the requested seat's opponent target names the suspended seat's action.
+        self.assertIn('opponent_target_on_unrequested_seat', G.stage1(sim(), dev(), 0, False))
+
+    def test_wait_force_kind_and_legal(self):
+        self.assertIn('row_on_waiting_seat', G.stage1(sim(requested=False, wait=True, legal=()), dev(), 0, True))
+        self.assertIn('force_switch', G.stage1(sim(force=True), dev(kind='ordinary'), 0, True))
+        self.assertIn('request_kind', G.stage1(sim(), dev(kind='no_legal'), 0, True))
+        self.assertIn('legal_set', G.stage1(sim(legal=('move:a', 'move:b')), dev(legal=('move:a',)), 0, True))
+        self.assertIn('hidden_target_on_unrequested_seat',
+                      G.stage1(sim(requested=False, legal=()), dev(requested=False, hidden=True, legal=()), 0, True))
+
+
+class ClassTests(unittest.TestCase):
+    def test_precedence(self):
+        args = dict(identity_ok=True, eligible=True, stage1_diffs=[], sim_requested=True, dev=dev(),
+                    w=({'x': 1}, None), p_refused=False)
+        self.assertEqual(G.classify(**args), 'COMPARED')
+        self.assertEqual(G.classify(**dict(args, identity_ok=False)), 'GAME_IDENTITY_REFUSED')
+        self.assertEqual(G.classify(**dict(args, eligible=False)), 'POST_DIVERGENCE')
+        self.assertEqual(G.classify(**dict(args, stage1_diffs=['requested'])), 'OWNERSHIP_DIFF')
+        self.assertEqual(G.classify(**dict(args, sim_requested=False, dev=dev(requested=False))), 'NOT_REQUESTED_BOTH')
+        self.assertEqual(G.classify(**dict(args, dev=dict(dev(), error=4))), 'D_ERROR')
+        self.assertEqual(G.classify(**dict(args, w=(None, {'reason': 'x'}))), 'W_REFUSED')
+        self.assertEqual(G.classify(**dict(args, p_refused=True)), 'P_REFUSED')
+
+
+def view(**changes):
+    out = dict(numeric_features=np.zeros((29, 132), np.float32), categorical_ids=np.zeros((29, 41), np.int32),
+               token_type_ids=np.zeros(29, np.int32), attention_mask=np.ones(29, bool),
+               legal_action_mask=np.zeros(9, bool), switch_targets=np.full(5, -1, np.int32))
+    out.update(changes)
+    return out
+
+
+class ParityTests(unittest.TestCase):
+    def test_exact_except_one_ulp_on_cumulative_writers(self):
+        from gpu_engine.encoder_parity_policy import cumulative_columns
+        column = next(iter(cumulative_columns()))
+        a, b = view(), view()
+        a['numeric_features'][3, column] = np.float32(0.5)
+        b['numeric_features'][3, column] = np.nextafter(np.float32(0.5), np.float32(1))
+        self.assertEqual(G.first_diffs(a, b), ([], 0))
+        b['numeric_features'][3, 0] = 1e-7
+        diffs, n = G.first_diffs(a, b)
+        self.assertEqual(n, 1)
+        self.assertEqual((diffs[0]['field'], diffs[0]['token'], diffs[0]['column']), ('numeric_features', 3, 0))
+        summary = G.parity_summary(diffs)
+        self.assertEqual(set(summary), set(G.PARITY_FAMILIES))
+        self.assertIsNotNone(summary['numeric_features'])
+        self.assertIsNone(summary['categorical_ids'])
+
+    def test_raw_switch_coordinates_are_not_compared_but_routed_identity_is(self):
+        request = {'side': {'pokemon': [dict(details='Snorlax, L80'), dict(details='Starmie, L80'),
+                                         dict(details='Blissey')]}}
+        state = dict(species=np.asarray([[[1, 2, 3, 0, 0, 0], [0] * 6]]))
+        vocab = dict(species=['_none', 'snorlax', 'starmie', 'blissey'])
+        d = view(legal_action_mask=np.asarray([0, 0, 0, 0, 1, 0, 0, 0, 0], bool), switch_targets=np.asarray([1, 2, 3, 4, 5]))
+        w = view(legal_action_mask=d['legal_action_mask'], switch_targets=np.asarray([1, 2, -1, -1, -1]))
+        self.assertEqual(G.first_diffs(d, w), ([], 0))
+        self.assertIsNone(G.routed_switch_diff(d, w, request, state, 0, vocab))
+        w['switch_targets'] = np.asarray([2, 1, -1, -1, -1])
+        diff = G.routed_switch_diff(d, w, request, state, 0, vocab)
+        self.assertEqual((diff['family'], diff['d'], diff['w']), ('switch_routing', 'starmie', 'blissey'))
+
+    def test_lane_identities(self):
+        request = {'active': [{'moves': [dict(id='tackle'), dict(id='hiddenpowerfire70')]}],
+                   'side': {'pokemon': [dict(details='Snorlax'), dict(details='Starmie')]}}
+        v = view(legal_action_mask=np.asarray([1, 1, 0, 0, 1, 0, 0, 0, 0], bool), switch_targets=np.asarray([1, -1, -1, -1, -1]))
+        self.assertEqual(G.lane_identities(v, request, lambda t: ['snorlax', 'starmie'][t]),
+                         ('move:hiddenpower', 'move:tackle', 'switch:starmie'))
+
+
+class OrderedProjectionTests(unittest.TestCase):
+    """The channel projection is byte-preserving and ordered: only whole lines under a frozen removal (the |debug|
+    kind, and two authored-set literals) are removed; on bridge pairs only |debug| may be removed."""
+
+    def check_projection(self, lines):
+        from collections import Counter
+        removed = Counter()
+        out = G.project_channel(lines, removed)
+        self.assertEqual(out, [x for x in lines if G.removal_key(x) is None])
+        it = iter(lines)
+        for line in out:                      # an ordered subsequence of the input, every kept line byte-identical
+            self.assertTrue(any(line == x for x in it))
+        self.assertEqual(sum(removed.values()), len(lines) - len(out))
+        return out, removed
+
+    def test_frozen_set(self):
+        self.assertEqual(G.FROZEN_REMOVAL_KINDS, ('debug',))
+        self.assertEqual(len(G.FROZEN_REMOVAL_LINES), 2)
+        self.assertEqual(G.BRIDGE_REMOVAL_KINDS, frozenset({'debug'}))
+        lines = ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40', '|debug|BP: 60',
+                 G.FROZEN_REMOVAL_LINES[1], '|move|p1a: A|Splash|p1a: A', '|-nothing', '|-nothing ', '|bigerror|other',
+                 '|turn|2', '|win|p1', '|debugx|kept']
+        out, removed = self.check_projection(lines)
+        self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>',
+                               '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1',
+                               '|debugx|kept'])
+        self.assertEqual(dict(removed), {'debug': 2, 'bigerror_ev_limit': 1, '-nothing': 1})
+        # On a bridge pair only the debug kind may be removed: the other two keys refuse the pair.
+        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror_ev_limit'])
+        _, debug_only = self.check_projection(['|debug|x', '|turn|1', '|debug|y'])
+        self.assertEqual(set(debug_only) - G.BRIDGE_REMOVAL_KINDS, set())
+
+    def test_every_committed_scenario_script_line_projects(self):
+        """Every literal line authored in a committed scenario (expected simulator lines) projects as the ordered
+        projection; the simulator transcripts themselves are projected and counted at run time by the runner."""
+        for directory in G.WITNESS_DIRS:
+            for path in sorted((ROOT / 'gpu_engine' / directory).glob('*.json')):
+                try:
+                    document = json.loads(path.read_text())
+                except ValueError:
+                    continue
+                if not isinstance(document, dict):
+                    continue
+                for lines in (document.get('showdown_lines') or {}).values():
+                    self.check_projection(list(lines))
+
+
+class ParityTests(unittest.TestCase):
+    def test_exact_except_one_ulp_on_cumulative_writers(self):
+        from gpu_engine.encoder_parity_policy import cumulative_columns
+        column = next(iter(cumulative_columns()))
+        a, b = view(), view()
+        a['numeric_features'][3, column] = np.float32(0.5)
+        b['numeric_features'][3, column] = np.nextafter(np.float32(0.5), np.float32(1))
+        self.assertEqual(G.first_diffs(a, b), ([], 0))
+        b['numeric_features'][3, 0] = 1e-7
+        diffs, n = G.first_diffs(a, b)
+        self.assertEqual(n, 1)
+        self.assertEqual((diffs[0]['field'], diffs[0]['token'], diffs[0]['column']), ('numeric_features', 3, 0))
+        summary = G.parity_summary(diffs)
+        self.assertEqual(set(summary), set(G.PARITY_FAMILIES))
+        self.assertIsNotNone(summary['numeric_features'])
+        self.assertIsNone(summary['categorical_ids'])
+
+    def test_raw_switch_coordinates_are_not_compared_but_routed_identity_is(self):
+        request = {'side': {'pokemon': [dict(details='Snorlax, L80'), dict(details='Starmie, L80'),
+                                         dict(details='Blissey')]}}
+        state = dict(species=np.asarray([[[1, 2, 3, 0, 0, 0], [0] * 6]]))
+        vocab = dict(species=['_none', 'snorlax', 'starmie', 'blissey'])
+        d = view(legal_action_mask=np.asarray([0, 0, 0, 0, 1, 0, 0, 0, 0], bool), switch_targets=np.asarray([1, 2, 3, 4, 5]))
+        w = view(legal_action_mask=d['legal_action_mask'], switch_targets=np.asarray([1, 2, -1, -1, -1]))
+        self.assertEqual(G.first_diffs(d, w), ([], 0))
+        self.assertIsNone(G.routed_switch_diff(d, w, request, state, 0, vocab))
+        w['switch_targets'] = np.asarray([2, 1, -1, -1, -1])
+        diff = G.routed_switch_diff(d, w, request, state, 0, vocab)
+        self.assertEqual((diff['family'], diff['d'], diff['w']), ('switch_routing', 'starmie', 'blissey'))
+
+    def test_lane_identities(self):
+        request = {'active': [{'moves': [dict(id='tackle'), dict(id='hiddenpowerfire70')]}],
+                   'side': {'pokemon': [dict(details='Snorlax'), dict(details='Starmie')]}}
+        v = view(legal_action_mask=np.asarray([1, 1, 0, 0, 1, 0, 0, 0, 0], bool), switch_targets=np.asarray([1, -1, -1, -1, -1]))
+        self.assertEqual(G.lane_identities(v, request, lambda t: ['snorlax', 'starmie'][t]),
+                         ('move:hiddenpower', 'move:tackle', 'switch:starmie'))
+
+
+class OrderedProjectionTests(unittest.TestCase):
+    """The channel projection is byte-preserving and ordered: only whole lines under a frozen removal (the |debug|
+    kind, and two authored-set literals) are removed; on bridge pairs only |debug| may be removed."""
+
+    def check_projection(self, lines):
+        from collections import Counter
+        removed = Counter()
+        out = G.project_channel(lines, removed)
+        self.assertEqual(out, [x for x in lines if G.removal_key(x) is None])
+        it = iter(lines)
+        for line in out:                      # an ordered subsequence of the input, every kept line byte-identical
+            self.assertTrue(any(line == x for x in it))
+        self.assertEqual(sum(removed.values()), len(lines) - len(out))
+        return out, removed
+
+    def test_frozen_set(self):
+        self.assertEqual(G.FROZEN_REMOVAL_KINDS, ('debug',))
+        self.assertEqual(len(G.FROZEN_REMOVAL_LINES), 2)
+        self.assertEqual(G.BRIDGE_REMOVAL_KINDS, frozenset({'debug'}))
+        lines = ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>', '|debug|BP: 40', '|debug|BP: 60',
+                 G.FROZEN_REMOVAL_LINES[1], '|move|p1a: A|Splash|p1a: A', '|-nothing', '|-nothing ', '|bigerror|other',
+                 '|turn|2', '|win|p1', '|debugx|kept']
+        out, removed = self.check_projection(lines)
+        self.assertEqual(out, ['|tier|[Gen 3] Custom Game', '|raw|<div class="infobox">x</div>',
+                               '|move|p1a: A|Splash|p1a: A', '|-nothing ', '|bigerror|other', '|turn|2', '|win|p1',
+                               '|debugx|kept'])
+        self.assertEqual(dict(removed), {'debug': 2, 'bigerror_ev_limit': 1, '-nothing': 1})
+        # On a bridge pair only the debug kind may be removed: the other two keys refuse the pair.
+        self.assertEqual(sorted(set(removed) - G.BRIDGE_REMOVAL_KINDS), ['-nothing', 'bigerror_ev_limit'])
+        _, debug_only = self.check_projection(['|debug|x', '|turn|1', '|debug|y'])
+        self.assertEqual(set(debug_only) - G.BRIDGE_REMOVAL_KINDS, set())
+
+    def test_every_committed_scenario_script_line_projects(self):
+        """Every literal line authored in a committed scenario (expected simulator lines) projects as the ordered
+        projection; the simulator transcripts themselves are projected and counted at run time by the runner."""
+        for directory in G.WITNESS_DIRS:
+            for path in sorted((ROOT / 'gpu_engine' / directory).glob('*.json')):
+                try:
+                    document = json.loads(path.read_text())
+                except ValueError:
+                    continue
+                if not isinstance(document, dict):
+                    continue
+                for lines in (document.get('showdown_lines') or {}).values():
+                    self.check_projection(list(lines))
+
+
+class WitnessLawPriorTests(unittest.TestCase):
+    def test_uniform_over_authored_variants_and_hashed(self):
+        source = NS(universes={'snorlax': NS(species='Snorlax', variants=(1, 2, 3)), 'starmie': NS(species='Starmie', variants=(1,))})
+        prior, sha = G.a2_witness_law_prior(source)
+        self.assertEqual(prior['snorlax'], (Fraction(1, 3),) * 3)
+        self.assertEqual(prior['starmie'], (Fraction(1, 1),))
+        self.assertEqual(G.a2_witness_law_prior(source)[1], sha)
+        self.assertRegex(sha, '^[0-9a-f]{64}$')
+
+
+class RecipeTests(unittest.TestCase):
+    def test_every_key_required(self):
+        with tempfile.TemporaryDirectory() as d:
+            vocab = Path(d) / 'v.json';vocab.write_text('{}')
+            import hashlib
+            good = dict(self_moves=True, set_posterior_law=3, learner='selfplay',
+                        category_vocabulary=dict(path=str(vocab), sha256=hashlib.sha256(b'{}').hexdigest()))
+            path = Path(d) / 'r.json'
+            path.write_text(json.dumps(good))
+            self.assertEqual(G.load_recipe(path)['set_posterior_law'], 3)
+            for bad in (dict(good, extra=1), {k: v for k, v in good.items() if k != 'learner'},
+                        dict(good, set_posterior_law=True), dict(good, learner='both'),
+                        dict(good, category_vocabulary=dict(path=str(vocab), sha256='0' * 64))):
+                path.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    G.load_recipe(path)
+            self.assertEqual(G.learner_mask(dict(learner='historical_p2')), (False, True))
+
+
+@unittest.skipUnless(NODE and POOL and ENGINE_ROOT, 'requires node, POKEZERO_GPU_TEAM_POOL and the engine simulator')
+class PercentHpDisplayTests(unittest.TestCase):
+    """The one disclosed harness setting (percent_hp_prelude) changes the HP display in the log only: with it on and
+    off, the same game has byte-identical serialized battle state apart from the log, the same requests and the same
+    PRNG state at every boundary."""
+
+    def test_display_only(self):
+        from pokezero.env import BattleStartOverride
+        from gpu_engine import fidelity as F
+        with np.load(POOL, allow_pickle=False) as archive:
+            metadata = json.loads(archive['metadata_utf8'].tobytes())
+            pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
+        packed, _ = F.reconstruct(pool, metadata, Path(ENGINE_ROOT), NODE, first_game=0, games=1)
+        traces = {}
+        for percent in (True, False):
+            with tempfile.TemporaryDirectory() as folder:
+                warm = G.open_env(folder, Path(ENGINE_ROOT), NODE, percent_hp=percent)
+                env = warm[4]
+                try:
+                    env.reset_with_start_override(seed=670000003, start_override=BattleStartOverride(
+                        player_teams={'p1': packed[0]['packed'], 'p2': packed[1]['packed']},
+                        format_id=G.SLEEP_CLAUSE_FORMAT, observation_format_id='gen3customgame'))
+                    trace, logs = [], []
+                    for _ in range(12):
+                        snap = env.snapshot().bridge_snapshot
+                        battle = dict(snap['battle'])
+                        logs.append(battle.pop('log', []))
+                        trace.append(json.dumps(dict(battle=battle, requests=snap.get('boundaryRequests')), sort_keys=True))
+                        players = env.requested_players()
+                        if not players or env.terminal() is not None:
+                            break
+                        env.step({p: next(i for i, ok in enumerate(env.legal_actions(p)) if ok) for p in players})
+                    traces[percent] = (trace, logs)
+                finally:
+                    env.close()
+        self.assertEqual(traces[True][0], traces[False][0])
+        self.assertNotEqual(traces[True][1], traces[False][1])   # the HP display does differ
+
+
+class DrawnGenderTests(unittest.TestCase):
+    def test_authored_kept_unauthored_from_the_simulator_by_stable_index(self):
+        battle = {'sides': [
+            {'pokemon': [dict(pzIndex=i, gender=g) for i, g in reversed(list(enumerate('NMFNMF')))]},
+            {'pokemon': [dict(pzIndex=i, gender=g) for i, g in enumerate(['F', '', 'M', 'N', 'F', 'M'])]}]}
+        authored = [[-1, 2, -1, -1, -1, -1], [-1] * 6]
+        self.assertEqual(G.drawn_genders(authored, battle), [[0, 2, 2, 0, 1, 2], [2, 0, 1, 0, 2, 1]])
+        self.assertEqual(G.drawn_genders(None, battle)[0], [0, 1, 2, 0, 1, 2])
+
+
+class A1SourceRowTests(unittest.TestCase):
+    def test_rows_where_a_bit_is_set_mapped_by_stable_index(self):
+        import numpy as np
+        volatile = np.zeros((1, 2, 6), np.int32); volatile[0, 0, 2] = G.ATTRACT_BIT
+        source = np.full((1, 2, 6), -1, np.int32); source[0, 0, 2] = 4
+        # side 1's current order puts stable member 4 at position 0 ('p2a').
+        battle = {'sides': [
+            {'id': 'p1', 'pokemon': [dict(pzIndex=2, volatiles={'attract': {'source': '[Pokemon:p2a]'}})]
+                                    + [dict(pzIndex=i, volatiles={}) for i in (0, 1, 3, 4, 5)]},
+            {'id': 'p2', 'pokemon': [dict(pzIndex=i, volatiles={}) for i in (4, 0, 1, 2, 3, 5)]}]}
+        rows = G.a1_source_rows('c', 3, dict(volatile=volatile, attract_source=source), battle)
+        self.assertEqual(rows, [dict(schema='pokezero.a2.a1_source.v1', case='c', step=3, side=0, physical=2,
+                                     engine_source=4, sim_source=4, bit=True)])
+        self.assertEqual(G.a1_source_rows('c', 3, dict(volatile=np.zeros((1, 2, 6), np.int32)), battle)[0]['bit'], False)
+        self.assertEqual(G.a1_source_rows('c', 3, dict(volatile=np.zeros((1, 2, 6), np.int32)),
+                                          {'sides': [{'id': 'p1', 'pokemon': []}, {'id': 'p2', 'pokemon': []}]}), [])
+
+
+class ManifestCopyTests(unittest.TestCase):
+    """gpu_engine/a2_manifest.py is a byte copy of the readout-manifest helper on its owning branch at c9033f24;
+    the two must not drift before integration."""
+    PINNED_SHA256 = 'c2f6b3c3b46f7cc5db0050e800a6289836d0594651daf8901ef481bcebdc8815'
+
+    def test_copy_is_the_pinned_file(self):
+        import hashlib
+        data = (ROOT / 'gpu_engine' / 'a2_manifest.py').read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), self.PINNED_SHA256)
+
+
+class PythonViewCopyTests(unittest.TestCase):
+    """gpu_engine/a2_python_view.py is a byte copy of the Python view on its owning branch at f170ff8f."""
+    PINNED_SHA256 = 'b5208f6d49f57509897c243594767c12a5966e7e526d5f2cff8067b8dcee284b'
+
+    def test_copy_is_the_pinned_file(self):
+        import hashlib
+        data = (ROOT / 'gpu_engine' / 'a2_python_view.py').read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), self.PINNED_SHA256)
+
+
+class EarlyExitTests(unittest.TestCase):
+    """A run exits non-zero unless every expected unit wrote its complete rows."""
+
+    def units(self, expected):
+        return dict(expected=expected, done=0, row_count_mismatches=[], step_limited=[])
+
+    def test_early_return_refuses(self):
+        u = self.units(3)
+        G.note_unit(u, 'pair:3', dict(request_steps=2, status='MATCHED_TERMINAL'), [None] * 6)
+        verdict = G.completeness_verdict(u)
+        self.assertFalse(verdict['complete'])
+        self.assertIn('UNITS_DONE_1_OF_3', verdict['reasons'])
+
+    def test_nothing_expected_refuses(self):
+        self.assertIn('NO_UNITS_EXPECTED', G.completeness_verdict(self.units(0))['reasons'])
+
+    def test_row_accounting_and_stops(self):
+        u = self.units(2)
+        G.note_unit(u, 'a', dict(request_steps=3, status='SCRIPT_END'), [None] * 8)   # complete: 2*3 + 2
+        G.note_unit(u, 'b', dict(request_steps=3, status='STEP_LIMIT'), [None] * 7)
+        v = G.completeness_verdict(u)
+        self.assertEqual(sorted(v['reasons']), ['ROW_COUNT_MISMATCH', 'STEP_LIMITED'])
+        u2 = self.units(1)
+        G.note_unit(u2, 'a', dict(request_steps=3, status='SCRIPT_END'), [None] * 8)
+        self.assertTrue(G.completeness_verdict(u2)['complete'])
+        self.assertFalse(G.completeness_verdict(u2, budget_stop=dict(before_pair=13))['complete'])
+        self.assertFalse(G.completeness_verdict(u2, refusal=dict(code='REFUSE_MECHANICS_CHECKOUT'))['complete'])
+
+
+class HiddenPowerColumnTests(unittest.TestCase):
+    """A typed Hidden Power bucket label matches the request's 'hiddenpower' move on the own token."""
+
+    def test_typed_hidden_power_bucket_is_found(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from gpu_engine import a2_facts as F
+        c = F._columns()
+        tokens = ['species:grumpig', 'move:hiddenpowerfire70', 'move:psychic']
+        catalog = SimpleNamespace(vocabulary=SimpleNamespace(tokens=tokens))
+        num = np.zeros((29, 132), np.float32); cat = np.zeros((29, 41), np.int32)
+        cat[1, c['primary']] = 1
+        cat[1, c['move_offset'] + 0] = 2; num[1, c['pp'] + 0] = 0.5; num[1, c['pp_valid'] + 0] = 1.0
+        cat[1, c['move_offset'] + 1] = 3; num[1, c['pp'] + 1] = 1.0; num[1, c['pp_valid'] + 1] = 1.0
+        view = dict(numeric_features=num, categorical_ids=cat)
+        pp, valid, _, _ = F._columns_for(view, catalog, 1, (('hiddenpower', 0), ('psychic', 0)), opponent=False,
+                                         item_held_written=False)
+        self.assertEqual(pp, (0.5, 1.0))
+        self.assertEqual(valid, (True, True))
+
+
+class DigestTests(unittest.TestCase):
+    def test_canonical_leaves(self):
+        import hashlib
+        import numpy as np
+        from gpu_engine import a2_digest as D
+        a = np.arange(6, dtype=np.int32).reshape(2, 3)
+        want = hashlib.sha256()
+        want.update(b"/x|<i4|(2, 3)|"); want.update(a.tobytes())
+        self.assertEqual(D.leaves_digest({'x': a}), want.hexdigest())
+        # key order, nesting, dtype and shape all enter
+        self.assertEqual(D.leaves_digest({'b': a, 'a': a}), D.leaves_digest({'a': a, 'b': a}))
+        self.assertNotEqual(D.leaves_digest({'x': a}), D.leaves_digest({'x': a.astype(np.int64)}))
+        self.assertNotEqual(D.leaves_digest({'x': a}), D.leaves_digest({'x': a.reshape(3, 2)}))
+        self.assertEqual(D.leaves_digest({'n': {'x': a}}), D.leaves_digest({'n': {'x': a.copy()}}))
+
+
+if __name__ == '__main__':
+    unittest.main()
