@@ -216,8 +216,11 @@ _EQUIVALENCE = {
     'INTERRUPT_RESIDUAL_POISON': ('burn', 'leechseed', 'wrap', 'perishsong'),
     'INTERRUPT_RECOIL': ('explosion', 'selfdestruct', 'destinybond'),
     'FAILED_BEFORE_PAYMENT': ('freeze', 'flinch', 'confusion', 'attract', 'truant'),
-    'PAID_BUT_FAILED': ('focuspunch', 'voltabsorb', 'waterabsorb', 'levitate', 'flashfire'),
+    'PAID_BUT_FAILED': ('focuspunch', 'voltabsorb', 'waterabsorb', 'levitate', 'flashfire', 'immunity', 'insomnia',
+                        'limber', 'magmaarmor', 'oblivious', 'owntempo', 'soundproof', 'stickyhold', 'sturdy',
+                        'suctioncups', 'vitalspirit', 'waterveil', 'wonderguard'),
     'ENCORED': ('choiceband', 'trick'),
+    'STRUGGLE': ('choiceband',),
     'INTERRUPT_CONTACT': ('liquidooze',),
 }
 # Each reader-equivalence row is recorded: a fixed branch (the recorded Pokemon, no substitution) per effect, whose
