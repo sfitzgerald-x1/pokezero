@@ -452,5 +452,9 @@
    "obligation": "our Heal Bell cures our benched holder: holder -1",
    "firing_step": 8
   }
- ]
+ ],
+ "a2_status": {
+  "legality": "held receipt 20261214T204218Z (tree dee8fdacc623), checker f8076ba1",
+  "simulator_exact": "held receipt 20261214T204218Z (tree dee8fdacc623), EXACT 1/1 at 24c80eef"
+ }
 }
