@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.a2.expect_simrun_receipt.v1",
- "commit": "f710c410c0283099f8dce524a3814306ff9c73ab",
- "archive_sha256": "726fab0557e8c2669239e67d5d690d133f02b88e031672a764b5a631e6a9a9df",
+ "commit": "5c84b0c75ccf6e04b66e3feb747c4fca8188eeae",
+ "archive_sha256": "e05c919120f23d4c6eb4dc6b00063eab18b1b0f6d2c36951c87c6d713567ebf9",
  "simulator_heads": {
   "december": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7"
  },
@@ -25,7 +25,8 @@
     "MATCH": 88,
     "DIFF": 0
    }
-  }
+  },
+  "effect_probes_non_scenario_files": 0
  },
  "outputs": {
   "out/all/a2_expect_simrun.json": {
@@ -33,7 +34,7 @@
    "bytes": 336062
   },
   "out/all/a2_expect_transcripts.json": {
-   "sha256": "9e2f0a96d20f0b35f0b73fe8e29ebc9f40741c48d609eebd1f14580477978e47",
+   "sha256": "591a79615631ff7a7b1096d590ea0e3cdace2dfed50d16dee5d588582e6d0ca4",
    "bytes": 353159
   },
   "out/belief/a2_belief_simcheck.json": {
