@@ -196,9 +196,10 @@ class ActorContract:
         dataclass can still be changed in place), so a contract changed after construction is refused at its use."""
         if self.set_source is not None:
             from .set_source import lineage
-            record = lineage(self.set_source)
-            _require((self.belief_set_source_hash, self.category_vocab_sha256, self.categorical_vocab_size)
-                     == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
+            record = lineage(self.set_source)   # refuses a name that is not exactly a registered str
+            fields = (self.belief_set_source_hash, self.category_vocab_sha256, self.categorical_vocab_size)
+            _require(tuple(type(v) for v in fields) == (str, str, int)
+                     and fields == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
                      f"actor contract: set source '{self.set_source}' needs its lineage's source, vocabulary and size")
 
     @classmethod
@@ -225,7 +226,10 @@ class ActorContract:
     def identity(self):
         """The contract's identity document: every field, self_moves only when on (off: the pre-self_moves identity, byte
         for byte). THE serialization of a contract: the namespace hashes it, and anything that records a contract (a study
-        prespec, a provenance document) records it, never asdict(contract) or contract.__dict__."""
+        prespec, a provenance document) records it, never asdict(contract) or contract.__dict__. A declared contract is
+        re-validated first (require_set_source_fields), so a contract changed in place never gets a namespace; an
+        undeclared contract's identity is exactly as before."""
+        self.require_set_source_fields()
         identity = dict(self.__dict__)
         if not identity['self_moves']:del identity['self_moves']
         if identity['set_posterior_law'] is None:del identity['set_posterior_law']
