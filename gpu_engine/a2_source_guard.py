@@ -601,9 +601,8 @@ def evaluate(census: Mapping, allowlist: Mapping, impossible: Mapping, templates
                 combo['refusals'].append('REFUSE_TEMPLATE_MISSING')
                 continue
             try:
-                if drift is not None:
-                    drift(template)
-                drift_receipts[name] = _sha(template)
+                receipt = drift(template) if drift is not None else None
+                drift_receipts[name] = {'template_sha256': _sha(template), 'drift': receipt}
             except Exception as error:   # noqa: BLE001 - the recorder raises TemplateDrift; anything else also refuses
                 combo['refusals'].append('REFUSE_TEMPLATE_DRIFT')
                 combo['check'] = {'drift': f'{type(error).__name__}: {error}'}
@@ -745,7 +744,7 @@ def run(set_source: str, root: str, mechanics_root: str | None, out_dir: Path) -
         new_history = history_factory(source)
         readers = {'own_moves': make_own_moves_reader(new_history), 'wire': make_wire_reader(catalog, new_history)}
         result = evaluate(census, allowlist, impossible, templates, readers,
-                          drift=lambda template: R.drift_check(template, str(mechanics)), effects_name=effects_name,
+                          drift=lambda template: R.drift_check(template, mechanics), effects_name=effects_name,
                           maximum_pp=maximum_pp, results_path=out_dir / 'guard_units.jsonl')
         units = list(result.pop('representatives').values())
         try:
