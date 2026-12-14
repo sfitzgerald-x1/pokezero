@@ -1,7 +1,7 @@
 {
  "schema": "pokezero.effect_probe.scenario.v1",
  "move": "a2_rb_pp_shaped_mix",
- "note": "Random-battle-legal recording-shaped turns. Choice Band Aerodactyl Earthquakes the Pressure Zapdos twice (each paying two) and is knocked out by its Thunderbolt after the second; Breloom (male), infatuated by Cute Charm Clefable (female), cannot move for love and is knocked out by its Fire Blast; Raichu's Thunderbolt does not affect Quagsire, whose Earthquake knocks it out; Noctowl's Whirlwind fails on Suction Cups Cradily and Noctowl faints to Misdreavus's Perish Song the same turn. Every gender is set. Every member is one concrete variant of the December gen-3 random battle source.",
+ "note": "Random-battle-legal recording-shaped turns. Choice Band Aerodactyl Earthquakes the Pressure Zapdos twice (each paying two) and is knocked out by its Thunderbolt after the second; Breloom (male), infatuated by Cute Charm Clefable (female) through its Mach Punch, cannot move for love twice, taking Return and then a knock-out Fire Blast; Raichu's Thunderbolt does not affect Quagsire, whose Earthquake knocks it out; Noctowl's Whirlwind fails on Suction Cups Cradily and Noctowl faints to Misdreavus's Perish Song the same turn. Every gender is set. Every member is one concrete variant of the December gen-3 random battle source.",
  "teams": [
   [
    {
@@ -370,7 +370,7 @@
    ""
   ],
   [
-   "move 2",
+   "move 1",
    "switch 2"
   ],
   [
@@ -425,7 +425,8 @@
  "axes": [],
  "tape_steps": {
   "4": {
-   "phazing.1": 59
+   "phazing.1": 59,
+   "effect.0.4": 0
   },
   "5": {
    "effect.0.4": 0
