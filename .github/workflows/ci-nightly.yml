@@ -185,6 +185,7 @@ jobs:
           tests.test_v5_label_extension
           tests.test_damage_calc_extension
           tests.test_table_gate
+          tests.test_table_gate_added_leaves
           tests.test_check_declared_differences
           tests.test_v6_contract
           tests.test_vocab_extension_groups
