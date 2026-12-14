@@ -77,12 +77,12 @@ def depart(state,side,table,*,eligible):
         cure |= table.natural_cure[state.ability[rows,side,active]]
     # Transform: switchOut's SwitchOut event (a copied Natural Cure, read above) precedes clearVolatile, whose revert
     # restores the base stats, moves, PP and Hidden Power (ability and types are restored below, as for every departure).
-    # Showdown's truantTurn is a Pokemon field that only a Truant holder's onSwitchIn and residual write: a departing
-    # transformed mon keeps the clock its copied Truant left (entry.enter keeps a non-holder's clock), so a later copy of
-    # Truant resumes from it. Every other departure still resets it (a non-holder's clock is otherwise False).
-    keep_clock=jnp.zeros_like(eligible)
+    # Showdown's truantTurn is a Pokemon field (sim/pokemon.ts:257,478 at f76228a1; :278,498 at 24c80eef) that
+    # clearVolatile (sim/pokemon.ts:1509-1561 at f76228a1; :1530-1583 at 24c80eef) and switchIn outgoing cleanup
+    # (sim/battle-actions.ts:103-134 at f76228a1; :120-154 at 24c80eef) never reset for any Pokemon: only a Truant
+    # holder's onSwitchIn and residual write it (data/mods/gen3/abilities.ts:197-213 at f76228a1; :244-265 at
+    # 24c80eef). Leave truant_loaf untouched on departure.
     if hasattr(state,'transformed'):
-        keep_clock=state.transformed[rows,side]
         state,_=shift.revert(state,side,eligible)
     # Departure consumers see the current ability first (including a copied
     # Natural Cure). Restore the immutable constructor ability afterwards.
@@ -99,9 +99,6 @@ def depart(state,side,table,*,eligible):
     # Showdown 24c80eef data/mods/gen3/conditions.ts:20-23 (commit 437926906): slp moved
     # skippedTime refund from onSwitchIn to onSwitchOut (living non-cured departure).
     next_counter=jnp.where(cure,0,jnp.where(status==m.SLP,refunded,counter))
-    old_clock=state.truant_loaf[rows,side,active]
-    state=state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-        jnp.where(eligible & ~keep_clock,False,old_clock)))
     state=state._replace(status=state.status.at[rows,side,active].set(
         jnp.where(eligible & cure,m.NONE,status)),
         status_counter=state.status_counter.at[rows,side,active].set(
