@@ -521,7 +521,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 1,
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
   },
   {
@@ -541,7 +548,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 1,
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
   },
   {
@@ -561,7 +575,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 1,
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
   },
   {
@@ -581,7 +602,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 1,
+   "value": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
   },
   {
@@ -601,7 +629,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 0,
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1373 (only living sleepers count: pokemon.hp) (the sleeper fainted)"
   },
   {
@@ -621,7 +656,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 0,
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1373 (only living sleepers count: pokemon.hp) (the sleeper fainted)"
   },
   {
@@ -641,7 +683,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 1,
+   "value": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
   },
   {
@@ -661,7 +710,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 1,
+   "value": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/rulesets.ts:1368-1381 (Sleep Clause Mod counts the living Pokemon on the target side whose sleep came from a foe: statusState.source not an ally)"
   },
   {
@@ -681,7 +737,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 0,
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/mods/gen3/conditions.ts:30-32 (time <= 0: cureStatus, the move proceeds); sim/pokemon.ts:1697 (cureStatus)"
   },
   {
@@ -701,7 +764,14 @@
    "physical": null,
    "family": "sleep",
    "field": "sleep_clause_victims",
-   "value": 0,
+   "value": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "citation": "data/mods/gen3/conditions.ts:30-32 (time <= 0: cureStatus, the move proceeds); sim/pokemon.ts:1697 (cureStatus)"
   }
  ],

@@ -12,7 +12,8 @@ Field meanings (step = the index of the request decided at the boundary: 0 initi
 - sleep: status; sleep_raw.sleep_turns, the public count of blocked sleep attempts minus the Sleep Talk/Snore
   attempts refunded at a departure; sleep_raw.rest, Rest origin; wake_known, whether the observer can know the wake
   attempt from public lines; sleep_clause_holder and sleep_clause_victims (side-scoped, physical null: the stable
-  index of the living Pokemon on that side asleep from a foe or -1, and their count); and expectation-only simulator facts: sleep.timer (the remaining timer),
+  index of the living Pokemon on that side asleep from a foe or -1, and six bools by stable index marking each such
+  Pokemon); and expectation-only simulator facts: sleep.timer (the remaining timer),
   sleep.attempts (blocked attempts, refunds not subtracted) and sleep.units (timer units consumed net of refunds);
 - pp: per revealed slot {move_id: value}: moves.charged (raw charge, unclamped), pp.remaining (clamped at 0), pp.max;
   copied (move ids in copied slots);
@@ -107,8 +108,10 @@ class A2WitnessExpectationTest(unittest.TestCase):
                     self.assertIn(fact['side'], (0, 1))
                     if fact['field'] in SIDE_SCOPED:
                         self.assertIsNone(fact['physical'])
-                        self.assertIs(type(fact['value']), int)
-                        self.assertGreaterEqual(fact['value'], -1 if fact['field'] == 'sleep_clause_holder' else 0)
+                        if fact['field'] == 'sleep_clause_holder':
+                            self.assertIn(fact['value'], range(-1, 6))
+                        else:
+                            self.assertEqual([type(v) for v in fact['value']], [bool] * 6)
                     elif fact['family'] == 'seat':
                         self.assertIsNone(fact['physical'])
                         self.assertEqual(fact['side'], fact['seat_observer'])
