@@ -26,11 +26,11 @@ Nothing here is imported by a training, collection or serving path.
 """
 from __future__ import annotations
 
+from collections import namedtuple
 from dataclasses import dataclass, field
 import hashlib
 from types import MappingProxyType
 from typing import NamedTuple
-import re
 
 import jax
 import jax.numpy as j
@@ -363,21 +363,139 @@ def _floating(dtype):
     return bool(j.issubdtype(dtype, j.inexact))
 
 
+def _is_snapshot_tuple(tree):
+    """True iff ``tree`` is the 4-tuple ``(steps, requested, states, publics)`` passed by ``discrete_snapshot_digest``."""
+    return (type(tree) is tuple and len(tree) == 4
+            and isinstance(tree[0], (np.ndarray, jax.Array))
+            and isinstance(tree[1], (np.ndarray, jax.Array))
+            and any(type(tree[2]) is t for t in (list, tuple))
+            and any(type(tree[3]) is t for t in (list, tuple))
+            and len(tree[2]) == len(tree[3]) == len(tree[0]))
+
+
+def _root_prefix_for(tree):
+    """Exact root prefix ('state' or 'public') for known engine/tracker root types, else None."""
+    if type(tree) is BattleState:
+        return 'state'
+    if type(tree) is trackers.Trackers:
+        return 'public'
+    return None
+
+
+def _resolve_added_leaf_path(path, registry, root_prefix=None):
+    """Match a JAX pytree leaf path against ``registry`` by FULL path from the tree root only, never by the last
+    component. Returns the registered full path (e.g. ``'state.queued_switch_target'``) or ``None``."""
+    if not path:
+        return None
+    rel = jax.tree_util.keystr(path)
+    if not rel.startswith('.'):
+        return None
+    if root_prefix is not None:
+        candidate = f'{root_prefix}{rel}'
+        return candidate if candidate in registry else None
+    matches = tuple(f'{prefix}{rel}' for prefix in _ADDED_LEAF_PREFIXES if f'{prefix}{rel}' in registry)
+    if not matches:
+        return None
+    if len(matches) > 1:
+        raise Refused(f'ambiguous added leaf path {rel!r} across prefixes {matches}')
+    return matches[0]
+
+
+def _iter_digest_leaves(tree, registry):
+    """Yield ``(added_leaf_key, array, expected_batch)`` for every leaf of ``tree`` in JAX pytree order.
+    ``added_leaf_key`` is ``(step_idx, full_leaf_path)`` when the leaf's FULL path matches ``registry``, else ``None``.
+    When a state/public tree contains registered extension leaves, ``expected_batch`` enforces a positive, consistent
+    leading batch dimension across the surrounding state/snapshot."""
+    host = jax.device_get(tree)
+    if _is_snapshot_tuple(host):
+        steps, requested, states, publics = host
+        req_arr = np.ascontiguousarray(np.asarray(requested))
+        snap_batch = int(req_arr.shape[1]) if req_arr.ndim >= 2 else None
+        for part in (steps, requested):
+            for leaf in jax.tree.leaves(part):
+                yield None, np.ascontiguousarray(np.asarray(leaf)), None
+        for prefix, group in (('state', states), ('public', publics)):
+            for step_idx, item in enumerate(group):
+                leaves = [(path, np.ascontiguousarray(np.asarray(leaf)))
+                          for path, leaf in jax.tree_util.tree_leaves_with_path(item)]
+                keys = [_resolve_added_leaf_path(path, registry, root_prefix=prefix) for path, _ in leaves]
+                expected_batch = _item_expected_batch(leaves, keys, snap_batch)
+                for (_, a), leaf_path in zip(leaves, keys):
+                    key = None if leaf_path is None else (step_idx, leaf_path)
+                    yield key, a, expected_batch
+        return
+    root_prefix = _root_prefix_for(host)
+    leaves = [(path, np.ascontiguousarray(np.asarray(leaf)))
+              for path, leaf in jax.tree_util.tree_leaves_with_path(host)]
+    keys = [_resolve_added_leaf_path(path, registry, root_prefix=root_prefix) for path, _ in leaves]
+    expected_batch = _item_expected_batch(leaves, keys, None)
+    for (_, a), leaf_path in zip(leaves, keys):
+        key = None if leaf_path is None else (None, leaf_path)
+        yield key, a, expected_batch
+
+
+def _item_expected_batch(leaves, keys, snap_batch):
+    """Determine the required positive batch dimension for extension leaves in one state/public tree, refusing empty
+    or inconsistent batch dimensions across the tree and surrounding snapshot."""
+    if not any(k is not None for k in keys):
+        return None
+    batches = set()
+    if snap_batch is not None:
+        if snap_batch <= 0:
+            raise Refused(f'snapshot batch dimension must be positive, got {snap_batch}')
+        batches.add(snap_batch)
+    for (_, a), k in zip(leaves, keys):
+        if k is None and a.ndim >= 1:
+            if a.shape[0] <= 0:
+                raise Refused(f'state/public leaf batch dimension must be positive, got shape {a.shape}')
+            batches.add(int(a.shape[0]))
+    if len(batches) > 1:
+        raise Refused(f'inconsistent batch dimensions {sorted(batches)} in tree containing extension leaves')
+    if batches:
+        return next(iter(batches))
+    # Tree contains only extension leaves (no legacy leaves and no snapshot header batch): require positive, mutual agreement.
+    for (_, a), k in zip(leaves, keys):
+        if k is not None:
+            if a.ndim < 1 or a.shape[0] <= 0:
+                raise Refused(f'extension leaf {k}: batch dimension must be positive, got shape {a.shape}')
+            return int(a.shape[0])
+    return None
+
+
+def _hash_added_leaf(h, key, a, *, include_float_bytes):
+    """Append a non-neutral registered extension leaf to ``h``, bound to its domain-separated full path (and step
+    index inside a snapshot), shape, dtype and byte count so values can never move between extension leaves or collide
+    with the legacy stream."""
+    step_idx, leaf_path = key
+    step_part = '' if step_idx is None else str(step_idx)
+    header = f'added_leaf\x00{step_part}\x00{leaf_path}\x00{a.shape!r}\x00{a.dtype.str}\x00{a.nbytes}\x00'.encode('utf-8')
+    h.update(f'ext:{len(header)}:'.encode('ascii'))
+    h.update(header)
+    if include_float_bytes or not _floating(a.dtype):
+        h.update(a.tobytes())
+
+
 def _digest(tree):
     """sha256 over a pytree's leaves in order: each leaf's shape and dtype, and the bytes of every integer, boolean and
     categorical leaf. A float leaf contributes its shape and dtype only. No digest in the gate covers float bytes: XLA's
     CPU float output differs between x86_64 and ARM64 by up to 1 ulp, so floats are compared in-process, both sides in
     one job, and only integer, boolean and categorical leaves are pinned (on the reference architecture, x86_64, where a
     pin remains). For a tree without float leaves (the engine state, the actions and decision masks) this covers every
-    byte. A registered added leaf (ADDED_LEAVES, matched by its full path) holding its neutral value is skipped, so a
-    state whose added leaves are inactive digests exactly as before they existed; any other value of it is hashed under
-    a domain-separated header naming its full path (_hash_added)."""
+    byte.
+
+    Neutral-filled leaves registered in ``ADDED_LEAVES`` (matched by exact FULL path, positive consistent batch size,
+    exact shape suffix, exact dtype and fill value at every element) are omitted so the legacy stream and stored
+    digests remain unchanged for genuinely inactive extension fields; any non-neutral value on a valid registered
+    extension leaf is hashed with a domain-separated full-path header so values can never move between extension
+    leaves. An extension leaf with a wrong dtype, wrong shape suffix, or empty/inconsistent batch dimension refuses."""
+    registry = validate_added_leaves(ADDED_LEAVES)
     h = hashlib.sha256()
-    for step, ext, leaf in _walk(jax.device_get(tree)):
-        a = np.ascontiguousarray(np.asarray(leaf))
-        if ext is not None:
-            if _neutral(ext, a):continue
-            _hash_added(h, step, ext, a, floats=False);continue
+    for key, a, expected_batch in _iter_digest_leaves(tree, registry):
+        if key is not None:
+            if _is_neutral_added_leaf(key[1], a, registry, expected_batch=expected_batch):
+                continue
+            _hash_added_leaf(h, key, a, include_float_bytes=False)
+            continue
         h.update(str((a.shape, a.dtype.str)).encode())
         if not _floating(a.dtype):
             h.update(a.tobytes())
@@ -565,10 +683,17 @@ def snapshot(recording, bundle, steps, *, progress=None):
 
 
 def save_snapshot(path, snap, **identity):
-    """Write a Snapshot as one compressed npz: every leaf under its tree path, and ``identity`` (JSON) beside it."""
+    """Write a Snapshot as one compressed npz: every leaf under its tree path, and ``identity`` (JSON) beside it.
+    Stamps ``snapshot_schema`` with ``CURRENT_SNAPSHOT_SCHEMA`` (refuses a caller-supplied non-current or malformed
+    ``snapshot_schema``)."""
     import json
-    if 'snapshot_schema' in identity:raise ValueError('save_snapshot stamps the snapshot schema itself')
-    identity = dict(identity, snapshot_schema=CURRENT_SNAPSHOT_SCHEMA)
+    schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS, ADDED_LEAVES)
+    if 'snapshot_schema' in identity:
+        chosen = identity['snapshot_schema']
+        if type(chosen) is not str or chosen != CURRENT_SNAPSHOT_SCHEMA or chosen not in schemas:
+            raise Refused(f'save_snapshot: snapshot_schema must be {CURRENT_SNAPSHOT_SCHEMA!r}, got {chosen!r}')
+    else:
+        identity = dict(identity, snapshot_schema=CURRENT_SNAPSHOT_SCHEMA)
     arrays = dict(steps=snap.steps, requested=snap.requested,
                   identity=np.frombuffer(json.dumps(identity, sort_keys=True).encode(), np.uint8))
     for k, (state, public) in enumerate(zip(snap.states, snap.publics)):
@@ -579,156 +704,689 @@ def save_snapshot(path, snap, **identity):
         np.savez_compressed(stream, **arrays)
 
 
-# ------------------------------------------------------------------------------------------------ added leaves
-
-class AddedLeaf(NamedTuple):
-    """A leaf added to the engine state or the device tracker carry after snapshots and digests were first taken."""
-    path: str              # full path: 'state.<ident>[.<ident>...]' or 'public.<ident>[.<ident>...]'
-    shape_suffix: tuple    # the shape after the batch axis, a tuple of non-negative ints
-    dtype: str             # a numpy dtype name: 'int32', 'bool', ...
-    fill: object           # the neutral (inactive) value: an int, or a bool for a bool leaf
-
-
-class SnapshotSchema(NamedTuple):
-    """A stored snapshot layout: the registered added leaves it was written without."""
-    name: str              # 'pokezero.table_gate.snapshot.<version>'
-    omitted_leaves: tuple  # sorted distinct ADDED_LEAVES paths
-
-
-_PATH = re.compile(r'(state|public)(\.[A-Za-z_][A-Za-z0-9_]*)+')
-_SCHEMA_PREFIX = 'pokezero.table_gate.snapshot.'
-
-
-def _checked_leaf(v):
-    if type(v) is not AddedLeaf or len(v) != len(AddedLeaf._fields):raise ValueError('an AddedLeaf record is required')
-    if type(v.path) is not str or not _PATH.fullmatch(v.path):raise ValueError(f'added leaf path {v.path!r} is not a full path')
-    if type(v.shape_suffix) is not tuple or any(type(n) is not int or n < 0 for n in v.shape_suffix):
-        raise ValueError(f'added leaf {v.path}: shape suffix is a tuple of non-negative ints')
-    if type(v.dtype) is not str or v.dtype not in ('int8', 'int16', 'int32', 'int64', 'uint8', 'uint32', 'bool'):
-        raise ValueError(f'added leaf {v.path}: unsupported dtype {v.dtype!r}')
-    if v.dtype == 'bool':
-        if type(v.fill) is not bool:raise ValueError(f'added leaf {v.path}: a bool leaf has a bool fill')
-    elif type(v.fill) is not int:raise ValueError(f'added leaf {v.path}: an integer leaf has an int fill')
-    return v
-
-
-def _checked_schema(v):
-    if type(v) is not SnapshotSchema or len(v) != len(SnapshotSchema._fields):raise ValueError('a SnapshotSchema record is required')
-    if type(v.name) is not str or not v.name.startswith(_SCHEMA_PREFIX) or len(v.name) == len(_SCHEMA_PREFIX):
-        raise ValueError(f'snapshot schema name {v.name!r}')
-    if type(v.omitted_leaves) is not tuple or any(type(x) is not str for x in v.omitted_leaves):
-        raise ValueError(f'snapshot schema {v.name}: omitted leaves are a tuple of paths')
-    if list(v.omitted_leaves) != sorted(set(v.omitted_leaves)) or any(x not in _ADDED for x in v.omitted_leaves):
-        raise ValueError(f'snapshot schema {v.name}: omitted leaves are sorted distinct registered paths')
-    return v
-
-
-# side_screens.py (#2094): both sides' Reflect and Light Screen turns remaining, and the device carry's public copy.
-_ADDED = {leaf.path: _checked_leaf(leaf) for leaf in (
-    AddedLeaf('state.reflect_turns', (2,), 'int32', 0),
-    AddedLeaf('state.light_screen_turns', (2,), 'int32', 0),
-    AddedLeaf('public.side_screens', (2, 2), 'int32', 0),
-)}
-ADDED_LEAVES = MappingProxyType(_ADDED)
-
+_ADDED_LEAF_PREFIXES = ('state', 'public')
+_ADDED_LEAF_DTYPES = ('bool', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64')
+_SNAPSHOT_SCHEMA_PREFIX = 'pokezero.table_gate.snapshot.'
+_HEX64 = frozenset('0123456789abcdef')
 LEGACY_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v1'
-# v2 is reserved for the queued-switch layout of the engine sprint's second pull request; on rebase this layout becomes
-# v3 there too (v1 omits all five added leaves, v2 the three screen leaves, v3 none).
+# The three screen leaves of #2094. After the engine sprint's second pull request lands, its two queued-switch leaves
+# join these, v1 omits all five, v2 (that pull request's layout) omits the three screen leaves, and v3 omits none; this
+# branch already names its current layout v3 so no stored name changes meaning then.
 CURRENT_SNAPSHOT_SCHEMA = 'pokezero.table_gate.snapshot.v3'
-SNAPSHOT_SCHEMAS = MappingProxyType({x.name: _checked_schema(x) for x in (
-    SnapshotSchema(LEGACY_SNAPSHOT_SCHEMA, tuple(sorted(_ADDED))),
-    SnapshotSchema(CURRENT_SNAPSHOT_SCHEMA, ()),
-)})
+
+# Independently prescribed immutable primitive declarations that every registry validation checks exact key sets and
+# field-by-field values/types against (no mutable backing dictionary or alias exists anywhere in this module).
+_PRESCRIBED_ADDED_LEAVES = (
+    ('public.side_screens', (2, 2), 'int32', 0),
+    ('state.light_screen_turns', (2,), 'int32', 0),
+    ('state.reflect_turns', (2,), 'int32', 0),
+)
+_PRESCRIBED_SNAPSHOT_SCHEMAS = (
+    (LEGACY_SNAPSHOT_SCHEMA, ('public.side_screens', 'state.light_screen_turns', 'state.reflect_turns')),
+    (CURRENT_SNAPSHOT_SCHEMA, ()),
+)
+_PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES = (
+    ('c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9', LEGACY_SNAPSHOT_SCHEMA),
+)
+
+
+def _validate_leaf_path(path, what):
+    """Validate an exact ``str`` leaf path of the form ``state.<ident>[.<ident>...]`` or ``public.<ident>[.<ident>...]``."""
+    if type(path) is not str:
+        raise Refused(f'{what}: expected exact str, got {type(path).__name__}')
+    prefix, sep, rest = path.partition('.')
+    parts = rest.split('.') if rest else []
+    if (sep != '.' or not any(prefix == allowed for allowed in _ADDED_LEAF_PREFIXES)
+            or not parts or any(not part.isidentifier() or not part.isascii() for part in parts)
+            or path != path.strip()):
+        raise Refused(f'{what}: expected state.<ident>[.<ident>...] or public.<ident>[.<ident>...], got {path!r}')
+    return path
+
+
+def _validate_snapshot_schema_name(name, what):
+    """Validate an exact ``str`` canonical snapshot schema name ``pokezero.table_gate.snapshot.<id>``."""
+    if type(name) is not str:
+        raise Refused(f'{what}: expected exact str, got {type(name).__name__}')
+    if (not name.startswith(_SNAPSHOT_SCHEMA_PREFIX) or name != name.strip() or not name.isascii()
+            or any(ch.isspace() for ch in name)):
+        raise Refused(f'{what}: expected {_SNAPSHOT_SCHEMA_PREFIX}<id>, got {name!r}')
+    suffix = name[len(_SNAPSHOT_SCHEMA_PREFIX):]
+    suffix_parts = suffix.split('.') if suffix else []
+    if not suffix_parts or any(not p or not all(c.isalnum() or c == '_' for c in p) for p in suffix_parts):
+        raise Refused(f'{what}: malformed schema suffix in {name!r}')
+    return name
+
+
+def _validate_sha256_hex(value, what):
+    """Validate an exact ``str`` 64-character lowercase hexadecimal SHA-256 digest."""
+    if type(value) is not str:
+        raise Refused(f'{what}: expected exact str, got {type(value).__name__}')
+    if len(value) != 64 or not all(ch in _HEX64 for ch in value):
+        raise Refused(f'{what}: expected 64 lowercase hex digits, got {value!r}')
+    return value
+
+
+class _ImmutableRecordMeta(type):
+    def __call__(cls, *args, **kwargs):
+        return cls.__new__(cls, *args, **kwargs)
+
+
+_AddedLeafBase = namedtuple('AddedLeaf', ('path', 'shape_suffix', 'dtype', 'fill'))
+
+
+class AddedLeaf(_AddedLeafBase, metaclass=_ImmutableRecordMeta):
+    """Immutable specification of a leaf appended to BattleState or Trackers after stored snapshots were recorded.
+
+    ``path`` is the full stored leaf path without its step index (e.g. ``'state.queued_switch_target'``),
+    ``shape_suffix`` is the trailing per-battle shape after the leading batch axis, ``dtype`` is the exact numpy
+    boolean/integer dtype name, and ``fill`` is the neutral scalar fill value.
+    """
+    __slots__ = ()
+
+    def __new__(cls, path, shape_suffix, dtype, fill):
+        return validate_added_leaf(tuple.__new__(cls, (path, shape_suffix, dtype, fill)))
+
+    def __init__(self, *args, **kwargs):
+        raise TypeError('AddedLeaf is immutable and cannot be re-initialised')
+
+    @classmethod
+    def _make(cls, iterable):
+        items = tuple(iterable)
+        if len(items) != len(cls._fields):
+            raise Refused(f'AddedLeaf._make: expected {len(cls._fields)} fields, got {len(items)}')
+        return validate_added_leaf(tuple.__new__(cls, items))
+
+    @property
+    def path(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def shape_suffix(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 1)
+
+    @property
+    def dtype(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 2)
+
+    @property
+    def fill(self):
+        validate_added_leaf(self)
+        return tuple.__getitem__(self, 3)
+
+    def _asdict(self):
+        validate_added_leaf(self)
+        return dict(zip(self._fields, tuple.__iter__(self)))
+
+    def count(self, value):
+        validate_added_leaf(self)
+        return tuple.count(self, value)
+
+    def index(self, value, start=0, stop=9223372036854775807):
+        validate_added_leaf(self)
+        return tuple.index(self, value, start, stop)
+
+    def _replace(self, **kw):
+        validate_added_leaf(self)
+        unknown = set(kw) - set(self._fields)
+        if unknown:
+            raise Refused(f'AddedLeaf._replace: unknown fields {sorted(unknown)}')
+        return AddedLeaf._make(kw.get(f, tuple.__getitem__(self, i)) for i, f in enumerate(self._fields))
+
+    def __eq__(self, other):
+        validate_added_leaf(self)
+        if type(other) is not AddedLeaf:
+            return NotImplemented
+        validate_added_leaf(other)
+        return tuple.__eq__(self, other) and type(tuple.__getitem__(self, 3)) is type(tuple.__getitem__(other, 3))
+
+    def __ne__(self, other):
+        eq = self.__eq__(other)
+        return NotImplemented if eq is NotImplemented else not eq
+
+    def __hash__(self):
+        validate_added_leaf(self)
+        return hash((tuple.__getitem__(self, 0), tuple.__getitem__(self, 1), tuple.__getitem__(self, 2),
+                     type(tuple.__getitem__(self, 3)), tuple.__getitem__(self, 3)))
+
+
+def validate_added_leaf(spec):
+    """Validate an ``AddedLeaf`` record: exact type, exact length before field access, exact primitive types, then values."""
+    if type(spec) is not AddedLeaf:
+        raise Refused(f'AddedLeaf: expected exact AddedLeaf, got {type(spec).__name__}')
+    if len(spec) != len(AddedLeaf._fields):
+        raise Refused(f'AddedLeaf: expected {len(AddedLeaf._fields)} fields, got {len(spec)}')
+    path = tuple.__getitem__(spec, 0)
+    shape_suffix = tuple.__getitem__(spec, 1)
+    dtype = tuple.__getitem__(spec, 2)
+    fill = tuple.__getitem__(spec, 3)
+    _validate_leaf_path(path, 'AddedLeaf.path')
+    if type(shape_suffix) is not tuple:
+        raise Refused(f'AddedLeaf.shape_suffix: expected exact tuple, got {type(shape_suffix).__name__}')
+    for dim in shape_suffix:
+        if type(dim) is not int:
+            raise Refused(f'AddedLeaf.shape_suffix: expected exact int dimensions, got {type(dim).__name__}')
+    if type(dtype) is not str:
+        raise Refused(f'AddedLeaf.dtype: expected exact str, got {type(dtype).__name__}')
+    if not any(dtype == allowed for allowed in _ADDED_LEAF_DTYPES):
+        raise Refused(f'AddedLeaf.dtype: unsupported dtype {dtype!r}')
+    if dtype == 'bool':
+        if type(fill) is not bool:
+            raise Refused(f'AddedLeaf.fill: bool leaf requires exact bool fill, got {type(fill).__name__}')
+    else:
+        if type(fill) is not int:
+            raise Refused(f'AddedLeaf.fill: {dtype} leaf requires exact int fill, got {type(fill).__name__}')
+        info = np.iinfo(np.dtype(dtype))
+        if not info.min <= fill <= info.max:
+            raise Refused(f'AddedLeaf.fill: {fill} outside {dtype} range [{info.min}, {info.max}]')
+    if not shape_suffix or any(dim <= 0 for dim in shape_suffix):
+        raise Refused(f'AddedLeaf.shape_suffix: expected non-empty positive dimensions, got {shape_suffix!r}')
+    return spec
+
+
+def make_added_leaf(path, shape_suffix, dtype, fill):
+    """Construct and validate one immutable ``AddedLeaf`` entry."""
+    return AddedLeaf(path, shape_suffix, dtype, fill)
+
+
+def validate_added_leaves(registry):
+    """Validate an ``ADDED_LEAVES`` read-only mapping: exact container type, exact keys, exact record types and
+    complete field-by-field equality against ``_PRESCRIBED_ADDED_LEAVES``."""
+    if type(registry) is not MappingProxyType:
+        raise Refused(f'ADDED_LEAVES: expected exact MappingProxyType, got {type(registry).__name__}')
+    if not registry:
+        raise Refused('ADDED_LEAVES: registry must not be empty')
+    expected = {}
+    for exp_path, exp_suffix, exp_dtype, exp_fill in _PRESCRIBED_ADDED_LEAVES:
+        expected[exp_path] = (exp_path, exp_suffix, exp_dtype, exp_fill)
+    for key, spec in registry.items():
+        if type(key) is not str:
+            raise Refused(f'ADDED_LEAVES: expected exact str key, got {type(key).__name__}')
+        validate_added_leaf(spec)
+        if key != spec.path:
+            raise Refused(f'ADDED_LEAVES: key {key!r} does not match record path {spec.path!r}')
+    if set(registry) != set(expected):
+        missing = sorted(set(expected) - set(registry))
+        extra = sorted(set(registry) - set(expected))
+        raise Refused(f'ADDED_LEAVES: keys do not match prescribed registry (missing={missing}, extra={extra})')
+    for key, (exp_path, exp_suffix, exp_dtype, exp_fill) in expected.items():
+        spec = registry[key]
+        if (spec.path != exp_path or spec.shape_suffix != exp_suffix or spec.dtype != exp_dtype
+                or type(spec.fill) is not type(exp_fill) or spec.fill != exp_fill):
+            raise Refused(
+                f'ADDED_LEAVES[{key!r}]: declaration {(spec.path, spec.shape_suffix, spec.dtype, spec.fill)!r} '
+                f'does not match prescribed {(exp_path, exp_suffix, exp_dtype, exp_fill)!r}')
+    return registry
 
 
 def get_added_leaf(path):
-    """The validated registered record for a full path; an unregistered path refuses."""
-    if type(path) is not str or path not in ADDED_LEAVES:raise ValueError(f'not a registered added leaf: {path!r}')
-    return _checked_leaf(ADDED_LEAVES[path])
+    """Look up a registered ``AddedLeaf`` by exact full path name (name in, validated record out)."""
+    _validate_leaf_path(path, 'get_added_leaf')
+    registry = validate_added_leaves(ADDED_LEAVES)
+    if path not in registry:
+        raise Refused(f'ADDED_LEAVES: unrecognised added leaf {path!r}')
+    return validate_added_leaf(registry[path])
 
 
-def resolve_snapshot_schema(identity):
-    """The validated layout of a stored snapshot from its identity header: its 'snapshot_schema', or, for a header
-    written before schemas were stamped, the legacy layout when its gate schema is SCHEMA. Anything else refuses."""
-    if type(identity) is not dict:raise ValueError('a snapshot identity header (dict) is required')
-    name = identity.get('snapshot_schema')
-    if name is None:
-        if identity.get('schema') != SCHEMA:raise ValueError('an unlabelled snapshot of an unknown gate schema')
-        name = LEGACY_SNAPSHOT_SCHEMA
-    if type(name) is not str or name not in SNAPSHOT_SCHEMAS:raise ValueError(f'unknown snapshot schema {name!r}')
-    return _checked_schema(SNAPSHOT_SCHEMAS[name])
+_SnapshotSchemaBase = namedtuple('SnapshotSchema', ('name', 'omitted_leaves'))
 
 
-def _walk(tree):
-    """(step, registered AddedLeaf or None, leaf) for every leaf of ``tree`` in jax's order. Added leaves are matched by
-    FULL path only, in the four trees that carry them: an engine state (BattleState, prefix 'state'), a tracker carry
-    (trackers.Trackers, 'public') and a snapshot tuple (steps, masks, [states], [carries]), whose step index is kept."""
-    if type(tree) is BattleState or type(tree) is trackers.Trackers:
-        prefix = 'state' if type(tree) is BattleState else 'public'
-        for path, leaf in jax.tree_util.tree_flatten_with_path(tree)[0]:
-            yield None, ADDED_LEAVES.get(prefix + jax.tree_util.keystr(path)), leaf
-        return
-    snapshot = type(tree) is tuple and len(tree) == 4 and type(tree[2]) is list and type(tree[3]) is list
-    for path, leaf in jax.tree_util.tree_flatten_with_path(tree)[0]:
-        ext, step = None, None
-        if snapshot and len(path) >= 3 and getattr(path[0], 'idx', None) in (2, 3):
-            owner = tree[path[0].idx][path[1].idx]
-            if type(owner) is (BattleState if path[0].idx == 2 else trackers.Trackers):
-                ext = ADDED_LEAVES.get(('state' if path[0].idx == 2 else 'public') + jax.tree_util.keystr(path[2:]))
-                step = path[1].idx
-        yield step, ext, leaf
+class SnapshotSchema(_SnapshotSchemaBase, metaclass=_ImmutableRecordMeta):
+    """Immutable specification of a stored snapshot field-generation schema.
+
+    ``name`` is the canonical schema identifier (``'pokezero.table_gate.snapshot.<gen>'``), and ``omitted_leaves`` is
+    the exact sorted tuple of registered ``ADDED_LEAVES`` full paths that snapshots of this generation omit (empty for
+    the current schema). Missing leaves are admitted on load ONLY when they match ``omitted_leaves`` exactly.
+    """
+    __slots__ = ()
+
+    def __new__(cls, name, omitted_leaves):
+        return validate_snapshot_schema(tuple.__new__(cls, (name, omitted_leaves)))
+
+    def __init__(self, *args, **kwargs):
+        raise TypeError('SnapshotSchema is immutable and cannot be re-initialised')
+
+    @classmethod
+    def _make(cls, iterable):
+        items = tuple(iterable)
+        if len(items) != len(cls._fields):
+            raise Refused(f'SnapshotSchema._make: expected {len(cls._fields)} fields, got {len(items)}')
+        return validate_snapshot_schema(tuple.__new__(cls, items))
+
+    @property
+    def name(self):
+        validate_snapshot_schema(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def omitted_leaves(self):
+        validate_snapshot_schema(self)
+        return tuple.__getitem__(self, 1)
+
+    def _asdict(self):
+        validate_snapshot_schema(self)
+        return dict(zip(self._fields, tuple.__iter__(self)))
+
+    def count(self, value):
+        validate_snapshot_schema(self)
+        return tuple.count(self, value)
+
+    def index(self, value, start=0, stop=9223372036854775807):
+        validate_snapshot_schema(self)
+        return tuple.index(self, value, start, stop)
+
+    def _replace(self, **kw):
+        validate_snapshot_schema(self)
+        unknown = set(kw) - set(self._fields)
+        if unknown:
+            raise Refused(f'SnapshotSchema._replace: unknown fields {sorted(unknown)}')
+        return SnapshotSchema._make(kw.get(f, tuple.__getitem__(self, i)) for i, f in enumerate(self._fields))
+
+    def __eq__(self, other):
+        validate_snapshot_schema(self)
+        if type(other) is not SnapshotSchema:
+            return NotImplemented
+        validate_snapshot_schema(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        eq = self.__eq__(other)
+        return NotImplemented if eq is NotImplemented else not eq
+
+    def __hash__(self):
+        validate_snapshot_schema(self)
+        return hash((tuple.__getitem__(self, 0), tuple.__getitem__(self, 1)))
 
 
-def _neutral(ext, a):
-    """Whether an added leaf holds exactly its registered inactive value at its registered shape suffix and dtype."""
-    return (a.ndim == len(ext.shape_suffix) + 1 and tuple(a.shape[1:]) == ext.shape_suffix and a.dtype == np.dtype(ext.dtype)
-            and bool(np.all(a == ext.fill)))
+def validate_snapshot_schema(spec):
+    """Validate a ``SnapshotSchema`` record: exact type, exact length before field access, exact primitive types, then
+    values (canonical prefix, valid ASCII leaf paths, deduplicated canonical sorted order)."""
+    if type(spec) is not SnapshotSchema:
+        raise Refused(f'SnapshotSchema: expected exact SnapshotSchema, got {type(spec).__name__}')
+    if len(spec) != len(SnapshotSchema._fields):
+        raise Refused(f'SnapshotSchema: expected {len(SnapshotSchema._fields)} fields, got {len(spec)}')
+    name = tuple.__getitem__(spec, 0)
+    omitted_leaves = tuple.__getitem__(spec, 1)
+    _validate_snapshot_schema_name(name, 'SnapshotSchema.name')
+    if type(omitted_leaves) is not tuple:
+        raise Refused(f'SnapshotSchema.omitted_leaves: expected exact tuple, got {type(omitted_leaves).__name__}')
+    for leaf_path in omitted_leaves:
+        _validate_leaf_path(leaf_path, 'SnapshotSchema.omitted_leaves')
+    if tuple(sorted(set(omitted_leaves))) != omitted_leaves:
+        raise Refused(f'SnapshotSchema.omitted_leaves: must be distinct and sorted, got {omitted_leaves!r}')
+    return spec
 
 
-def _hash_added(h, step, ext, a, *, floats):
-    """A non-neutral added leaf, framed so no two leaves (or a leaf and the legacy stream) can share a byte stream:
-    a length-prefixed header naming the step, the full path, the shape, the dtype and the byte count."""
-    header = f'added_leaf\x00{"" if step is None else step}\x00{ext.path}\x00{a.shape!r}\x00{a.dtype.str}\x00{a.nbytes}\x00'.encode('utf-8')
-    h.update(f'ext:{len(header)}:'.encode('ascii'));h.update(header)
-    if floats or not _floating(a.dtype):h.update(a.tobytes())
+def make_snapshot_schema(name, omitted_leaves):
+    """Construct and validate one immutable ``SnapshotSchema`` entry."""
+    return SnapshotSchema(name, omitted_leaves)
 
 
-def load_snapshot(path, state_template, public_template):
+def validate_snapshot_schemas(schemas, leaves=None):
+    """Validate a ``SNAPSHOT_SCHEMAS`` read-only mapping against ``ADDED_LEAVES`` and ``_PRESCRIBED_SNAPSHOT_SCHEMAS``:
+    exact container type, exact keys, exact omission sets per registered version, and every omitted leaf registered."""
+    if type(schemas) is not MappingProxyType:
+        raise Refused(f'SNAPSHOT_SCHEMAS: expected exact MappingProxyType, got {type(schemas).__name__}')
+    if not schemas:
+        raise Refused('SNAPSHOT_SCHEMAS: registry must not be empty')
+    registry = validate_added_leaves(ADDED_LEAVES if leaves is None else leaves)
+    expected = {name: omitted for name, omitted in _PRESCRIBED_SNAPSHOT_SCHEMAS}
+    has_current = False
+    for key, spec in schemas.items():
+        if type(key) is not str:
+            raise Refused(f'SNAPSHOT_SCHEMAS: expected exact str key, got {type(key).__name__}')
+        validate_snapshot_schema(spec)
+        if key != spec.name:
+            raise Refused(f'SNAPSHOT_SCHEMAS: key {key!r} does not match record name {spec.name!r}')
+        for leaf_path in spec.omitted_leaves:
+            if leaf_path not in registry:
+                raise Refused(f'SNAPSHOT_SCHEMAS: {key!r} omits unregistered leaf {leaf_path!r}')
+            validate_added_leaf(registry[leaf_path])
+        if not spec.omitted_leaves:
+            has_current = True
+    if not has_current:
+        raise Refused('SNAPSHOT_SCHEMAS: registry must declare at least one complete schema (empty omitted_leaves)')
+    if set(schemas) != set(expected):
+        missing = sorted(set(expected) - set(schemas))
+        extra = sorted(set(schemas) - set(expected))
+        raise Refused(f'SNAPSHOT_SCHEMAS: keys do not match prescribed registry (missing={missing}, extra={extra})')
+    for key, exp_omitted in expected.items():
+        spec = schemas[key]
+        if spec.omitted_leaves != exp_omitted:
+            raise Refused(
+                f'SNAPSHOT_SCHEMAS[{key!r}]: omitted_leaves {spec.omitted_leaves!r} does not match prescribed '
+                f'{exp_omitted!r}')
+    return schemas
+
+
+def get_snapshot_schema(name):
+    """Look up a registered ``SnapshotSchema`` by exact name (name in, validated record out)."""
+    if type(name) is not str:
+        raise Refused(f'get_snapshot_schema: expected exact str, got {type(name).__name__}')
+    schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS, ADDED_LEAVES)
+    if name not in schemas:
+        raise Refused(f'SNAPSHOT_SCHEMAS: unrecognised snapshot schema {name!r}')
+    return validate_snapshot_schema(schemas[name])
+
+
+_TrustedHistoricalFixtureBase = namedtuple('TrustedHistoricalFixture', ('fixture_sha256', 'schema_name'))
+
+
+class TrustedHistoricalFixture(_TrustedHistoricalFixtureBase, metaclass=_ImmutableRecordMeta):
+    """Immutable binding of a committed historical stored fixture's byte-complete SHA-256 digest to its historical
+    ``SnapshotSchema`` name. Only a file whose actual stored-bytes digest matches a registered entry (or a caller that
+    explicitly passes ``expected_schema``) is admitted under a historical schema."""
+    __slots__ = ()
+
+    def __new__(cls, fixture_sha256, schema_name):
+        return validate_trusted_historical_fixture(tuple.__new__(cls, (fixture_sha256, schema_name)))
+
+    def __init__(self, *args, **kwargs):
+        raise TypeError('TrustedHistoricalFixture is immutable and cannot be re-initialised')
+
+    @classmethod
+    def _make(cls, iterable):
+        items = tuple(iterable)
+        if len(items) != len(cls._fields):
+            raise Refused(f'TrustedHistoricalFixture._make: expected {len(cls._fields)} fields, got {len(items)}')
+        return validate_trusted_historical_fixture(tuple.__new__(cls, items))
+
+    @property
+    def fixture_sha256(self):
+        validate_trusted_historical_fixture(self)
+        return tuple.__getitem__(self, 0)
+
+    @property
+    def schema_name(self):
+        validate_trusted_historical_fixture(self)
+        return tuple.__getitem__(self, 1)
+
+    def _asdict(self):
+        validate_trusted_historical_fixture(self)
+        return dict(zip(self._fields, tuple.__iter__(self)))
+
+    def count(self, value):
+        validate_trusted_historical_fixture(self)
+        return tuple.count(self, value)
+
+    def index(self, value, start=0, stop=9223372036854775807):
+        validate_trusted_historical_fixture(self)
+        return tuple.index(self, value, start, stop)
+
+    def _replace(self, **kw):
+        validate_trusted_historical_fixture(self)
+        unknown = set(kw) - set(self._fields)
+        if unknown:
+            raise Refused(f'TrustedHistoricalFixture._replace: unknown fields {sorted(unknown)}')
+        return TrustedHistoricalFixture._make(
+            kw.get(f, tuple.__getitem__(self, i)) for i, f in enumerate(self._fields))
+
+    def __eq__(self, other):
+        validate_trusted_historical_fixture(self)
+        if type(other) is not TrustedHistoricalFixture:
+            return NotImplemented
+        validate_trusted_historical_fixture(other)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        eq = self.__eq__(other)
+        return NotImplemented if eq is NotImplemented else not eq
+
+    def __hash__(self):
+        validate_trusted_historical_fixture(self)
+        return hash((tuple.__getitem__(self, 0), tuple.__getitem__(self, 1)))
+
+
+def validate_trusted_historical_fixture(spec):
+    """Validate a ``TrustedHistoricalFixture`` record: exact type, exact length before field access, exact primitive
+    types, 64-char lowercase hex digest and canonical snapshot schema name."""
+    if type(spec) is not TrustedHistoricalFixture:
+        raise Refused(f'TrustedHistoricalFixture: expected exact TrustedHistoricalFixture, got {type(spec).__name__}')
+    if len(spec) != len(TrustedHistoricalFixture._fields):
+        raise Refused(
+            f'TrustedHistoricalFixture: expected {len(TrustedHistoricalFixture._fields)} fields, got {len(spec)}')
+    fixture_sha256 = tuple.__getitem__(spec, 0)
+    schema_name = tuple.__getitem__(spec, 1)
+    _validate_sha256_hex(fixture_sha256, 'TrustedHistoricalFixture.fixture_sha256')
+    _validate_snapshot_schema_name(schema_name, 'TrustedHistoricalFixture.schema_name')
+    return spec
+
+
+def make_trusted_historical_fixture(fixture_sha256, schema_name):
+    """Construct and validate one immutable ``TrustedHistoricalFixture`` entry."""
+    return TrustedHistoricalFixture(fixture_sha256, schema_name)
+
+
+def validate_trusted_historical_fixtures(fixtures, schemas=None, leaves=None):
+    """Validate a ``TRUSTED_HISTORICAL_FIXTURES`` read-only mapping against ``SNAPSHOT_SCHEMAS``, ``ADDED_LEAVES``,
+    and ``_PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES``."""
+    if type(fixtures) is not MappingProxyType:
+        raise Refused(
+            f'TRUSTED_HISTORICAL_FIXTURES: expected exact MappingProxyType, got {type(fixtures).__name__}')
+    if not fixtures:
+        raise Refused('TRUSTED_HISTORICAL_FIXTURES: registry must not be empty')
+    registry = validate_added_leaves(ADDED_LEAVES if leaves is None else leaves)
+    checked_schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS if schemas is None else schemas, registry)
+    expected = {sha: sname for sha, sname in _PRESCRIBED_TRUSTED_HISTORICAL_FIXTURES}
+    for key, spec in fixtures.items():
+        if type(key) is not str:
+            raise Refused(f'TRUSTED_HISTORICAL_FIXTURES: expected exact str key, got {type(key).__name__}')
+        validate_trusted_historical_fixture(spec)
+        if key != spec.fixture_sha256:
+            raise Refused(
+                f'TRUSTED_HISTORICAL_FIXTURES: key {key!r} does not match record fixture_sha256 '
+                f'{spec.fixture_sha256!r}')
+        if spec.schema_name not in checked_schemas:
+            raise Refused(
+                f'TRUSTED_HISTORICAL_FIXTURES: {key!r} names unregistered schema {spec.schema_name!r}')
+        if not validate_snapshot_schema(checked_schemas[spec.schema_name]).omitted_leaves:
+            raise Refused(
+                f'TRUSTED_HISTORICAL_FIXTURES: {key!r} must bind a historical schema (non-empty omitted_leaves), '
+                f'got {spec.schema_name!r}')
+    if set(fixtures) != set(expected):
+        missing = sorted(set(expected) - set(fixtures))
+        extra = sorted(set(fixtures) - set(expected))
+        raise Refused(
+            f'TRUSTED_HISTORICAL_FIXTURES: keys do not match prescribed registry (missing={missing}, extra={extra})')
+    for key, exp_schema in expected.items():
+        spec = fixtures[key]
+        if spec.schema_name != exp_schema:
+            raise Refused(
+                f'TRUSTED_HISTORICAL_FIXTURES[{key!r}]: schema_name {spec.schema_name!r} does not match '
+                f'prescribed {exp_schema!r}')
+    return fixtures
+
+
+def get_trusted_historical_fixture(fixture_sha256):
+    """Look up a registered ``TrustedHistoricalFixture`` by exact 64-char hex digest (name in, validated record out)."""
+    _validate_sha256_hex(fixture_sha256, 'get_trusted_historical_fixture')
+    fixtures = validate_trusted_historical_fixtures(TRUSTED_HISTORICAL_FIXTURES, SNAPSHOT_SCHEMAS, ADDED_LEAVES)
+    if fixture_sha256 not in fixtures:
+        raise Refused(f'TRUSTED_HISTORICAL_FIXTURES: unrecognised historical fixture digest {fixture_sha256!r}')
+    return validate_trusted_historical_fixture(fixtures[fixture_sha256])
+
+
+def _stored_fixture_digest(stored):
+    """Byte-complete SHA-256 over a loaded snapshot npz's arrays in name order (same framing as
+    ``table_gate_world.fixture_digest``), computed BEFORE trusting the file's replaceable ``identity`` JSON."""
+    h = hashlib.sha256()
+    for name in sorted(stored):
+        a = np.ascontiguousarray(stored[name])
+        h.update(f'{name}|{a.shape}|{a.dtype.str}|'.encode())
+        h.update(a.tobytes())
+    return h.hexdigest()
+
+
+def _resolve_snapshot_schema(identity, schemas, registry, *, expected_schema=None):
+    checked_schemas = validate_snapshot_schemas(schemas, registry)
+    if type(identity) is not dict:
+        raise Refused(f'snapshot identity: expected exact dict, got {type(identity).__name__}')
+    if expected_schema is None:
+        target_name = CURRENT_SNAPSHOT_SCHEMA
+    else:
+        if type(expected_schema) is not str:
+            raise Refused(f'expected_schema: expected exact str, got {type(expected_schema).__name__}')
+        if expected_schema not in checked_schemas:
+            raise Refused(f'expected_schema: unrecognised snapshot schema {expected_schema!r}')
+        target_name = expected_schema
+    target = validate_snapshot_schema(checked_schemas[target_name])
+    if 'snapshot_schema' in identity:
+        declared = identity['snapshot_schema']
+        if declared is None:
+            raise Refused('snapshot_schema: explicit null is refused (expected exact str)')
+        if type(declared) is not str:
+            raise Refused(f'snapshot_schema: expected exact str, got {type(declared).__name__}')
+        if declared not in checked_schemas:
+            raise Refused(f'unrecognised snapshot_schema {declared!r}')
+        actual = validate_snapshot_schema(checked_schemas[declared])
+        if actual.name != target.name:
+            raise Refused(
+                f'stored snapshot declares schema {actual.name!r}, but {target.name!r} is required '
+                '(historical downgrade refused)')
+        return actual
+    if target.name != LEGACY_SNAPSHOT_SCHEMA:
+        raise Refused(
+            f'stored snapshot is missing snapshot_schema stamp; {target.name!r} is required '
+            '(unstamped historical fallback is only admitted for a trusted historical fixture or explicit '
+            'expected_schema)')
+    header_schema = identity.get('schema')
+    if type(header_schema) is str and header_schema == SCHEMA:
+        return target
+    raise Refused(
+        f'stored snapshot identity declares neither snapshot_schema nor the historical {SCHEMA!r} header')
+
+
+def resolve_snapshot_schema(identity, *, expected_schema=None):
+    """Resolve a stored snapshot's ``identity`` JSON dict against an independently established ``expected_schema``
+    (defaulting to ``CURRENT_SNAPSHOT_SCHEMA``). Refuses missing stamps, explicit ``null``, unrecognised schemas, and
+    any downgrade to a historical schema unless ``expected_schema`` explicitly names that historical schema."""
+    registry = validate_added_leaves(ADDED_LEAVES)
+    schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS, registry)
+    return _resolve_snapshot_schema(identity, schemas, registry, expected_schema=expected_schema)
+
+
+# Leaves added to BattleState (or Trackers) after stored snapshots were first recorded, keyed by full leaf path.
+# Constructed directly inside MappingProxyType with no retained mutable backing dictionary.
+ADDED_LEAVES = validate_added_leaves(MappingProxyType({
+    'public.side_screens': make_added_leaf('public.side_screens', (2, 2), 'int32', 0),
+    'state.light_screen_turns': make_added_leaf('state.light_screen_turns', (2,), 'int32', 0),
+    'state.reflect_turns': make_added_leaf('state.reflect_turns', (2,), 'int32', 0),
+}))
+
+SNAPSHOT_SCHEMAS = validate_snapshot_schemas(MappingProxyType({
+    LEGACY_SNAPSHOT_SCHEMA: make_snapshot_schema(
+        LEGACY_SNAPSHOT_SCHEMA, ('public.side_screens', 'state.light_screen_turns', 'state.reflect_turns')),
+    CURRENT_SNAPSHOT_SCHEMA: make_snapshot_schema(CURRENT_SNAPSHOT_SCHEMA, ()),
+}), ADDED_LEAVES)
+
+TRUSTED_HISTORICAL_FIXTURES = validate_trusted_historical_fixtures(MappingProxyType({
+    'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9': make_trusted_historical_fixture(
+        'c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9', LEGACY_SNAPSHOT_SCHEMA),
+}), SNAPSHOT_SCHEMAS, ADDED_LEAVES)
+
+
+def _validate_extension_array(leaf_path, array, spec, *, expected_batch=None):
+    """Verify a registered extension leaf's runtime array has its exact registered dtype, exact shape suffix, positive
+    leading batch dimension, and (when known) matches the surrounding state/snapshot batch size."""
+    if array.dtype != np.dtype(spec.dtype):
+        raise Refused(
+            f'extension leaf {leaf_path}: expected registered dtype {spec.dtype}, got {array.dtype}')
+    if array.ndim != 1 + len(spec.shape_suffix) or array.shape[1:] != spec.shape_suffix:
+        raise Refused(
+            f'extension leaf {leaf_path}: expected shape (B, *{spec.shape_suffix}), got {array.shape}')
+    if array.shape[0] <= 0:
+        raise Refused(
+            f'extension leaf {leaf_path}: batch dimension must be positive, got shape {array.shape}')
+    if expected_batch is not None:
+        if expected_batch <= 0 or array.shape[0] != expected_batch:
+            raise Refused(
+                f'extension leaf {leaf_path}: batch dimension {array.shape[0]} disagrees with surrounding batch '
+                f'{expected_batch}')
+
+
+def _is_neutral_added_leaf(leaf_path, array, registry=None, *, expected_batch=None):
+    """True iff ``leaf_path`` is registered in ``ADDED_LEAVES`` and every element equals its registered neutral fill
+    value. Refuses (``Refused``) a registered extension leaf whose dtype, shape suffix, or batch dimension disagrees
+    with its declaration or surrounding state/snapshot."""
+    reg = validate_added_leaves(ADDED_LEAVES if registry is None else registry)
+    spec = reg.get(leaf_path)
+    if spec is None:
+        return False
+    validate_added_leaf(spec)
+    _validate_extension_array(leaf_path, array, spec, expected_batch=expected_batch)
+    return bool(np.all(array == spec.fill))
+
+
+def load_snapshot(path, state_template, public_template, *, expected_schema=None):
     """(Snapshot, identity) of a saved npz. The templates (e.g. jax.eval_shape of the initialisation) give the tree
-    structure; every stored path, shape and dtype must match them exactly. The header's snapshot schema
-    (resolve_snapshot_schema) names the added leaves the file was written without: each of those must be absent at every
-    step and loads as its registered fill; every other template leaf must be present (a deleted live leaf, a partial
-    layout and an unknown schema refuse)."""
+    structure. By default (``expected_schema=None``) ``CURRENT_SNAPSHOT_SCHEMA`` is required unless the file's
+    byte-complete stored digest matches a registered ``TRUSTED_HISTORICAL_FIXTURES`` pin; an explicit
+    ``expected_schema`` binds the required layout externally instead of trusting the file's replaceable header. Missing
+    leaves are accepted ONLY when they match that trusted schema's exact ``omitted_leaves`` (and are absent at every
+    step); downgrades, explicit ``null`` stamps, deleted live leaves, partial layouts, extra leaves, and wrong shapes
+    or dtypes all refuse."""
     import json
+    registry = validate_added_leaves(ADDED_LEAVES)
+    schemas = validate_snapshot_schemas(SNAPSHOT_SCHEMAS, registry)
+    fixtures = validate_trusted_historical_fixtures(TRUSTED_HISTORICAL_FIXTURES, schemas, registry)
     with np.load(path, allow_pickle=False) as data:
         stored = {k: data[k] for k in data.files}
-    identity = json.loads(stored.pop('identity').tobytes())
-    omitted = frozenset(resolve_snapshot_schema(identity).omitted_leaves)
+    file_sha = _stored_fixture_digest(stored)
+    if 'identity' not in stored or 'steps' not in stored or 'requested' not in stored:
+        raise Refused('stored snapshot is missing required top-level metadata (identity, steps, or requested)')
+    try:
+        identity = json.loads(stored.pop('identity').tobytes())
+    except (ValueError, UnicodeDecodeError) as error:
+        raise Refused(f'stored snapshot identity JSON is malformed: {error}') from None
+    if expected_schema is not None:
+        effective_expected = get_snapshot_schema(expected_schema).name
+    elif file_sha in fixtures:
+        effective_expected = validate_trusted_historical_fixture(fixtures[file_sha]).schema_name
+    else:
+        effective_expected = CURRENT_SNAPSHOT_SCHEMA
+    schema_rec = _resolve_snapshot_schema(identity, schemas, registry, expected_schema=effective_expected)
+    omitted = frozenset(schema_rec.omitted_leaves)
     steps, requested = stored.pop('steps'), stored.pop('requested')
     states, publics = [], []
     for k in range(len(steps)):
         trees = []
+        seen_omitted = set()
         for prefix, template in (('state', state_template), ('public', public_template)):
             paths, tree = jax.tree_util.tree_flatten_with_path(template)
             leaves = []
             for path, leaf in paths:
-                key = f'{k}/{prefix}{jax.tree_util.keystr(path)}'
-                full = prefix + jax.tree_util.keystr(path)
-                if full in omitted:
-                    if key in stored:raise ValueError(f'stored snapshot holds {full}, which its schema omits')
-                    ext = get_added_leaf(full)
-                    if tuple(leaf.shape[1:]) != ext.shape_suffix or np.dtype(leaf.dtype) != np.dtype(ext.dtype):
-                        raise ValueError(f'the template leaf {full} differs from its registered shape or dtype')
-                    leaves.append(np.full(tuple(leaf.shape), ext.fill, np.dtype(ext.dtype)));continue
-                if key not in stored:raise ValueError(f'stored snapshot lacks {full}, which its schema requires')
+                leaf_path = f'{prefix}{jax.tree_util.keystr(path)}'
+                key = f'{k}/{leaf_path}'
+                if leaf_path in omitted:
+                    if key in stored:
+                        raise Refused(
+                            f'stored snapshot claims schema {schema_rec.name!r} (which omits {leaf_path}), '
+                            f'but {key} is present (partial or mismatched layout)')
+                    spec = validate_added_leaf(registry[leaf_path])
+                    if (len(leaf.shape) != 1 + len(spec.shape_suffix)
+                            or tuple(leaf.shape)[1:] != spec.shape_suffix
+                            or np.dtype(leaf.dtype) != np.dtype(spec.dtype)):
+                        raise Refused(f'template {prefix} leaf {jax.tree_util.keystr(path)} differs from ADDED_LEAVES')
+                    leaves.append(np.full(tuple(leaf.shape), spec.fill, dtype=np.dtype(spec.dtype)))
+                    seen_omitted.add(leaf_path)
+                    continue
+                if key not in stored:
+                    raise Refused(
+                        f'stored snapshot under schema {schema_rec.name!r} is missing required leaf {key}')
                 value = stored.pop(key)
                 if value.shape != tuple(leaf.shape) or value.dtype != np.dtype(leaf.dtype):
-                    raise ValueError(f'stored {prefix} leaf {jax.tree_util.keystr(path)} differs from the template')
+                    raise Refused(f'stored {prefix} leaf {jax.tree_util.keystr(path)} differs from the template')
                 leaves.append(value)
             trees.append(jax.tree.unflatten(tree, leaves))
+        if seen_omitted != omitted:
+            missing_tpl = sorted(omitted - seen_omitted)
+            raise Refused(
+                f'template lacks omitted leaf(s) {missing_tpl} declared by schema {schema_rec.name!r}')
         states.append(trees[0]); publics.append(trees[1])
     if stored:
-        raise ValueError('stored snapshot has leaves the template lacks: ' + ', '.join(sorted(stored)[:3]))
+        raise Refused('stored snapshot has leaves the template lacks: ' + ', '.join(sorted(stored)[:3]))
     return Snapshot(steps, requested, states, publics), identity
 
 
@@ -770,17 +1428,36 @@ def recording_digest(recording):
 def snapshot_digest(snap):
     """A digest of a stored fixture's states (steps, decision masks, engine states and tracker carries), every byte of
     them: these are arrays READ from the fixture file, the same bytes on every machine, not output computed here (the
-    tracker carries hold float beliefs, which _digest would skip). As in _digest, a registered added leaf holding its
-    neutral value is skipped (a fixture written before it existed loads it as that value and digests as it did then),
-    and any other value of it is hashed under its full-path header."""
+    tracker carries hold float beliefs, which _digest would skip).
+
+    The digest of a stored historical snapshot equals the digest of its neutral-filled load: a leaf registered in
+    ``ADDED_LEAVES`` is omitted only when its exact full path, positive consistent batch size, shape suffix and dtype
+    match and every element equals its registered fill value; any non-neutral value on a valid registered extension
+    leaf is hashed with a domain-separated full-path header so values can never move between extension leaves. A
+    registered extension leaf with a wrong dtype, wrong shape suffix, or empty/inconsistent batch size refuses."""
+    registry = validate_added_leaves(ADDED_LEAVES)
     h = hashlib.sha256()
-    for step, ext, leaf in _walk((snap.steps, snap.requested, list(snap.states), list(snap.publics))):
-        a = np.ascontiguousarray(np.asarray(leaf))
-        if ext is not None:
-            if _neutral(ext, a):continue
-            _hash_added(h, step, ext, a, floats=True);continue
-        h.update(str((a.shape, a.dtype.str)).encode())
-        h.update(a.tobytes())
+    req_arr = np.ascontiguousarray(np.asarray(snap.requested))
+    snap_batch = int(req_arr.shape[1]) if req_arr.ndim >= 2 else None
+    for part in (snap.steps, snap.requested):
+        for leaf in jax.tree.leaves(part):
+            a = np.ascontiguousarray(np.asarray(leaf))
+            h.update(str((a.shape, a.dtype.str)).encode())
+            h.update(a.tobytes())
+    for prefix, group in (('state', snap.states), ('public', snap.publics)):
+        for step_idx, item in enumerate(group):
+            leaves = [(path, np.ascontiguousarray(np.asarray(leaf)))
+                      for path, leaf in jax.tree_util.tree_leaves_with_path(item)]
+            keys = [_resolve_added_leaf_path(path, registry, root_prefix=prefix) for path, _ in leaves]
+            expected_batch = _item_expected_batch(leaves, keys, snap_batch)
+            for (_, a), leaf_path in zip(leaves, keys):
+                if leaf_path is not None:
+                    if _is_neutral_added_leaf(leaf_path, a, registry, expected_batch=expected_batch):
+                        continue
+                    _hash_added_leaf(h, (step_idx, leaf_path), a, include_float_bytes=True)
+                    continue
+                h.update(str((a.shape, a.dtype.str)).encode())
+                h.update(a.tobytes())
     return h.hexdigest()
 
 
