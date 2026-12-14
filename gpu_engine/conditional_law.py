@@ -41,13 +41,13 @@ KERNEL_PINS = {
     'residual_order.py': 'd49fbd0f47ffe4fa1c98bba49eeaacfb5e16518c2ef938aa7ff311d996a0df94',
     'secondary.py': 'b4db071ece993c1ae7d83eef7abd5e9268e0752e42cedcf892b081989014ce80',
     'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
-    'side_screens.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
+    'side_screens.py': 'f51344cb0cbc600875904bfef55b16f32069aa82225cbea3f89200e12b260d32',
     'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
     'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
     'state.py': '58fb9ddeecee2f100cc83f2355abd2d89ef2ef796abff0c687048dc54d073464',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '7028b0c90fac0ee7d512bdec17c1ae893a8d516bbb6570f9d64f82ad7f091531',
+    'transition.py': '348a384fbfb37544eb563e18bed7bf8ebbe9ccefce4e8392bff696c5186db845',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
 }
@@ -55,7 +55,7 @@ MAPPING_PINS = {
     'conditioned_future.py': 'bee60d69d535f4d9982c027f75ea6c49906787fc6c1754a9ac4d1a4548c2b8d6',
     'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
     'finite_law.py': '6adba87e46cc027d0b45fe4e4d5602dd36ac3bb00e66156774e0705fcabb8231',
-    'future_state.py': 'a79bc6e0b9e18bf679404444e7d6ac5a148bd4e3a893b5628c909e307ed30bd2',
+    'future_state.py': '98d4063ef7ce11cece82d129184c66f9dceeffcf299af1adeb9b8eb8571f52c8',
 }
 
 
