@@ -9,8 +9,14 @@ set -eu
 COMMIT=$1; GAMES=$2; OUT=$3; shift 3
 WORK=$(mktemp -d)
 mkdir -p "$WORK/bin"
-# The archive carries no git metadata: the source tree is named by the commit it was archived from.
-printf '#!/bin/sh\necho %s\n' "$COMMIT" > "$WORK/bin/git"
+# The archive carries no git metadata: the source tree is named by the commit it was archived from. A real git, where
+# the pod has one, still answers for any checkout that has git metadata (the verified mechanics checkout).
+REAL_GIT=$(command -v git || true)
+cat > "$WORK/bin/git" <<EOF
+#!/bin/sh
+if [ -n "$REAL_GIT" ] && [ "\$1" = "-C" ] && [ -e "\$2/.git" ]; then exec "$REAL_GIT" "\$@"; fi
+echo $COMMIT
+EOF
 chmod +x "$WORK/bin/git"
 export PATH="$WORK/bin:$PATH" A2_SOURCE_COMMIT="$COMMIT"
 SD=$POKEZERO_ENGINE_SHOWDOWN_ROOT
