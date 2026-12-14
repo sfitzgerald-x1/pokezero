@@ -26,6 +26,7 @@ def project_declaration(declaration, facts, active=None, *, batch):
     ref.check_batch(batch)
     facts = {} if facts is None else facts
     ref.refuse_open(plan, facts)
+    ref.refuse_pending(declaration, facts)
     table = jnp.asarray(ref.table_view())
     bad = jnp.zeros(batch, bool)
     blocks = {}
@@ -43,15 +44,11 @@ def project_declaration(declaration, facts, active=None, *, batch):
                 raise ValueError('state fact shape: ' + column.fact)
             row_bad = (value < 0) | (value > column.divisor)
             clean = table[column.divisor, jnp.clip(value, 0, column.divisor)]
-            if column.scope == ref.MON:
-                if active is None:
-                    raise ValueError('an active mask [B, 12] is required with a mon fact')
-                mask = jnp.asarray(active)
-                if mask.shape != (batch, len(column.tokens)) or mask.dtype != jnp.bool_:
-                    raise ValueError('active mask [B, 12] bool required')
+            if column.mask is not None:
+                mask = ref.active_slice(active, column, batch, jnp)
                 row_bad = row_bad & mask
                 clean = jnp.where(mask, clean, jnp.float32(0))
-            if column.scope in ref.ROW_SCOPES:
+            if column.input_shape == ():
                 clean = clean[:, None]
             else:
                 row_bad = jnp.any(row_bad, axis=-1)
