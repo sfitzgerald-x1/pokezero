@@ -1297,12 +1297,12 @@ class ContractSimulatorRevisionReplayTests(unittest.TestCase):
         fake_env._simulator_revision = DEC_REV
         fake_env._belief_engine = NS(simulator_revision=DEC_REV)
         fake_env.reset = lambda **kw: None
-        fake_env.terminal = lambda: NS(winner='p1', reason='normal')
+        fake_env.terminal = lambda: NS(winner='p1', reason='normal', capped=True)
         fake_env.close = lambda: None
         fake_env.owner_lines = {'p1': [], 'p2': []}
         fake_env._lines = []
         fake_actor = NS(battle_id='b', generation=0, prefix_sha256='0' * 64,
-                        begin_game=lambda **kw: None, close=lambda: None)
+                        begin_game=lambda **kw: None, close_game=lambda: None)
         f_april = NS(contract=april, actor=lambda rt: fake_actor)
         f_dec = NS(contract=dec, actor=lambda rt: fake_actor)
         with mock.patch.object(v5pc, '_terminal_winner', return_value=0):
