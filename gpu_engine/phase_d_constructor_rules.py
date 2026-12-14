@@ -131,7 +131,8 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False,simulator_revis
                     and ability.get('p2' if owner=='p1' else 'p1')=='pressure'):
                 # Sleep Talk pays Pressure's extra PP for its called foe-targeted move only at 24c80eef.
                 if simulator_revision is None:raise SimulatorRevisionError('OWN_PP_SIMULATOR_REVISION_REQUIRED')
-                if _simulator_rules(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk").sleep_talk_pressure_charges_caller:
+                rules=_simulator_rules(simulator_revision,needed_for="Pressure's PP charge on Sleep Talk")
+                if rules.sleep_talk_pressure_charges_caller:
                     if active.get(owner)!=identity or 'sleeptalk' not in value:
                         ledger[identity]='OWN_PP_MOVE_SLOT_UNAVAILABLE';continue
                     value['sleeptalk']=max(0,value['sleeptalk']-1)
