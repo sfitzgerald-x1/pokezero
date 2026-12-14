@@ -72,7 +72,20 @@ process.stdout.write(JSON.stringify({out,sha:require('crypto').createHash('sha25
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # secondary.py, entry.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   for n in ('mechanics.py','engine_no_damage_callbacks.py','engine_direct_hit_controls.py'):
-   self.assertEqual(Path('gpu_engine',n).read_bytes(),subprocess.check_output(['git','show',('233bf444:gpu_engine/' if n=='mechanics.py' else 'b8092a85:gpu_engine/')+n]))
+   expected=subprocess.check_output(['git','show',('233bf444:gpu_engine/' if n=='mechanics.py' else 'b8092a85:gpu_engine/')+n])
+   if n=='engine_no_damage_callbacks.py':
+    # Declared Showdown callback-hash delta (April f76228a1 -> target 24c80eef)
+    # for tryMoveHit, runImmunity, and isGrounded; every other byte stays identical.
+    for old_h,new_h in (
+     (b'af529997d52b6d856301bc8f958ead5963f68abc58d9568c82df24f212b0a97f',b'6a569a811b6a572db24b87fbd6e15017e9111ad665c5d43e07f1ed2c9ea33493'),
+     (b'4c7cbdb0b36ed635276037455e9ee78593e79268c4c97c70a1a892d6651c198d',b'a38963c2d0ddf6993fe99a9f6259e320d8b155d825ddaff05f923a140b2b540b'),
+     (b'41fe7f621f5d22f868652eb3a41e25e8858ca58c0194e2aaab865808830838e6',b'3443a02ff8f45c0c74005677385336ba19b8e52b81661027980f6a47732bcb10'),
+    ):
+     self.assertEqual(expected.count(old_h),1);expected=expected.replace(old_h,new_h,1)
+   actual=Path('gpu_engine',n).read_bytes()
+   self.assertEqual(actual,expected,n)
+   if n=='engine_no_damage_callbacks.py':
+    self.assertNotEqual(actual.replace(b'ignoreImmunity',b'ignoreImmun1ty',1),expected)
   self.assertEqual(int(self.runtime['public'].device.causal.wonder_guard_engine_ability),self.wg)
   self.assertEqual(int(self.runtime['public'].device.causal.wonder_guard_public_ability),self.catalog.abilities.ids['wonderguard'])
 

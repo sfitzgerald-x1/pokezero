@@ -77,7 +77,37 @@ console.log(JSON.stringify({sha:require('crypto').createHash('sha256').update(St
    # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
    if file!='transition.py':self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show',pins.get(file, 'b8092a85')+':gpu_engine/'+file]))
   old=ast.parse(subprocess.check_output(['git','show',BASE+':gpu_engine/engine_thunder_wave_callbacks.py'],text=True));new=ast.parse(subprocess.check_output(['git','show','856c49f8:gpu_engine/engine_thunder_wave_callbacks.py'],text=True));functions=lambda tree:{n.name:ast.dump(n,include_attributes=False)for n in tree.body if isinstance(n,ast.FunctionDef)and n.name!='compile_thunder_wave'};self.assertEqual(functions(old),functions(new))
-  integrated=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/engine_thunder_wave_callbacks.py'],text=True));self.assertEqual(ast.dump(ast.parse(Path(cb.__file__).read_text())),ast.dump(integrated))
+  integrated=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/engine_thunder_wave_callbacks.py'],text=True))
+  current=ast.parse(Path(cb.__file__).read_text())
+  # Declared Showdown callback-hash delta (April f76228a1 -> target 24c80eef)
+  # inside compile_thunder_wave only; every other AST node must remain identical.
+  declared_hashes={
+   '050e1c1fbdb80ea3ab7bc63909eb72433cb45e9c49ff7889e16ec2c207528a24':'61cfe4bc954e41070843738c4cf0ab9cc999df9ca5c0ef47adca05158eda31b8',
+   'af529997d52b6d856301bc8f958ead5963f68abc58d9568c82df24f212b0a97f':'6a569a811b6a572db24b87fbd6e15017e9111ad665c5d43e07f1ed2c9ea33493',
+   '4c7cbdb0b36ed635276037455e9ee78593e79268c4c97c70a1a892d6651c198d':'a38963c2d0ddf6993fe99a9f6259e320d8b155d825ddaff05f923a140b2b540b',
+   '1078d45febffb2ca663eca5c04d18d154304aaa467b57bf22535d90715172ef0':'ac0830dec4d96064ff1a822cd7632f7d4447098baa89610852f7ceb0fbf8978c',
+   'bb75053d0bc1c666f41ea43143e8440ec1d415194e979d79eb007ae7ed3ea2b5':'83cc98dbad653f2122fd84563112d50e0b72c2d4d52bb6a7076ac5114972122c',
+  }
+  seen={}
+  class DeclaredHashDelta(ast.NodeTransformer):
+   def __init__(self):self.in_compile=False
+   def visit_FunctionDef(self,node):
+    prev=self.in_compile;self.in_compile=(node.name=='compile_thunder_wave')
+    out=self.generic_visit(node);self.in_compile=prev;return out
+   def visit_Constant(self,node):
+    if self.in_compile and type(node.value)is str and node.value in declared_hashes:
+     seen[node.value]=seen.get(node.value,0)+1
+     return ast.copy_location(ast.Constant(declared_hashes[node.value]),node)
+    return node
+  expected=DeclaredHashDelta().visit(copy.deepcopy(integrated))
+  self.assertEqual(seen,{k:1 for k in declared_hashes})
+  self.assertEqual(ast.dump(current),ast.dump(expected))
+  # Negative: any undeclared AST change (e.g. altering an unrelated hash literal) still fails.
+  poisoned=copy.deepcopy(current)
+  for node in ast.walk(poisoned):
+   if isinstance(node,ast.Constant)and node.value=='dfd031900da8c77e5e1a2721858d8d4a7804bc7def1b7a1d486220521a6a7f12':
+    node.value='0'*64;break
+  self.assertNotEqual(ast.dump(poisoned),ast.dump(expected))
 
  # One existing BOTH-owner original word component, with the new mixed target
  # abilities supplied by literal() above. No engine turn or FULL matrix.
