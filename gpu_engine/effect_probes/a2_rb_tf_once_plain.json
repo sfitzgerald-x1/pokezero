@@ -1,0 +1,407 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "a2_rb_tf_once_plain",
+ "note": "Our Mew Transforms once into a foe without Pressure. Mew's Transform into Snorlax pays 1 PP; the copy has Snorlax's moves at 5 PP each, and its copied Curse and Body Slam pay 1 each. Mew switches out (revert: base slots and PP restored) and back in. Every member is one concrete variant of the December gen-3 random battle source (exact four moves, ability, item and level; variant ids in the expectation file), with EVs and IVs as data/random-battles/gen3/teams.ts:534-535,592-595 set them, and distinct species on each side.",
+ "teams": [
+  [
+   {
+    "species": "Mew",
+    "level": 72,
+    "ability": "Synchronize",
+    "item": "Leftovers",
+    "moves": [
+     "psychic",
+     "softboiled",
+     "thunderwave",
+     "transform"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Swampert",
+    "level": 78,
+    "ability": "Torrent",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "protect",
+     "surf",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Claydol",
+    "level": 81,
+    "ability": "Levitate",
+    "item": "Leftovers",
+    "moves": [
+     "earthquake",
+     "explosion",
+     "psychic",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Starmie",
+    "level": 74,
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "moves": [
+     "psychic",
+     "recover",
+     "surf",
+     "thunderbolt"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 0,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Zapdos",
+    "level": 73,
+    "ability": "Pressure",
+    "item": "Leftovers",
+    "moves": [
+     "hiddenpowerice",
+     "protect",
+     "thunderbolt",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 0,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 2,
+     "def": 30,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   },
+   {
+    "species": "Metagross",
+    "level": 73,
+    "ability": "Clear Body",
+    "item": "Leftovers",
+    "moves": [
+     "agility",
+     "earthquake",
+     "meteormash",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    }
+   }
+  ],
+  [
+   {
+    "species": "Snorlax",
+    "level": 71,
+    "ability": "Immunity",
+    "item": "Leftovers",
+    "moves": [
+     "bodyslam",
+     "curse",
+     "earthquake",
+     "selfdestruct"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Skarmory",
+    "level": 71,
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "moves": [
+     "drillpeck",
+     "spikes",
+     "toxic",
+     "whirlwind"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Machamp",
+    "level": 82,
+    "ability": "Guts",
+    "item": "Leftovers",
+    "moves": [
+     "bulkup",
+     "crosschop",
+     "earthquake",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Aipom",
+    "level": 93,
+    "ability": "Pickup",
+    "item": "Leftovers",
+    "moves": [
+     "batonpass",
+     "brickbreak",
+     "return",
+     "substitute"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Heracross",
+    "level": 76,
+    "ability": "Guts",
+    "item": "Choice Band",
+    "moves": [
+     "brickbreak",
+     "earthquake",
+     "megahorn",
+     "rockslide"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "M"
+   },
+   {
+    "species": "Clefable",
+    "level": 85,
+    "ability": "Cute Charm",
+    "item": "Leftovers",
+    "moves": [
+     "fireblast",
+     "return",
+     "softboiled",
+     "toxic"
+    ],
+    "evs": {
+     "hp": 85,
+     "atk": 85,
+     "def": 85,
+     "spa": 85,
+     "spd": 85,
+     "spe": 85
+    },
+    "ivs": {
+     "hp": 31,
+     "atk": 31,
+     "def": 31,
+     "spa": 31,
+     "spd": 31,
+     "spe": 31
+    },
+    "gender": "F"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "switch 1",
+   "move 1"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect",
+  "transform"
+ ],
+ "randbat_variants": [
+  [
+   "mew-1-variant-10",
+   "swampert-1-variant-2",
+   "claydol-1-variant-5",
+   "starmie-1-variant-6",
+   "zapdos-1-variant-1",
+   "metagross-2-variant-4"
+  ],
+  [
+   "snorlax-1-variant-1",
+   "skarmory-2-variant-2",
+   "machamp-1-variant-2",
+   "aipom-2-variant-9",
+   "heracross-1-variant-1",
+   "clefable-1-variant-5"
+  ]
+ ],
+ "a2_semantic_keys": [
+  "OWN_TRANSFORM_PP_CLAMP_REVERT"
+ ]
+}
