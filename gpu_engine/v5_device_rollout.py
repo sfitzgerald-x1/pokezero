@@ -360,6 +360,13 @@ def constructor_truth(raw_state,pool,team_indices,*,source,vocabulary,compiled_s
                 if label is not None:
                     targets[row,side,p]=label.probabilities(vocabulary)
                     species[row,side,p]=vocabulary.species.index(label.species);known[row,side,p]=True
+    # A declared set source's teams are drawn by its own generator, every set of which is a source variant: a member that
+    # matches none would train with no hidden-set target, so it is refused (undeclared runs are unchanged).
+    from pokezero.set_source import name_of_source_hash
+    declared=name_of_source_hash(source.metadata.source_hash)
+    if declared is not None and not known.all():
+        raise ValueError(f"set source '{declared}': {int((~known).sum())} constructor team members match no variant of the "
+                         'declared source (a bank drawn by another generator?)')
     return ConstructorTruth(j.asarray(targets),j.asarray(species),j.asarray(known))
 
 
