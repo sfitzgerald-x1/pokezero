@@ -33,6 +33,7 @@ from pokezero.dataset import TrainingBatch
 import test_v5_data as rows
 import test_v6_contract as contract
 from _subproc_env import subproc_env
+import _mutation_evidence as evidence
 
 HAS_TORCH = importlib.util.find_spec('torch') is not None
 HAS_JAX = importlib.util.find_spec('jax') is not None
@@ -1831,22 +1832,12 @@ original = getattr(owner, name)
 def mutated(*args, **kwargs):
     return original(*[convert(a) for a in args], **{k: convert(v) for k, v in kwargs.items()})
 setattr(owner, name, mutated)
-suite = unittest.TestSuite()
-for test in spec['tests']:
-    suite.addTest(unittest.defaultTestLoader.loadTestsFromName(test))
-outcomes, broken = {}, []
-class Result(unittest.TestResult):
-    def addSuccess(self, t): outcomes.setdefault(t.id(), 'PASS')
-    def addFailure(self, t, e): outcomes[t.id()] = 'FAIL'
-    def addError(self, t, e):
-        if type(t).__name__ in ('_FailedTest', '_ErrorHolder'): broken.append(t.id())
-        elif outcomes.get(t.id()) != 'FAIL': outcomes[t.id()] = 'ERROR'
-    def addSkip(self, t, r): outcomes[t.id()] = 'SKIP'
-result = Result()
-suite.run(result)
-print('V6DATAMUTATION ' + json.dumps(dict(outcomes=outcomes, broken=broken, run=result.testsRun,
-                                          wrapped=getattr(owner, name) is mutated)))
+report = record_run(spec['tests'])
+report['applied'] = getattr(owner, name) is mutated
+with open(spec['out'], 'w') as handle:
+    json.dump(report, handle)
 '''
+_MUTATION_BOOTSTRAP = evidence.RECORDER + _MUTATION_BOOTSTRAP   # record_run: every outcome, in full
 
 
 def batch_mutation_sites():
@@ -1855,29 +1846,36 @@ def batch_mutation_sites():
             for (path, name), tests in sorted(BATCH_CONSUMERS.items())]
 
 
+# Reviewed classifications of non-assertion exceptions raised in unmodified code by a site's mutation: (site, test,
+# exception class, origin file:function) -> why the contract requires a refusal before that operation. Only an entry
+# here lets such an exception count as detection (tests/_mutation_evidence.py).
+DATA_SUSPECT_REVIEW = {
+    ('gpu_engine/v2_bench_collector.py:compare_cache', 'tests.test_v6_data.BatchConsumerTests.test_bench_compare_cache', 'Stop', 'tests/test_v6_data.py:stop'):
+        "compare_cache must refuse a v6 store before converting it; the test's sentinel stands at the conversion (the v5 control reaches it), and with the consumer accepting the store execution reaches it",
+    ('src/pokezero/v5_data.py:attach_batch', 'tests.test_v6_data.BatchConsumerTests.test_attach_batch', 'ValueError', 'src/pokezero/v5_data.py:attach_batch'):
+        'attach_batch must refuse a v6 batch at its first check with its own message; with the consumer accepting it, a later prefix comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
+}
+
+
 def run_batch_mutation(site):
+    """Run the site's direct tests with its consumer wrapped to accept v6 values; classify every failing test and
+    subtest by cause and location (tests/_mutation_evidence.py). The wrapper and its conversions run in the bootstrap
+    (frames in '<string>'), so an exception raised there is the mutant's own."""
     module = site['path'][len('src/'):] if site['path'].startswith('src/') else site['path']
     tests = [f'tests.test_v6_data.BatchConsumerTests.{t}' for t in site['tests']]
-    spec = dict(module=module[:-3].replace('/', '.'), qualname=site['qualname'], tests=tests, repo=str(REPO),
-                behaviour=site['behaviour'])
-    process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
-                             capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
-                             timeout=1200)
-    lines = [l for l in process.stdout.splitlines() if l.startswith('V6DATAMUTATION ')]
-    if not lines:
-        return dict(site, cls='BROKEN', note=(process.stdout + process.stderr)[-1500:])
-    report = json.loads(lines[-1][len('V6DATAMUTATION '):])
-    values = list(report['outcomes'].values())
-    if report['broken'] or not report['wrapped'] or report['run'] == 0 or 'SKIP' in values:
-        cls = 'BROKEN'
-    elif 'FAIL' in values:
-        cls = 'DETECTED'
-    elif 'ERROR' in values:
-        cls = 'ERRORED'
-    else:
-        cls = 'SURVIVED'
-    return dict(site, cls=cls, outcomes=report['outcomes'], broken=report['broken'],
-                note=(process.stderr or '')[-600:] if cls != 'DETECTED' else '')
+    with tempfile.TemporaryDirectory() as scratch:
+        out = str(Path(scratch) / 'report.json')
+        spec = dict(module=module[:-3].replace('/', '.'), qualname=site['qualname'], tests=tests, repo=str(REPO),
+                    behaviour=site['behaviour'], out=out)
+        process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
+                                 capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
+                                 timeout=1200)
+        if not Path(out).exists():
+            return dict(site, cls='BROKEN', findings=[dict(reason='no report')], output=process.stdout + process.stderr)
+        report = json.loads(Path(out).read_text())
+    written = lambda filename, line, column=None, end_column=None: filename == '<string>'
+    cls, findings = evidence.classify(report, written, DATA_SUSPECT_REVIEW, site['id'], str(REPO))
+    return dict(site, cls=cls, findings=findings, report=report)
 
 
 class BatchConsumerCompletenessTests(unittest.TestCase):
@@ -1915,8 +1913,8 @@ class BatchMutationTests(unittest.TestCase):
         report = os.environ.get('POKEZERO_V6_DATA_MUTATION_REPORT')
         if report:
             Path(report).write_text(json.dumps(results, indent=1, default=str))
-        undetected = [(r['id'], r['cls'], r.get('outcomes'), r.get('note', '')[-300:]) for r in results
-                      if r['cls'] != 'DETECTED']
+        undetected = [(r['id'], r['cls'], [f for f in r.get('findings', ()) if f.get('verdict') != 'DETECTED'])
+                      for r in results if r['cls'] != 'DETECTED']
         self.assertEqual(len(results), len(BATCH_CONSUMERS))
         self.assertEqual(undetected, [])
 

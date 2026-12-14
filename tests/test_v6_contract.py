@@ -46,6 +46,7 @@ from pokezero import v6_contract as v6
 from pokezero.v5_model import V5ModelConfig
 import test_v5_contract as fixture
 from _subproc_env import subproc_env
+import _mutation_evidence as evidence
 
 HAS_TORCH = importlib.util.find_spec('torch') is not None
 HAS_JAX = importlib.util.find_spec('jax') is not None
@@ -379,10 +380,18 @@ class RefusalAssertions:
         """The call raises, the exception is an ``error`` and its message contains ``message``. Any other outcome,
         including a different exception, is an assertion failure, so a guard that stops refusing is caught by
         assertion and not reported as an error."""
-        with self.assertRaises(Exception) as caught:
+        try:
             call(*args, **kwargs)
-        self.assertIsInstance(caught.exception, error, repr(caught.exception))
-        self.assertIn(message, str(caught.exception))
+        except Exception as error_raised:   # kept with its traceback (assertRaises would clear it)
+            raised = error_raised
+        else:
+            self.fail(f'{getattr(call, "__name__", call)} did not raise')
+        try:
+            self.assertIsInstance(raised, error, repr(raised))
+            self.assertIn(message, str(raised))
+        except AssertionError as failure:
+            # Keep the exception that was raised in the failure's chain, so mutation evidence can see what and where.
+            raise failure from raised
 
 
 class FrozenSourceTests(unittest.TestCase):
@@ -1496,11 +1505,18 @@ class Loader(importlib.machinery.SourceFileLoader):
         source = self.get_data(self.path).decode()
         lines = source.split('\n')
         for number, guard in plan.get(self.rel, {}).items():
-            new = rewrite(lines[number - 1], guard)
-            if new == lines[number - 1]:
+            old = lines[number - 1]
+            new = rewrite(old, guard)
+            if new == old:
                 raise SystemExit('mutation did not change line %s:%s' % (self.rel, number))
             lines[number - 1] = new
-            applied.append([self.rel, number])
+            start = 0
+            while start < min(len(old), len(new)) and old[start] == new[start]:
+                start += 1
+            end_new, end_old = len(new), len(old)
+            while end_new > start and end_old > start and old[end_old - 1] == new[end_new - 1]:
+                end_new, end_old = end_new - 1, end_old - 1
+            applied.append([self.rel, number, start, end_new])   # the columns of the text the rewrite inserted
         return compile('\n'.join(lines), self.path, 'exec', dont_inherit=True)
     def exec_module(self, module):
         super().exec_module(module)
@@ -1548,29 +1564,72 @@ def wrap(module, qualname):
             state['on'] = False
     setattr(owner, name, mutated)
     applied.append([spec['path'], qualname])
-suite = unittest.TestSuite()
-for test in spec['tests']:
-    suite.addTest(unittest.defaultTestLoader.loadTestsFromName(test))
-outcomes, broken = {}, []
-class Result(unittest.TestResult):
-    def addSuccess(self, t): outcomes.setdefault(t.id(), 'PASS')
-    def addFailure(self, t, e): outcomes[t.id()] = 'FAIL'
-    def addError(self, t, e):
-        if type(t).__name__ in ('_FailedTest', '_ErrorHolder'): broken.append(t.id())
-        elif outcomes.get(t.id()) != 'FAIL': outcomes[t.id()] = 'ERROR'
-    def addSkip(self, t, r): outcomes[t.id()] = 'SKIP'
-    def addSubTest(self, test, sub, err):
-        if err is not None:
-            if issubclass(err[0], test.failureException): outcomes[test.id()] = 'FAIL'
-            elif outcomes.get(test.id()) != 'FAIL': outcomes[test.id()] = 'ERROR'
-result = Result()
-suite.run(result)
-print('V6MUTATION ' + json.dumps(dict(outcomes=outcomes, broken=broken, applied=applied, run=result.testsRun)))
+report = record_run(spec['tests'])
+report['applied'] = applied
+with open(spec['out'], 'w') as handle:
+    json.dump(report, handle)
 '''
+_MUTATION_BOOTSTRAP = evidence.RECORDER + _MUTATION_BOOTSTRAP   # record_run: every outcome, in full
+
+
+# Reviewed classifications of non-assertion exceptions raised in unmodified code by a site's mutation: (site, test,
+# exception class, origin file:function) -> why the contract requires a refusal before that operation. Only an entry
+# here lets such an exception count as detection (tests/_mutation_evidence.py).
+GUARD_SUSPECT_REVIEW = {
+    ('src/pokezero/v2_trainer.py:row_store', 'tests.test_v6_contract.TorchConsumerRefusalTests.test_row_store', 'AttributeError', 'src/pokezero/v2_trainer.py:row_store'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_contract.py:privileged_view', 'tests.test_v6_contract.ConsumerRefusalTests.test_privileged_view', 'AttributeError', 'src/pokezero/v5_contract.py:privileged_view'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the view of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_contract.py:batch_columns', 'tests.test_v6_contract.ConsumerRefusalTests.test_batch_columns', 'AttributeError', 'src/pokezero/v5_contract.py:batch_columns'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the label vocabulary of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_data.py:DecisionRow.__post_init__', 'tests.test_v6_contract.ConsumerRefusalTests.test_decision_row', 'AttributeError', 'src/pokezero/v5_data.py:__post_init__'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the view of the v6 observation (public or privileged); with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_evaluation_capture.py:observation_to_dict', 'tests.test_v6_contract.ConsumerRefusalTests.test_capture_observation_writer', 'AttributeError', 'src/pokezero/v5_evaluation_capture.py:observation_to_dict'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the view of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_label_extension.py:appended_head_shapes', 'tests.test_v6_contract.ConsumerRefusalTests.test_appended_head_shapes', 'AttributeError', 'src/pokezero/v5_label_extension.py:appended_head_shapes'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the label vocabulary of the v6 declaration given as the plain configuration; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_loss.py:v5_loss', 'tests.test_v6_contract.TorchConsumerRefusalTests.test_v5_loss', 'AttributeError', 'src/pokezero/v5_model.py:require_v5_bindings'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the category vocabulary binding (in v5_model.require_v5_bindings) of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_model.py:build_v5_model', 'tests.test_v6_contract.ConsumerRefusalTests.test_model_builder', 'AttributeError', 'src/pokezero/v5_model.py:__init__'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the vocabulary size (building the embedding) of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_run.py:Plan.__post_init__', 'tests.test_v6_contract.ConsumerRefusalTests.test_run_plan', 'AttributeError', 'src/pokezero/v5_run.py:__post_init__'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ('src/pokezero/v5_training.py:create', 'tests.test_v6_contract.TorchConsumerRefusalTests.test_trainer_creation', 'AttributeError', 'src/pokezero/v5_training.py:create'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ('gpu_engine/device_selfplay_profile.py:profile_fixed', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_fixed_input_profiler', 'Reached', '<outside>/mock.py:_execute_mock_call'):
+        "the test's sentinel stands immediately after the configuration check (the control reaches it with a plain configuration); with the guard accepting the v6 declaration, execution reaches the sentinel, so the guard did not refuse first",
+    ('gpu_engine/v2_collector.py:RefillCollector.__init__', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_refill_collector', 'AttributeError', 'gpu_engine/v2_collector.py:__init__'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ('gpu_engine/v5_depth1_provider.py:DecisionContext.__post_init__', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_depth1_decision_context', 'AttributeError', 'gpu_engine/v5_depth1_provider.py:__post_init__'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the address of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ('gpu_engine/v5_device_rollout.py:make_collector', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_device_collector', 'AttributeError', 'gpu_engine/v5_device_rollout.py:make_collector'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the arm of the v6 declaration given as the model configuration; with the guard accepting, that read raises AttributeError',
+    ('gpu_engine/v5_model.py:shapes', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_actor_shapes', 'AttributeError', 'gpu_engine/v5_model.py:shapes'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the width of the v6 declaration given as the configuration; with the guard accepting, that read raises AttributeError',
+    ('gpu_engine/v5_model.py:forward', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_actor_forward', 'ValueError', 'gpu_engine/v5_model.py:shapes'):
+        "forward must refuse a v6 configuration at its own guard, with its own message, before computing shapes; with that guard accepting, the refusal comes later, from shapes' own check (ValueError, another message)",
+    ('gpu_engine/v5_observation.py:compile_adapter', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_device_adapter', 'AttributeError', 'gpu_engine/v5_observation.py:compile_adapter'):
+        "the guard must refuse the v6 declaration before the catalog is read; the test's stand-in catalog has no vocabulary, exactly as in its control, so reaching that read (AttributeError) shows the guard admitted the declaration",
+    ('src/pokezero/v5_contract.py:append_belief_tokens', 'tests.test_v6_contract.ConsumerRefusalTests.test_v5_encoder', 'AttributeError', 'src/pokezero/v5_contract.py:append_belief_tokens'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the schema version of the v6 observation given as the v4 observation; with the guard accepting, that read raises AttributeError',
+    ('gpu_engine/v5_model.py:load', 'tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor', 'ValueError', 'gpu_engine/v5_model.py:_config'):
+        'the loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison refuses instead (ValueError, another message), so the refusal stage the contract fixes was passed',
+    ('gpu_engine/v5_live_protocol.py:load_factory', 'tests.test_v6_contract.TorchConsumerRefusalTests.test_actor_archive_loader_and_live_actor', 'ValueError', 'gpu_engine/v5_model.py:_config'):
+        "the live actor's loader must refuse an archive whose metadata names the v6 schema at its public-metadata check; with that check accepting, a later exact-metadata comparison in v5_model refuses instead (ValueError, another message)",
+    ('gpu_engine/v5_observation.py:_append_device', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_device_append', 'ValueError', 'gpu_engine/v5_observation.py:_append_device'):
+        "the type guard must refuse a v6 observation before the retained-catalog check; with it accepting, that later check refuses (ValueError, the control's message), so the guard admitted the v6 value",
+    ('gpu_engine/v5_observation.py:actor_inputs', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_device_actor_inputs', 'AttributeError', 'gpu_engine/v5_observation.py:actor_inputs'):
+        'the guard must refuse the v6 value with its own refusal before the code after it reads the categorical ids of the v6 observation; with the guard accepting, that read raises AttributeError',
+    ('gpu_engine/v2_engine_evaluation_device.py:make_batch', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_evaluation_batch_factory', 'KeyError', 'gpu_engine/v5_model.py:forward'):
+        "the batch factory's first call must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's empty stub inputs (KeyError), the point the plain control reaches",
+    ('gpu_engine/v2_search_head_to_head.py:make_step', 'tests.test_v6_contract.JaxConsumerRefusalTests.test_search_step_factory', 'KeyError', 'gpu_engine/v5_model.py:forward'):
+        "the step's default forward must refuse the v6 declaration before the actor runs; with the refusal accepting, execution reaches the actor's input read with the test's stub inputs (KeyError), the point the plain control reaches",
+}
 
 
 def run_site_mutation(site):
-    """Run the site's direct tests with its "accept v6 here" mutation applied at import; classify the outcome."""
+    """Run the site's direct tests with its "accept v6 here" mutation applied at import; classify every failing test and
+    subtest by cause and location (tests/_mutation_evidence.py)."""
     by_class = {name: cls for cls in _TEST_CLASSES for name in dir(cls) if name.startswith('test_')}
     tests = [f'tests.test_v6_contract.{by_class[t].__name__}.{t}' for t in site['tests'] if t in by_class]
     if site['mode'] == 'entry':
@@ -1582,25 +1641,29 @@ def run_site_mutation(site):
     else:
         guard = OTHER_CONSUMERS.get((site['path'], site['qualname']), {}).get('guard')
         rewrite = {site['path']: {str(site['line']): guard}}
-    spec = dict(mode=site['mode'], path=site['path'], qualname=site['qualname'], rewrite=rewrite, tests=tests,
-                repo=str(REPO))
-    process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
-                             capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
-                             timeout=1200)
-    lines = [l for l in process.stdout.splitlines() if l.startswith('V6MUTATION ')]
-    if not lines:
-        return dict(site, cls='BROKEN', note=(process.stdout + process.stderr)[-1500:])
-    report = json.loads(lines[-1][len('V6MUTATION '):])
-    values = list(report['outcomes'].values())
-    if report['broken'] or not report['applied'] or report['run'] == 0 or not tests or 'SKIP' in values:
-        cls = 'BROKEN'
-    elif 'FAIL' in values:
-        cls = 'DETECTED'
-    elif 'ERROR' in values:
-        cls = 'ERRORED'
-    else:
-        cls = 'SURVIVED'
-    return dict(site, cls=cls, outcomes=report['outcomes'], applied=report['applied'], broken=report['broken'])
+    with tempfile.TemporaryDirectory() as scratch:
+        out = str(Path(scratch) / 'report.json')
+        spec = dict(mode=site['mode'], path=site['path'], qualname=site['qualname'], rewrite=rewrite, tests=tests,
+                    repo=str(REPO), out=out)
+        process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
+                                 capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
+                                 timeout=1200)
+        if not Path(out).exists():
+            return dict(site, cls='BROKEN', findings=[dict(reason='no report')], output=process.stdout + process.stderr)
+        report = json.loads(Path(out).read_text())
+    if not tests:
+        return dict(site, cls='BROKEN', findings=[dict(reason='no direct tests')], report=report)
+    spans = {(str(REPO / entry[0]), entry[1]): (entry[2], entry[3]) for entry in report['applied']
+             if type(entry[1]) is int}
+
+    def written(filename, line, column=None, end_column=None):
+        if filename == '<string>':   # the bootstrap's own code: the guard helpers and the entry wrapper
+            return True
+        span = spans.get((filename, line))
+        return span is not None and evidence.in_span(column, end_column, span)
+    cls, findings = evidence.classify(report, written, GUARD_SUSPECT_REVIEW, f"{site['path']}:{site['qualname']}",
+                                      str(REPO))
+    return dict(site, cls=cls, findings=findings, report=report)
 
 
 class ConsumerCompletenessTests(unittest.TestCase):
@@ -1633,8 +1696,8 @@ class GuardMutationTests(unittest.TestCase):
         report = os.environ.get('POKEZERO_V6_MUTATION_REPORT')
         if report:
             Path(report).write_text(json.dumps(results, indent=1, default=str))
-        undetected = [(r['id'], r['cls'], r.get('outcomes'), r.get('note', '')[-300:]) for r in results
-                      if r['cls'] != 'DETECTED']
+        undetected = [(r['id'], r['cls'], [f for f in r.get('findings', ()) if f.get('verdict') != 'DETECTED'])
+                      for r in results if r['cls'] != 'DETECTED']
         self.assertGreaterEqual(len(results), 45)
         self.assertEqual(undetected, [])
 
