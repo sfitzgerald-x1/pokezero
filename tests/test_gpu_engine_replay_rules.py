@@ -18,21 +18,21 @@ SUCCESSOR = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The expected records, written out independently of the registry's own table.
 EXPECTED = {
     CHAMPION: dict(
-        pressure_extra_pp='called_move', white_herb_entry_drop='after_entry',
+        pressure_extra_pp='charged_to_called_move', white_herb_entry_drop='after_entry',
         encore_without_queued_move='extra_turn', simultaneous_weather='sorted_switch_in',
         forecast_with_suppressor='on_switch_in', spikes_ko_replacement='skips_other_entry',
-        entry_ability_after_hazard_ko='doomed_entrant', knocked_off_item='never_received',
+        entry_ability_after_hazard_ko='targets_doomed_entrant', knocked_off_item='never_received',
         tied_switch_in_sorts='per_switcher_update', phazing_switch_in='queued_run_switch',
-        sleep_skipped_time_refund='switch_in', pursuit_faint_order='win_check_first',
+        sleep_skipped_time_refund='refund_at_switch_in', pursuit_faint_order='win_check_first',
         truant_state='clock_only', grudge_source='unless_source_fainted',
         hazard_ko_source_cleanup='post_switch_update'),
     SUCCESSOR: dict(
-        pressure_extra_pp='pp_bearing_caller', white_herb_entry_drop='during_entry',
+        pressure_extra_pp='charged_to_pp_bearing_caller', white_herb_entry_drop='during_entry',
         encore_without_queued_move='no_extra_turn', simultaneous_weather='last_surviving_setter',
         forecast_with_suppressor='after_entry_hazard', spikes_ko_replacement='queued_replacement',
-        entry_ability_after_hazard_ko='replacement', knocked_off_item='stripped_on_switch_in',
+        entry_ability_after_hazard_ko='targets_replacement', knocked_off_item='stripped_on_switch_in',
         tied_switch_in_sorts='grouped_run_switch', phazing_switch_in='immediate_retained_speed',
-        sleep_skipped_time_refund='switch_out', pursuit_faint_order='bench_entry_first',
+        sleep_skipped_time_refund='refund_at_switch_out', pursuit_faint_order='bench_entry_first',
         truant_state='clock_and_volatile', grudge_source='unless_source_hp_zero',
         hazard_ko_source_cleanup='next_update'),
 }
@@ -145,6 +145,104 @@ class RecordTests(unittest.TestCase):
                     'f' * 40):
             with self.assertRaises(ReplayRuleError):
                 rr.described_rules(bad)
+
+
+class SpecificationMutationTests(unittest.TestCase):
+    """Every route that would change a record's specification after import is refused, at once or at use."""
+
+    def _refused_at_use(self):
+        record = rr._RECORDS[CHAMPION]
+        for use in (lambda: rr.payload(record), rr.engine_rules, lambda: rr.described_rules(CHAMPION),
+                    lambda: rr.described_rules(SUCCESSOR), lambda: pickle.loads(pickle.dumps(record))):
+            with self.assertRaises(ReplayRuleError):
+                use()
+
+    def _restored(self):
+        rr.payload(rr.described_rules(CHAMPION))
+        rr.engine_rules()
+
+    def test_read_only_containers_refuse_direct_writes_and_deletes(self):
+        spec = rr.SPECS['pressure_extra_pp']
+        with self.assertRaises(TypeError):
+            spec.values[CHAMPION] = 'charged_to_pp_bearing_caller'
+        with self.assertRaises(TypeError):
+            del spec.values[CHAMPION]
+        with self.assertRaises(TypeError):
+            spec.sources[CHAMPION] = ()
+        with self.assertRaises(TypeError):
+            rr.SPECS['pressure_extra_pp'] = spec
+        with self.assertRaises(TypeError):
+            del rr.SPECS['pressure_extra_pp']
+        for name in ('values', 'sources', 'markers', 'summary', 'scope', 'choices', 'name'):
+            with self.assertRaises(AttributeError):
+                setattr(spec, name, None)
+            with self.assertRaises(AttributeError):
+                delattr(spec, name)
+        for target, name in ((spec.markers, 'names'), (spec.sources[CHAMPION][0], 'path')):
+            with self.assertRaises(AttributeError):
+                setattr(target, name, 'x')
+            with self.assertRaises(AttributeError):
+                delattr(target, name)
+        self.assertIs(type(spec.sources[CHAMPION]), tuple)
+        self.assertIs(type(spec.markers.names), tuple)
+
+    def _swap(self, obj, name, value):
+        old = object.__getattribute__(obj, name)
+        object.__setattr__(obj, name, value)
+        return lambda: object.__setattr__(obj, name, old)
+
+    def test_a_nested_value_changed_behind_the_read_only_view_is_refused_at_use(self):
+        spec = rr.SPECS['pressure_extra_pp']
+        undo = self._swap(spec, 'values', {CHAMPION: 'charged_to_pp_bearing_caller', SUCCESSOR: 'charged_to_pp_bearing_caller'})
+        try:
+            self._refused_at_use()
+        finally:
+            undo()
+        self._restored()
+
+    def test_sources_changed_behind_the_read_only_view_are_refused_at_use(self):
+        spec = rr.SPECS['knocked_off_item']
+        undo = self._swap(spec, 'sources', {CHAMPION: (), SUCCESSOR: ()})
+        try:
+            self._refused_at_use()
+        finally:
+            undo()
+        self._restored()
+
+    def test_metadata_changes_are_refused_at_use(self):
+        spec = rr.SPECS['truant_state']
+        for name, value in (('summary', 'changed'), ('scope', 'engine-only'), ('choices', ('a', 'b')),
+                            ('markers', rr.Markers(names=('x',)))):
+            undo = self._swap(spec, name, value)
+            try:
+                self._refused_at_use()
+            finally:
+                undo()
+        undo = self._swap(spec.markers, 'names', ('other',))
+        try:
+            self._refused_at_use()
+        finally:
+            undo()
+        self._restored()
+
+    def test_deleting_an_attribute_is_refused_at_use(self):
+        spec = rr.SPECS['grudge_source']
+        old = spec.summary
+        object.__delattr__(spec, 'summary')
+        try:
+            self._refused_at_use()
+        finally:
+            object.__setattr__(spec, 'summary', old)
+        self._restored()
+
+    def test_rebinding_the_module_tables_is_refused_at_use(self):
+        old = rr.SPECS
+        rr.SPECS = {name: spec for name, spec in old.items()}
+        try:
+            self._refused_at_use()
+        finally:
+            rr.SPECS = old
+        self._restored()
 
 
 class BindingTests(unittest.TestCase):

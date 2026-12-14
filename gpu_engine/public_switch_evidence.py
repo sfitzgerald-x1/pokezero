@@ -37,12 +37,12 @@ class Tables(NamedTuple):
 
 def queues_without_trigger(simulator_revision):
     """The one reader of replay rule ``entry_ability_after_hazard_ko`` for the device mirror: whether the next
-    arrival or boundary proves a queued Intimidate absent ('doomed_entrant', f76228a1), or not, because the entrant's
-    Intimidate can wait for a foe replacement ('replacement', 24c80eef). Read from the registry record of the revision
+    arrival or boundary proves a queued Intimidate absent ('targets_doomed_entrant', f76228a1), or not, because the
+    entrant's Intimidate can wait for a foe replacement ('targets_replacement', 24c80eef). Read from the registry record of the revision
     the fold replays; an unregistered revision refuses."""
     from pokezero.replay_rules import described_rules
     rules=described_rules(simulator_revision)
-    return rules.entry_ability_after_hazard_ko=='doomed_entrant'
+    return rules.entry_ability_after_hazard_ko=='targets_doomed_entrant'
 
 
 def compile_switch_evidence(source,species,abilities,*,simulator_revision):
