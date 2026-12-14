@@ -2184,7 +2184,7 @@ class BridgeWorker:
         rows += terminal_rows(obs, identity_ok=identity_ok, request_steps=record['request_steps'] or 0,
                               fault=self.fault, source_tree=self.source_tree, post_divergence=diverged)
         counts = Counter(r['class'] for r in rows)
-        pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, comparison_digest=record.get('comparison_digest'),
+        pair_row = dict(schema=R.SCHEMA_PAIR, pair=pair, address=roster_address(pair), comparison_digest=record.get('comparison_digest'),
             bridge_comparison_digest=None if bound is None else bound.get('comparison_digest'),
             request_steps=record['request_steps'], status=record['status'],
             game_identity=game_identity, identity_mismatched_keys=mismatched,
