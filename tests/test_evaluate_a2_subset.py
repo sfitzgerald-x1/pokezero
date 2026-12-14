@@ -73,7 +73,7 @@ class Fixture:
         o['anchors'] = [anchor(PPW, 1, name='S-PP.effective', status='fail', d=9, w=9, p=9, expected=8)]
         self.runs['overlay'] = o
         s = self.witness_run('nseat', 'nseat', 'seat', [SEAT], case=SEAT)
-        s['rows'][2] = row('witness', SEAT, 1, 0, cls='OWNERSHIP_DIFF', diffs=['dev_row', 'dev_kind'])
+        s['rows'][2] = row('witness', SEAT, 1, 0, cls='OWNERSHIP_DIFF', stage1={'diffs': ['dev_row', 'dev_kind']})
         self.runs['nseat'] = s
         self.expect = dict(schema=ev.EXPECT_SCHEMA, scenario='a2_slp_x', case_id='base', simulator='24c80eef',
                            authored_by='hand-authored from simulator source',

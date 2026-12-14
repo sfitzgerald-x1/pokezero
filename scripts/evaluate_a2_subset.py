@@ -755,6 +755,13 @@ def _family_values(run, family):
     return agree, disagree
 
 
+def stage1_diffs(row):
+    """The Stage 1 differing field names of a row, as a sorted set (row['stage1']['diffs'], emission order ignored)."""
+    stage1 = row.get('stage1')
+    diffs = stage1.get('diffs') if isinstance(stage1, dict) else row.get('diffs')
+    return sorted(set(diffs or []))
+
+
 def check_controls(runs, v, nseat=None):
     by_kind = {}
     for r in runs:by_kind.setdefault(r.meta['kind'], []).append(r)
@@ -777,9 +784,9 @@ def check_controls(runs, v, nseat=None):
     for run in by_kind.get('nseat', []):
         # The historical negative (the pre-fix tree): DETECTED means exactly the frozen differing Stage 1 fields.
         if nseat is None:raise Refuse(f'{run.name}: the seat control needs --nseat-expected')
-        got = sorted([k[2], k[3], sorted(r.get('diffs') or [])] for k, r in run.by_key.items()
+        got = sorted([k[2], k[3], stage1_diffs(r)] for k, r in run.by_key.items()
                      if k[0] == 'witness' and scenario_of(k[1]) == SEAT_CASE and r['class'] == 'OWNERSHIP_DIFF')
-        want = sorted([e['step'], e['seat'], sorted(e['diffs'])] for e in nseat['rows'])
+        want = sorted([e['step'], e['seat'], sorted(set(e['diffs']))] for e in nseat['rows'])
         if got != want:v.fail(run.name, 'controls', f'seat control: ownership diffs {got}, expected exactly {want}')
         else:v.counts['control.nseat'] = 'DETECTED'
     if not by_kind.get('clean'):raise Refuse('no clean run')
