@@ -304,6 +304,8 @@ def _engine_choice(display: str) -> str:
 
 
 def _options(state_str: str, *, root: bool) -> tuple[list[str], list[str], float]:
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py')
     import pokezero_search
 
     payload = json.loads(pokezero_search.env_options(state_str, root))
@@ -334,6 +336,8 @@ def solve_forced(
     Requires the side-two option surface to be a singleton at every reached
     decision (the design contract); raises otherwise.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py')
     import pokezero_search
 
     cache = _cache if _cache is not None else {}
@@ -400,6 +404,8 @@ def solve_win_bounds(pe, state, horizon: int) -> dict[str, dict[str, float]]:
       arm with upper bound ~1/16 loses on everything but the crit lottery;
       0.0 is a strict forced loss.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py')
     import pokezero_search
 
     cache: dict = {}
@@ -480,6 +486,8 @@ def solve_horizon_values(pe, state, horizon: int) -> dict[str, Fraction]:
     infinitely-sampled depth-`horizon` HP-leaf search converges to, so its
     argmax flip point is the position's `needed_depth` for the control arm.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py')
     import pokezero_search
 
     cache: dict = {}
@@ -544,6 +552,8 @@ def horizon_argmax_table(pe, state, max_horizon: int) -> list[dict[str, Any]]:
 
 
 def run_hp_crate(state_str: str, depth: int, sims: int, seed: int) -> dict[str, Any]:
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py')
     import pokezero_search
 
     report = json.loads(
@@ -562,6 +572,8 @@ def run_model(policy, context, world, state_str: str, depth: int, sims: int, bat
     root inputs surface, same live fold, same latched tables, same ctx);
     captures the crate's raw report instead of discarding it.
     """
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py')
     import pokezero_search
 
     policy._validate_model_root_observation(context.observation)
@@ -946,6 +958,8 @@ def probe_position(env, spec: PositionSpec, args, policies) -> dict[str, Any]:
     world, state = build_world_state(reference_policy, context, override)
     state_str = state.to_string()
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/depth_tactics_probe.py')
     record: dict[str, Any] = {
         "position": spec.name,
         "title": spec.title,

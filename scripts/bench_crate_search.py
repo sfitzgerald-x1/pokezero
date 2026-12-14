@@ -82,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default=None, help="Optional markdown output path.")
     args = parser.parse_args(argv)
 
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/bench_crate_search.py')
     import pokezero_search
 
     if not getattr(pokezero_search, "MODEL_FEATURE_ENABLED", False):

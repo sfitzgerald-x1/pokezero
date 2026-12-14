@@ -35,6 +35,8 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import numpy  # noqa: E402
+from pokezero.search_world import require_undeclared_environment  # the crate's world only
+require_undeclared_environment('scripts/bench_leaf_search.py')
 import pokezero_search  # noqa: E402
 import torch  # noqa: E402
 

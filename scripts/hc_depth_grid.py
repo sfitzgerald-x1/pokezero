@@ -131,6 +131,8 @@ def _cell_depth(cell: str) -> int | None:
 
 def _provenance(args: argparse.Namespace) -> dict[str, Any]:
     import poke_engine
+    from pokezero.search_world import require_undeclared_environment  # the crate's world only
+    require_undeclared_environment('scripts/hc_depth_grid.py')
     import pokezero_search
     import pokezero
     from pokezero.paths import portable_path
