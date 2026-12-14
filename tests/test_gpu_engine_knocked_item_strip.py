@@ -27,12 +27,12 @@ HAS_JAX = bool(importlib.util.find_spec('jax'))
 
 
 class RuleLookupTests(unittest.TestCase):
-    """Each reader's lookup is the Python ledger's rule row for the revision it is given, never a value of its own."""
+    """Each reader's lookup is the replay-rule registry's record for the world or engine it reads, never a value of its own."""
 
-    def test_the_rule_rows_say_december_strips_and_april_does_not(self):
-        from pokezero.belief import _simulator_rules
-        self.assertIs(_simulator_rules(APRIL, needed_for='t').knocked_off_item_lost_on_switch_in, False)
-        self.assertIs(_simulator_rules(DECEMBER, needed_for='t').knocked_off_item_lost_on_switch_in, True)
+    def test_the_registry_records_say_december_strips_and_april_never_receives(self):
+        from pokezero import replay_rules
+        self.assertEqual(replay_rules.described_rules(APRIL).knocked_off_item, 'never_received')
+        self.assertEqual(replay_rules.described_rules(DECEMBER).knocked_off_item, 'stripped_on_switch_in')
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_the_wire_lookup_reads_the_worlds_ledger_rule(self):

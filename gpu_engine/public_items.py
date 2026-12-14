@@ -24,7 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from pokezero import showdown as reference
-from pokezero.belief import _TRICK_EFFECT, _simulator_rules
+from pokezero.belief import _TRICK_EFFECT
 from pokezero.dex import normalize_id
 from . import public_mon_state as mon
 from .public_abilities import _bool
@@ -41,12 +41,10 @@ def knocked_item_lost_on_switch_in(rule) -> bool:
     """Whether the replayed world strips a knocked-off mon's held item at each switch-in and drag-in.
 
     `rule` is the world's replay rules as the public PP ledger carries them (MoveTables.rules: the registry's
-    compiled record, validated exactly). The answer is read through belief's transitional knocked-off view of
-    the registry, never a value of its own.
+    compiled record, validated exactly). The answer is that record's knocked_off_item, never a value of its own.
     """
     from .public_moves import require_ledger_rules
-    return _simulator_rules(require_ledger_rules(rule).revision,
-                            needed_for="A knocked-off Pokemon's item at switch-in").knocked_off_item_lost_on_switch_in
+    return require_ledger_rules(rule).knocked_off_item == 'stripped_on_switch_in'
 
 
 class ItemTables(NamedTuple):
